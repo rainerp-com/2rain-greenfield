@@ -64,7 +64,12 @@ import {
 } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
 
-import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
+import {
+  canonicalStockTrackingNumber,
+  INVENTORY_CONTRACT_V1,
+  STOCK_TRACKING_NUMBER_MAX_LENGTH,
+  STOCK_TRACKING_SETTING,
+} from '../../domain/src/inventory/contracts.js';
 import {
   ACTION_INVOCATION_VERSION,
   BUSINESS_CHANGE_DOCUMENT_VERSION,
@@ -429,6 +434,8 @@ export interface InventoryAdjustmentLineV1 {
   readonly locationId: string;
   readonly quantityDelta: string;
   readonly sourceLine: string;
+  /** LOT-SERIAL-1: the lot or serial; present exactly for a tracked item. */
+  readonly trackingNumber?: string;
   readonly transactionLineId: string;
   readonly unitId: string;
 }
@@ -439,6 +446,8 @@ export interface InventoryTransferLineV1 {
   readonly quantity: string;
   readonly sourceLine: string;
   readonly toLocationId: string;
+  /** LOT-SERIAL-1: the lot or serial; present exactly for a tracked item. */
+  readonly trackingNumber?: string;
   readonly transactionLineId: string;
   readonly unitId: string;
 }
@@ -596,7 +605,9 @@ export interface PostedInventoryMovementV1 {
   readonly sourceLine: string;
   readonly sourceRevision: number;
   readonly sourceType: string;
-  readonly stockDimensionSetVersion: 'v1';
+  /** LOT-SERIAL-1: v2 exactly when the movement carries a tracking number. */
+  readonly stockDimensionSetVersion: 'v1' | 'v2';
+  readonly trackingNumber?: string;
   readonly transactionLineId: string;
   readonly unitId: string;
 }
@@ -838,6 +849,20 @@ interface MovementEffectReservationBinding {
   readonly tenantColumn: string;
 }
 
+/**
+ * LOT-SERIAL-1 (ADR-0016 v2). The columns the tracking member lives in: the
+ * item's tracking mode (read under the item row lock), the movement's tracking
+ * number and v2 stamp, and the stock document line's number.
+ */
+interface TrackingBinding {
+  readonly itemTrackingBatch: string;
+  readonly itemTrackingColumn: string;
+  readonly itemTrackingUnit: string;
+  readonly movementStockVersionV2: string;
+  readonly movementTrackingColumn: string;
+  readonly transactionLineTrackingColumn: string;
+}
+
 interface PostingStorageBinding {
   receipt: ReceiptBinding | null;
   fulfillment: FulfillmentBinding | null;
@@ -855,6 +880,8 @@ interface PostingStorageBinding {
   movementRelationToTransactionColumn: string;
   movementReversalOfMovementColumn: string;
   movementStockVersionV1: string;
+  /** LOT-SERIAL-1: null for a release from before the tracking member. */
+  tracking: TrackingBinding | null;
   // PUR-2a round 9's eighth writer. Bound from the active compiled target so
   // the reservation the `23505` raced-replay branch depends on is observed
   // rather than trusted; see `assertMovementEffectReservations`.
@@ -937,7 +964,9 @@ interface PlannedMovement {
   readonly sourceLine: string;
   readonly sourceRevision: number;
   readonly sourceType: string;
-  readonly stockDimensionSetVersion: 'v1';
+  readonly stockDimensionSetVersion: 'v1' | 'v2';
+  /** LOT-SERIAL-1 (ADR-0016 v2): null exactly on a v1 movement. */
+  readonly trackingNumber: string | null;
   readonly transactionLineId: string;
   readonly unitId: string;
 }
@@ -2031,7 +2060,7 @@ export class PostgresInventoryPostingService {
           posting.request.company,
           posting.request.image.original?.record ?? posting.request.recordId,
         );
-      await assertPostingMasters(
+      const trackingModes = await assertPostingMasters(
         client,
         this.#binding,
         context,
@@ -2128,6 +2157,16 @@ export class PostgresInventoryPostingService {
             }
           : null,
         lineStockHoldReliefAt(holdRelief),
+      );
+      // LOT-SERIAL-1: a unit-tracked number is on hand at most once in the
+      // company, under the item row locks `assertPostingMasters` now holds.
+      await enforceTrackedUnits(
+        client,
+        this.#binding,
+        context,
+        parsed.legalEntityId,
+        ordered,
+        trackingModes,
       );
       enforceReasonAndApproval(configuration, actorEnvelope.actor, posting);
       enforceBackdate(configuration, businessPeriod, recordedPeriod);
@@ -3250,6 +3289,12 @@ function resolvePostingStorage(
       'inventory_movement_reversal_of_movement_id',
     ).name,
     movementStockVersionV1: requiredEnumOption(movementStockVersion, 'v1'),
+    tracking: trackingBinding(
+      item,
+      movement,
+      movementStockVersion,
+      transactionLine,
+    ),
     periodLock,
     periodLockClosedThroughColumn:
       periodLockEntity.periodLock.closedThroughColumn,
@@ -3909,6 +3954,40 @@ function bindEntity(entity: StorageEntityTarget): EntityBinding {
   });
 }
 
+/**
+ * LOT-SERIAL-1. A release declares the tracking member on all three relations
+ * or on none (a release from before ADR-0016 v2); a partial set is refused, so
+ * no posting can write a tracked movement the item or the document cannot see.
+ */
+function trackingBinding(
+  item: EntityBinding,
+  movement: EntityBinding,
+  movementStockVersion: FieldBinding,
+  transactionLine: EntityBinding,
+): TrackingBinding | null {
+  const itemTracking = item.fields.get('item_tracking');
+  const movementTracking = movement.fields.get(
+    'inventory_movement_tracking_number',
+  );
+  const lineTracking = transactionLine.fields.get(
+    'inventory_transaction_line_tracking_number',
+  );
+  if (!itemTracking && !movementTracking && !lineTracking) return null;
+  if (!itemTracking || !movementTracking || !lineTracking)
+    throw postingError(
+      'INVENTORY_POSTING_STORAGE_INVALID',
+      'storage target declares the tracking number on only some of item, movement and stock line',
+    );
+  return Object.freeze({
+    itemTrackingBatch: requiredEnumOption(itemTracking, 'batch'),
+    itemTrackingColumn: itemTracking.name,
+    itemTrackingUnit: requiredEnumOption(itemTracking, 'unit'),
+    movementStockVersionV2: requiredEnumOption(movementStockVersion, 'v2'),
+    movementTrackingColumn: movementTracking.name,
+    transactionLineTrackingColumn: lineTracking.name,
+  });
+}
+
 function requiredField(entity: EntityBinding, localId: string): FieldBinding {
   const field = entity.fields.get(localId);
   if (!field) {
@@ -4034,8 +4113,10 @@ function validateAdjustmentCommand(
       'sourceLine',
       'transactionLineId',
       'unitId',
+      ...trackingKey(line),
     ]);
     validateLineIdentity(line);
+    validateTrackingNumber(line);
     requiredUuid(line.locationId, 'line.locationId');
     const quantity = decimalToScaled(line.quantityDelta, 'line.quantityDelta');
     if (quantity === 0n) throw inputError('quantityDelta must not be zero');
@@ -4071,8 +4152,10 @@ function validateTransferCommand(
       'toLocationId',
       'transactionLineId',
       'unitId',
+      ...trackingKey(line),
     ]);
     validateLineIdentity(line, 76);
+    validateTrackingNumber(line);
     requiredUuid(line.fromLocationId, 'line.fromLocationId');
     requiredUuid(line.toLocationId, 'line.toLocationId');
     if (line.fromLocationId.toLowerCase() === line.toLocationId.toLowerCase()) {
@@ -4446,6 +4529,42 @@ function validateLineIdentity(
   requiredText(line.unitId, 'line.unitId', 32);
 }
 
+/** LOT-SERIAL-1: the optional tracking number joins the closed line shape. */
+function trackingKey(line: object): readonly string[] {
+  return 'trackingNumber' in line ? ['trackingNumber'] : [];
+}
+
+/**
+ * LOT-SERIAL-1. A tracking number is the owner's lot or serial, as typed: at
+ * most 80 characters, whose canonical form (`canonicalStockTrackingNumber`:
+ * NFKC, invisible and control characters removed, spaces trimmed and
+ * collapsed, case-insensitive) is not empty, at most 80 characters and never
+ * the declared unspecified member. The canonical form is the stock identity;
+ * whether the item needs one is decided under the item lock, not here.
+ */
+function validateTrackingNumber(line: {
+  readonly trackingNumber?: string;
+}): void {
+  if (!('trackingNumber' in line)) return;
+  const value = line.trackingNumber;
+  const key =
+    typeof value === 'string' ? canonicalStockTrackingNumber(value) : '';
+  if (
+    typeof value !== 'string' ||
+    value.length > STOCK_TRACKING_NUMBER_MAX_LENGTH ||
+    key.length === 0 ||
+    key.length > STOCK_TRACKING_NUMBER_MAX_LENGTH ||
+    key ===
+      canonicalStockTrackingNumber(
+        INVENTORY_CONTRACT_V1.stockDimensionSet.v2.unspecifiedMember,
+      )
+  )
+    throw postingError(
+      'INVENTORY_TRACKING_NUMBER_INVALID',
+      'a tracking number has 1 to 80 visible characters',
+    );
+}
+
 function assertUniqueSourceLine(
   sourceLines: Set<string>,
   sourceLine: string,
@@ -4573,10 +4692,26 @@ function plannedMovement(
     sourceLine,
     sourceRevision: command.sourceRevision,
     sourceType: command.sourceType,
-    stockDimensionSetVersion: command.stockDimensionSetVersion,
+    // LOT-SERIAL-1 (ADR-0016 v2): a movement that carries a tracking number is
+    // posted under the v2 set; every other movement stays v1, whose stamp
+    // resolves the member to "Not tracked".
+    stockDimensionSetVersion:
+      trackingNumberOf(line) === null ? command.stockDimensionSetVersion : 'v2',
+    trackingNumber: trackingNumberOf(line),
     transactionLineId: line.transactionLineId,
     unitId: line.unitId,
   };
+}
+
+/**
+ * LOT-SERIAL-1 (ruling b): the movement carries the CANONICAL form, the one
+ * stock identity and every uniqueness check compare; the line keeps the form
+ * as typed for display.
+ */
+function trackingNumberOf(line: object): string | null {
+  return 'trackingNumber' in line && typeof line.trackingNumber === 'string'
+    ? canonicalStockTrackingNumber(line.trackingNumber)
+    : null;
 }
 
 function transferEffectSourceLine(
@@ -4845,13 +4980,18 @@ async function assertPostingMasters(
   legalEntityId: string,
   movements: readonly PlannedMovement[],
   storedReturn: boolean,
-): Promise<void> {
+): Promise<ReadonlyMap<string, StockTrackingModeRead>> {
   const itemIds = [
     ...new Set(movements.map((movement) => movement.itemId)),
   ].toSorted();
-  const items = await client.query<{ baseUnit: string; itemId: string }>(
+  const items = await client.query<{
+    baseUnit: string;
+    itemId: string;
+    tracking: string | null;
+  }>(
     `SELECT ${quoted(binding.item.recordIdColumn)}::text AS "itemId",
-            ${quoted(binding.itemBaseUnitColumn)}::text AS "baseUnit"
+            ${quoted(binding.itemBaseUnitColumn)}::text AS "baseUnit",
+            ${binding.tracking ? quoted(binding.tracking.itemTrackingColumn) + '::text' : 'NULL::text'} AS "tracking"
        FROM ${table(binding, binding.item)}
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.item.recordIdColumn)} = ANY($3::uuid[])
@@ -4862,6 +5002,17 @@ async function assertPostingMasters(
   );
   const checkedItems = new Map(
     items.rows.map((item) => [item.itemId.toLowerCase(), item.baseUnit]),
+  );
+  // LOT-SERIAL-1: the item's tracking mode, read in the same locked row.
+  const trackingModes = new Map<string, StockTrackingModeRead>(
+    items.rows.map((item) => [
+      item.itemId.toLowerCase(),
+      item.tracking === binding.tracking?.itemTrackingBatch
+        ? 'batch'
+        : item.tracking === binding.tracking?.itemTrackingUnit
+          ? 'unit'
+          : 'none',
+    ]),
   );
   const legal = await client.query<{ status: string }>(
     `SELECT ${quoted(binding.legalEntityStatusColumn)} AS status
@@ -4900,6 +5051,7 @@ async function assertPostingMasters(
         },
       );
     }
+    enforceTrackingNumber(movement, trackingModes.get(movement.itemId)!);
     if (!checkedLocations.has(movement.locationId)) {
       const location = await client.query<{ present: boolean }>(
         `SELECT true AS present
@@ -4917,6 +5069,235 @@ async function assertPostingMasters(
         );
       }
       checkedLocations.add(movement.locationId);
+    }
+  }
+  if (binding.tracking) {
+    await enforceTrackingHistory(
+      client,
+      binding,
+      binding.tracking,
+      context,
+      trackingModes,
+    );
+    // LOT-SERIAL-1 (ruling d): THE DOOR. No movement carrying a tracking
+    // number posts in a company whose owner has not turned on "Track lots and
+    // serial numbers" (migration 0237).
+    if (movements.some((movement) => movement.trackingNumber !== null)) {
+      const open = await client.query<{ enabled: boolean }>(
+        'SELECT north_star_internal.stock_tracking_enabled($1::uuid) AS enabled',
+        [legalEntityId],
+      );
+      if (open.rows[0]?.enabled !== true)
+        throw postingError(
+          'INVENTORY_TRACKING_SWITCH_OFF',
+          `${STOCK_TRACKING_SETTING.label} is off for this company, so no movement may carry a lot or serial number`,
+          { legalEntityId },
+        );
+    }
+  }
+  return trackingModes;
+}
+
+/**
+ * LOT-SERIAL-1 (review defect 1): fail closed when an item's history and its
+ * current mode disagree. The item write path refuses a mode change once the
+ * item has stock history; this is the kernel's own check that nothing got
+ * past it: an untracked item with a numbered movement anywhere, or a tracked
+ * item with an unnumbered one, posts nothing. Read under the item row locks.
+ */
+async function enforceTrackingHistory(
+  client: PoolClient,
+  binding: PostingStorageBinding,
+  tracking: TrackingBinding,
+  context: TrustedRequestContext,
+  modes: ReadonlyMap<string, StockTrackingModeRead>,
+): Promise<void> {
+  const itemIds = [...modes.keys()].toSorted();
+  if (itemIds.length === 0) return;
+  const item = quoted(
+    requiredField(binding.movement, 'inventory_movement_item_id').name,
+  );
+  const number = quoted(tracking.movementTrackingColumn);
+  const history = await client.query<{
+    itemId: string;
+    numbered: boolean;
+    unnumbered: boolean;
+  }>(
+    `SELECT ids.item_id AS "itemId",
+            EXISTS (SELECT FROM ${table(binding, binding.movement)} AS movement
+                     WHERE movement.tenant_id = $1 AND movement.environment_id = $2
+                       AND movement.${item}::text = ids.item_id
+                       AND movement.${number} IS NOT NULL) AS numbered,
+            EXISTS (SELECT FROM ${table(binding, binding.movement)} AS movement
+                     WHERE movement.tenant_id = $1 AND movement.environment_id = $2
+                       AND movement.${item}::text = ids.item_id
+                       AND movement.${number} IS NULL) AS unnumbered
+       FROM unnest($3::text[]) AS ids(item_id)`,
+    [context.tenantId, context.environmentId, itemIds],
+  );
+  for (const row of history.rows) {
+    const mode = modes.get(row.itemId)!;
+    if (mode === 'none' ? row.numbered : row.unnumbered)
+      throw postingError(
+        'INVENTORY_TRACKING_HISTORY_MISMATCH',
+        mode === 'none'
+          ? `item ${row.itemId} has stock with tracking numbers but now reads as not tracked`
+          : `item ${row.itemId} has stock without tracking numbers but now reads as tracked by ${mode}`,
+        { itemId: row.itemId, mode },
+      );
+  }
+}
+
+type StockTrackingModeRead = 'none' | 'batch' | 'unit';
+
+/**
+ * LOT-SERIAL-1 (ADR-0016 v2). The kernel's own refusals of the tracking
+ * member, against the item's mode read under its row lock: an untracked item
+ * refuses a number, a tracked item requires one, and a unit-tracked number
+ * moves exactly one unit per movement.
+ */
+function enforceTrackingNumber(
+  movement: PlannedMovement,
+  mode: StockTrackingModeRead,
+): void {
+  if (mode === 'none') {
+    if (movement.trackingNumber !== null)
+      throw postingError(
+        'INVENTORY_TRACKING_NUMBER_NOT_TRACKED',
+        `item ${movement.itemId} is not tracked, so its stock carries no tracking number`,
+        { itemId: movement.itemId },
+      );
+    return;
+  }
+  if (movement.trackingNumber === null)
+    throw postingError(
+      'INVENTORY_TRACKING_NUMBER_REQUIRED',
+      `item ${movement.itemId} is tracked by ${mode}, so every movement names its tracking number`,
+      { itemId: movement.itemId, mode },
+    );
+  if (mode === 'unit' && absolute(movement.quantityScaled) !== SCALED_ONE)
+    throw postingError(
+      'INVENTORY_TRACKING_UNIT_QUANTITY',
+      `item ${movement.itemId} is tracked by unit, so each tracking number moves exactly one`,
+      {
+        itemId: movement.itemId,
+        quantityDelta: movement.quantityDelta,
+        trackingNumber: movement.trackingNumber,
+      },
+    );
+}
+
+const SCALED_ONE = decimalToScaled('1', 'one');
+
+/**
+ * LOT-SERIAL-1 (ruling c). A transfer's two legs tie on every order key up to
+ * `sourceLine`, where `n:in` sorts before `n:out`, so a serial moving between
+ * places would count as on hand twice. For the on-hand-once bound only, the
+ * out leg of a line counts before its in leg; the frozen seven-key order
+ * (`compareInventoryMovementOrderEntries`) is unchanged everywhere else.
+ */
+function compareTrackedUnitEntries(
+  left: InventoryMovementOrderEntryV1,
+  right: InventoryMovementOrderEntryV1,
+): number {
+  const outFirst = (entry: InventoryMovementOrderEntryV1) => ({
+    ...entry,
+    sourceLine: entry.sourceLine.replace(/:(in|out)$/u, (_, side) =>
+      side === 'out' ? ':0out' : ':1in',
+    ),
+  });
+  return compareInventoryMovementOrderEntries(outFirst(left), outFirst(right));
+}
+
+/**
+ * LOT-SERIAL-1 (ADR-0016 v2). A unit-tracked number is on hand at most once
+ * across every place of the company, at every point of its history: a serial
+ * received twice, or received at a second place while still on hand at the
+ * first, refuses. The per-place negative check already refuses a serial
+ * shipped twice. Runs under the item row locks, which every posting of the
+ * item takes, so two sessions cannot both pass.
+ */
+async function enforceTrackedUnits(
+  client: PoolClient,
+  binding: PostingStorageBinding,
+  context: TrustedRequestContext,
+  legalEntityId: string,
+  movements: readonly PlannedMovement[],
+  modes: ReadonlyMap<string, StockTrackingModeRead>,
+): Promise<void> {
+  if (!binding.tracking) return;
+  const tracked = movements.filter(
+    (movement) =>
+      movement.trackingNumber !== null && modes.get(movement.itemId) === 'unit',
+  );
+  const grouped = Map.groupBy(
+    tracked,
+    (movement) => `${movement.itemId}\u001f${movement.trackingNumber!}`,
+  );
+  for (const unitMovements of grouped.values()) {
+    const unit = unitMovements[0]!;
+    const persisted = await client.query<{
+      effectiveAt: string;
+      movementId: string;
+      postingRole: string;
+      quantityDelta: string;
+      recordedAt: string;
+      sourceId: string;
+      sourceLine: string;
+      sourceType: string;
+    }>(
+      `SELECT to_char(${quoted(requiredField(binding.movement, 'inventory_movement_effective_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "effectiveAt",
+              to_char(${quoted(requiredField(binding.movement, 'inventory_movement_recorded_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "recordedAt",
+              ${quoted(requiredField(binding.movement, 'inventory_movement_source_type').name)} AS "sourceType",
+              ${quoted(requiredField(binding.movement, 'inventory_movement_source_id').name)} AS "sourceId",
+              ${quoted(requiredField(binding.movement, 'inventory_movement_source_line').name)} AS "sourceLine",
+              ${quoted(requiredField(binding.movement, 'inventory_movement_posting_role').name)} AS "postingRole",
+              ${quoted(binding.movement.recordIdColumn)}::text AS "movementId",
+              ${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}::text AS "quantityDelta"
+         FROM ${table(binding, binding.movement)}
+        WHERE tenant_id = $1 AND environment_id = $2
+          AND ${quoted(binding.movement.legalEntityColumn!)} = $3
+          AND ${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)} = $4
+          AND ${quoted(binding.tracking.movementTrackingColumn)} = $5
+          AND ${quoted(binding.movement.archiveColumn)} IS NULL`,
+      [
+        context.tenantId,
+        context.environmentId,
+        legalEntityId,
+        unit.itemId,
+        unit.trackingNumber,
+      ],
+    );
+    const ordered = [
+      ...persisted.rows.map((row) => ({
+        ...row,
+        quantityScaled: databaseDecimalToScaled(row.quantityDelta),
+      })),
+      ...unitMovements.map((movement) => ({
+        effectiveAt: movement.effectiveAt,
+        movementId: movement.movementId,
+        postingRole: movementPostingRole(binding, movement.postingRole),
+        quantityDelta: movement.quantityDelta,
+        quantityScaled: movement.quantityScaled,
+        recordedAt: movement.recordedAt,
+        sourceId: movement.sourceId,
+        sourceLine: movement.sourceLine,
+        sourceType: movement.sourceType,
+      })),
+    ].toSorted(compareTrackedUnitEntries);
+    let onHand = 0n;
+    for (const movement of ordered) {
+      onHand += movement.quantityScaled;
+      if (onHand <= SCALED_ONE) continue;
+      throw postingError(
+        'INVENTORY_TRACKING_UNIT_DUPLICATE',
+        `tracking number ${unit.trackingNumber!} of item ${unit.itemId} would be on hand more than once`,
+        {
+          itemId: unit.itemId,
+          movementId: movement.movementId,
+          trackingNumber: unit.trackingNumber!,
+        },
+      );
     }
   }
 }
@@ -5103,6 +5484,7 @@ async function enforceNegativeStock(
       sourceId: string;
       sourceLine: string;
       sourceType: string;
+      trackingNumber: string | null;
     }>(
       `SELECT to_char(${quoted(requiredField(binding.movement, 'inventory_movement_effective_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "effectiveAt",
               to_char(${quoted(requiredField(binding.movement, 'inventory_movement_recorded_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "recordedAt",
@@ -5111,7 +5493,8 @@ async function enforceNegativeStock(
               ${quoted(requiredField(binding.movement, 'inventory_movement_source_line').name)} AS "sourceLine",
               ${quoted(requiredField(binding.movement, 'inventory_movement_posting_role').name)} AS "postingRole",
               ${quoted(binding.movement.recordIdColumn)}::text AS "movementId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}::text AS "quantityDelta"
+              ${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}::text AS "quantityDelta",
+              ${binding.tracking ? quoted(binding.tracking.movementTrackingColumn) : 'NULL::text'} AS "trackingNumber"
          FROM ${table(binding, binding.movement)}
         WHERE tenant_id = $1 AND environment_id = $2
           AND ${quoted(binding.movement.legalEntityColumn!)} = $3
@@ -5206,13 +5589,21 @@ async function enforceNegativeStock(
         sourceId: movement.sourceId,
         sourceLine: movement.sourceLine,
         sourceType: movement.sourceType,
+        trackingNumber: movement.trackingNumber,
       })),
     ].toSorted(compareInventoryMovementOrderEntries);
-    let projected = 0n;
+    // LOT-SERIAL-1 (ADR-0016 v2): the projection runs per full stock identity,
+    // tracking number included (a v1 movement's member is "Not tracked"). A
+    // tracked identity refuses a negative prefix whatever the company's dial
+    // says: that is how issuing a lot that is not there, or shipping a serial
+    // twice, refuses in the kernel.
+    const projected = new Map<string | null, bigint>();
     for (const movement of ordered) {
-      projected += movement.quantityScaled;
-      if (projected >= 0n) continue;
-      if (configuration.negativeStock === 'reject') {
+      const member = movement.trackingNumber ?? null;
+      const balance = (projected.get(member) ?? 0n) + movement.quantityScaled;
+      projected.set(member, balance);
+      if (balance >= 0n) continue;
+      if (member !== null || configuration.negativeStock === 'reject') {
         throw postingError(
           'INVENTORY_STOCK_NEGATIVE',
           `movement ${movement.movementId} projects stock below zero`,
@@ -5220,7 +5611,8 @@ async function enforceNegativeStock(
             itemId: identity.itemId,
             locationId: identity.locationId,
             movementId: movement.movementId,
-            projectedBalance: scaledToDecimal(projected),
+            projectedBalance: scaledToDecimal(balance),
+            ...(member === null ? {} : { trackingNumber: member }),
           },
         );
       }
@@ -5602,11 +5994,23 @@ async function insertMovement(
   movement: PlannedMovement,
 ): Promise<void> {
   const { command } = posting;
+  if (movement.trackingNumber !== null && !binding.tracking)
+    throw postingError(
+      'INVENTORY_TRACKING_NUMBER_NOT_TRACKED',
+      'this release does not carry tracking numbers',
+    );
   const fields = [
     [
       'inventory_movement_stock_dimension_set_version',
-      binding.movementStockVersionV1,
+      movement.stockDimensionSetVersion === 'v2'
+        ? binding.tracking!.movementStockVersionV2
+        : binding.movementStockVersionV1,
     ],
+    ...(binding.tracking
+      ? ([
+          ['inventory_movement_tracking_number', movement.trackingNumber],
+        ] as const)
+      : []),
     ['inventory_movement_item_id', movement.itemId],
     ['inventory_movement_location_id', movement.locationId],
     ['inventory_movement_quantity_delta', movement.quantityDelta],
@@ -6958,8 +7362,9 @@ async function verifyShipmentPosting(
   const verify = async (
     entity: EntityBinding,
     id: string,
-    expected: Record<string, unknown>,
+    authoredExpected: Record<string, unknown>,
   ) => {
+    const expected = withEmptyTracking(binding, entity, authoredExpected);
     const result = await client.query<Record<string, unknown>>(
       `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation"
          FROM ${table(binding, entity)} row
@@ -7198,8 +7603,9 @@ async function verifyGoodsReceiptPosting(
   const verify = async (
     entity: EntityBinding,
     id: string,
-    expected: Record<string, unknown>,
+    authoredExpected: Record<string, unknown>,
   ) => {
+    const expected = withEmptyTracking(binding, entity, authoredExpected);
     const result = await client.query(
       `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation" FROM ${table(binding, entity)} row WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(entity.legalEntityColumn!)}=$3 AND ${quoted(entity.recordIdColumn)}=$4`,
       [context.tenantId, context.environmentId, command.legalEntityId, id],
@@ -7383,6 +7789,28 @@ async function verifyQuantityCompanions(
   }
 }
 
+/**
+ * LOT-SERIAL-1. Goods receipts, shipments and declared stock documents carry no
+ * tracking number yet (a tracked item refuses there), so the movement and
+ * companion line they write must hold none: compared, not ignored.
+ */
+function withEmptyTracking(
+  binding: PostingStorageBinding,
+  entity: EntityBinding,
+  expected: Record<string, unknown>,
+): Record<string, unknown> {
+  const column = !binding.tracking
+    ? null
+    : entity.entityId === binding.movement.entityId
+      ? binding.tracking.movementTrackingColumn
+      : entity.entityId === binding.transactionLine.entityId
+        ? binding.tracking.transactionLineTrackingColumn
+        : null;
+  return column === null || column in expected
+    ? expected
+    : { ...expected, [column]: null };
+}
+
 async function verifyDocumentCompanions(
   client: PoolClient,
   binding: PostingStorageBinding,
@@ -7395,8 +7823,9 @@ async function verifyDocumentCompanions(
   const verify = async (
     entity: EntityBinding,
     id: string,
-    expected: Record<string, unknown>,
+    authoredExpected: Record<string, unknown>,
   ) => {
+    const expected = withEmptyTracking(binding, entity, authoredExpected);
     const {
       rows: [row],
     } = await client.query(
@@ -8299,6 +8728,18 @@ async function assertCompanionIdentitiesPersisted(
           String(line.companionUnitId) === expected.unitId,
           lineProjection,
         ),
+        // LOT-SERIAL-1: a count line carries no tracking number yet.
+        ...(binding.tracking
+          ? [
+              verified(
+                binding.tracking.transactionLineTrackingColumn,
+                (line.companionPersistedRow as Record<string, unknown>)[
+                  binding.tracking.transactionLineTrackingColumn
+                ] === null,
+                lineProjection,
+              ),
+            ]
+          : []),
         verified(
           binding.transactionLineLineNumberColumn,
           String(line.companionLineNumber) === expected.sourceLine,
@@ -8491,7 +8932,8 @@ async function assertInventoryLineSet(
             ${quoted(binding.transactionLineToLocationColumn)}::text AS "toLocationId",
             ${quoted(binding.transactionLineQuantityColumn)}::text AS "quantity",
             ${quoted(binding.transactionLineLineNumberColumn)}::text AS "lineNumber",
-            ${quoted(binding.transactionLineUnitColumn)} AS "unitId"
+            ${quoted(binding.transactionLineUnitColumn)} AS "unitId",
+            ${binding.tracking ? quoted(binding.tracking.transactionLineTrackingColumn) : 'NULL::text'} AS "trackingNumber"
        FROM ${table(binding, binding.transactionLine)}
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.transactionLine.legalEntityColumn!)} = $3
@@ -8572,9 +9014,30 @@ function adjustmentLineMatches(
     normalizeDatabaseDecimal(String(row.quantity)) === line.quantityDelta &&
     String(row.unitId) === line.unitId &&
     String(row.lineNumber) === line.sourceLine &&
+    sameTrackingNumber(row, line) &&
     nullableUuid(row.fromLocationId) === (negative ? line.locationId : null) &&
     nullableUuid(row.toLocationId) === (negative ? null : line.locationId)
   );
+}
+
+/**
+ * LOT-SERIAL-1: a command's tracking number must be the one the reviewed
+ * stock line holds; a caller cannot name a lot the document did not.
+ */
+function sameTrackingNumber(
+  row: Record<string, unknown>,
+  line: { readonly trackingNumber?: string },
+): boolean {
+  return (
+    enteredTrackingNumber(row.trackingNumber) === (line.trackingNumber ?? null)
+  );
+}
+
+/** A stored line's number as typed; empty or blank reads as none. */
+function enteredTrackingNumber(value: unknown): string | null {
+  return value === null || value === undefined || String(value).trim() === ''
+    ? null
+    : String(value);
 }
 
 function transferLineMatches(
@@ -8587,6 +9050,7 @@ function transferLineMatches(
     normalizeDatabaseDecimal(String(row.quantity)) === line.quantity &&
     String(row.unitId) === line.unitId &&
     String(row.lineNumber) === line.sourceLine &&
+    sameTrackingNumber(row, line) &&
     nullableUuid(row.fromLocationId) === line.fromLocationId &&
     nullableUuid(row.toLocationId) === line.toLocationId
   );
@@ -9861,6 +10325,7 @@ async function readBackMovements(
             movement.${quoted(requiredField(binding.movement, 'inventory_movement_reason_narrative').name)} AS "reasonNarrative",
             movement.${quoted(requiredField(binding.movement, 'inventory_movement_actor_id').name)} AS "actorId",
             movement.${quoted(requiredField(binding.movement, 'inventory_movement_stock_dimension_set_version').name)} AS "stockVersion",
+            ${binding.tracking ? `movement.${quoted(binding.tracking.movementTrackingColumn)}` : 'NULL::text'} AS "trackingNumber",
             movement.${quoted(binding.movementReversalOfMovementColumn)}::text AS "reversalOfMovementId",
             movement.${quoted(binding.movementRelationToLineColumn)}::text AS "transactionLineId",
             movement.${quoted(binding.movementRelationToTransactionColumn)}::text AS "transactionId",
@@ -10031,9 +10496,24 @@ async function readBackMovements(
               binding.movement,
               'inventory_movement_stock_dimension_set_version',
             ).name,
-            String(row.stockVersion) === binding.movementStockVersionV1,
+            String(row.stockVersion) ===
+              (movement.stockDimensionSetVersion === 'v2'
+                ? binding.tracking?.movementStockVersionV2
+                : binding.movementStockVersionV1),
             planned,
           ),
+          // LOT-SERIAL-1: the tracking member, exactly as planned (null on v1).
+          ...(binding.tracking
+            ? [
+                verified(
+                  binding.tracking.movementTrackingColumn,
+                  (row.trackingNumber === null
+                    ? null
+                    : String(row.trackingNumber)) === movement.trackingNumber,
+                  planned,
+                ),
+              ]
+            : []),
           verified(
             requiredField(binding.movement, 'inventory_movement_actor_id').name,
             String(row.actorId) === expectedActorId,
@@ -10092,7 +10572,10 @@ async function readBackMovements(
         sourceLine: String(row.sourceLine),
         sourceRevision: Number(row.sourceRevision),
         sourceType: String(row.sourceType),
-        stockDimensionSetVersion: 'v1' as const,
+        stockDimensionSetVersion: movement.stockDimensionSetVersion,
+        ...(movement.trackingNumber === null
+          ? {}
+          : { trackingNumber: String(row.trackingNumber) }),
         transactionLineId: String(row.transactionLineId),
         unitId: String(row.unitId),
       });
@@ -10486,7 +10969,8 @@ async function findNaturalReplay(
               ${quoted(requiredField(binding.movement, 'inventory_movement_reason_narrative').name)} AS "reasonNarrative",
               ${quoted(binding.movementReversalOfMovementColumn)}::text AS "reversalOfMovementId",
               ${quoted(binding.movementRelationToTransactionColumn)}::text AS "transactionId",
-              ${quoted(binding.movementRelationToLineColumn)}::text AS "transactionLineId"
+              ${quoted(binding.movementRelationToLineColumn)}::text AS "transactionLineId",
+              ${binding.tracking ? quoted(binding.tracking.movementTrackingColumn) : 'NULL::text'} AS "trackingNumber"
          FROM ${table(binding, binding.movement)}
         WHERE tenant_id = $1 AND environment_id = $2
           AND ${quoted(binding.movement.legalEntityColumn!)} = $3
@@ -10521,7 +11005,10 @@ async function findNaturalReplay(
       nullableUuid(row.reversalOfMovementId) !==
         movement.reversalOfMovementId ||
       String(row.transactionId) !== command.transactionId ||
-      String(row.transactionLineId) !== movement.transactionLineId
+      String(row.transactionLineId) !== movement.transactionLineId ||
+      // LOT-SERIAL-1 (review defect 3): a replay never answers for another lot.
+      (row.trackingNumber === null ? null : String(row.trackingNumber)) !==
+        movement.trackingNumber
     ) {
       throw postingError(
         'INVENTORY_POSTING_IDEMPOTENCY_CONFLICT',

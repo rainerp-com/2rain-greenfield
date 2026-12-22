@@ -1,6 +1,8 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
+import { STOCK_TRACKING_SETTING } from '../../domain/src/inventory/contracts.js';
 import type {
+  HistoryDependentWriteInvariant,
   ModuleWriteInvariantProvider,
   StateDependentWriteInvariant,
 } from './module-write-invariants.js';
@@ -49,5 +51,132 @@ export const STOCK_COUNT_COUNTING_INVARIANT = Object.freeze({
   },
 } satisfies ModuleWriteInvariantProvider);
 
+const ITEM_ENTITY_SUFFIX = ':entity.item';
+const MOVEMENT_ENTITY_SUFFIX = ':entity.inventory_movement';
+
+export const ITEM_TRACKING_SWITCH_OFF_REFUSAL = `Turn on "${STOCK_TRACKING_SETTING.label}" for a company before giving an item a lot or serial tracking mode.`;
+export const ITEM_TRACKING_FIXED_REFUSAL =
+  'Tracking cannot change once the item has stock movements, balances, holds or open document lines.';
+
+const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+
+/**
+ * LOT-SERIAL-1 (ADR-0016 v2; review defect 1, orchestrator rulings a and d).
+ * Inventory owns this declaration: an item's Tracking mode
+ *
+ *  - may be set to By batch or By unit only once a company of the environment
+ *    has turned on "Track lots and serial numbers" (items are shared by every
+ *    company; each company's postings still need their own switch);
+ *  - cannot change at all once the item has any stock movement (and so any
+ *    balance) in any company, or any live record that refers to it -- a hold,
+ *    a stock document line, an order line. A later packet may add a guarded
+ *    conversion ("assign tracking numbers"); until then this refuses.
+ *
+ * The item row is locked FOR UPDATE before the history is read, so a posting
+ * (which takes the same row FOR NO KEY UPDATE) either committed before and is
+ * seen, or waits for this edit and then reads the new mode -- and the kernel
+ * refuses any posting whose item history and mode disagree.
+ */
+export const ITEM_TRACKING_FIXED_INVARIANT = Object.freeze({
+  providerId: 'item.tracking-fixed-once-stocked',
+  bind() {
+    return Object.freeze([]);
+  },
+  bindHistory(storage: StorageTargetPayloadV1) {
+    const movement = storage.entities.find((entity) =>
+      entity.entityId.endsWith(MOVEMENT_ENTITY_SUFFIX),
+    );
+    return Object.freeze(
+      storage.entities
+        .filter((entity) => entity.entityId.endsWith(ITEM_ENTITY_SUFFIX))
+        .flatMap((item): HistoryDependentWriteInvariant[] => {
+          const namespace = item.entityId.slice(0, -ITEM_ENTITY_SUFFIX.length);
+          const fieldId = `${namespace}:field.item_tracking`;
+          const column = (
+            entity: (typeof storage.entities)[number],
+            field: string,
+          ) =>
+            entity.columns.find(
+              (candidate) => candidate.canonicalFieldId === field,
+            )?.physicalName;
+          // A release from before the tracking member has nothing to guard.
+          if (!column(item, fieldId)) return [];
+          const movementItem =
+            movement &&
+            column(movement, `${namespace}:field.inventory_movement_item_id`);
+          const referrers = storage.relations
+            .filter(
+              (relation) =>
+                relation.targetEntityId === item.entityId &&
+                relation.ownership === 'reference' &&
+                relation.sourceEntityId !== item.entityId,
+            )
+            .flatMap((relation) => {
+              const source = storage.entities.find(
+                (entity) => entity.entityId === relation.sourceEntityId,
+              );
+              return source
+                ? [
+                    `SELECT FROM north_star_module.${quoted(source.physicalTableName)}
+                      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+                        AND environment_id = north_star_internal.trusted_environment_id()
+                        AND ${quoted(relation.relationColumn.physicalName)} = $1::uuid
+                        AND ${quoted(source.archive.archivedAtColumn)} IS NULL`,
+                  ]
+                : [];
+            });
+          const history = [
+            ...(movement && movementItem
+              ? [
+                  `SELECT FROM north_star_module.${quoted(movement.physicalTableName)}
+                    WHERE tenant_id = north_star_internal.trusted_tenant_id()
+                      AND environment_id = north_star_internal.trusted_environment_id()
+                      AND ${quoted(movementItem)}::text = $1::text`,
+                ]
+              : []),
+            ...referrers,
+          ];
+          const tracked = new Set([
+            `${namespace}:option.item_tracking_batch`,
+            `${namespace}:option.item_tracking_unit`,
+          ]);
+          const invariant: HistoryDependentWriteInvariant = {
+            entityId: item.entityId,
+            fieldId,
+            async check(client, write) {
+              if (typeof write.value === 'string' && tracked.has(write.value)) {
+                const open = await client.query<{ enabled: boolean }>(
+                  'SELECT north_star_internal.stock_tracking_enabled_anywhere() AS enabled',
+                );
+                if (open.rows[0]?.enabled !== true)
+                  return ITEM_TRACKING_SWITCH_OFF_REFUSAL;
+              }
+              if (write.prior === null || history.length === 0) return null;
+              await client.query(
+                `SELECT 1 FROM north_star_module.${quoted(item.physicalTableName)}
+                    WHERE tenant_id = north_star_internal.trusted_tenant_id()
+                      AND environment_id = north_star_internal.trusted_environment_id()
+                      AND ${quoted(item.recordIdentity.column)} = $1::uuid
+                    FOR UPDATE`,
+                [write.recordId],
+              );
+              const used = await client.query<{ used: boolean }>(
+                `SELECT ${history.map((query) => `EXISTS (${query})`).join(' OR ')} AS used`,
+                [write.recordId],
+              );
+              return used.rows[0]?.used === true
+                ? ITEM_TRACKING_FIXED_REFUSAL
+                : null;
+            },
+          };
+          return [Object.freeze(invariant)];
+        }),
+    );
+  },
+} satisfies ModuleWriteInvariantProvider);
+
 export const INVENTORY_WRITE_INVARIANTS: readonly ModuleWriteInvariantProvider[] =
-  Object.freeze([STOCK_COUNT_COUNTING_INVARIANT]);
+  Object.freeze([
+    STOCK_COUNT_COUNTING_INVARIANT,
+    ITEM_TRACKING_FIXED_INVARIANT,
+  ]);

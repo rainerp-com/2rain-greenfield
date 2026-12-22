@@ -4,6 +4,55 @@ export const INVENTORY_CONTRACT_RELEASE_VERSION =
   'northstar.inventory-contract-release/v1' as const;
 export const STOCK_DIMENSION_SET_ID =
   'northstar.stock-dimension-set/v1' as const;
+/**
+ * LOT-SERIAL-1 (ADR-0016 v2). The declared unspecified member of the tracking
+ * number: what a v1 movement's tracking number resolves to, shown as
+ * "Not tracked". It is never stored and never accepted as a real number.
+ */
+export const STOCK_TRACKING_UNSPECIFIED_MEMBER =
+  'northstar.stock-tracking-number:unspecified' as const;
+/** How an item is tracked: untracked items carry no field value. */
+export const STOCK_TRACKING_MODES = Object.freeze(['batch', 'unit'] as const);
+export type StockTrackingMode = (typeof STOCK_TRACKING_MODES)[number];
+/** The longest tracking number, as typed and in its canonical form. */
+export const STOCK_TRACKING_NUMBER_MAX_LENGTH = 80;
+
+/**
+ * LOT-SERIAL-1 (ADR-0016 v2, orchestrator ruling b). The ONE canonical form of
+ * a tracking number, used for stock identity and uniqueness: Unicode NFKC,
+ * zero-width, format and control characters removed, surrounding whitespace
+ * trimmed, inner whitespace runs collapsed to one space, and compared without
+ * case (upper case is the stored key). `S-001`, `s-001`, `S-0<U+200B>01` and
+ * ` S-001 ` are one stock. The form as typed stays on the
+ * document line for display only. An empty result is not a tracking number:
+ * the caller refuses it.
+ */
+export function canonicalStockTrackingNumber(entered: string): string {
+  return entered
+    .normalize('NFKC')
+    .replaceAll(
+      /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\u034F\u115F\u1160\u3164\uFFA0]/gu,
+      '',
+    )
+    .replaceAll(/\s+/gu, ' ')
+    .trim()
+    .toUpperCase()
+    .normalize('NFKC');
+}
+
+/**
+ * LOT-SERIAL-1 (orchestrator ruling d). The company setting that opens the
+ * one-way door. Until the owner turns it on for a company, no item can be set
+ * to a tracking mode and no tracked movement posts there. The confirmation is
+ * the exact sentence the owner confirms; the switch stores it with who and when.
+ */
+export const STOCK_TRACKING_SETTING = Object.freeze({
+  label: 'Track lots and serial numbers',
+  confirmation:
+    'I understand: once the first movement with a lot or serial number posts, the tracking part of stock identity can never be removed from this database. This setting cannot be turned off.',
+  screenText:
+    "Turn this on to give items a lot (By batch) or serial (By unit) number on every stock movement. Only the owner can turn it on, and it stays on. A lot or serial can never go below zero, whatever the company's negative-stock setting says.",
+} as const);
 export const INVENTORY_POSTING_DEPENDENCY_SET_ROOT =
   'ffd4e9f6103b5c6053c39b62fe64e69dd255cb0c86cfd349ae465ab25179b3d3' as const;
 export const LEGAL_ENTITY_FAMILY_CONTRACT_VERSION =
@@ -592,6 +641,18 @@ export interface InventoryContractDefinitionV1 {
       readonly membersRequiredAtPosting: true;
       readonly unspecifiedMembers: 'structurallyUnreachable';
     };
+    /**
+     * LOT-SERIAL-1, ADR-0016 v2 (Proposed, awaiting owner): one added member.
+     * A v1 movement resolves the tracking number to the declared unspecified
+     * member by its stamp; a v2 movement carries a real number.
+     */
+    readonly v2: {
+      readonly addedMember: 'trackingNumber';
+      readonly allowedVersions: readonly ['v1', 'v2'];
+      readonly membersRequiredAtPosting: true;
+      readonly unspecifiedMember: typeof STOCK_TRACKING_UNSPECIFIED_MEMBER;
+      readonly unspecifiedMembers: 'resolvedFromVersionStamp';
+    };
   };
   readonly temporal: {
     readonly businessCalendar: {
@@ -907,7 +968,7 @@ export const INVENTORY_CONTRACT_V1 = Object.freeze({
     fields: [
       movementField('movementId', 'identifier'),
       movementField('stockDimensionSetVersion', 'stockDimensionSetVersion', {
-        allowedValues: ['v1'],
+        allowedValues: ['v1', 'v2'],
       }),
       movementField('quantityDelta', 'quantity', {
         precision: 38,
@@ -955,6 +1016,13 @@ export const INVENTORY_CONTRACT_V1 = Object.freeze({
       allowedVersions: ['v1'],
       membersRequiredAtPosting: true,
       unspecifiedMembers: 'structurallyUnreachable',
+    },
+    v2: {
+      addedMember: 'trackingNumber',
+      allowedVersions: ['v1', 'v2'],
+      membersRequiredAtPosting: true,
+      unspecifiedMember: STOCK_TRACKING_UNSPECIFIED_MEMBER,
+      unspecifiedMembers: 'resolvedFromVersionStamp',
     },
   },
   temporal: {

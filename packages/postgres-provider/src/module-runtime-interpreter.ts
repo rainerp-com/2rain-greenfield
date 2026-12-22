@@ -187,13 +187,30 @@ import {
 } from '@north-star/canonical-model';
 import { declaredDateTimeFields } from './date-time-admission.js';
 import {
+  bindHistoryWriteInvariants,
   bindWriteInvariants,
+  historyWriteInvariantRefusal,
   MODULE_WRITE_INVARIANT_REFUSAL_CODE,
   stateWriteInvariantRefusal,
   validatedWriteInvariantProviders,
+  type HistoryDependentWriteInvariant,
   type ModuleWriteInvariantProvider,
   type StateDependentWriteInvariant,
 } from './module-write-invariants.js';
+
+/**
+ * The state-dependent invariants by entity, carrying the history-dependent
+ * ones (LOT-SERIAL-1) beside them so one bound value threads the writer.
+ */
+type BoundWriteInvariants = ReadonlyMap<
+  string,
+  readonly StateDependentWriteInvariant[]
+> & {
+  readonly history: ReadonlyMap<
+    string,
+    readonly HistoryDependentWriteInvariant[]
+  >;
+};
 import { enqueueAddress } from './address-geocodes.js';
 import {
   DateTimeEntryError,
@@ -638,7 +655,7 @@ export class PostgresModuleRuntimeInterpreter
   readonly #writeInvariants: readonly ModuleWriteInvariantProvider[];
   readonly #boundInvariants = new WeakMap<
     StorageTargetPayloadV1,
-    ReadonlyMap<string, readonly StateDependentWriteInvariant[]>
+    BoundWriteInvariants
   >();
   #trust: PostgresTrustService;
   readonly #capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[];
@@ -761,12 +778,15 @@ export class PostgresModuleRuntimeInterpreter
     return interpreter;
   }
 
-  #boundWriteInvariants(
-    storage: StorageTargetPayloadV1,
-  ): ReadonlyMap<string, readonly StateDependentWriteInvariant[]> {
+  #boundWriteInvariants(storage: StorageTargetPayloadV1): BoundWriteInvariants {
     let bound = this.#boundInvariants.get(storage);
     if (!bound) {
-      bound = bindWriteInvariants(this.#writeInvariants, storage);
+      bound = Object.assign(
+        bindWriteInvariants(this.#writeInvariants, storage),
+        {
+          history: bindHistoryWriteInvariants(this.#writeInvariants, storage),
+        },
+      );
       this.#boundInvariants.set(storage, bound);
     }
     return bound;
@@ -5398,7 +5418,7 @@ async function refreshHeaderTotals(
   line: StorageEntity,
   input: MutationInput,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const changes: BusinessFieldChangeInput[] = [];
   const catalog = parsePinnedOperationCatalog(
@@ -5487,7 +5507,7 @@ async function refreshOwnTotals(
   header: StorageEntity,
   input: MutationInput,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const update = parsePinnedOperationCatalog(
     request.view.projections.operation.payload,
@@ -5547,7 +5567,7 @@ async function refreshStoredTotals(
   headerId: string,
   company: string | null,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const prior = await loadRawRecord(
     client,
@@ -6606,7 +6626,7 @@ async function rederiveHeaderLines(
   headerRecordId: string,
   patch: Readonly<Record<string, ImmutableJsonValue>>,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   // Review N1: a move without arguments carries no header dependents; when a
   // calculation set header fields on it, the lines re-derive as the record
@@ -6713,7 +6733,7 @@ async function rederiveRestoredLine(
   line: StorageEntity,
   input: MutationInput,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const update = parsePinnedOperationCatalog(
     request.view.projections.operation.payload,
@@ -6795,7 +6815,7 @@ async function rederiveLine(
   company: string | null,
   headerChanged: ReadonlySet<string>,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
   onHeader = true,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const prior = await loadRawRecord(
@@ -7061,7 +7081,7 @@ async function prepareMutationOnClient(
   input: MutationInput,
   verifying: boolean,
   authorizedValidationReads: ReadonlySet<string>,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   const prepared = await prepareMutationBody(
@@ -7117,7 +7137,7 @@ async function prepareMutationBody(
   input: MutationInput,
   verifying: boolean,
   authorizedValidationReads: ReadonlySet<string>,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   const kind = request.definition.effect.kind;
@@ -7435,6 +7455,14 @@ async function prepareMutationBody(
       input.patch,
       'candidate',
     );
+    await requireHistoryWriteInvariants(
+      writeInvariants,
+      client,
+      entity,
+      input.recordId,
+      null,
+      input.patch,
+    );
     if (bindings.length)
       await requireFormulaValidation(
         client,
@@ -7620,6 +7648,14 @@ async function prepareMutationBody(
     requireStateWriteInvariants(
       writeInvariants,
       entity,
+      prior.values,
+      input.patch,
+    );
+    await requireHistoryWriteInvariants(
+      writeInvariants,
+      client,
+      entity,
+      input.recordId,
       prior.values,
       input.patch,
     );
@@ -8595,6 +8631,35 @@ function requireStateWriteInvariants(
 ): void {
   const refusal = stateWriteInvariantRefusal(
     invariants.get(entity.entityId) ?? [],
+    prior,
+    patch,
+  );
+  if (refusal !== null)
+    throw failure(
+      MODULE_WRITE_INVARIANT_REFUSAL_CODE,
+      refusal,
+      entity.entityId,
+    );
+}
+
+/**
+ * LOT-SERIAL-1: the capability-declared history-dependent write invariants on
+ * this entity, run in the write's transaction before anything is written.
+ */
+async function requireHistoryWriteInvariants(
+  invariants: BoundWriteInvariants,
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+  prior: Readonly<Record<string, ImmutableJsonValue>> | null,
+  patch: Readonly<Record<string, ImmutableJsonValue>>,
+): Promise<void> {
+  const declared = invariants.history.get(entity.entityId);
+  if (!declared) return;
+  const refusal = await historyWriteInvariantRefusal(
+    declared,
+    client,
+    recordId,
     prior,
     patch,
   );

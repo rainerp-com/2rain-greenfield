@@ -849,8 +849,13 @@ async function assertItemLocation(
   locationId: string,
   unitId: string,
 ): Promise<void> {
-  const item = await client.query<{ unit: string }>(
-    `SELECT ${q(fulfillmentColumn(binding.item, 'item_base_unit'))}::text AS unit
+  // LOT-SERIAL-1: the item's tracking mode, when the release declares one.
+  const tracking = binding.item.columns.find((entry) =>
+    entry.canonicalFieldId.endsWith(':field.item_tracking'),
+  );
+  const item = await client.query<{ unit: string; tracking: string | null }>(
+    `SELECT ${q(fulfillmentColumn(binding.item, 'item_base_unit'))}::text AS unit,
+            ${tracking ? q(tracking.physicalName) + '::text' : 'NULL::text'} AS tracking
        FROM ${fulfillmentTable(binding.item)}
       WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
         AND archived_at IS NULL FOR NO KEY UPDATE`,
@@ -860,6 +865,21 @@ async function assertItemLocation(
     throw fulfillmentError(
       'INVENTORY_ITEM_INACTIVE',
       'Item is missing or archived',
+    );
+  // LOT-SERIAL-1 (review): a hold does not carry a tracking number yet, so a
+  // hold on a lot- or serial-tracked item is refused rather than placed: its
+  // shipment would refuse, and the live hold would block that item's other
+  // movements at the place. Fail-closed until holds name their number.
+  const mode = item.rows[0]!.tracking;
+  if (
+    mode !== null &&
+    (mode.endsWith(':option.item_tracking_batch') ||
+      mode.endsWith(':option.item_tracking_unit'))
+  )
+    throw fulfillmentError(
+      'INVENTORY_TRACKING_NUMBER_REQUIRED',
+      'This item is tracked by lot or serial number, and a hold cannot name one yet',
+      { itemId },
     );
   if (item.rows[0]!.unit !== unitId)
     throw fulfillmentError(
