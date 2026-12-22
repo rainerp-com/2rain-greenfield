@@ -53,13 +53,14 @@ export async function until<T>(
 
 export async function backends(
   pool: pg.Pool,
-  login: string,
+  /** A database login, or one process's application_name. */
+  name: string,
   waitingOnLock = false,
 ) {
   const { rows } = await pool.query<{ pid: number }>(
-    `SELECT pid FROM pg_stat_activity WHERE usename=$1
+    `SELECT pid FROM pg_stat_activity WHERE (usename=$1 OR application_name=$1)
        AND ($2::boolean IS FALSE OR wait_event_type='Lock')`,
-    [login, waitingOnLock],
+    [name, waitingOnLock],
   );
   return rows.map((row) => row.pid);
 }

@@ -1116,14 +1116,18 @@ test(
         await t.test(
           'a sealer whose database connection ends, idle or busy, stays up and seals each signature once',
           async () => {
-            const login = 'north_star_receipt_signer';
+            // Its own name: the test's sealer pool shares the login.
+            const own = 'sealer-under-test';
             const service = startService(
               ['apps/api/src/receipt-sealer.ts', 'start'],
               {
-                RECEIPT_SIGNER_DATABASE_URL: f.databaseUrl.replace(
-                  /\/\/[^@]+@/u,
-                  '//' + login + '@',
-                ),
+                RECEIPT_SIGNER_DATABASE_URL:
+                  f.databaseUrl.replace(
+                    /\/\/[^@]+@/u,
+                    '//north_star_receipt_signer@',
+                  ) +
+                  '?application_name=' +
+                  own,
                 RECEIPT_SEALER_DIR: sealerDir,
               },
             );
@@ -1156,9 +1160,9 @@ test(
                 );
                 await start();
                 await until(service, 'the blocked query', async () => {
-                  return (await backends(f.pool, login, true)).length > 0;
+                  return (await backends(f.pool, own, true)).length > 0;
                 });
-                await endBackends(f.pool, service, login);
+                await endBackends(f.pool, service, own);
                 service.assertAlive(when);
               } finally {
                 await lock.query('ROLLBACK');
@@ -1167,11 +1171,10 @@ test(
             };
             try {
               await until(service, 'its first connection', async () => {
-                return (await backends(f.pool, login)).length > 0;
+                return (await backends(f.pool, own)).length > 0;
               });
-              // Idle. The test's own sealer pool shares the login: close none
-              // of it in use here.
-              await endBackends(f.pool, service, login);
+              // Idle.
+              await endBackends(f.pool, service, own);
               service.assertAlive('with its idle connection');
               const idle = await signOne('Sealed after an idle loss');
               await sealed(idle.outcome);
