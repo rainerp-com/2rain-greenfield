@@ -279,7 +279,7 @@ export function ratePrices(pool: Pool) {
           };
         if ((value.split('.')[1]?.length ?? 0) > places)
           return {
-            refusal: `Enter the price ${slotWords(plan, slot)} with at most ${String(places)} decimal places.`,
+            refusal: `Enter the price ${slotWords(plan, slot)} with at most ${String(places)} decimal places.${places < slot.scale ? ` This form takes no more, although this price rule could hold ${String(slot.scale)}.` : ''}`,
           };
       }
       const at = dayStart(from, zone);
