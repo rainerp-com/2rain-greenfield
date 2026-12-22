@@ -44,10 +44,15 @@ Issuing also needs the hosting company to run the existing file scanner (`staff 
 ## Controls
 New, `test/evidence/OWNER-PRINT-1.expected-red.json` (3): design-totals-exact, issued-copy-immutable, design-hidden-field-printed.
 Re-pointed in `customization-service.ts`, same mutation: storage-change-prepared-without-storage. Moved from 0217 to 0223 because that function is replaced (9): second-approver-replayed-patch-authored, lcr3-unmark-terms-author-holds, role-reviewable-after-author-lost-permission, lapsed-review-leaves-decisions, builder-review-direct-alias, builder-review-upgrade, withdrawn-review-offered; with new text: staff-review-without-storage-any-kind, role-without-storage-not-reviewable.
-@@CONTROLS@@
+Run red as declared, then restored green: the three new ones. staff-review-without-storage-any-kind and storage-change-prepared-without-storage: still running when this was pushed. The other eight were not run here.
 
 ## Gates
-@@GATES@@
+Sandbox, Node 22.22.2, PostgreSQL 16 through fake-docker, vendored zone data. No workflow dispatched.
+- PostgreSQL, pass/fail: owner-clicks-document 1/0, document-design-issue 1/0, document-templates 9/0 (1 skipped: needs `pnpm build`), document-attachments 24/0, customer-statements 11/0, staff-published-assignment-part-3 1/0, staff-review-requests 1/0, migrations 10/0.
+- Unit and integration: 83/0 and 164/0 over the 13 files that reach the changed code; document-design 5/0. Typecheck, eslint, prettier, `regen-shared --check`: clean.
+- Architecture: preflight 11/0, test-reachability 25/0. Red in this sandbox only: three container-guard cases (`fake-docker` has no `ps`) and the matrix-lock deadline case, both on other lanes' lists.
+- `db/schema.snapshot.json` regenerated; the fresh-tenant replay snapshot was regenerated and did not change.
+- Not verified: full CI, browser specs, the compiled production launcher, the real file scanner, a second person downloading (the STOP), and an issued PDF for a signed-in owner (issued copies were tested on the composed application, whose demo people hold the file permissions).
 
 ## Test it yourself
 1. Start the staff ERP, identity and worker as in `docs/operations/staff-signin.md`, with `STAFF_ERP_DRAFTING=on`. Sign in as the owner.
