@@ -357,20 +357,22 @@ test(
           const direct = async (roleId: string, id: string) =>
             choose({ roleId, accountId: id, expectedVersion: await version() });
           await t.test("another company's account is refused", async () => {
+            const held = await stored();
             assert.match(
               await direct(role('cash'), await accountId(b, '1010')),
               /ledger\.accountUnavailable/u,
               "another company's account passed the company check",
             );
-            assert.deepEqual(await stored(), before);
+            assert.deepEqual(await stored(), held);
           });
           await t.test('an account of another kind is refused', async () => {
+            const held = await stored();
             assert.match(
               await direct(role('cash'), await accountId(a, '4000')),
               /ledger\.roleMisfit/u,
               'an account of another kind was accepted',
             );
-            assert.deepEqual(await stored(), before);
+            assert.deepEqual(await stored(), held);
           });
         } finally {
           await app.close();

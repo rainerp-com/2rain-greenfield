@@ -57,9 +57,10 @@ test('the three configurations compose into one application, with nothing refuse
     ]),
     [
       [40, 86],
-      [123, 265],
+      [124, 266],
       // FIXED-ASSETS-WIRING-1 ships four fixed-asset Tasks in the base (190, 477 before).
-      [194, 481],
+      // ACCOUNT-MAP-1 ships one page and one Task more (123, 265 and 194, 481 before).
+      [195, 482],
     ],
   );
 });
