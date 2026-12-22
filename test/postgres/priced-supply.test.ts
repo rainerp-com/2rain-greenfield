@@ -8,10 +8,10 @@
  *
  * Claims (each with an expected-red control):
  * - a discount is taken once: the invoice stores, totals and posts the
- *   discounted amount, from a priced order and from one with typed amounts;
+ *   discounted amount, from a priced order and from one that types it;
  * - the discount stays readable on the invoice line;
- * - an amount that does not agree with the invoice's own pricing is refused
- *   and nothing is drafted;
+ * - the result decides: a line is billed only when the invoice's own pricing
+ *   gives exactly the amount the button bills; else nothing is drafted;
  * - a discounted line is refused on a taxed invoice; one without is billed;
  * - a press names a line, a record or an amount only to a person who may read
  *   that type, when it is said and again when it is shown later.
@@ -158,7 +158,13 @@ async function openSupplyWorld(pool: Pool, runtime: Runtime, database: string) {
 
   /** An order with these lines; a plain order's Amount is typed. */
   const order = async (
-    kind: 'priced_order' | 'plain_order' | 'named_order' | 'cost_order',
+    kind:
+      | 'priced_order'
+      | 'plain_order'
+      | 'named_order'
+      | 'cost_order'
+      | 'mixed_order'
+      | 'both_order',
     entries: readonly Record<string, unknown>[],
   ) => {
     const head = await world.create(
@@ -404,9 +410,12 @@ test(
         const seeded = await counts();
 
         // One priced source (its Amount is after discount) and one whose
-        // Amount is typed before discount: the same invoice either way.
+        // Amount is typed after it: the same invoice either way.
         for (const kind of ['priced_order', 'plain_order'] as const) {
-          const head = await order(kind, LINES);
+          const head = await order(
+            kind,
+            LINES.map((l) => ({ ...l, gross: l.net })),
+          );
           const billed = await press(kind, 'priced_invoice', head);
           const invoice = billed.documentId;
           const stored = await invoiceLines('priced_invoice', invoice);
@@ -504,16 +513,14 @@ test(
         const discounted = await order('priced_order', [LINES[0]]);
         await assert.rejects(
           () => press('priced_order', 'short_invoice', discounted),
-          /is 90(\.0+)? after its discount, but the pricing of the document it is billed on gives 100;/u,
+          /is 90\.00, but the pricing of the document it is billed on gives 100\.00 without “Percent off” 10, which is not copied; it was not billed\./u,
           'a missed discount is refused',
         );
-        // A typed amount with the discount already off is refused as well.
-        const typed = await order('plain_order', [
-          { ...LINES[0], gross: '90' },
-        ]);
+        // An amount typed before a discount that is copied is refused as well.
+        const typed = await order('plain_order', [LINES[0]]);
         await assert.rejects(
           () => press('plain_order', 'priced_invoice', typed),
-          /give 100 before any discount/u,
+          /is 100\.00, but .* gives 90\.00 with “Percent off” 10 copied; it was not billed\./u,
         );
 
         // Tax on a discount is not decided: refused from either side.
@@ -522,7 +529,9 @@ test(
           /has a discount, and how tax applies to a discount is not decided yet/u,
           'a priced order line on a taxed invoice',
         );
-        const plain = await order('plain_order', [LINES[0]]);
+        const plain = await order('plain_order', [
+          { ...LINES[0], gross: '90' },
+        ]);
         await assert.rejects(
           () => press('plain_order', 'taxed_priced', plain),
           /has a discount, and how tax applies to a discount is not decided yet/u,
@@ -548,6 +557,173 @@ test(
           );
       },
     ),
+);
+
+test(
+  'the result decides: a line is billed at the amount the owner chose, or not at all',
+  { timeout: 900_000 },
+  () =>
+    withSupplyWorld('priced-supply-result', async (w) => {
+      const { pool, world, order, press, issue, journal } = w;
+      const now = async (type: string, id: string) =>
+        (await w.invoiceLines(type, id)).map((l) => [l.amount, l.percent_off]);
+      const revised = async (kind: string, head: { recordId: string }) => ({
+        ...head,
+        revision: await w.revisionOf(kind, head.recordId),
+      });
+      const line = { item: 'A', quantity: '2', unit_price: '50', gross: '100' };
+
+      // a. Net = Amount less the rebate. Billing Net copies the rebate: 90.00.
+      const listed = await order('mixed_order', [
+        { ...line, rebate_percent: '10' },
+      ]);
+      const net = await press('mixed_order', 'priced_invoice', listed);
+      assert.deepEqual(
+        await now('priced_invoice', net.documentId),
+        [['90', '10']],
+        'Net is billed after its rebate',
+      );
+      // Billing Amount, which the owner chose, bills 100.00 without it.
+      const whole = await press(
+        'mixed_order',
+        'short_invoice',
+        await revised('mixed_order', listed),
+      );
+      assert.deepEqual(await now('short_invoice', whole.documentId), [
+        ['100', null],
+      ]);
+      // The unit price moves and the typed Amount does not: the drafted line
+      // is not written again at the new figure; it stays as it was.
+      const priced = await world.invoke('custom_mixed_order_lines_update', {
+        recordId: listed.lines[0]!.recordId,
+        expectedRevision: await w.revisionOf(
+          'mixed_order_lines',
+          listed.lines[0]!.recordId,
+        ),
+        patch: { [field('mixed_order_lines_unit_price')]: '60' } as never,
+      });
+      assert.equal(priced.outcome, 'succeeded', JSON.stringify(priced));
+      await assert.rejects(
+        async () =>
+          press(
+            'mixed_order',
+            'priced_invoice',
+            await revised('mixed_order', listed),
+          ),
+        /is 90\.00, but .* gives 108\.00 with “Rebate percent” 10 copied; .* stays on its open invoice as it was/u,
+        'a kept draft line is held to the same rule',
+      );
+      assert.deepEqual(await now('priced_invoice', net.documentId), [
+        ['90', '10'],
+      ]);
+
+      // b. Our supplier's 40 % and the customer's 5 % off the same price.
+      const both = { ...line, percent_off: '5', buying_discount: '40' };
+      const sold = await order('both_order', [{ ...both, gross: '95' }]);
+      await assert.rejects(
+        () => press('both_order', 'short_invoice', sold),
+        /is 95\.00, but .* gives 60\.00 with “Buying discount” 40 copied; it was not billed\./u,
+        "the supplier's discount never reaches the customer",
+      );
+      const right = await press('both_order', 'priced_invoice', sold);
+      assert.deepEqual(await now('priced_invoice', right.documentId), [
+        ['95', '5'],
+      ]);
+      const issued = await issue('priced_invoice', right.documentId, '95');
+      assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
+      assert.deepEqual(await journal(right.documentId), [
+        [role('receivable'), 'D', '9500'],
+        [role('revenue'), 'C', '9500'],
+      ]);
+      // Its Amount before that discount is not what the invoice comes to.
+      const before = await order('both_order', [both]);
+      await assert.rejects(
+        () => press('both_order', 'priced_invoice', before),
+        /is 100\.00, but .* gives 95\.00 with “Percent off” 5 copied/u,
+      );
+
+      // A customer discount of 100 %: 0.00 is named and not billed; an Amount
+      // that still says 100.00 is refused, never dropped as a zero.
+      const free = { ...line, percent_off: '100' };
+      const gift = await order('priced_order', [free, { ...line, item: 'B' }]);
+      const paid = await press('priced_order', 'priced_invoice', gift);
+      assert.match(
+        paid.notes.join(' '),
+        /A on .* is 0\.00 and was not billed/u,
+      );
+      assert.deepEqual(await now('priced_invoice', paid.documentId), [
+        ['100', null],
+      ]);
+      const still = await order('plain_order', [free]);
+      await assert.rejects(
+        () => press('plain_order', 'priced_invoice', still),
+        /is 100\.00, but .* gives 0\.00 with “Percent off” 100 copied/u,
+      );
+
+      // Three lines of 5.125 each: 5.12 three times, 15.36, on the page and
+      // in the journal; never 15.38 from their unrounded sum.
+      const half = { quantity: '1', unit_price: '10.25', percent_off: '50' };
+      const three = await press(
+        'priced_order',
+        'priced_invoice',
+        await order(
+          'priced_order',
+          ['A', 'B', 'C'].map((item) => ({ item, ...half })),
+        ),
+      );
+      assert.deepEqual(
+        (await now('priced_invoice', three.documentId)).map(([a]) => a),
+        ['5.12', '5.12', '5.12'],
+      );
+      const rounded = await issue('priced_invoice', three.documentId, '15.36');
+      assert.equal(rounded.outcome, 'succeeded', JSON.stringify(rounded));
+      assert.deepEqual(
+        (await journal(three.documentId)).map(([, , cents]) => cents),
+        ['1536', '1536'],
+      );
+
+      // The amount changes between the press's reading and its writing: the
+      // press waits for that change, then bills nothing from what it read.
+      const raced = await order('plain_order', [line]);
+      const drafts = await w.drafts('priced_invoice');
+      const other = await pool.connect();
+      try {
+        await other.query('BEGIN');
+        await other.query('SET LOCAL session_replication_role = replica');
+        const pid = (
+          await other.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+        ).rows[0]!.pid;
+        const changed = await other.query(
+          `UPDATE ${table('plain_order_lines')} SET ${column('plain_order_lines_amount')}=80, revision=revision+1 WHERE record_id=$1`,
+          [raced.lines[0]!.recordId],
+        );
+        assert.equal(changed.rowCount, 1);
+        const pressed = press('plain_order', 'priced_invoice', raced).then(
+          () => 'billed',
+          (error: unknown) => (error as Error).message,
+        );
+        let waiting = false;
+        for (let tries = 0; tries < 400 && !waiting; tries += 1) {
+          waiting = (
+            await pool.query<{ waiting: boolean }>(
+              'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))) AS waiting',
+              [pid],
+            )
+          ).rows[0]!.waiting;
+          if (!waiting) await new Promise((done) => setTimeout(done, 25));
+        }
+        assert.ok(waiting, 'the press reached the changed line');
+        await other.query('COMMIT');
+        assert.match(
+          await pressed,
+          /Something changed while you were billing/u,
+        );
+      } finally {
+        await other.query('ROLLBACK');
+        other.release();
+      }
+      assert.equal(await w.drafts('priced_invoice'), drafts);
+    }),
 );
 
 /** The words of a page, without its tags. */
@@ -600,7 +776,7 @@ test(
       {
         const head = await order('plain_order', [
           A,
-          { ...B, percent_off: '10' },
+          { ...B, percent_off: '10', gross: '90' },
         ]);
         const bill = await press('plain_order', 'priced_invoice', head);
         const drafted = [
@@ -617,7 +793,7 @@ test(
         );
         assert.match(
           words(page),
-          /B on .* is 100(\.0+)?, but its quantity and price give 120 before any discount/u,
+          /B on .* is 90\.00, but .* gives 108\.00 with “Percent off” 10 copied/u,
           'the page names the line and the reason',
         );
         assert.match(
@@ -631,7 +807,7 @@ test(
           'an invoice with a kept line never issues',
         );
         // Corrected: the same button bills it again, once.
-        await line('plain_order', head.lines[1]!, { amount: '120' });
+        await line('plain_order', head.lines[1]!, { amount: '108' });
         const fixed = await pressPage('plain_order', 'priced_invoice', head);
         assert.match(fixed, /: done</u);
         assert.deepEqual(await now('priced_invoice', bill.documentId), [
@@ -681,7 +857,10 @@ test(
           /Removed a line of .* from its open invoice\./u,
           'the page says which line went',
         );
-        assert.match(said(page), /B on .* give 120 before any discount/u);
+        assert.match(
+          said(page),
+          /B on .* gives 120\.00 and no discount was copied/u,
+        );
         assert.match(
           said(page),
           /B on .* stays on its open invoice as it was/u,
@@ -706,7 +885,10 @@ test(
       {
         const head = await order('plain_order', [A, B]);
         const bill = await press('plain_order', 'priced_invoice', head);
-        await line('plain_order', head.lines[1]!, { no_charge: true });
+        await line('plain_order', head.lines[1]!, {
+          no_charge: true,
+          amount: '0',
+        });
         const page = await pressPage('plain_order', 'priced_invoice', head);
         assert.match(
           said(page),
@@ -837,7 +1019,7 @@ test(
           unit_price: '50',
           gross: '90',
         };
-        const free = { ...secret, gross: '100', no_charge: true };
+        const free = { ...secret, gross: '0', no_charge: true };
         const named = /Secret work|\b(?:90|100|0\.00)\b/u;
         const wrong = await order('plain_order', [secret]);
         const partly = await order('plain_order', [

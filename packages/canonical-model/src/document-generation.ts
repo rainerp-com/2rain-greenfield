@@ -1026,6 +1026,27 @@ function lineAmountCurrency(
 }
 
 /**
+ * PRICED-SUPPLY-1: whether a source line field may fill a discount field of a
+ * billed document line: the same kind of value and, for an amount, the
+ * currency of the amount that is billed.
+ */
+export function billDiscountFits(
+  def: Def,
+  billedAmountFieldId: string,
+  from: Field,
+  to: Field,
+): boolean {
+  const billed = def.fields.find((f) => f.fieldId === billedAmountFieldId);
+  const own = lineAmountCurrency(def, from);
+  if (copyProblem(from, to) || !billed) return false;
+  if (!own || !lineAmountCurrency(def, to))
+    return !own && !lineAmountCurrency(def, to);
+  return (
+    canonicalize(own) === canonicalize(lineAmountCurrency(def, billed) ?? null)
+  );
+}
+
+/**
  * X5-DOCGEN slice 2 (§2.1, §6): the refusal of one `bill` generation, in a
  * plain sentence; null when it binds. Everything the press and the issue
  * fence rely on is checked here, once, for Customize apply and the compiler.
