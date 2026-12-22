@@ -130,6 +130,23 @@ test('a table that is withheld shows no number, and text is escaped', () => {
   assert.match(shown, /&lt;i&gt;KIT/u);
   assert.match(shown, /line that was removed or changed its item/u);
   assert.equal(renderLinePosition(undefined), '');
+  // Billed shows only where it was read; a whole-line bill is not a number.
+  assert.doesNotMatch(shown, /Billed/u);
+  const [figure] = lineStockFigures([line(1)], []);
+  const billed = renderLinePosition([
+    {
+      ...base,
+      status: 'ready',
+      waiting: null,
+      strays: false,
+      lines: [
+        { ...figure!, billed: '7' },
+        { ...figure!, lineNumber: 2, billed: null },
+      ],
+    },
+  ]);
+  assert.match(billed, /Billed by button<\/th>/u);
+  assert.match(billed, /<td>10<\/td><td>7<\/td>.*<td>Whole line<\/td>/u);
   assert.equal(
     renderLinePosition([
       { ...base, status: 'ready', waiting: null, strays: false, lines: [] },

@@ -33,7 +33,7 @@ export function renderLinePosition(
             line.taken,
             line.putBack,
             back ? `0 (${line.owed.slice(1)} to put back)` : line.owed,
-            ...(billed ? [line.billed ?? '—'] : []),
+            ...(billed ? [line.billed ?? 'Whole line'] : []),
           ];
           return `<tr><th scope="row">${escapeHtml(`Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}`)}</th>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`;
         })

@@ -101,6 +101,7 @@ export function lineStockPositionRead(
             operationId,
             binding,
           );
+          // A figure that cannot be read is left out, never shown as 0.
           const billed =
             pool &&
             (await billedQuantities(
@@ -111,7 +112,8 @@ export function lineStockPositionRead(
               record.recordId,
               operationId,
               binding,
-            ));
+              figures.lines.map((line) => line.lineId),
+            ).catch(() => null));
           return {
             ...base,
             status: 'ready' as const,
@@ -119,7 +121,7 @@ export function lineStockPositionRead(
             ...(billed && {
               lines: figures.lines.map((line) => ({
                 ...line,
-                billed: unitsDecimal(billed.get(line.lineId) ?? 0n),
+                billed: billed.get(line.lineId) ?? null,
               })),
             }),
           };
@@ -145,10 +147,11 @@ async function billedQuantities(
   hostId: string,
   takeOperationId: string,
   binding: LineStockBinding,
-): Promise<ReadonlyMap<string, bigint> | null> {
+  lineIds: readonly string[],
+): Promise<ReadonlyMap<string, string> | null> {
   const targets = (
     (
-      view.projections.operation.payload as {
+      view.projections.surface.payload as {
         documentGenerations?: readonly {
           sourceEntityId: string;
           target: {
@@ -183,26 +186,43 @@ async function billedQuantities(
     binding.host.lines,
     hostId,
   ]).slice(0, -1)},`;
-  const rows = await withTrustedRequestRead(
+  const { claims, whole } = await withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
-    async (client) =>
-      (
-        await client.query<{ line: string | null; quantity: string | null }>(
-          `SELECT to_jsonb(s)->>'origin_line_id' AS line,
+    async (client) => {
+      const claims = (
+        await client.query<{
+          id: string;
+          line: string | null;
+          quantity: string | null;
+        }>(
+          `SELECT s.line_id::text AS id, to_jsonb(s)->>'origin_line_id' AS line,
                   trim_scale((to_jsonb(s)->>'quantity')::numeric)::text AS quantity
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
             WHERE NOT s.released`,
           [DOCGEN_CAPABILITY, company, prefix],
         )
-      ).rows,
+      ).rows;
+      // A live row of the line that claims no quantity bills all of it.
+      const whole = await client.query<{ line: string }>(
+        `SELECT DISTINCT l.id::text AS line FROM unnest($1::uuid[]) l(id)
+          CROSS JOIN LATERAL platform.open_item_supplied_by_source($2, l.id) s
+          WHERE s.line_id <> ALL ($3::uuid[])`,
+        [lineIds, binding.host.lineEntity, claims.map((claim) => claim.id)],
+      );
+      return { claims, whole: new Set(whole.rows.map((row) => row.line)) };
+    },
   );
-  const billed = new Map<string, bigint>();
-  for (const { line, quantity } of rows) {
+  const sums = new Map<string, bigint>();
+  for (const { line, quantity } of claims) {
     if (line === null || quantity === null) return null;
-    billed.set(line, (billed.get(line) ?? 0n) + decimalUnits(quantity));
+    sums.set(line, (sums.get(line) ?? 0n) + decimalUnits(quantity));
   }
-  return billed;
+  return new Map(
+    lineIds
+      .filter((line) => !whole.has(line))
+      .map((line) => [line, unitsDecimal(sums.get(line) ?? 0n)]),
+  );
 }
 
 async function figuresOf(
