@@ -206,6 +206,7 @@ async function currentUnit(
   subject: CustodySubject,
 ): Promise<StoredTransfer> {
   // A missing, archived or other company's target leaves a null: refused below.
+  // An empty link is told apart from those, because the person can fill it in.
   const target = (
     alias: string,
     link: { readonly entity: Entity; readonly column: string },
@@ -218,9 +219,14 @@ async function currentUnit(
     unit: string | null;
     location: string | null;
     out: string | null;
+    item_empty: boolean;
+    location_empty: boolean;
+    out_empty: boolean;
   }>(
     `SELECT u.revision::text, i.record_id::text AS item, i.${q(b.baseUnit)} AS unit,
-            p.record_id::text AS location, o.record_id::text AS out
+            p.record_id::text AS location, o.record_id::text AS out,
+            u.${q(b.item.column)} IS NULL AS item_empty, u.${q(b.location.column)} IS NULL AS location_empty,
+            u.${q(b.outLocation.column)} IS NULL AS out_empty
        FROM ${table(b.header)} u
        ${target('i', b.item)}
        ${target('p', b.location)}
@@ -229,6 +235,13 @@ async function currentUnit(
     [ctx.tenantId, ctx.environmentId, subject.company, subject.unitId],
   );
   const row = rows[0];
+  // UNIT-LINK-LATER-1: never handed over without its stock, silently or not.
+  if (row?.item_empty)
+    throw new CustodyBookingRefused('booking.stockItemEmpty');
+  if (row?.location_empty)
+    throw new CustodyBookingRefused('booking.stockLocationEmpty');
+  if (row?.out_empty)
+    throw new CustodyBookingRefused('booking.stockOutLocationEmpty');
   if (!row?.item || !row.unit || !row.location || !row.out)
     return unavailable();
   if (row.location === row.out)

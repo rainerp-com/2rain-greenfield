@@ -30,6 +30,7 @@ import {
   renderReleaseDiff,
   SLOT_STOCK_SENTENCES,
   slotStockRevision,
+  slotStockSentence,
   slotStockTargets,
   type CustomizationPatch,
   type DraftingModel,
@@ -270,9 +271,12 @@ test('what cannot be linked says why, in the form and again when applied', () =>
     ]);
   };
   const cases: [readonly unknown[], string][] = [
-    // Optional links: some tools would have no item or place.
     [
-      role([record('Tool'), ...links(false), record('Visit')], visit, 'Tool'),
+      role(
+        [record('Tool'), ...links().slice(1), record('Visit')],
+        visit,
+        'Tool',
+      ),
       SLOT_STOCK_SENTENCES.item('Tool'),
     ],
     [
@@ -306,6 +310,68 @@ test('what cannot be linked says why, in the form and again when applied', () =>
     assert.throws(() => draftSlotStock(targets, { ...LINK, ...choice }), words);
     assert.match(sent(chain, choice), words);
   }
+});
+
+test('UNIT-LINK-LATER-1: a type already in use, whose links may be empty, is linked and says what an empty one means', async () => {
+  // The links are added after the type and its booking exist, so the change
+  // that makes them cannot require them.
+  const existing = [
+    ...role([record('Tool'), record('Visit')], visit, 'Tool'),
+    ...links(false),
+  ];
+  const app = apply(existing);
+  const targets = slotStockTargets(app);
+  assert.equal(targets[0]!.problem, undefined);
+  assert.deepEqual(
+    [...targets[0]!.items, ...targets[0]!.locations].map((l) => [
+      l.label,
+      l.mayBeEmpty,
+    ]),
+    [
+      ['Stock item', true],
+      ['Kept at', true],
+      ['Out at', true],
+    ],
+  );
+  const { drafted, page } = screen(app);
+  const words =
+    /A Tool with an empty “Stock item” or “Kept at” or “Out at” cannot be handed over until it is filled in\./u;
+  assert.match(slotStockSentence(targets[0]!), words);
+  await page({
+    action: 'draft',
+    kind: 'addBookingSlotTasks',
+    slotId: SLOT,
+    stockAction: 'linkStock',
+    stockItem: item,
+    stockLocation: home,
+    stockOutLocation: away,
+  });
+  const members = draftSlotStock(targets, LINK);
+  assert.deepEqual(drafted, members);
+  const on = apply([...existing, ...members]);
+  assert.ok(release(on));
+  // Not a storage change: the links stay optional.
+  for (const id of [item, home, away])
+    assert.equal(
+      (on.relations as Authored[]).find((r) => r.relationId === id)!.required,
+      false,
+    );
+  const said = (from: Authored, to: Authored) =>
+    JSON.stringify(
+      renderReleaseDiff({
+        diff: { changes: [] },
+        storage: [],
+        from: normalizeApplicationPackage(from),
+        to: normalizeApplicationPackage(to),
+      } as never),
+    );
+  assert.match(said(app, on), words);
+  assert.match(
+    said(app, on),
+    /A Tool already handed over when this goes live is not moved/u,
+  );
+  // Links that are never empty need no such warning.
+  assert.doesNotMatch(said(apply(chain), apply(linked)), /with an empty/u);
 });
 
 /** The screen over this application; `drafted` is what it sends on. */

@@ -282,5 +282,5 @@ export function costedUnitStock(books = false) {
   const release = unitStockRelease(app);
   const after = () => unitStockRelease(definition(false).app, release);
   const swapped = () => unitStockRelease(definition(true, true).app, release);
-  return { release, after, swapped, take, back };
+  return { app, release, after, swapped, take, back };
 }
