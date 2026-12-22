@@ -42,15 +42,15 @@ Lane 2026-12-22, `packet/LINKED-STEP-MOVE-2` from `origin/packet/BATCH-251L` `ca
 | `linked-wrong-record` | no comparison with the reviewed record → A5 |
 | `linked-review-keeps-approval` | the review's trial is kept → A1 |
 
-- Still running at this commit: the three new ones, `linked-move-skipped` and `linked-changed-record`.
+- Run red and restored in this round, 5/5: the three new ones, `linked-move-skipped` and `linked-changed-record`; also `approver-change-is-rendered` of OWNER-APPROVER-1, whose function changed. The other three were 3/3 before the review and are unchanged.
 - **`linked-move-atomic` (GUARD-WITNESS-1) proves only that a denial is raised**, not "both or neither". LINKED-MOVE-ATOMIC-1 owes the rest, with `linked-move-own-transaction`. Tried here: committing the first record early, and swallowing the linked refusal, both fail safe (neither record moves), so a swallowed refusal will probably not go red on a state sentence.
 
 ## Gates
 Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`. Review round 1:
 - typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (4887 entries) clean.
 - PostgreSQL `linked-move-approval` 7/7 (A7 new), `linked-step-move` 13/13. No other PostgreSQL file was run again.
-- Still running at this commit: `test:unit:core`.
-- Before the review: PostgreSQL `linked-step-move-controls` 4/4, `linked-step` 14/14, `linked-step-return` 7/7, `x30-approval-block` 30/30, `named-approver` 6/6, `approval-composes` 11/11; `test:architecture` 395 pass, 6 fail (the same six on the untouched base in this sandbox). Full CI: not dispatched.
+- `test:unit:core` 2945/2945. `test:architecture` 395 pass, 6 fail: the same six as on the untouched base in this sandbox (four need a real `docker ps`, two test that a lease cannot be recorded).
+- Before the review: PostgreSQL `linked-step-move-controls` 4/4, `linked-step` 14/14, `linked-step-return` 7/7, `x30-approval-block` 30/30, `named-approver` 6/6, `approval-composes` 11/11. Full CI: not dispatched.
 
 ## Not verified
 - No click-through in a real browser: the forms are posted from the rendered page, not clicked in Chromium.
@@ -65,4 +65,5 @@ Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`. Review round 1:
 4. On the Visit, ask for approval of Send out; a second person approves. Press Complete again: the page says it will also move the Visit to Out. Confirm: both have moved.
 5. Repeat with a new pair, but edit the Visit after it is approved: Complete asks for a new approval.
 6. In Customize, use "Take a linked step off Delivery". After publishing, Complete moves only the Delivery.
-7. With PostgreSQL: `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/linked-move-approval.test.ts` (about 1 minute).
+7. Give Visit a move "Cancel visit" and ask the assistant: "Completing a delivery should cancel the visit instead of sending it out." The draft and the Approved page say which step comes and which goes.
+8. With PostgreSQL: `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/linked-move-approval.test.ts` (3 to 5 minutes).
