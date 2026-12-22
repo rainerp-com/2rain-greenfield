@@ -181,14 +181,9 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         ]);
         clock.mark('prices');
 
-        // A task on the order's page shows its review by itself once its
-        // fields are filled (surface-client.ts); the owner waits for it,
-        // reads it and confirms.
+        // A task on the order's page: pressed, reviewed, read, confirmed.
         const reviewed = async (label: string) => {
-          await page
-            .locator('[data-task-inline-review] button')
-            .filter({ hasText: new RegExp(`^Confirm ${label}$`, 'u') })
-            .waitFor({ state: 'visible', timeout: 20_000 });
+          await o.press('Review ' + label);
           return o.text();
         };
         const task = async (
@@ -213,12 +208,17 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         assert.deepEqual(await chargesOf(f, order), []);
 
         // Hold, confirm, hand over and take back the one machine.
+        // A hold starts in the future and a hand-over waits for the booked
+        // hours: both by the clock on the wall, which nobody moves here.
+        const opens = wall(2);
         await task('Hold Machines', [
-          ['Start', from],
+          ['Start', opens],
           ['End', until],
           ['Which Machines', 'Loader 7'],
         ]);
         await task('Confirm Machines');
+        while (wall(0) < opens)
+          await new Promise((resolve) => setTimeout(resolve, 1000));
         await task('Hand over Machines');
         await task('Return Machines');
         clock.mark('booked, out and back');
