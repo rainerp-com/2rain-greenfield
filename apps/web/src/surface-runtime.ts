@@ -4676,6 +4676,22 @@ async function submitSurfaceRuntimeIntentInContext(
         new URL(requestUrl, 'http://surface-runtime.local'),
       )[0],
     );
+  // SUPPLIER-RETURN-1: what a step's own review has to say before it is
+  // confirmed from the record's page.
+  const operationNotice = async (operationId: string) => {
+    const company = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    )[0];
+    return submission.recordId && company
+      ? gateways.taskInputReview?.operationNotice?.(
+          view,
+          operationId,
+          submission.recordId,
+          company,
+        )
+      : undefined;
+  };
   let boardOperation: CompiledSurfaceDataBinding['operations'][number] | null =
     null;
   if (selection.selected.board) {
@@ -5241,7 +5257,9 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         undefined,
         false,
-        operation.transition ? await heldWarning() : undefined,
+        operation.transition
+          ? await heldWarning()
+          : await operationNotice(operation.operationId),
       );
     } catch {
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a

@@ -5,7 +5,6 @@ import {
   RECEIPT_KIND_OPTIONS,
   receiptBinding,
   receiptColumn,
-  receiptMovementQuantity,
   receiptLineColumn,
   receiptDecimal,
   receiptError,
@@ -113,10 +112,8 @@ export async function receivedFacts(
       seenLines.has(lineIdentity) ||
       row.line_item !== row.movement_item ||
       row.line_unit !== row.unit_id ||
-      receiptMovementQuantity(
-        row.receipt_kind === roles.returnKind ? 'supplierReturn' : 'initial',
-        receiptQuantity(String(row.line_quantity)),
-      ) !== receiptQuantity(String(row.quantity)) ||
+      receiptQuantity(String(row.line_quantity)) !==
+        receiptQuantity(String(row.quantity)) ||
       row.posting_role !==
         (row.receipt_kind === roles.returnKind
           ? roles.returnRole
@@ -238,12 +235,9 @@ async function reconstructedReceivedFacts(
         AND r.${q(receiptRelation(binding, r, 'goods_receipt_order'))}=o.${q(receiptRelation(binding, o, 'purchase_order_line_order'))}
         AND l.${q(receiptLineColumn(binding, 'item_id'))}::text=m.${q(receiptColumn(m, 'inventory_movement_item_id'))}::text
         AND l.${q(receiptLineColumn(binding, 'unit_id'))}=m.${q(receiptColumn(m, 'inventory_movement_unit_id'))}
-        AND ((r.${q(receiptColumn(r, 'goods_receipt_kind'))} IS DISTINCT FROM $6::text
-              AND l.${q(receiptLineColumn(binding, 'quantity'))}=m.${q(receiptColumn(m, 'inventory_movement_quantity_delta'))}
-              AND m.${q(receiptColumn(m, 'inventory_movement_posting_role'))}=$5)
-          OR (r.${q(receiptColumn(r, 'goods_receipt_kind'))}=$6::text
-              AND -l.${q(receiptLineColumn(binding, 'quantity'))}=m.${q(receiptColumn(m, 'inventory_movement_quantity_delta'))}
-              AND m.${q(receiptColumn(m, 'inventory_movement_posting_role'))}=$7::text))
+        AND l.${q(receiptLineColumn(binding, 'quantity'))}=m.${q(receiptColumn(m, 'inventory_movement_quantity_delta'))}
+        AND m.${q(receiptColumn(m, 'inventory_movement_posting_role'))}=
+          CASE WHEN r.${q(receiptColumn(r, 'goods_receipt_kind'))}=$6::text THEN $7::text ELSE $5 END
       GROUP BY 1,2
       ORDER BY 1,2`,
     [

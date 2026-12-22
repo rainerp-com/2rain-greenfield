@@ -1416,9 +1416,14 @@ export class PostgresInventoryPostingService {
             ? quantity < 0n || line.reversalOfMovementId !== null
             : quantity > 0n || line.reversalOfMovementId === null)
         )
-          throw inputError(
-            'Receive positive quantities; corrections compensate original movements',
-          );
+          throw command.kind === 'supplierReturn'
+            ? postingError(
+                'SUPPLIER_RETURN_INVALID',
+                'A line sent back states its quantity as a minus and names the receipt it came from',
+              )
+            : inputError(
+                'Receive positive quantities; corrections compensate original movements',
+              );
         return {
           ...line,
           quantityDelta: receiptDecimal(quantity),

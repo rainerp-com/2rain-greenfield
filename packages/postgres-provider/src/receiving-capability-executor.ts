@@ -33,9 +33,6 @@ import {
   receiptRelation,
   receiptTable,
   quoteReceiptIdentifier as q,
-  receiptDecimal,
-  receiptMovementQuantity,
-  receiptQuantity,
   RECEIPT_KIND_OPTIONS,
   type GoodsReceiptCommand,
   type ReceiptBinding,
@@ -476,12 +473,7 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
                   sourceLine: String(value('line_number')),
                   itemId: String(value('item_id')),
                   unitId: String(value('unit_id')),
-                  quantityDelta: receiptDecimal(
-                    receiptMovementQuantity(
-                      kind,
-                      receiptQuantity(String(value('quantity'))),
-                    ),
-                  ),
+                  quantityDelta: String(value('quantity')),
                   costStatus,
                   unitCost: value('unit_cost') as string | null,
                   currency: value('currency') as string | null,

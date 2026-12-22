@@ -64,17 +64,6 @@ export const RECEIPT_KIND_OPTIONS = Object.freeze({
   supplierReturn: 'supplier_return',
 } as const satisfies Record<GoodsReceiptCommand['kind'], string>);
 
-/**
- * SUPPLIER-RETURN-1. A return's line states the quantity sent back as a
- * positive number, and its movement takes that quantity out of stock.
- */
-export function receiptMovementQuantity(
-  kind: GoodsReceiptCommand['kind'],
-  stated: bigint,
-): bigint {
-  return kind === 'supplierReturn' ? -stated : stated;
-}
-
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Relation = StorageTargetPayloadV1['relations'][number];
 
@@ -566,9 +555,8 @@ export async function lockReceipt(
       String(
         stored[receiptColumn(binding.line, 'goods_receipt_line_line_number')],
       ) !== line.sourceLine ||
-      receiptMovementQuantity(
-        command.kind,
-        receiptQuantity(String(stored[receiptLineColumn(binding, 'quantity')])),
+      receiptQuantity(
+        String(stored[receiptLineColumn(binding, 'quantity')]),
       ) !== receiptQuantity(line.quantityDelta)
     )
       throw receiptError(

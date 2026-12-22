@@ -114,8 +114,8 @@
       "name": "supplier-return-rebuild-leg-dropped",
       "claim": "A rebuild counts goods sent back: without its return leg, the rebuilt received quantity is 10 where 7 are left.",
       "file": "packages/postgres-provider/src/received-quantity-projection.ts",
-      "original": "              AND -l.${q(",
-      "replacement": "              AND l.${q(",
+      "original": "THEN $7::text ELSE $5 END",
+      "replacement": "THEN $7::text||'x' ELSE $5 END",
       "test": {
         "files": ["test/postgres/supplier-return.test.ts"]
       },
@@ -124,6 +124,96 @@
           "file": "test/postgres/supplier-return.test.ts",
           "name": "the received figure rebuilds and reconciles with returns in it",
           "expected": "Rebuilt received projection failed independent verification"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-last-cent",
+      "claim": "Goods that all went back leave no value behind: were each part rounded alone, 3 at 3.3333 sent back one at a time would leave 0.01 on 0 units, and 5 at 4 beside them would read 20.01.",
+      "file": "packages/postgres-provider/src/inventory-valuation.ts",
+      "original": "          before && original\n",
+      "replacement": "          before && original && !original\n",
+      "test": {
+        "files": ["test/postgres/supplier-return-cents.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return-cents.test.ts",
+          "name": "SUPPLIER-RETURN-1: with stored costs, goods sent back one at a time leave no cent behind",
+          "expected": "a cent stayed on goods that all went back"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-last-cent-unit",
+      "claim": "The parts of one receipt line sent back add up to its cents, corrections included.",
+      "file": "packages/postgres-provider/src/inventory-valuation.ts",
+      "original": "                neg(before.pools.get(currency)?.value ?? zero),",
+      "replacement": "                neg(zero),",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "SUPPLIER-RETURN-1: parts sent back add up to the cent, whatever else is on hand",
+          "expected": "a cent was left on goods that all went back"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-counted-as-goods-in",
+      "claim": "A return's line is written as a minus, so no list, report or assistant total counts it as goods in: written as typed, 10 in and 3 back would add up to 13.",
+      "file": "packages/postgres-provider/src/supplier-return-review.ts",
+      "original": "{ [input]: `-${quantity}` }",
+      "replacement": "{ [input]: quantity }",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "a return is a minus wherever receipt lines are listed or added up",
+          "expected": "a return was added up as goods in"
+        },
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "a return that leaves the value unstated says so first, with both figures",
+          "expected": "Return to supplier: done"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-unstated-untold",
+      "claim": "A person is told before confirming that a return leaves a product without a value, with both figures.",
+      "file": "packages/postgres-provider/src/supplier-return-review.ts",
+      "original": "        ...(said ? { notice: said } : {}),",
+      "replacement": "        ...(said ? {} : {}),",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "a return that leaves the value unstated says so first, with both figures",
+          "expected": "the return hid that the value will be unstated"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-draft-unstated-untold",
+      "claim": "The same is said when a drafted return is posted from its own page.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "          : await operationNotice(operation.operationId),",
+      "replacement": "          : void operationNotice,",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "a return that leaves the value unstated says so first, with both figures",
+          "expected": "the drafted return hid that the value will be unstated"
         }
       ]
     }

@@ -157,8 +157,9 @@ async function world(f: Fixture) {
     return { receipt: header.recordId, movement: movement!.id, unitCost };
   };
   type Received = Awaited<ReturnType<typeof receive>>;
+  /** A return's line states what leaves as a minus, as a correction does. */
   const draftReturn = (order: Order, from: Received, quantity: string) =>
-    document(order, 'supplier_return', quantity, from.unitCost, from);
+    document(order, 'supplier_return', `-${quantity}`, from.unitCost, from);
   const sendBack = async (order: Order, from: Received, quantity: string) => {
     const header = await draftReturn(order, from, quantity);
     await operate('goods_receipt_return', header, 'manager');
@@ -177,6 +178,17 @@ async function world(f: Fixture) {
     );
     return (await operate('vendor_bill_post', draft)).readBack!;
   };
+  /** What a list, report or assistant total over receipt lines adds up. */
+  const linesTotal = async (order: Order) =>
+    (
+      await f.pool.query<{ quantity: string }>(
+        `SELECT trim_scale(sum(${q(receiptColumn(binding.line, 'goods_receipt_line_quantity'))}))::text AS quantity
+           FROM ${receiptTable(binding.line)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.line.legalEntity!.column)}=$3 AND archived_at IS NULL
+            AND ${q(receiptRelation(binding, binding.line, 'goods_receipt_line_order_line'))}=$4`,
+        [...scope, order.line],
+      )
+    ).rows[0]!.quantity;
   const received = async (order: Order) =>
     (
       await f.pool.query<{ quantity: string }>(
@@ -208,6 +220,114 @@ async function world(f: Fixture) {
       (name) => values[`${ns}:metric.${name}`],
     );
   };
+  const take = async (product: string, quantity: string) => {
+    const taken = randomUUID();
+    const out = await f.create(
+      'inventory_transaction',
+      {
+        actor_id: 'supplier-return-test',
+        effective_at: new Date().toISOString(),
+        reason_code: 'USED',
+        reason_narrative: 'Taken from stock',
+        recorded_at: new Date().toISOString(),
+        source_id: taken,
+        source_type: 'inventoryTransaction',
+        state: `${ns}:option.inventory_transaction_state_draft`,
+        type: `${ns}:option.inventory_transaction_type_adjustment`,
+      },
+      {},
+      true,
+      taken,
+    );
+    await f.create(
+      'inventory_transaction_line',
+      {
+        from_location_id: f.location,
+        to_location_id: null,
+        item_id: product,
+        line_number: '1',
+        quantity: `-${quantity}`,
+        unit_id: 'EA',
+      },
+      { transaction: out.recordId },
+    );
+    await operate('inventory_transaction_post', out);
+  };
+  /** A page of the application as the manager, read or submitted. */
+  const page = async (target: string, form?: Record<string, string>) => {
+    const response = await fetch(target, {
+      headers: {
+        cookie: 'northstar-demo-actor=manager',
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      redirect: 'manual',
+      ...(form
+        ? { method: 'POST', body: new URLSearchParams(form).toString() }
+        : {}),
+    });
+    return { status: response.status, html: await response.text() };
+  };
+  const pageOf = (
+    surface: string,
+    query: string,
+    parameters: Record<string, string>,
+  ) => {
+    const target = new URL(f.app.baseUrl);
+    target.searchParams.set('surface', `${ns}:surface.${surface}`);
+    target.searchParams.set(
+      `${ns}:parameter.${query}_legal_entity_scope`,
+      f.scope,
+    );
+    for (const [name, value] of Object.entries(parameters))
+      target.searchParams.set(name, value);
+    return target.href;
+  };
+  const hidden = (html: string, name: string) => {
+    const value = new RegExp(`name="${name}" value="([^"]+)"`, 'u').exec(
+      html,
+    )?.[1];
+    assert.ok(value, `no ${name} in ${html.slice(-3000)}`);
+    return value;
+  };
+  /** The person's own way: select the receipt, type a quantity, review. */
+  const returnForm = async (order: Order, from: Received, typed: string) => {
+    const receipts = `${ns}:dataset.purchasing_receipts`;
+    const target = pageOf(
+      'purchase_order_detail',
+      'commercial_purchase_order_get',
+      {
+        record: order.order,
+        dataset: receipts,
+        selected: from.receipt,
+        [`select:${receipts}`]: from.receipt,
+      },
+    );
+    const action = `${ns}:action.return_to_supplier`;
+    const started = await page(target, { compositionAction: action });
+    const token = hidden(started.html, 'taskToken');
+    const quantity = /name="([^"]*return_to_supplier_quantity[^"]*)"/u.exec(
+      started.html,
+    )?.[1];
+    assert.ok(quantity, 'the form asks for no quantity');
+    const common = { taskToken: token, compositionAction: action };
+    const review = await page(target, {
+      ...common,
+      taskStage: 'prepare',
+      [quantity]: typed,
+      [`${ns}:input.return_to_supplier_reason`]: 'Wrong colour',
+    });
+    return {
+      review: review.html,
+      confirm: async () =>
+        (
+          await page(target, {
+            ...common,
+            taskStage: 'confirm',
+            preparedId: hidden(review.html, 'preparedId'),
+          })
+        ).html,
+    };
+  };
   const context = await new AuthenticatedRequestEntryAdapter(async () => ({
     tenantId: f.app.runtime.identity.tenantId,
     environmentId: f.app.runtime.identity.environmentId,
@@ -229,7 +349,12 @@ async function world(f: Fixture) {
     sendBack,
     bill,
     received,
+    linesTotal,
     value,
+    take,
+    page,
+    pageOf,
+    returnForm,
   };
 }
 
@@ -326,37 +451,7 @@ test(
             ),
             'one receipt line gave back more than it brought in',
           );
-          const taken = randomUUID();
-          const out = await f.create(
-            'inventory_transaction',
-            {
-              actor_id: 'supplier-return-test',
-              effective_at: new Date().toISOString(),
-              reason_code: 'USED',
-              reason_narrative: 'Taken from stock',
-              recorded_at: new Date().toISOString(),
-              source_id: taken,
-              source_type: 'inventoryTransaction',
-              state: `${ns}:option.inventory_transaction_state_draft`,
-              type: `${ns}:option.inventory_transaction_type_adjustment`,
-            },
-            {},
-            true,
-            taken,
-          );
-          await f.create(
-            'inventory_transaction_line',
-            {
-              from_location_id: f.location,
-              to_location_id: null,
-              item_id: product,
-              line_number: '1',
-              quantity: '-8',
-              unit_id: 'EA',
-            },
-            { transaction: out.recordId },
-          );
-          await w.operate('inventory_transaction_post', out);
+          await w.take(product, '8');
           await assert.rejects(
             w.sendBack(order, first, '3'),
             (error: unknown) =>
@@ -366,6 +461,84 @@ test(
           );
           await w.sendBack(order, first, '2');
           assert.deepEqual(await w.received(order), ['8']);
+        },
+      );
+
+      await t.test(
+        'a return is a minus wherever receipt lines are listed or added up',
+        async () => {
+          const order = await w.purchase(await w.item(), '10');
+          const from = await w.receive(order, '10', '4');
+          const form = await w.returnForm(order, from, '3');
+          assert.doesNotMatch(form.review, /data-task-review-notice/u);
+          // The person reads the quantity they typed, not a minus.
+          assert.match(
+            form.review,
+            /data-column-label="Quantity to send back"[^>]*>3</u,
+          );
+          const done = await form.confirm();
+          assert.equal(
+            await w.linesTotal(order),
+            '7',
+            'a return was added up as goods in',
+          );
+          assert.match(done, /Return to supplier: done/u, done.slice(-3000));
+          assert.deepEqual(await w.received(order), ['7']);
+          // Written as goods in by any other way, it does not post.
+          const wrong = await w.document(
+            order,
+            'supplier_return',
+            '1',
+            '4',
+            from,
+          );
+          await assert.rejects(
+            invoke('goods_receipt_return', wrong, 'manager'),
+            refused('SUPPLIER_RETURN_INVALID', /quantity as a minus/u),
+          );
+        },
+      );
+
+      await t.test(
+        'a return that leaves the value unstated says so first, with both figures',
+        async () => {
+          const product = await w.item();
+          const cheap = await w.purchase(product, '10');
+          const dear = await w.purchase(product, '10');
+          await w.receive(cheap, '10', '4');
+          const from = await w.receive(dear, '10', '8');
+          await w.take(product, '12');
+          assert.deepEqual(await w.value(product), ['8', 'CAD 48.00']);
+          // Five leave 8.00 on three units: nothing to say.
+          const fine = await w.returnForm(dear, from, '5');
+          assert.doesNotMatch(fine.review, /data-task-review-notice/u);
+          const form = await w.returnForm(dear, from, '8');
+          const said =
+            /data-task-review-notice><p>([^<]*)</u.exec(form.review)?.[1] ?? '';
+          assert.match(
+            said,
+            /Returned notebook: these goods leave at CAD 64\.00, .* valued at CAD 48\.00\. .*Unstated/u,
+            'the return hid that the value will be unstated',
+          );
+          // The same words on the page of a return drafted by hand.
+          const draft = await w.draftReturn(dear, from, '8');
+          const target = w.pageOf('goods_receipt_detail', 'goods_receipt_get', {
+            record: draft.recordId,
+          });
+          const command = await w.page(target, {
+            operationId: `${ns}:operation.goods_receipt_return`,
+            recordId: draft.recordId,
+            expectedRevision: String(draft.revision),
+          });
+          assert.match(
+            command.html,
+            /leave at CAD 64\.00, .* valued at CAD 48\.00/u,
+            'the drafted return hid that the value will be unstated',
+          );
+          // Told, not refused: the frozen cost stands.
+          const done = await form.confirm();
+          assert.match(done, /Return to supplier: done/u, done.slice(-3000));
+          assert.deepEqual(await w.value(product), ['0', null]);
         },
       );
 

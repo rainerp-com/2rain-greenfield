@@ -29,13 +29,19 @@ import {
 } from '../../runtime/src/list-behavior/index.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
+  add,
+  display,
+  neg,
   zero,
   exact,
   itemCostFigures,
   landedCoverageSentence,
   replayInventoryValue,
   type CostMovement,
+  type Fraction,
   type FrozenCostBook,
+  type ItemValuation,
+  type ValuationEffect,
   type ReceiptCost,
 } from './inventory-valuation.js';
 import { readFrozenCostBook } from './frozen-cost-book.js';
@@ -60,7 +66,7 @@ function valuationReader({
   definition,
   arguments: args,
   gateway,
-}: ModelContext) {
+}: Pick<ModelContext, 'view' | 'definition' | 'arguments' | 'gateway'>) {
   const model = definition.readModel!;
   const ns = definition.sourceEntityId.split(':')[0]!;
   const scope = definition.legalEntityScope;
@@ -371,6 +377,129 @@ async function landedReplay(
     });
   }
   return { ...replay, items };
+}
+
+/** Goods about to go back to the supplier: whole quantities, not negated. */
+export interface ProposedReturn {
+  readonly item: string;
+  readonly unit: string;
+  readonly quantity: string;
+  readonly movement: string;
+}
+/** An item whose value a proposed return would leave unstated, and why: what
+ * the goods leave at beside what is left, in one currency or uncosted units. */
+export interface UnstatedReturn {
+  readonly item: string;
+  readonly currency: string | null;
+  readonly leaving: string;
+  readonly held: string;
+}
+
+/**
+ * SUPPLIER-RETURN-1: which items a return would leave without a value. Goods
+ * go back at the cost they came in at, so the return can take more than the
+ * average left for the item. Worked out by the same replay that states the
+ * value page, on the same authorised reads, with the return added at the end.
+ */
+export async function unstatedByReturn(
+  pool: Pool,
+  view: ModelContext['view'],
+  gateway: ModelContext['gateway'],
+  ns: string,
+  company: string,
+  lines: readonly ProposedReturn[],
+): Promise<readonly UnstatedReturn[]> {
+  const definition = registeredSemanticQueryFromPinnedView(
+    view,
+    `${ns}:query.inventory_value_get`,
+  );
+  // A release without the value page has no value to lose.
+  if (definition?.queryType !== 'get' || !definition.legalEntityScope)
+    return [];
+  const args = {
+    recordId: lines[0]!.item,
+    includeArchived: false,
+    [definition.legalEntityScope.operand.parameterId]: company,
+  };
+  // The person must be allowed to read item values at all.
+  await gateway.invoke(view, {
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    queryId: definition.queryId,
+    arguments: args,
+  });
+  const reader = valuationReader({
+    view,
+    definition,
+    arguments: args,
+    gateway,
+  });
+  const input = await valuationHistory(reader);
+  const book = await readFrozenCostBook(pool, view, company, input.history);
+  const last = (key: 'effectiveAt' | 'recordedAt') =>
+    input.history.reduce(
+      (latest, m) => (m[key] > latest ? m[key] : latest),
+      new Date().toISOString(),
+    );
+  const [effectiveAt, recordedAt] = [last('effectiveAt'), last('recordedAt')];
+  const proposed: CostMovement[] = lines.map((line, index) => ({
+    id: `\uffff${String(index)}`,
+    item: line.item,
+    unit: line.unit,
+    quantity: `-${line.quantity}`,
+    effectiveAt,
+    recordedAt,
+    sourceType: 'goodsReceipt',
+    sourceId: '\uffff',
+    sourceLine: `\uffff${String(index)}`,
+    role: 'supplier_return',
+    reversal: line.movement,
+  }));
+  const history = [...input.history, ...proposed];
+  const now = await landedReplay(reader, input, book);
+  const then = await landedReplay(
+    reader,
+    { ...input, history, replay: replayInventoryValue(history, input.costs) },
+    book,
+  );
+  const stated = (state: ItemValuation | undefined) =>
+    !!state?.complete && state.landedComplete !== false;
+  return [...new Set(lines.map((line) => line.item))].flatMap((item) => {
+    const [before, after] = [now.items.get(item), then.items.get(item)];
+    if (!before || !after || !stated(before) || stated(after)) return [];
+    const gone = proposed
+      .filter((m) => m.item === item)
+      .map((m) => then.effects.get(m.id)!);
+    const short = [...after.pools].find(
+      ([, pool]) =>
+        pool.quantity.n < 0n ||
+        pool.value.n < 0n ||
+        (!pool.quantity.n && pool.value.n !== 0n),
+    )?.[0];
+    const total = (of: (effect: ValuationEffect) => Fraction) =>
+      neg(gone.reduce((sum, effect) => add(sum, of(effect)), zero));
+    return [
+      short === undefined
+        ? {
+            item,
+            currency: null,
+            leaving: display(
+              total((e) => e.unvalued),
+              18,
+              true,
+            ),
+            held: display(before.unvalued, 18, true),
+          }
+        : {
+            item,
+            currency: short,
+            leaving: display(
+              total((e) => e.pools.get(short)?.value ?? zero),
+              2,
+            ),
+            held: display(before.pools.get(short)?.value ?? zero, 2),
+          },
+    ];
+  });
 }
 
 /**

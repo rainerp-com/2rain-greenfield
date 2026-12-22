@@ -171,7 +171,8 @@ export function stockReceipts(w: World, supplier: string) {
       );
     return { recordId: receipt.recordId, expectedRevision: receipt.revision };
   };
-  /** A draft return to the supplier of chosen original movements, at their cost. */
+  /** A draft return to the supplier of chosen original movements, at their
+   * cost. The quantity is what goes back; the line states it as a minus. */
   const supplierReturn = async (
     original: Draft,
     lines: readonly {
@@ -195,7 +196,7 @@ export function stockReceipts(w: World, supplier: string) {
         receipt.recordId,
         original.orderLines[line.orderLine]!,
         index,
-        line,
+        { ...line, quantity: `-${line.quantity}` },
         line.movement,
       );
     return { recordId: receipt.recordId, expectedRevision: receipt.revision };
