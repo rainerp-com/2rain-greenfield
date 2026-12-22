@@ -6354,6 +6354,10 @@ test('the assistant is offered only where a model is set up, says what went wron
     const offered = render('properties', { ...plain, assistant: {} });
     assert.match(offered, /<textarea name="previewAsk" maxlength="2000"/u);
     assert.match(offered, /It saves nothing\./u);
+    assert.match(
+      offered,
+      /What you type here is sent to the AI provider this company uses/u,
+    );
     for (const [refusal, words] of [
       ['unsupported', /cannot fill in this form for that request/u],
       ['invalid', /did not find choices this form accepts/u],

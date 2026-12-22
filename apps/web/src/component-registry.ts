@@ -3105,7 +3105,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : '') +
           `<form method="post">${previewBase}` +
           `<label>What should the record keep track of?<textarea name="previewAsk" maxlength="2000" rows="5" required>${escapeHtml(assistant.request ?? '')}</textarea></label>` +
-          '<p>The assistant fills in the form for you to check, change and preview. It reads this text and the names of the record types you can link to, not your records. It saves nothing.</p>' +
+          '<p>The assistant fills in the form for you to check, change and preview. What you type here is sent to the AI provider this company uses, with the names of the record types you can link to, never your records. It saves nothing.</p>' +
           `<button type="submit">${assistant.request === undefined ? 'Fill in the form' : 'Fill in the form again'}</button></form></details>`
         : '';
       const reviewedType =
