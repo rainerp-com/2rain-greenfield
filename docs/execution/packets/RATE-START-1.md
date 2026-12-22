@@ -47,10 +47,17 @@ Branch `packet/RATE-START-1` from `packet/RATE-CARD-1` c5c473640 with `packet/BA
 - The pinned zone data has no autumn change for Edmonton from 2026, so these tests use Denver.
 
 ## Controls (`test/evidence/RATE-START-1.expected-red.json`; 8/8 red and restored in the sandbox)
-`rs1-months-from-agreed-start`, `rs1-stretch-opens-at-agreed-start`, `rs1-one-price-moved-too`, `rs1-pieces-counted-anew`, `rs1-month-keeps-first-length`, `rs1-old-reader-admits`, `rs1-words-name-other-start`, `rs1-dearer-cover-wins`. Run again, 7/7: RATE-CARD-1's unit controls (`rc1-weeks-cut-at-month-edge` follows its moved line and kills one test more). `rc1-planned-called-billed` (PostgreSQL) was not run again.
+`rs1-months-from-agreed-start`, `rs1-stretch-opens-at-agreed-start`, `rs1-one-price-moved-too`, `rs1-pieces-counted-anew`, `rs1-month-keeps-first-length`, `rs1-old-reader-admits`, `rs1-words-name-other-start`, `rs1-dearer-cover-wins`. Run again, 7/7: RATE-CARD-1's unit controls (`rc1-weeks-cut-at-month-edge` follows its moved line and kills one test more). `rc1-planned-called-billed` (PostgreSQL) too, 1/1.
 
 ## Gates
-GATES_HERE
+- PostgreSQL, 0 failed: `rate-start` 8/8 (new), `rate-card` 18, `owner-clicks-rate-card` 1 and `owner-clicks-rental` 1 (clicked), `rate-price-form` 9, `customer-price-form` 15, `charge-so-far` 8, `-possession` 6, `-periods` 3, `-at-end` 3, `billing-drafts` 8, `billing-binding-possession` 16, `billing-many-bindings` 12, `billing-many-possession` 1, `billing-terms-compiler` 14, `billing-terms-cycle-journeys` 6, `rental-invoice-journey` 5, `build-eval-rate-plans` 6 (node's counts, outer test included). Database 120 MB. Some started before one last rewrite of a two-way choice in `cover.ts` (same result); `rate-card` ran whole after it.
+- Unit 3,179 pass; 2 failed first and pass now: one needs a committed tree, one asked the shard packer to move `rate-card` (done). Integration 472, compiler 236.
+- Typecheck, the production build, eslint and prettier on touched files, boundaries, `regen-shared --check`, `expected-red validate` (5,192 entries).
+- Architecture 398 pass, 6 fail: three container guards, the matrix lock, two lease cases, the same six as RATE-CARD-1. They need real Docker.
+- 43 older controls on the billing engine: red and restored.
+
+## Not verified
+Full CI. On PostgreSQL: a price change in mid-hire, a corrected hand-over and a clock change in autumn (pure tests only). Whether the live assistant follows the new guidance (no model call was made). `check:language-coverage` needs a whole CI run.
 
 ## Decisions
 - The calculation version stays the one the plan's other keys need: the new value is itself refused by an older reader.
@@ -62,3 +69,7 @@ GATES_HERE
 1. Customize, "Price rule for ...": "per hour", tick day, week and month. The preview says the whole time is priced as one stretch. Send, approve, wait for Live, enter 25, 100, 400, 1000.
 2. Order from 4 May, hand over on 23 May, return three weeks later, Generate charges: 1,000.00, "counted from the hand-over on 23 May".
 3. Or run it (5 minutes), after `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`: `node --import tsx --test test/postgres/rate-start.test.ts`.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "RATE-START-1", "base": "eb37f3177375d822d3a4d44558ae81e1ba404a70", "head": "67d934fb44daaacb17aef675a9fd6145b81b2ffa", "changedPaths": [".github/workflows/ci.yml", "apps/web/src/component-registry.ts", "apps/web/src/staff-design-screen.ts", "docs/decisions/ADR-0083-period-and-usage-billing.md", "package.json", "packages/canonical-model/src/billing.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/booked-record-draft.ts", "packages/customization/src/pricing-window-words.ts", "packages/customization/src/rate-price-words.ts", "packages/customization/src/render.ts", "packages/domain/src/billing/calendar.ts", "packages/domain/src/billing/cover.ts", "packages/domain/src/billing/fraction.ts", "packages/domain/src/billing/occurrences.ts", "packages/domain/src/billing/quote.ts", "packages/postgres-provider/src/rate-set-notes.ts", "scripts/run-matrix.sh", "test/architecture/repository-hygiene.test.ts", "test/evidence/RATE-CARD-1.expected-red.json", "test/evidence/RATE-START-1.expected-red.json", "test/helpers/owner-clicks-rental-designs.ts", "test/helpers/rate-hires.ts", "test/helpers/rate-start.ts", "test/helpers/reachability-producers.ts", "test/postgres/owner-clicks-rate-card.test.ts", "test/postgres/rate-card.test.ts", "test/postgres/rate-start.test.ts", "test/unit/rate-card.test.ts", "test/unit/rate-start-lengths.test.ts", "test/unit/rate-start.test.ts"], "symbols": [{"path": "packages/domain/src/billing/cover.ts", "name": "continuousCover"}, {"path": "packages/domain/src/billing/occurrences.ts", "name": "continuousWindow"}, {"path": "packages/canonical-model/src/billing.ts", "name": "hasBillingServiceTerm"}, {"path": "packages/customization/src/booked-record-draft.ts", "name": "pricePlan"}]}
+```
