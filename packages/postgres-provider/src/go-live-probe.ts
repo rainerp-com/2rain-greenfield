@@ -16,7 +16,8 @@ export interface FailedPage {
 /**
  * GO-LIVE-WAIT-1: the two errors a go-live itself can cause while a page is
  * read. Everything else (a refused permission, a lost session, a broken
- * release, an unreachable database) is never explained by a go-live.
+ * release, an unreachable database) is never explained by a go-live. The
+ * loader raises the first only after it read two different live releases.
  */
 function goLiveCanCause(error: unknown): 'moved' | 'policy' | null {
   if (!(error instanceof Error) || !('code' in error)) return null;
