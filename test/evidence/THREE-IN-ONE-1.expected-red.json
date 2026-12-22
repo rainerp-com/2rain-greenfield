@@ -77,7 +77,7 @@
     {
       "name": "tio-unit-in-repair-booked",
       "file": "db/migrations/0131_booking_member_blocks.sql",
-      "claim": "A unit a job has in repair cannot be promised to a customer: were the booking writer not to refuse a blocked unit, the second rental would hold it.",
+      "claim": "A unit in repair does not leave with a customer: were the booking writer not to refuse a blocked unit, a rental booked before the repair would take it out. The same check refuses booking it.",
       "original": "  IF blocked THEN RAISE EXCEPTION 'booking.resourceBlocked'; END IF;",
       "replacement": "  IF blocked THEN RETURN; END IF;",
       "test": {
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/three-in-one-fleet.test.ts",
           "name": "a rented unit is repaired between two rentals and cannot be booked meanwhile",
-          "expected": "a unit in repair was booked"
+          "expected": "a unit in repair was handed over"
         }
       ]
     },
