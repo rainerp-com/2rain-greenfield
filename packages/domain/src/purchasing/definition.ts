@@ -1343,7 +1343,7 @@ function receiptFields(ids: PurchasingIds): Array<Record<string, unknown>> {
       kind: 'enumOption',
       schemaVersion: version,
       optionId: `${ids.namespace}:option.${local}_${name}_${value}`,
-      label: value,
+      label: value === 'supplier_return' ? 'supplier return' : value,
       orderKey: index * 10 + 10,
     })),
   });
