@@ -97,7 +97,7 @@
     },
     {
       "name": "bf1-reused-plan-id-billed-twice",
-      "claim": "A plan ID that billed days, was rolled back and is used again for other work keeps those days billed: another time plan drafted beside it is refused (silent harm, reproduced on the base: the same week drafted again, 210.00 on a second invoice). The mutation compares only the plans this Generate does not draft.",
+      "claim": "A plan ID that billed work, was rolled back and is used again for other work keeps that work billed. The case only this comparison catches: a one-off fee under an ID (and component ID) now used for time is never charged again by another plan (silent harm: the fee on a second invoice). A week billed under a re-used ID is also refused by BATCH-251L's check, so there only the plan named in the sentence is lost. The mutation compares only the plans this Generate does not draft.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
       "original": "              ...stored.flatMap((s, k) => liveLines(s, groupIds[k]!)),\n",
       "replacement": "",
@@ -107,8 +107,13 @@
       "kills": [
         {
           "file": "test/postgres/billing-plan-id-reused.test.ts",
-          "name": "BILLING-FOLLOWUPS-1: a plan ID that billed time, used again for a fee: another time plan never bills the same week again",
-          "expected": "must never be billed again under another plan"
+          "name": "a week billed under a plan ID now used for a fee is refused beside another time plan",
+          "expected": "must name the plan that would bill the week again"
+        },
+        {
+          "file": "test/postgres/billing-plan-id-reused.test.ts",
+          "name": "a plan ID that billed a one-off fee, used again for time under the same component ID: another plan never charges that fee again",
+          "expected": "must never be charged again under another plan"
         }
       ]
     },
@@ -126,6 +131,28 @@
           "file": "test/unit/billing-followups.test.ts",
           "name": "a rolled-back plan’s charges stop only a plan that bills the same work",
           "expected": "must never be billed twice"
+        }
+      ]
+    },
+    {
+      "name": "bf1-other-kind-of-price-billed-twice",
+      "claim": "Days billed under a price plan that is gone are never billed again by a plan of another kind: a flat weekly price after a daily one, and the reverse (silent harm, review B1: 180.00 drafted for a week already invoiced at 210.00). The mutation removes the comparison of periods.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "          if (before)\n",
+      "replacement": "          if (before && false)\n",
+      "test": {
+        "files": ["test/postgres/billing-price-kind-replaced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-price-kind-replaced.test.ts",
+          "name": "a week billed by the day, then a flat weekly price: refused in words, naming the charge; voided, the week is billed once",
+          "expected": "must never be billed again at a flat price"
+        },
+        {
+          "file": "test/postgres/billing-price-kind-replaced.test.ts",
+          "name": "a week billed at a flat price, then a daily one: refused too; a record nobody billed is billed",
+          "expected": "must never be billed again by the day"
         }
       ]
     }

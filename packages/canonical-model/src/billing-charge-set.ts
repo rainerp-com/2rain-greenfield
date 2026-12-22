@@ -391,7 +391,12 @@ export function unknownCoveragePlans(
 interface PlanWork {
   readonly id: string;
   readonly components: readonly (
-    | { readonly id: string; readonly kind: 'time' | 'fixed' }
+    | { readonly id: string; readonly kind: 'time' }
+    | {
+        readonly id: string;
+        readonly kind: 'fixed';
+        readonly occurrence: { readonly kind: string };
+      }
     | {
         readonly id: string;
         readonly kind: 'meter';
@@ -500,4 +505,89 @@ export function chargesBilledAgain(
   return planIds.size
     ? { planIds: [...planIds].sort(), by: [...by].sort() }
     : null;
+}
+
+/**
+ * BATCH-251L (review B1): the live lines whose component the plan version now
+ * drafted does not have. Coverage is kept per plan ID, so an ID used again for
+ * other work finds the old charges, but a review compares them only when it
+ * rates something: "not due" ends before them, and an advance-only review
+ * drops them. Another plan would then bill the same days again. A newer
+ * version that keeps its components has none. A component ID used again for
+ * another KIND of charge is not seen here; `chargesBilledAgain` and
+ * `periodBilledBefore` read the kind from the charge itself.
+ */
+export function unaccountedLines(
+  live: readonly BillingCoverageLine[],
+  plan: { readonly components: readonly { readonly id: string }[] },
+): BillingCoverageLine[] {
+  const rated = new Set(plan.components.map((c) => c.id));
+  return live.filter((line) => !rated.has(line.componentId));
+}
+
+/** A charge of a plan, with the days it is for. */
+export interface PlanPeriodCharge extends PlanCharge {
+  readonly periodStart: string;
+  readonly periodEnd: string;
+}
+
+/** Time and a recurring fee are charged for a period; other work is not. */
+function periodKind(occurrence: string): 'time' | 'fee' | undefined {
+  try {
+    const parts: unknown = JSON.parse(occurrence);
+    const kind: unknown = Array.isArray(parts) ? parts[0] : undefined;
+    return kind === 'time' || kind === 'fee' ? kind : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * BILLING-FOLLOWUPS-1 (review B1): the first live charge for a period, time or
+ * a recurring fee, that no drafted plan bills any more, and a new period
+ * charge for some of the same days, of whatever kind. A flat weekly price that
+ * replaced a daily one shares no work with it by `billsAgain`, yet would bill
+ * the week twice. A charge is gone when its plan is not drafted, or when its
+ * component is now of another kind; a component its plan no longer has is
+ * `unaccountedLines`' to refuse. A component that already holds a live charge
+ * for days of the gone one stood beside it, so both are owed and it may go on.
+ */
+export function periodBilledBefore<Charge extends PlanPeriodCharge>(
+  live: readonly Charge[],
+  drafted: readonly PlanWork[],
+  next: readonly PlanPeriodCharge[],
+): { readonly charge: Charge; readonly by: string } | null {
+  const overlap = (a: PlanPeriodCharge, b: PlanPeriodCharge) =>
+    Date.parse(a.periodStart) < Date.parse(b.periodEnd) &&
+    Date.parse(b.periodStart) < Date.parse(a.periodEnd);
+  const gone = (charge: Charge) => {
+    const kind = periodKind(charge.occurrence);
+    if (!kind) return false;
+    const plan = drafted.find((p) => p.id === charge.planId);
+    if (!plan) return true;
+    const own = plan.components.find((c) => c.id === charge.componentId);
+    return (
+      own !== undefined &&
+      !(kind === 'time'
+        ? own.kind === 'time'
+        : own.kind === 'fixed' && own.occurrence.kind === 'recurring')
+    );
+  };
+  for (const charge of live.filter(gone))
+    for (const line of next) {
+      const kind = periodKind(line.occurrence);
+      if (
+        kind &&
+        overlap(charge, line) &&
+        !live.some(
+          (l) =>
+            l.planId === line.planId &&
+            l.componentId === line.componentId &&
+            periodKind(l.occurrence) === kind &&
+            overlap(charge, l),
+        )
+      )
+        return { charge, by: line.planId };
+    }
+  return null;
 }

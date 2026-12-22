@@ -357,6 +357,14 @@ async function open(
       }),
     );
   };
+  const voidInvoice = async (invoice: string) =>
+    outcome(
+      world.invoke('custom_invoice_action_void', {
+        recordId: invoice,
+        expectedRevision: await revisionOf(INVOICE, invoice),
+        arguments: {},
+      }),
+    );
   return {
     service: opened.service,
     ship,
@@ -366,6 +374,7 @@ async function open(
     generate,
     publish,
     issue,
+    voidInvoice,
     linesOf,
     close: async () => {
       await opened.close();

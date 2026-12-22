@@ -16,8 +16,11 @@ import {
   chargeDigest,
   chargesBilledAgain,
   coverageEvidence,
+  liveCoverage,
+  periodBilledBefore,
   reusableDraft,
   sameFence,
+  unaccountedLines,
   unknownCoveragePlans,
   type BillingCoverage,
   type BillingSourceFence,
@@ -100,6 +103,40 @@ const coverageUnknown = (planIds: readonly string[], by: readonly string[]) =>
     'Live coverage of the same work under another plan',
     `Nothing was drafted. This record was already billed under rate plan ${quoted(planIds)}, before the billing rules changed, for something rate plan ${quoted(by)} bills now, so billing it again could charge the same thing twice. Void the invoice that carries those charges (issue it first if it is still a draft), or put the earlier billing rules back, then generate charges again.`,
   );
+
+/** Live charges of a component the plan's present version does not have. */
+const versionUnknown = (planId: string) =>
+  new BillingReviewRefusal(
+    'billing.coverageUnknown',
+    'Live coverage under a component the bound plan version does not have',
+    `Nothing was drafted. This record was already billed under an earlier version of rate plan “${planId}”, for a charge its present version does not have, so billing it again could charge the same thing twice. Void the invoice that carries those charges (issue it first if it is still a draft), or put the earlier billing rules back, then generate charges again.`,
+  );
+
+/** Days a plan that is gone already billed, at whatever kind of price. */
+const periodBilled = (
+  charge: {
+    readonly planId: string;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+    readonly cents: string;
+  },
+  by: string,
+  zone: string,
+) => {
+  const day = (instant: string) =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(instant));
+  const cents = charge.cents.padStart(3, '0');
+  return new BillingReviewRefusal(
+    'billing.coverageUnknown',
+    'Live coverage of the same period under a plan that is gone',
+    `Nothing was drafted. This record was already billed ${cents.slice(0, -2)}.${cents.slice(-2)} for ${day(charge.periodStart)} to ${day(charge.periodEnd)} under rate plan ${quoted([charge.planId])}, before the billing rules changed, and rate plan ${quoted([by])} would bill some of those days again. Void the invoice that carries that charge (issue it first if it is still a draft), or put the earlier billing rules back, then generate charges again.`,
+  );
+};
 
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
 const REASONS: Readonly<Record<string, string>> = {
@@ -435,11 +472,16 @@ function generateExecutor(
         !item.lines
       )
         throw unbound();
-      // Fix round 2 (B1) and its review's N4: known coverage is that of a
-      // plan THIS Generate drafts, whose charges are quoted against it below.
-      // Never one merely declared (a binding rolled back leaves its plan
-      // declared and its charges issued), nor one bound for quotes only: the
-      // charges of every other plan are read and compared by what they billed.
+      // Fix round 2 (B1) and its review's N4: known coverage is at most that
+      // of a plan THIS Generate drafts. Never one merely declared (a binding
+      // rolled back leaves its plan declared and its charges issued), nor one
+      // bound for quotes only. Three checks read the other charges, and each
+      // refuses what the others miss: `chargesBilledAgain` compares every live
+      // charge with the OTHER drafted plans by the work it billed;
+      // `unaccountedLines` finds charges of a drafted plan ID whose version
+      // has no such component (a review that finds nothing due compares
+      // none); `periodBilledBefore` finds days a plan that is gone billed at
+      // another kind of price.
       const draftedPlans = new Set(group.map((g) => g.plan.id));
       const quoteRequest = {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -550,11 +592,12 @@ function generateExecutor(
               .filter((line) => !line.released)
               .map((line) => ({ ...line, planId }));
           const leftLines = left.flatMap((s, k) => liveLines(s, others[k]!));
+          const allLines = [
+            ...stored.flatMap((s, k) => liveLines(s, groupIds[k]!)),
+            ...leftLines,
+          ];
           const again = chargesBilledAgain(
-            [
-              ...stored.flatMap((s, k) => liveLines(s, groupIds[k]!)),
-              ...leftLines,
-            ],
+            allLines,
             group.map((g) => g.plan),
           );
           if (again) throw coverageUnknown(again.planIds, again.by);
@@ -701,6 +744,12 @@ function generateExecutor(
                 };
               }),
             };
+            // Before any "nothing due": BATCH-251L B1.
+            if (
+              unaccountedLines(liveCoverage(coverage, current).live, plan)
+                .length
+            )
+              throw versionUnknown(plan.id);
             const customerId = first.evidence.customerId;
             const prior = coverageEvidence(
               coverage,
@@ -771,6 +820,22 @@ function generateExecutor(
           const drafting = charges.flatMap((c) =>
             c.set.status === 'draft' ? [{ ...c, set: c.set }] : [],
           );
+          // Review B1: a flat price that replaced a daily one (or the reverse)
+          // never bills the days the earlier plan billed.
+          const withdrawn = new Set(drafting.flatMap((c) => c.set.withdraw));
+          const before = periodBilledBefore(
+            allLines.filter((line) => !withdrawn.has(line.lineId)),
+            group.map((g) => g.plan),
+            drafting.flatMap((c) =>
+              c.set.lines.map((line) => ({ ...line, planId: c.plan.id })),
+            ),
+          );
+          if (before)
+            throw periodBilled(
+              before.charge,
+              before.by,
+              charges[0]!.reviewed.evidence.zone,
+            );
           const status = drafting.length ? 'draft' : 'nothingDue';
           let documentId: string | null = null;
           let afterReceipt;
