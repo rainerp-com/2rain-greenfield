@@ -381,9 +381,8 @@ test('an owner puts an approval on a move, names who decides, has it decided by 
         );
         for (const [, clicks] of all) clicks.stop();
 
-        // Known limit (design finding B), unwatched because it answers 409:
-        // the same approval put back is one the service cannot record yet.
-        // Nothing is saved, and the page says so in the service's words.
+        // The same approval put back is an ordinary new change: the design
+        // (finding B) read that the service would refuse to record it.
         await openBuilder(o);
         const form = () => o.form('Preview approval');
         await o.reveal('Approval of a move');
@@ -391,10 +390,8 @@ test('an owner puts an approval on a move, names who decides, has it decided by 
         await o.press('Preview approval');
         await o.press('Save draft', COMPILE_WAIT);
         const again = await o.text();
-        assert.match(
-          again,
-          /Not saved this release is already recorded under a different parent or authorship; nothing was recorded Nothing was saved\./u,
-        );
+        assert.match(again, /Draft saved for review/u);
+        assert.ok(await o.offers('Send for review'), again);
       },
       {
         drafts: true,

@@ -216,8 +216,7 @@ export function staffApprovalDraft(
             generation,
           );
           if (outcome.status === 'refused')
-            // Nothing was saved, and the page says why in the service's words:
-            // the same approval put back is one it cannot record yet.
+            // Nothing was saved, and the page says why in the service's words.
             return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
               ? ('stale' as const)
               : { status: 'notSent' as const, message: outcome.message };
