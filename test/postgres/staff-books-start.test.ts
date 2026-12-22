@@ -604,8 +604,8 @@ test('a fresh signed-in owner starts books and puts an account on the company pa
               'bookkeeping_chart_setup',
               {
                 'Starter (canada)': 'canada',
-                'Starter version (2 includes inventory and customer credits)':
-                  '2',
+                'Starter version (3 includes inventory, customer credits and Price difference)':
+                  '3',
                 'Country or province (CA, or CA-BC, CA-SK, CA-MB)': 'CA',
               },
             ),
@@ -629,17 +629,17 @@ test('a fresh signed-in owner starts books and puts an account on the company pa
           const added = chart.accounts.filter(
             (account) => account.account_code !== '1340',
           );
-          assert.equal(added.length, 31);
+          assert.equal(added.length, 32);
           assert.equal(
             new Set(chart.accounts.map((account) => account.account_id)).size,
-            32,
+            33,
           );
           const active = new Map(
             added
               .filter((account) => account.active)
               .map((account) => [account.account_code, account.kind_role_id]),
           );
-          assert.equal(active.size, 31);
+          assert.equal(active.size, 32);
           for (const [code, role] of Object.entries({
             '1100': 'receivable',
             '1200': 'inventory_asset',
@@ -648,6 +648,7 @@ test('a fresh signed-in owner starts books and puts an account on the company pa
             '2400': 'accrued_liability',
             '4000': 'revenue',
             '5000': 'cost_of_sales',
+            '5100': 'purchase_price_variance',
           }))
             assert.equal(
               active.get(code),

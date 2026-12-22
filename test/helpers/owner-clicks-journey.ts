@@ -156,7 +156,8 @@ export async function companyTask(
 
 export const STARTER_CHART = Object.freeze({
   'Starter (canada)': 'canada',
-  'Starter version (2 includes inventory and customer credits)': '2',
+  'Starter version (3 includes inventory, customer credits and Price difference)':
+    '3',
   'Country or province (CA, or CA-BC, CA-SK, CA-MB)': 'CA',
 });
 

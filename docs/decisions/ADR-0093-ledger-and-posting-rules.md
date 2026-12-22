@@ -98,7 +98,7 @@ Normal balance drives display sign and the "abnormal balance" warning; class dri
 | Liability | payable* (Cr), tax_payable (Cr), deferred_revenue (Cr), customer_deposits* (Cr), customer_credit* (Cr), accrued_liability (Cr), other_current_liability (Cr), loan (Cr) |
 | Equity | owner_equity (Cr), retained_earnings (Cr), opening_balance (either sign) |
 | Income | revenue (Cr), other_income (Cr), discounts_given (Dr, contra-income) |
-| Expense | expense (Dr), cost_of_sales (Dr; manual journal or declared stock relief in enrolled books), other_expense (Dr), bank_fees (Dr), rounding_difference (either sign) |
+| Expense | expense (Dr), cost_of_sales (Dr; manual journal or declared stock relief in enrolled books), other_expense (Dr), bank_fees (Dr), purchase_price_variance (Dr; only the credit of returned goods, 2026-12-22 amendment), rounding_difference (either sign) |
 
 Control owners: receivable, customer_credit and customer_deposits belong to Receivables and its customer balance;
 payable, supplier_prepayments and supplier_credit belong to Payables and its supplier mirror. Manual journals cannot
@@ -449,3 +449,17 @@ difference to a variance account"); design `docs/design-notes/BILL-CLAIM.md` §3
   not ruled by this amendment. No pool, revaluation or relief reads a bill price.
 - The arithmetic is `packages/canonical-model/src/clearing-relief.ts` (BC-0). The role ID itself stays behind
   door 2: it is added by LEDGER-STARTER-3 and posts nothing until the owner ratifies it.
+
+### 2026-12-22 amendment to §3 · The price difference role is ratified for returned goods
+
+The owner was asked on 2026-12-22: 'Add a "Price difference" account so goods a supplier already billed can go back?',
+with the example that the supplier credits 48 for parts held at 50 and the 2 goes to an account called Price difference.
+The owner answered: "Yes, add it". This opens door 2 of the 2026-12-11 amendment for one use only.
+
+- `northstar.ledger:role.purchase_price_variance`, expense class, normal balance debit, no control subledger, permanent ID.
+  Its account is named "Price difference": code 5100 in starter version 3, or added by a person with "Put account",
+  whose form names it. Nothing creates or maps it without that confirmation.
+- It may carry only the difference between the receipt cost of goods sent back after they were billed and what the
+  supplier credits for them. No posting rule, credit note choice or counter leg may name it.
+- **Not approved:** a difference on an ordinary supplier bill (its refusal stays word for word), any tax treatment, and
+  the open question of non-recoverable tax in the variance.
