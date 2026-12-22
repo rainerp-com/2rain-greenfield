@@ -475,10 +475,14 @@ export async function executeBill(
 
   // Who may read what the sentences below tell about, asked before the press
   // opens its transaction (a press never holds two connections).
-  const told = [source.entityId, lineEntity.entityId];
-  // BILL-TAKEN-1: sentences that also name a slip, or a bill by its number.
-  const toldTaken = taken ? [...told, taken.slipEntityId] : told;
-  const toldBill = [...toldTaken, document.entityId];
+  // BILL-TAKEN-1: what was taken is told from the slips and their lines too,
+  // and a bill is named by its number only to a person who may read bills.
+  const told = [
+    source.entityId,
+    lineEntity.entityId,
+    ...(taken ? [taken.slipEntityId, taken.slipLineEntityId] : []),
+  ];
+  const toldBill = [...told, document.entityId];
   const readable = await readableRecordTypes(
     r.view,
     ctx.queryGateway,
@@ -572,7 +576,7 @@ export async function executeBill(
       const ofTaken = (
         text: string,
         plain: string,
-        about: readonly string[] = toldTaken,
+        about: readonly string[] = told,
       ): PressSentence => ({ ...ofLine(text, plain), about });
       const refuseWith = (...sentences: readonly PressSentence[]): never =>
         refused(

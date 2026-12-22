@@ -241,6 +241,11 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a line that never takes stock is named on every press",
           "expected": "the first press left out the line in silence"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "what was taken is told only to a person who may read slip lines",
+          "expected": "a quantity was told to a person who may not read slip lines"
         }
       ]
     },
@@ -273,6 +278,11 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a person who may not read bills is not told a bill number",
           "expected": "a bill was named to a person who may not read bills"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "what was taken is told only to a person who may read slip lines",
+          "expected": "a quantity was told to a person who may not read slip lines"
         }
       ]
     },
@@ -390,8 +400,8 @@
       "name": "taken-bill-number-needs-read",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
       "claim": "A press names a bill by its number only to a person who may read bills (wider access).",
-      "original": "  const toldBill = [...toldTaken, document.entityId];",
-      "replacement": "  const toldBill = [...toldTaken];",
+      "original": "  const toldBill = [...told, document.entityId];",
+      "replacement": "  const toldBill = [...told];",
       "test": {
         "files": ["test/postgres/bill-taken.test.ts"]
       },
@@ -400,6 +410,23 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a person who may not read bills is not told a bill number",
           "expected": "a bill was named to a person who may not read bills"
+        }
+      ]
+    },
+    {
+      "name": "taken-told-from-slip-lines",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A sentence that names a line, a quantity or a slip needs the right to read the slip's lines (wider access).",
+      "original": "    ...(taken ? [taken.slipEntityId, taken.slipLineEntityId] : []),",
+      "replacement": "    ...(taken ? [taken.slipEntityId] : []),",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "what was taken is told only to a person who may read slip lines",
+          "expected": "a quantity was told to a person who may not read slip lines"
         }
       ]
     }

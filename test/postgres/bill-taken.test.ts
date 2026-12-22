@@ -847,6 +847,43 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             assert.match(await refusal(press(sold.id)), /Void CB-\d+/u);
           },
         );
+        await t.test(
+          'what was taken is told only to a person who may read slip lines',
+          async () => {
+            const mixed = await order('Order 14', [
+              {
+                quantity: '1',
+                price: '120',
+                total: '120',
+                perSlip: '1',
+                item: work,
+                name: 'Installation',
+              },
+            ]);
+            const read = `${STOCK.slipEntityId.replace(':entity.', ':permission.')}_lines_read`;
+            const allow = async (on: boolean) =>
+              assert.ok(
+                (
+                  await pool.query(
+                    `UPDATE platform.current_policy_permission_grants
+                        SET revoked_at=CASE WHEN $3::boolean THEN NULL ELSE now() END
+                      WHERE tenant_id=$1 AND permission_id=$2`,
+                    [scope[0], read, on],
+                  )
+                ).rowCount,
+              );
+            await allow(false);
+            try {
+              assert.equal(
+                await refusal(press(mixed.id)),
+                'A line of this record does not come from stock and is not billed by this button. Ask someone who may read the lines of this record. Nothing new to bill on Order 14.',
+                'a quantity was told to a person who may not read slip lines',
+              );
+            } finally {
+              await allow(true);
+            }
+          },
+        );
         const size = await pool.query<{ mb: string }>(
           'SELECT round((pg_database_size(current_database())+(SELECT sum(size) FROM pg_ls_waldir()))/1048576.0)::text AS mb',
         );
