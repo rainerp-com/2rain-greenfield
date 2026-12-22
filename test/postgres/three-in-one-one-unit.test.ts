@@ -113,9 +113,11 @@ test('one unit, two jobs, a booking and a sale: what each record says today', as
       await o.press('Take from stock');
       // The refusal is answered as one (422), which the watch would report.
       const refused = await shop.unwatched(async () => {
+        o.stop();
         await o.press('Confirm Take from stock');
         const said = await o.text();
         await o.home();
+        await o.watch();
         return said;
       });
       assert.match(
