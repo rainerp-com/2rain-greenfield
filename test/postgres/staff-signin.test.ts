@@ -1,5 +1,6 @@
 // postgres-suite: postgres-35 (estimate 11 s)
 import assert from 'node:assert/strict';
+import { AsyncResource } from 'node:async_hooks';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { createServer, request } from 'node:http';
@@ -20,7 +21,9 @@ import {
   secret,
   type StaffRealm,
 } from '../../apps/api/src/staff-protocol.js';
+import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import {
+  StaffSessionHeldError,
   staffRequestEntry,
   withinHeldStaffSession,
   withReadSnapshot,
@@ -181,7 +184,35 @@ test('staff sessions derive one live scoped principal at entry and again at the 
       await withTrustedRequestTransaction(runtime, context, async (c) => {
         await c.query("SET LOCAL idle_in_transaction_session_timeout='20s'");
         await nested();
+        // HELD-SESSION-2: the same read without that scope would wait for the
+        // row this transaction holds. It is refused at once, with the sentence
+        // the page shows, and this transaction goes on.
+        const waited = await Promise.race([
+          write().then(
+            () => 'written',
+            (error: unknown) => error,
+          ),
+          new Promise((resolve) => setTimeout(resolve, 5_000, 'waited')),
+        ]);
+        assert.ok(
+          waited instanceof StaffSessionHeldError,
+          'a second write of one session waited for the first: ' +
+            String(waited),
+        );
+        assert.equal(plainRefusalSentence(waited), waited.message);
+        await c.query('SELECT 1');
       });
+      // What a finished write left running is not inside it any more.
+      let later!: () => Promise<unknown>;
+      await withTrustedRequestTransaction(runtime, context, async (c) => {
+        later = AsyncResource.bind(() =>
+          withTrustedRequestTransaction(runtime, context, (d) =>
+            d.query('SELECT 1'),
+          ),
+        );
+        await c.query('SELECT 1');
+      });
+      await later();
       // Shared clock boundaries are established in the database, without sleeps.
       await pool.query(
         "UPDATE platform.staff_sessions SET authenticated_at=now()-interval '1 hour',last_activity=now()-interval '30 minutes',absolute_deadline=now()+interval '11 hours'-interval '1 second'",

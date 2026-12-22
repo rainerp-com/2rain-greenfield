@@ -381,6 +381,8 @@ import {
 import {
   withReadSnapshot,
   withTrustedRequestRead,
+  isStaffSessionRefusal,
+  verifyHeldStaffSession,
   withTrustedRequestTransaction,
   type ReadSnapshotHandle,
   type SnapshotRoleSwitch,
@@ -1486,8 +1488,8 @@ export class PostgresModuleRuntimeInterpreter
   /**
    * HELD-SESSION-2: decide on the connection this write already holds. The
    * write holds the signed-in person's session row, so a decision on a second
-   * connection would wait for it for ever. The same live policy read runs
-   * here; a decision asked for under the module role is read as the trusted
+   * connection would wait for it for ever. The session is verified again and
+   * the same live policy read runs here; a decision asked for under the module role is read as the trusted
    * runtime login, the only role that may read grants.
    */
   #decideOnWrite<T>(
@@ -1495,9 +1497,10 @@ export class PostgresModuleRuntimeInterpreter
     context: SemanticOperationExecutionRequest['context'],
     decide: () => Promise<T>,
   ): Promise<T> {
-    return asTrustedRuntimeLogin(client, () =>
-      withRecordCompanyPolicyClient(this.pool, client, context, decide),
-    );
+    return asTrustedRuntimeLogin(client, async () => {
+      await verifyHeldStaffSession(client, context);
+      return withRecordCompanyPolicyClient(this.pool, client, context, decide);
+    });
   }
 
   #quantityGrant(
@@ -2758,6 +2761,7 @@ export class PostgresModuleRuntimeInterpreter
                 });
               } catch (error) {
                 if (error instanceof LineFillRefusal) throw error;
+                if (isStaffSessionRefusal(error)) throw error;
                 throw translateModuleProviderError(
                   error,
                   currentStorage,
@@ -3021,6 +3025,7 @@ export class PostgresModuleRuntimeInterpreter
                     ]);
                   }
                 } catch (error) {
+                  if (isStaffSessionRefusal(error)) throw error;
                   throw translateModuleProviderError(
                     error,
                     currentStorage,
@@ -3499,6 +3504,7 @@ export class PostgresModuleRuntimeInterpreter
           this.#workflowRunId ?? null,
         );
       } catch (error) {
+        if (isStaffSessionRefusal(error)) throw error;
         throw translateModuleProviderError(
           error,
           storage,

@@ -232,9 +232,9 @@ async function runTrustedTransaction<T>(
 ): Promise<T> {
   const mode = holdsStaffSession(context) ? 'read' : 'write';
   // Before a connection is taken: this wait could never end.
-  if (mode === 'write') refuseWaitForItself(context);
-  const write = openStaffWrite(mode === 'write' ? context : null);
+  if (mode === 'write') refuseWaitForItself(context, null);
   const client = await pool.connect();
+  const write = mode === 'write' ? openStaffWrite(context, client) : null;
   let hasPrimaryError = false;
   let primaryError: unknown;
   let result: T | undefined;
@@ -964,7 +964,7 @@ export async function callTrustedDefiner<R extends QueryResultRow>(
       'a trusted definer call carries no AI employee issuance',
     );
   const session = staffSessions.get(context);
-  refuseWaitForItself(context);
+  refuseWaitForItself(context, null);
   return withoutReadSnapshot(
     async () =>
       (
@@ -1208,16 +1208,18 @@ const holdsStaffSession = (context: TrustedRequestContext) => {
  */
 interface OpenStaffWrite {
   readonly session: StaffRequestSession;
+  readonly client: PoolClient;
   readonly outer: OpenStaffWrite | undefined;
   open: boolean;
 }
 const staffWrites = new AsyncLocalStorage<OpenStaffWrite>();
 function openStaffWrite(
-  context: TrustedRequestContext | null,
+  context: TrustedRequestContext,
+  client: PoolClient,
 ): OpenStaffWrite | null {
-  const session = context && staffSessions.get(context);
+  const session = staffSessions.get(context);
   return session
-    ? { session, outer: staffWrites.getStore(), open: true }
+    ? { session, client, outer: staffWrites.getStore(), open: true }
     : null;
 }
 
@@ -1230,12 +1232,24 @@ export class StaffSessionHeldError extends Error {
   readonly code = 'STAFF_SESSION_HELD' as const;
   override readonly name = 'StaffSessionHeldError';
 }
-function refuseWaitForItself(context: TrustedRequestContext): void {
+/** The session's own refusals: they keep their name, never a provider's. */
+export function isStaffSessionRefusal(error: unknown): boolean {
+  return (
+    error instanceof StaffSessionHeldError ||
+    error instanceof AuthenticationRequiredError
+  );
+}
+function refuseWaitForItself(
+  context: TrustedRequestContext,
+  /** The connection that asks; the one already holding the row may ask again. */
+  client: PoolClient | null,
+): void {
   const session = staffSessions.get(context);
   if (!session) return;
   for (let held = staffWrites.getStore(); held; held = held.outer)
     if (
       held.open &&
+      held.client !== client &&
       held.session.tenantId === session.tenantId &&
       held.session.environmentId === session.environmentId &&
       held.session.digest.equals(session.digest)
@@ -1245,6 +1259,20 @@ function refuseWaitForItself(context: TrustedRequestContext): void {
       );
 }
 
+/**
+ * HELD-SESSION-2: verify a signed-in person's session again on the connection
+ * that already holds it, before that connection decides something more for
+ * them. The row's lock keeps the session from being revoked and the account
+ * from being disabled meanwhile, but a deadline passes by itself.
+ */
+export async function verifyHeldStaffSession(
+  client: PoolClient,
+  context: TrustedRequestContext,
+): Promise<void> {
+  if (staffSessions.has(context))
+    await setTrustedIdentity(client, context, 'read');
+}
+
 export async function setTrustedIdentity(
   client: PoolClient,
   context: TrustedRequestContext,
@@ -1252,6 +1280,7 @@ export async function setTrustedIdentity(
 ): Promise<void> {
   const session = staffSessions.get(context);
   if (session) {
+    if (mode === 'write') refuseWaitForItself(context, client);
     const result = await client.query(
       `SELECT set_config('north_star.tenant_id',$1,true),
       set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',verified::text,true),

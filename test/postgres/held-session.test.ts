@@ -39,6 +39,14 @@ const code = (expected: string) => (error: unknown) => {
   assert.equal((error as { code?: unknown }).code, expected, String(error));
   return true;
 };
+/** Wait for a fact the database reports, at most fifteen seconds. */
+async function until(fact: () => Promise<boolean>): Promise<void> {
+  const end = performance.now() + 15_000;
+  while (!(await fact())) {
+    assert.ok(performance.now() < end, 'the awaited fact never came');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
 
 test(
   "a signed-in person's save never waits for the session row it holds",
@@ -122,6 +130,7 @@ test(
               WHERE permission_id = $1`,
             [`${NS}:permission.price_override`, allowed],
           );
+        let typePrice!: (number: string, price: string) => Promise<unknown>;
         try {
           await t.test('typing a price over a looked-up price', async () => {
             const party = await standard('party', {
@@ -173,6 +182,7 @@ test(
                   [`${NS}:relation.sales_order_line_order`]: order.recordId,
                 },
               });
+            typePrice = line;
             const typed = await line('1', '13');
             assert.equal(
               typed.readBack!.values[
@@ -286,6 +296,84 @@ test(
             );
             assert.match(String(ticket.values[cut.fieldId]), /^2(\.0+)?$/u);
           });
+          await t.test(
+            'a session that ends while the save waits decides nothing',
+            async () => {
+              const lines = async () =>
+                (
+                  await pool.query<{ n: number }>(
+                    `SELECT count(*)::int AS n FROM platform.semantic_operation_receipts
+                      WHERE action_id = $1`,
+                    [`${NS}:operation.sales_order_line_create`],
+                  )
+                ).rows[0]!.n;
+              const before = await lines();
+              const clock = async (sql: string) =>
+                (await pool.query<{ yes: boolean }>(sql)).rows[0]!.yes;
+              await pool.query(
+                `UPDATE platform.staff_sessions
+                    SET absolute_deadline = clock_timestamp() + interval '4 seconds'`,
+              );
+              // The save checks the session, then waits here for the policy
+              // epoch, before it asks whether the price may be typed.
+              const blocker = await pool.connect();
+              try {
+                await blocker.query('BEGIN');
+                await blocker.query(
+                  'SELECT 1 FROM platform.current_policy_epochs FOR UPDATE',
+                );
+                const saving = typePrice('3', '13').then(
+                  () => 'saved',
+                  (error: unknown) => error,
+                );
+                await until(() =>
+                  clock(
+                    `SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                      WHERE datname = current_database() AND wait_event_type = 'Lock'
+                        AND query LIKE '%lock_current_policy_epoch%') AS yes`,
+                  ),
+                );
+                // Its row is held: nobody can end the session under the save.
+                const revoker = await pool.connect();
+                try {
+                  await revoker.query("SET lock_timeout = '300ms'");
+                  await assert.rejects(
+                    revoker.query(
+                      'UPDATE platform.staff_sessions SET revoked_at = now()',
+                    ),
+                    { code: '55P03' },
+                  );
+                } finally {
+                  await revoker.query('RESET lock_timeout');
+                  revoker.release();
+                }
+                await until(() =>
+                  clock(
+                    `SELECT bool_and(clock_timestamp() > absolute_deadline) AS yes
+                       FROM platform.staff_sessions`,
+                  ),
+                );
+                await blocker.query('ROLLBACK');
+                assert.match(
+                  String(await saving),
+                  /staff session expired/u,
+                  'an expired session still decided inside its save',
+                );
+                assert.equal(await lines(), before);
+              } finally {
+                await blocker.query('ROLLBACK');
+                blocker.release();
+              }
+              await pool.query(
+                `UPDATE platform.staff_sessions SET revoked_at = now(),
+                        absolute_deadline = now() + interval '11 hours'`,
+              );
+              await assert.rejects(
+                typePrice('4', '13'),
+                /staff session (?:required|expired)/u,
+              );
+            },
+          );
         } finally {
           await staff.close();
           await runtime.close();
