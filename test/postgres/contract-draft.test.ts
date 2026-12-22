@@ -28,8 +28,7 @@ const id = (suffix: string) => 'northstar.app:' + suffix;
 const LOCAL = 'custom_field_jobs';
 const JOB = id('entity.' + LOCAL);
 const field = (local: string) => id(`field.${LOCAL}_${local}`);
-const WAITS =
-  "MODULE_TRANSITION_GUARD_REFUSED: Agree waits for the customer's signature on this version.";
+const WAITS = "Agree waits for the customer's signature on this version.";
 const choice: ContractChoice = {
   title: 'Service agreement',
   text: 'We do the work named here at the times named here.',
@@ -115,7 +114,13 @@ test(
           field(local).replace(':field.', ':permission.customer_disclose_'),
           field(local),
         );
-      for (const local of ['name', 'ends_at', 'agreed_price', 'currency'])
+      for (const local of [
+        'name',
+        'starts_at',
+        'ends_at',
+        'agreed_price',
+        'currency',
+      ])
         await disclose(local);
       for (const name of ['view', 'download'])
         await grant(
@@ -161,30 +166,41 @@ test(
       const version = (await f.publish(record, LOCAL, template.templateId))
         .versionId;
 
+      const invite = await request(link.definitionId, record, version);
+
       await t.test(
-        'a printed time nobody may show to customers keeps the contract from being sent',
+        'a printed time without its own permission shows the customer nothing',
         async () => {
-          await assert.rejects(
-            () => request(link.definitionId, record, version),
-            /staff may request a signature/u,
+          const withdrawn = await f.pool.query(
+            'DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,$3) RETURNING 1',
+            [
+              tenantId,
+              environmentId,
+              field('starts_at').replace(
+                ':field.',
+                ':permission.customer_disclose_',
+              ),
+            ],
           );
+          assert.ok(withdrawn.rowCount, 'the time had its own permission');
+          assert.equal((await f.read(invite.handle)).rows.length, 0);
+          await disclose('starts_at');
         },
       );
 
       await t.test(
         'the customer reads the agreed times, the amount and its currency, and signs',
         async () => {
-          await disclose('starts_at');
           assert.equal(await agree(), WAITS, 'unsigned');
-          const invite = await request(link.definitionId, record, version);
           const { rows } = await f.read(invite.handle);
+          assert.equal(rows.length, 1, 'the customer reads the document');
           const printed = documentPdfText(rows[0]!.bytes);
           for (const words of [
             'Service agreement',
             choice.text,
             'Name: Roof repair',
-            'Starts at: Mar 8, 2027, 09:30 ',
-            'Ends at: Mar 9, 2027, 17:00 ',
+            'Starts at: March 8, 2027, 09:30 UTC-06:00 America/Edmonton',
+            'Ends at: March 9, 2027, 17:00 UTC-06:00 America/Edmonton',
             'Agreed price: 1,450.25',
             'Currency: CAD',
           ])
