@@ -163,7 +163,7 @@ export function createFormFillRoute(
       throw new FileReadRefusal(404, FORM_FILL_UNAVAILABLE);
     const files: FileReadInput[] = [];
     let pages = 0;
-    for (const file of await readFiles(request)) {
+    for (const file of await readFiles(request, signal)) {
       const read = await options.intake(file, signal);
       pages += read.pages;
       if (pages > FORM_FILL_LIMITS.pdfPages)
@@ -198,11 +198,13 @@ const tooLarge = () =>
   );
 
 /** The body: `{"files":[{"name","type","data"}]}`, data in base64. */
-async function readFiles(request: IncomingMessage) {
+async function readFiles(request: IncomingMessage, signal: AbortSignal) {
   const chunks: Buffer[] = [];
   let size = Number(request.headers['content-length'] ?? 0);
   if (size > MAX_BODY_BYTES) throw tooLarge();
   size = 0;
+  // A stalled upload must not hold one of the few reading places.
+  signal.addEventListener('abort', () => request.destroy(), { once: true });
   for await (const chunk of request) {
     size += (chunk as Buffer).length;
     if (size > MAX_BODY_BYTES) throw tooLarge();

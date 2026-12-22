@@ -455,11 +455,6 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             });
             await answered;
             await tab.waitForTimeout(1_000);
-            assert.deepEqual(sends, [], 'the pop-up sent itself');
-            await dialog
-              .locator('[data-fill-status]')
-              .filter({ hasText: 'Filled 1 field' })
-              .waitFor();
             assert.deepEqual(
               [...asked.at(-1)!.system.matchAll(/^- f\d+: ([^|]+) \|/gmu)].map(
                 (match) => match[1],
@@ -467,6 +462,11 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
               ['Notes'],
               'a pop-up offered an input the person does not type',
             );
+            assert.deepEqual(sends, [], 'the pop-up sent itself');
+            await dialog
+              .locator('[data-fill-status]')
+              .filter({ hasText: 'Filled 1 field' })
+              .waitFor();
             const input = (name: string) =>
               dialog.locator(`[name="${visitField(name)}"]`);
             assert.equal(await input('notes').inputValue(), 'Gutter leaks');
