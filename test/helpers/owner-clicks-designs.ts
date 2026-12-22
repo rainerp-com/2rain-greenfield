@@ -31,6 +31,12 @@ export interface ClickedRecordDesign {
     readonly amount: string;
     readonly prefix: string;
   };
+  /**
+   * OWNER-REPAIR-1: the boxes ticked by their words: before the first
+   * preview (`boxes`), and those offered once the stock action is previewed.
+   */
+  readonly boxes?: readonly string[];
+  readonly stockBoxes?: readonly string[];
 }
 
 /** The owner's way to the Builder: a record's page, More, Customize. */
@@ -170,13 +176,15 @@ export async function clickRecordDesign(
     await o.fill('Linked record type', design.line.type, form());
     await o.fill('Link name', design.line.name, form());
   }
+  for (const box of design.boxes ?? []) await o.tick(box, form());
   await o.press('Preview record');
   if (design.stock) {
     // The stock choices are offered once the record's links are previewed.
     await o.fill('Stock action', design.stock, form());
     // "Preview again after changing this choice": the slip limit and the
     // invoice are offered for the chosen stock action.
-    if (design.limit || design.invoice) await o.press('Preview record');
+    if (design.limit || design.invoice || design.stockBoxes)
+      await o.press('Preview record');
     if (design.limit)
       await o.fill(
         'Limit per slip (optional field name)',
@@ -189,6 +197,7 @@ export async function clickRecordDesign(
       await o.fill('Invoice amount per line', design.invoice.amount, form());
       await o.fill('Invoice number prefix', design.invoice.prefix, form());
     }
+    for (const box of design.stockBoxes ?? []) await o.tick(box, form());
     await o.press('Preview record');
   }
   return saveAndSend(o, design.name, design.title);

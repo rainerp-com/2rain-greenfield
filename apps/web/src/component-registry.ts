@@ -320,6 +320,7 @@ export type SurfaceDataRenderState =
       readonly fieldPreview?: {
         readonly stockAvailable?: true;
         readonly stockCostAvailable?: true;
+        readonly recordCostAvailable?: true;
         readonly plans?: readonly StaffStockPlan[];
         readonly referenceChoices?: readonly StaffLineReference[];
         readonly chargeChoices?: readonly StaffChargeTarget[];
@@ -368,6 +369,9 @@ export type SurfaceDataRenderState =
           readonly progressRateLabel?: string;
           readonly progressBaseUnit?: true;
           readonly stockLimitLabel?: string;
+          readonly openApproval?: true;
+          readonly recordCost?: true;
+          readonly timeEntries?: true;
           readonly enteredUnits?: true;
           readonly invoice?: StaffInvoiceChoice;
           readonly headerReference?: StaffLineReference;
@@ -2303,6 +2307,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     receipt,
     stockAvailable,
     stockCostAvailable,
+    recordCostAvailable,
     plans = [],
     fieldType = 'text',
     invalid,
@@ -2533,7 +2538,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     : planning
       ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
         (combined
-          ? `Confirm a separate slip to take stock from <strong>${target}</strong>. The slip can be prepared in any state. ${combinedEffect} A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
+          ? `Confirm a separate slip to take stock from <strong>${target}</strong>. ${document?.openApproval ? 'The slip can be prepared only while this record is Open.' : 'The slip can be prepared in any state.'} ${combinedEffect} A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
           : 'Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.')
       : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
         'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
@@ -2578,6 +2583,21 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       stockLimitTerms +
       progressTerms
     : '';
+  // OWNER-REPAIR-1: what each ticked box adds, in the reviewer's words.
+  const openApproval = document?.openApproval === true;
+  const recordCost = document?.recordCost === true;
+  const timeEntries = document?.timeEntries === true;
+  const optionTerms =
+    (openApproval
+      ? `<p><strong>Approval to open.</strong> Each <strong>${name}</strong> opens only after someone with permission to approve it says yes. The person who asks cannot approve their own request.${combined ? ' Stock can be taken only while the record is Open, so nothing leaves stock before the approval.' : ''}</p>`
+      : '') +
+    (recordCost
+      ? `<p><strong>Cost on the record.</strong> With stock accounting, the cost of stock taken for a <strong>${name}</strong> is posted with that record, and the record shows it. A manual journal line can name a <strong>${name}</strong> too. Only one record type can collect costs this way.</p>`
+      : '') +
+    (timeEntries
+      ? `<p><strong>Time entries.</strong> People with permission clock in and out on each <strong>${name}</strong> and can write a note when they clock out. Each person’s sign-in must be linked to their own contact record of type Worker. A person clocks out of one record before clocking in on another. Time is not priced or posted.</p>`
+      : '');
+  const documentTerms = stockSummary + optionTerms;
   const requiredFields = columns
     .filter((column) => column.label.trim())
     .map(({ label, format }) => ({
@@ -2813,6 +2833,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               stockLimitTerms +
               progressTerms
             : '') +
+          optionTerms +
           '</section>'
         );
       return (
@@ -2960,6 +2981,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         `<label>Line field type<select name="previewType">${options(STAFF_LINE_VALUE_TYPES)}</select></label><p>A decimal is required on each line. Other line field types here are optional.</p>` +
         lineColumnControls(columns) +
         referenceControls('line', referenceChoices, reference) +
+        `<label><input type="checkbox" name="previewTimeEntries" value="yes"${timeEntries ? ' checked' : ''}> People clock in and out on each record</label>` +
         (stockAvailable && reference && !invalid
           ? (stockCostAvailable || plans.length
               ? `<label>Stock action <select name="previewStock"><option value="off"${!stock ? ' selected' : ''}>No stock action</option><option value="take"${stock === true ? ' selected' : ''}>Take stock · Quantity only</option>` +
@@ -3029,6 +3051,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 `<label><input type="checkbox" name="previewProgressBaseUnit" value="yes"${progressBaseUnit ? ' checked' : ''}> Require a positive quantity in the linked item’s base unit</label><p>Name a progress record above to use this check.</p>` +
                 `<label>Unit rate field on progress entries (optional)<input name="previewProgressRate" maxlength="80" value="${progressRateName}"></label><p>Name a progress record above to add a rate. Staff enter a currency on that record and a unit rate on every entry.</p>`
               : '') +
+            (planning
+              ? `<label><input type="checkbox" name="previewOpenApproval" value="yes"${openApproval ? ' checked' : ''}> Opening a record needs an approval</label>`
+              : '') +
+            (valuedPlan && recordCostAvailable
+              ? `<label><input type="checkbox" name="previewRecordCost" value="yes"${recordCost ? ' checked' : ''}> Record the cost of taken stock on each record</label>`
+              : '') +
             '<p>Preview again after changing this choice.</p>'
           : referenceChoices.length
             ? '<p>Preview the record to see whether its lines can take from stock. To receive stock, link a company record in the header and an item on each line, then choose a required decimal quantity.</p>'
@@ -3066,6 +3094,15 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : '') +
         (enteredUnits && unitsOffered
           ? '<input type="hidden" name="previewEnteredUnits" value="yes">'
+          : '') +
+        (openApproval
+          ? '<input type="hidden" name="previewOpenApproval" value="yes">'
+          : '') +
+        (recordCost
+          ? '<input type="hidden" name="previewRecordCost" value="yes">'
+          : '') +
+        (timeEntries
+          ? '<input type="hidden" name="previewTimeEntries" value="yes">'
           : '') +
         (progressName && progressBaseUnit
           ? '<input type="hidden" name="previewProgressBaseUnit" value="yes">'
@@ -3175,12 +3212,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${stockSummary}${standaloneTerms}<button type="submit">Save draft</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Save draft</button></form>`
           : '') +
         (reviewOffer &&
         (!standalone || standaloneTerms) &&
         (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${stockSummary}${standaloneTerms}<button type="submit">Send for review</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
         (document || standalone
@@ -3205,7 +3242,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               (reference
                 ? `<p>Each line requires a <strong>${referenceName}</strong> link to ${referenceType}.</p>`
                 : '') +
-              stockSummary +
+              documentTerms +
               (requiredFields.length
                 ? '<p>Each line also requires these fields.</p><ul>' +
                   requiredFields

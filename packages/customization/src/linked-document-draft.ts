@@ -39,6 +39,8 @@ import {
 import { applyCustomizationPatches } from './apply.js';
 import { hasStockCostInputs } from './line-stock.js';
 import { lineStockTargets, draftLineStock } from './line-stock-draft.js';
+import { journalCostObjectTargets } from './targets.js';
+import { timeEntriesChange } from './time-clock.js';
 import {
   parseCustomizationPatch,
   pinCompiledPostings,
@@ -330,30 +332,90 @@ export function draftLinkedDocument(
   target: string,
   label: string,
   fieldType: StaffLineValueType,
-  document: {
-    readonly linesLabel: string;
-    readonly valueLabel: string;
-    readonly columns?: readonly StaffLineColumn[];
-    readonly headerReference?: StaffLineReference;
-    readonly reference?: StaffLineReference;
-    readonly stock?: true | 'withCost' | StaffStockPlan;
-    readonly progressLabel?: string;
-    readonly progressRateLabel?: string;
-    readonly progressBaseUnit?: true;
-    readonly stockLimitLabel?: string;
-    /** INVENTORY-FOR-CUSTOM-APPS-1: each line may be entered in any unit;
-     * the conversion writes the stock quantity in the item's own unit. */
-    readonly enteredUnits?: true;
-    readonly invoice?: {
-      readonly label: string;
-      readonly amountLabel: string;
-      readonly prefix: string;
-    };
-  },
+  document: LinkedDocumentChoice,
   // Existing proposals predate the return panel. Replaying them must not
   // add a surface the original approval never showed.
   showReturns = true,
 ): unknown {
+  const change = linkedDocumentChange(
+    authored,
+    target,
+    label,
+    fieldType,
+    document,
+    showReturns,
+  );
+  if (!change || document.timeEntries === undefined) return change;
+  if (document.timeEntries !== true) return null;
+  // OWNER-REPAIR-1: the time block goes on the new record type, after every
+  // other member. It needs only the type itself to derive its own IDs.
+  const [header] = change.patches;
+  const typed = parseCustomizationPatch(header);
+  if (typed.status !== 'parsed' || typed.patch.kind !== 'addRecordType')
+    return null;
+  const applied = applyCustomizationPatches(
+    authored as Record<string, unknown>,
+    [typed.patch],
+    undefined,
+    true,
+  );
+  if (applied.status !== 'applied') return null;
+  const entityId = recordTypeEntityId(
+    (authored as V6AuthoredApplicationPackage).package.namespace,
+    label.trim(),
+  );
+  const time = timeEntriesChange(
+    applied.authored as unknown as Parameters<typeof timeEntriesChange>[0],
+    { entityId },
+  );
+  return {
+    ...change,
+    patches: [
+      ...change.patches,
+      ...(time.kind === 'changeSet' ? time.patches : [time]),
+    ],
+  };
+}
+
+/** The few choices the signed-in Builder's "New record with lines" sends. */
+export interface LinkedDocumentChoice {
+  readonly linesLabel: string;
+  readonly valueLabel: string;
+  readonly columns?: readonly StaffLineColumn[];
+  readonly headerReference?: StaffLineReference;
+  readonly reference?: StaffLineReference;
+  readonly stock?: true | 'withCost' | StaffStockPlan;
+  readonly progressLabel?: string;
+  readonly progressRateLabel?: string;
+  readonly progressBaseUnit?: true;
+  readonly stockLimitLabel?: string;
+  /** INVENTORY-FOR-CUSTOM-APPS-1: each line may be entered in any unit;
+   * the conversion writes the stock quantity in the item's own unit. */
+  readonly enteredUnits?: true;
+  readonly invoice?: {
+    readonly label: string;
+    readonly amountLabel: string;
+    readonly prefix: string;
+  };
+  /**
+   * OWNER-REPAIR-1: opening the record needs an approval; stock can then
+   * be taken only while it is Open, so nothing leaves before the approval.
+   */
+  readonly openApproval?: true;
+  /** OWNER-REPAIR-1: a take's cost is recorded on the record itself. */
+  readonly recordCost?: true;
+  /** OWNER-REPAIR-1: people clock in and out on the record. */
+  readonly timeEntries?: true;
+}
+
+function linkedDocumentChange(
+  authored: unknown,
+  target: string,
+  label: string,
+  fieldType: StaffLineValueType,
+  document: LinkedDocumentChoice,
+  showReturns: boolean,
+): { kind: string; patches: unknown[] } | null {
   const base = authored as V6AuthoredApplicationPackage | null;
   if (
     !base?.package?.namespace ||
@@ -377,6 +439,24 @@ export function draftLinkedDocument(
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
   const { headerReference, progressLabel, stockLimitLabel, invoice } = document;
+  // Only a record that is opened can wait for an approval to open.
+  if (
+    document.openApproval !== undefined &&
+    (document.openApproval !== true ||
+      !['supply', 'demand', 'demandAndTake', 'demandAndTakeWithCost'].includes(
+        String(document.stock),
+      ))
+  )
+    return null;
+  const journal =
+    document.recordCost === undefined ? undefined : recordCostJournal(authored);
+  if (
+    document.recordCost !== undefined &&
+    (document.recordCost !== true ||
+      document.stock !== 'demandAndTakeWithCost' ||
+      !journal)
+  )
+    return null;
   const rate = document.progressRateLabel;
   if (
     document.progressBaseUnit !== undefined &&
@@ -746,6 +826,14 @@ export function draftLinkedDocument(
           ...action,
           returnPanel: true as const,
           ...(limitPerSlip && { limitPerSlip }),
+          ...(combined &&
+            document.openApproval && {
+              take: {
+                when: 'button' as const,
+                inStates: [entity.replace(':entity.', ':state.') + '_open'],
+              },
+            }),
+          ...(journal && { costObjectLink: 'record' as const }),
         }
       : action;
   if (planning) {
@@ -783,11 +871,31 @@ export function draftLinkedDocument(
       settled: combined ? { kind: 'lineStock' } : { kind: 'none' },
       states: [entity.replace(':entity.', ':state.') + '_open'],
     };
+    const approval = document.openApproval
+      ? [{ kind: 'requireApproval', entity, action: 'Open' }]
+      : [];
     // The flow must resolve the issue and return actions already on these lines.
     if (combined) {
       const order = {
         ...change,
-        patches: [...change.patches, lifecycle, stock, flow],
+        patches: [
+          ...change.patches,
+          lifecycle,
+          ...approval,
+          ...(journal
+            ? [
+                {
+                  kind: 'declareJournalCostObject',
+                  operationId: journal.operationId,
+                  scope: 'line',
+                  entityId: entity,
+                  relationId: journal.relationId,
+                },
+              ]
+            : []),
+          stock,
+          flow,
+        ],
       };
       if (!invoice || !headerReference) return order;
       const bill = recordTypeEntityId(
@@ -835,7 +943,7 @@ export function draftLinkedDocument(
       );
       return { ...order, patches: [...enlarged.patches, member] };
     }
-    const patches = [...change.patches, lifecycle, flow];
+    const patches = [...change.patches, lifecycle, ...approval, flow];
     if (!progressLabel) return { ...change, patches };
     // No posted stock or money is inferred from progress. Reuse the same
     // capped lifecycle and scoped relation as a separately authored record.
@@ -860,6 +968,23 @@ export function draftLinkedDocument(
     };
   }
   return { ...change, patches: [...change.patches, stock] };
+}
+
+/**
+ * OWNER-REPAIR-1: the one manual journal whose lines can still name a record,
+ * so a new record type can become a cost object. A journal names one record
+ * type: once taken, no second type is offered.
+ */
+export function recordCostJournal(authored: unknown) {
+  const [journal, ...more] = journalCostObjectTargets(
+    authored as Parameters<typeof journalCostObjectTargets>[0],
+  );
+  if (!journal || more.length) return undefined;
+  const [namespace, local] = journal.operationId.split(':operation.');
+  return {
+    operationId: journal.operationId,
+    relationId: `${namespace}:relation.custom_${String(local)}_cost_object`,
+  };
 }
 
 function progressRecord(
@@ -1898,6 +2023,14 @@ function supplierTermsFromChange(
   return { label: header.label, ...choice };
 }
 
+/** The members a ticked box adds to a new record with lines. */
+const LINKED_DOCUMENT_OPTIONS: ReadonlySet<string> = new Set([
+  'requireApproval',
+  'declareJournalCostObject',
+  'addTimeEntries',
+  'setTimeClockRules',
+]);
+
 /** Reconstruct from the few choices the signed-in Builder allows and compare
  * the whole persisted change, including the generated ids and fixed fields. */
 export function matchesLinkedDocument(
@@ -1907,7 +2040,16 @@ export function matchesLinkedDocument(
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
-  const [header, link, lines, ...rest] = parsed.patch.patches;
+  // OWNER-REPAIR-1: the optional members say which boxes were ticked. They
+  // are read here only to rebuild the change; the whole stored change,
+  // these members included, is compared below.
+  const chosen = (kind: string) =>
+    parsed.patch.kind === 'changeSet' &&
+    parsed.patch.patches.some((member) => member.kind === kind);
+  const members = parsed.patch.patches.filter(
+    (member) => !LINKED_DOCUMENT_OPTIONS.has(member.kind),
+  );
+  const [header, link, lines, ...rest] = members;
   if (header?.kind === 'addRecordType' && link?.kind === 'addLineTable') {
     if (lines?.kind === 'addLink' && rest[1]?.kind === 'addLink') {
       const chargeRecord = parseCustomizationPatch(
@@ -2029,10 +2171,10 @@ export function matchesLinkedDocument(
   const value = lines.fields[1];
   if (!value || !isStaffLineValueType(value.type)) return false;
   const columns: StaffLineColumn[] = [];
-  const tail = parsed.patch.patches.at(-1);
+  const tail = members.at(-1);
   const againstSupply =
     tail?.kind === 'declareItemFlow' && tail.direction === 'supply';
-  const receipt = againstSupply ? parsed.patch.patches.at(-2) : tail;
+  const receipt = againstSupply ? members.at(-2) : tail;
   const againstLines =
     stock?.kind === 'addLink' &&
     next?.kind === 'addLink' &&
@@ -2061,7 +2203,7 @@ export function matchesLinkedDocument(
     next.baseUnitField !== undefined;
   // The optional rate belongs to the progress entries. Infer only its
   // label, then reproduce the currency, precision and required flags.
-  const entries = parsed.patch.patches.at(-3);
+  const entries = members.at(-3);
   const progressRateLabel =
     progressLabel && entries?.kind === 'addLineTable'
       ? entries.fields[2]?.label
@@ -2105,8 +2247,8 @@ export function matchesLinkedDocument(
     columns.push({ label: field.label, format });
   }
   let invoice;
-  if (combined && headerReference && parsed.patch.patches.length > 8) {
-    const [bill, , , , item, , generation] = parsed.patch.patches.slice(8);
+  if (combined && headerReference && members.length > 8) {
+    const [bill, , , , item, , generation] = members.slice(8);
     if (
       bill?.kind !== 'addRecordType' ||
       item?.kind !== 'declareOpenItem' ||
@@ -2141,6 +2283,9 @@ export function matchesLinkedDocument(
       ...(invoice && { invoice }),
       ...(stockLimitLabel && { stockLimitLabel }),
       ...(enteredUnits && { enteredUnits: true as const }),
+      ...(chosen('requireApproval') && { openApproval: true as const }),
+      ...(chosen('declareJournalCostObject') && { recordCost: true as const }),
+      ...(chosen('addTimeEntries') && { timeEntries: true as const }),
       columns,
       ...(headerReference && {
         headerReference: {

@@ -395,6 +395,9 @@ type DocumentLabels = {
   readonly progressLabel?: string;
   readonly progressRateLabel?: string;
   readonly progressBaseUnit?: true;
+  readonly openApproval?: true;
+  readonly recordCost?: true;
+  readonly timeEntries?: true;
   readonly stockLimitLabel?: string;
   readonly enteredUnits?: true;
   readonly invoice?: StaffInvoiceChoice;
@@ -566,6 +569,9 @@ export interface SurfaceRuntimeGateways {
         progressBaseUnitAvailable?: true;
         enteredUnitsAvailable?: true;
         stockLimitAvailable?: true;
+        openApprovalAvailable?: true;
+        recordCostAvailable?: true;
+        timeEntriesAvailable?: true;
         invoiceAvailable?: true;
         chargeAvailable?: true;
         chainAvailable?: true;
@@ -2267,6 +2273,28 @@ async function renderSurfaceRuntimeWithDataInContext(
                   fieldType !== 'exactDecimal' ||
                   (stock !== 'demandAndTake' &&
                     stock !== 'demandAndTakeWithCost'))) ||
+              // OWNER-REPAIR-1: each ticked box must be echoed and offered.
+              (
+                [
+                  ['openApproval', 'openApprovalAvailable'],
+                  ['recordCost', 'recordCostAvailable'],
+                  ['timeEntries', 'timeEntriesAvailable'],
+                ] as const
+              ).some(
+                ([option, available]) =>
+                  result.document?.[option] !==
+                    reads.preview?.document?.[option] ||
+                  (result.document?.[option] !== undefined &&
+                    (result.document[option] !== true ||
+                      result[available] !== true)),
+              ) ||
+              (result.document?.openApproval &&
+                stock !== 'supply' &&
+                stock !== 'demand' &&
+                stock !== 'demandAndTake' &&
+                stock !== 'demandAndTakeWithCost') ||
+              (result.document?.recordCost &&
+                stock !== 'demandAndTakeWithCost') ||
               // INVENTORY-FOR-CUSTOM-APPS-1: lines entered in any unit, only
               // on a receipt or on lines that take stock.
               result.document?.enteredUnits !==
@@ -2372,6 +2400,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                   ...(result.plans && { plans: result.plans }),
                   ...(result.stockCostAvailable === true && {
                     stockCostAvailable: true as const,
+                  }),
+                  ...(result.recordCostAvailable === true && {
+                    recordCostAvailable: true as const,
                   }),
                 }),
               ...(result.referenceChoices && {

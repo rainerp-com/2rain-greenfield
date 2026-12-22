@@ -539,6 +539,15 @@ async function handleRequest(
             ...(form.previewEnteredUnits === 'yes' && {
               enteredUnits: true as const,
             }),
+            ...(form.previewOpenApproval === 'yes' && {
+              openApproval: true as const,
+            }),
+            ...(form.previewRecordCost === 'yes' && {
+              recordCost: true as const,
+            }),
+            ...(form.previewTimeEntries === 'yes' && {
+              timeEntries: true as const,
+            }),
             ...(extra?.invoice && { invoice: extra.invoice }),
             ...(extra?.columns.length && { columns: extra.columns }),
             ...(extra?.headerReference && {
@@ -612,6 +621,11 @@ async function handleRequest(
             stock === 'valued' ||
             isStaffStockReceipt(stock)
           ))) ||
+      // OWNER-REPAIR-1: ticked boxes of a new record with lines. The draft
+      // provider refuses a box that does not fit the chosen stock action.
+      ['previewOpenApproval', 'previewRecordCost', 'previewTimeEntries'].some(
+        (box) => form[box] !== undefined && (form[box] !== 'yes' || !document),
+      ) ||
       (form.previewProgressRate !== undefined &&
         (!document ||
           form.previewProgressRate.length > 80 ||
@@ -642,6 +656,9 @@ async function handleRequest(
           (form.previewProgressBaseUnit === undefined ? 0 : 1) +
           (form.previewEnteredUnits === undefined ? 0 : 1) +
           (form.previewStockLimit === undefined ? 0 : 1) +
+          (form.previewOpenApproval === undefined ? 0 : 1) +
+          (form.previewRecordCost === undefined ? 0 : 1) +
+          (form.previewTimeEntries === undefined ? 0 : 1) +
           extra.invoiceFields +
           (charge ? (charge.product ? 3 : 2) : 0) +
           (form.chargePrefix === undefined ? 0 : 1) +
@@ -1548,6 +1565,9 @@ const lineControlNames = [
   'previewProgressBaseUnit',
   'previewEnteredUnits',
   'previewStockLimit',
+  'previewOpenApproval',
+  'previewRecordCost',
+  'previewTimeEntries',
   'previewInvoice',
   'previewInvoiceAmount',
   'previewInvoicePrefix',
