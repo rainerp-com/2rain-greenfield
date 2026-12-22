@@ -1,4 +1,4 @@
-// postgres-suite: postgres-135 (estimate 60 s)
+// postgres-suite: postgres-151 (estimate 60 s)
 // BATCH-250C (STORAGE-RETIRE-2 review J1, J3, R1), on the materializer:
 //  J1. converging a refused change's empty table waits for its table lock
 //      only as long as the search-key rebuild's lock timeout; a busy table
@@ -41,6 +41,7 @@ import {
   columnType,
   emptyModuleDefinition,
   expire,
+  failedForGood,
   goLive,
   goLiveThroughAttempt,
   liveV1,
@@ -100,6 +101,66 @@ function requiredRegion(): Record<string, unknown> {
   return definition;
 }
 
+/** The same definition in the language that has scoped uniqueness. */
+const inV6 = (definition: Record<string, unknown>): Record<string, unknown> =>
+  JSON.parse(
+    JSON.stringify(definition)
+      .replaceAll(`"${LANGUAGE_VERSIONS.v3}"`, `"${LANGUAGE_VERSIONS.v6}"`)
+      .replaceAll(
+        `"${NORMALIZATION_PROFILE_VERSIONS.v3}"`,
+        `"${NORMALIZATION_PROFILE_VERSIONS.v6}"`,
+      ),
+  ) as Record<string, unknown>;
+
+/** A text field no two records may share. */
+const badge = { local: 'badge', label: 'Badge', type: textType(40) };
+function uniqueBadge(
+  ...more: ReadonlyArray<typeof badge>
+): Record<string, unknown> {
+  const definition = withFields(ordinaryModuleV1(), [...more, badge]) as {
+    fields: Array<Record<string, unknown>>;
+  };
+  const added = definition.fields.at(-1)!;
+  added.businessKey = { scope: 'everywhere' };
+  added.collation = 'unicodeCaseInsensitive';
+  return definition;
+}
+
+/** Badge without its uniqueness. */
+function plainBadge(): Record<string, unknown> {
+  const definition = uniqueBadge();
+  delete (definition.fields as Array<Record<string, unknown>>).at(-1)!
+    .businessKey;
+  return definition;
+}
+
+/** Version 1 live in the language that has scoped uniqueness. */
+async function liveInV6(harness: Harness): Promise<Staged> {
+  const empty = await stage(harness, inV6(emptyModuleDefinition()), null);
+  await goLive(harness, empty);
+  const v1 = await stage(harness, inV6(ordinaryModuleV1()), empty.compiled);
+  await prepare(harness, v1);
+  await goLive(harness, v1);
+  return v1;
+}
+
+/**
+ * STORAGE-ON-1: Badge, not unique and without letter folding, is live in the
+ * other company. What a failed unique Badge of this company left then stands
+ * on a column a live design names, and refuses that company's saves. No
+ * preparation lets it come to this (a design that names the column is refused
+ * first), so the release is pointed at directly: these tests ask the check
+ * itself. (A rule with a column NO live design names, and an index that is not
+ * unique, are accepted: module-storage-failed-leftovers.test.ts.)
+ */
+async function badgeLiveInOther(harness: Harness, v1: Staged): Promise<void> {
+  const other = harness.otherCompany!;
+  const definition = plainBadge();
+  (definition.fields as Array<Record<string, unknown>>).at(-1)!.collation =
+    'binary';
+  await goLive(other, await stage(other, inV6(definition), v1.compiled));
+}
+
 /** The kinds of the steps a generation ran inside an attempt. */
 async function attemptSteps(
   harness: Harness,
@@ -114,31 +175,6 @@ async function attemptSteps(
     [generationId],
   );
   return steps.rows.map((step) => step.kind);
-}
-
-/** The go-live's outcome is recorded: it failed, nothing was swapped (the
- *  preparation is then no root, 0218), and the worker expires it. */
-async function failedForGood(
-  harness: Harness,
-  generationId: string,
-): Promise<void> {
-  await harness.admin.query(
-    `INSERT INTO platform.release_activation_attempt_outcomes (
-       tenant_id, environment_id, activation_attempt_id, outcome_id,
-       outcome_version, outcome_code, pointer_outcome, verification_outcome,
-       workflow_disposition, workflow_status, terminal, outcome_digest)
-     SELECT approval.tenant_id, approval.environment_id,
-            approval.activation_attempt_id, gen_random_uuid(),
-            'northstar.release-activation-outcome/v1',
-            'DEFINITIVE_BLOCKING_FAILURE', 'NOT_SWAPPED', 'NOT_RUN',
-            'CONSUMED', 'FAILED', true, sha256('failed before its swap')
-       FROM platform.release_approvals AS approval
-       JOIN north_star_internal.module_storage_generations AS generation
-         ON generation.preparation_id = approval.preparation_id
-      WHERE generation.generation_id = $1`,
-    [generationId],
-  );
-  await expire(harness, generationId);
 }
 
 async function liveCheck(harness: Harness): Promise<string> {
@@ -185,6 +221,44 @@ test('converging a refused table waits for its lock only as long as the lock tim
         'the convergence lock waited without limit under the storage lock',
       );
       assert.ok(performance.now() - started < 20_000);
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+    }
+  });
+});
+
+test('a field added to a table somebody holds waits only as long as the lock timeout (STORAGE-ON-1 step 4)', async () => {
+  await withHarness('in-flight-live-lock-timeout', async (harness) => {
+    const v1 = await liveV1(harness);
+    const holder = await harness.admin.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(
+        `LOCK TABLE north_star_module."${masterTarget(v1).physicalTableName}" IN ACCESS SHARE MODE`,
+      );
+      const added = await stage(
+        harness,
+        withFields(ordinaryModuleV1(), [memo]),
+        v1.compiled,
+      );
+      const outcome = await Promise.race([
+        prepare(harness, added).then(
+          () => 'ACCEPTED',
+          (error: unknown) =>
+            String((error as { code?: unknown }).code ?? error),
+        ),
+        new Promise<string>((resolve) =>
+          setTimeout(() => resolve('STILL WAITING'), 20_000),
+        ),
+      ]);
+      assert.equal(
+        outcome,
+        '55P03',
+        'a preparation waited without limit for a table under the storage lock',
+      );
+      await holder.query('ROLLBACK');
+      assert.equal(await refusal(prepare(harness, added)), 'ACCEPTED');
     } finally {
       await holder.query('ROLLBACK');
       holder.release();
@@ -349,14 +423,11 @@ test('a failed go-live that tightened a live table inside its attempt is named, 
   });
 });
 
-test('a failed go-live that added a choice check to a live table inside its attempt is named, never accounted (item 3)', async () => {
+test('a failed go-live that added an index over a live column inside its attempt is named, never accounted (item 3)', async () => {
   await withHarness('in-flight-choice-attempt', async (harness) => {
-    const v1 = await liveV1(harness);
-    const choice = await stage(
-      harness,
-      withFields(ordinaryModuleV1(), [gate]),
-      v1.compiled,
-    );
+    const v1 = await liveInV6(harness);
+    const v1B = await liveInV6(harness.otherCompany!);
+    const choice = await stage(harness, inV6(uniqueBadge()), v1.compiled);
     const { generationId } = await goLiveThroughAttempt(
       harness,
       choice,
@@ -369,22 +440,20 @@ test('a failed go-live that added a choice check to a live table inside its atte
       `the attempt ran no tightening: ${JSON.stringify(steps)}`,
     );
     await failedForGood(harness, generationId);
+    await badgeLiveInOther(harness, v1B);
     assert.match(
       await liveCheck(harness),
       /changed stored tables before it failed/u,
-      'a go-live that added a choice check to a live table and failed was accounted as refused storage',
+      'a go-live that added an index over a live column and failed was accounted as refused storage',
     );
   });
 });
 
 test('a sibling generation that never entered go-live does not account a failed go-live of its release (S1)', async () => {
   await withHarness('in-flight-sibling-attempt', async (harness) => {
-    const v1 = await liveV1(harness);
-    const choice = await stage(
-      harness,
-      withFields(ordinaryModuleV1(), [gate]),
-      v1.compiled,
-    );
+    const v1 = await liveInV6(harness);
+    const v1B = await liveInV6(harness.otherCompany!);
+    const choice = await stage(harness, inV6(uniqueBadge()), v1.compiled);
     // G1: staged and expired without an approval (a worker pass cut after
     // staging, or a review that lapsed and is sent again unchanged).
     await expire(harness, await prepare(harness, choice));
@@ -402,17 +471,27 @@ test('a sibling generation that never entered go-live does not account a failed 
       `the attempt ran no tightening: ${JSON.stringify(steps)}`,
     );
     await failedForGood(harness, generationId);
+    await badgeLiveInOther(harness, v1B);
     assert.match(
       await liveCheck(harness),
       /changed stored tables before it failed/u,
       'a sibling generation accounted a failed go-live that tightened a live table',
     );
-    // Its plain column is unaccounted too: neither generation explains it
-    // (round 2: the check alone is now also held by the object rule, D1).
+    // The index over the live column stays unaccounted: neither generation
+    // explains it, nor does the failed plan itself (STORAGE-ON-1: a plan
+    // explains only what stands on columns no live design names).
+    const over = masterTarget(choice).indexes.filter(
+      (index) =>
+        index.indexKind === 'scopedUnique' &&
+        !masterTarget(v1).indexes.some(
+          (known) => known.physicalName === index.physicalName,
+        ),
+    );
+    assert.equal(over.length, 1);
     assert.match(
       await liveCheck(harness),
       new RegExp(
-        `surplus managed column ${masterTarget(choice).physicalTableName}\\.${columnOf(choice, 'gate')}(;|$)`,
+        `surplus managed index ${masterTarget(choice).physicalTableName}\\.${over[0]!.physicalName}(;|$)`,
         'u',
       ),
       'a sibling generation accounted a failed go-live that tightened a live table',
@@ -526,14 +605,10 @@ test('no choice option is abandoned while an in-flight plan cannot be read (S4)'
   });
 });
 
-/** Round 2 (D1): the choice field alone goes live and fails for good after
- *  its check was added to the live table. */
-async function failedGate(harness: Harness, live: Staged): Promise<Staged> {
-  const choice = await stage(
-    harness,
-    withFields(ordinaryModuleV1(), [gate]),
-    live.compiled,
-  );
+/** Round 2 (D1): the unique Badge alone goes live and fails for good after
+ *  its unique index was added over the column live in the other company. */
+async function failedBadge(harness: Harness, live: Staged): Promise<Staged> {
+  const choice = await stage(harness, inV6(uniqueBadge()), live.compiled);
   const { generationId } = await goLiveThroughAttempt(
     harness,
     choice,
@@ -541,10 +616,8 @@ async function failedGate(harness: Harness, live: Staged): Promise<Staged> {
     { failBeforeSwap: true },
   );
   assert.ok(
-    (await attemptSteps(harness, generationId)).includes(
-      'addNotValidConstraint',
-    ),
-    'the failed go-live added no check to the live table',
+    (await attemptSteps(harness, generationId)).includes('createIndex'),
+    'the failed go-live added no index over the live column',
   );
   await failedForGood(harness, generationId);
   return choice;
@@ -552,37 +625,33 @@ async function failedGate(harness: Harness, live: Staged): Promise<Staged> {
 
 test('another refused release with the same field, prepared first, does not account a failed go-live (D1)', async () => {
   await withHarness('in-flight-sibling-release', async (harness) => {
-    const v1 = await liveV1(harness);
-    const lapsed = await stage(
-      harness,
-      withFields(ordinaryModuleV1(), [gate, memo]),
-      v1.compiled,
-    );
+    const v1 = await liveInV6(harness);
+    const v1B = await liveInV6(harness.otherCompany!);
+    const lapsed = await stage(harness, inV6(uniqueBadge(memo)), v1.compiled);
     await expire(harness, await prepare(harness, lapsed));
-    await failedGate(harness, v1);
+    await failedBadge(harness, v1);
+    await badgeLiveInOther(harness, v1B);
     assert.match(
       await liveCheck(harness),
       /changed stored tables before it failed/u,
-      'another release that names the field accounted a check only a failed go-live added',
+      'another release that names the field accounted an index only a failed go-live added',
     );
   });
 });
 
 test('another refused release with the same field, prepared after the failure, does not account it (D1)', async () => {
   await withHarness('in-flight-later-release', async (harness) => {
-    const v1 = await liveV1(harness);
-    await failedGate(harness, v1);
-    // The later design declares the check itself, so it is prepared.
-    const later = await stage(
-      harness,
-      withFields(ordinaryModuleV1(), [gate, memo]),
-      v1.compiled,
-    );
+    const v1 = await liveInV6(harness);
+    const v1B = await liveInV6(harness.otherCompany!);
+    await failedBadge(harness, v1);
+    // The later design declares the index itself, so it is prepared.
+    const later = await stage(harness, inV6(uniqueBadge(memo)), v1.compiled);
     await expire(harness, await prepare(harness, later));
+    await badgeLiveInOther(harness, v1B);
     assert.match(
       await liveCheck(harness),
       /changed stored tables before it failed/u,
-      'a later lapsed release accounted a check only a failed go-live added',
+      'a later lapsed release accounted an index only a failed go-live added',
     );
   });
 });
@@ -590,53 +659,23 @@ test('another refused release with the same field, prepared after the failure, d
 test("another company's refused release with the same field does not account a failed go-live (D1)", async () => {
   await withHarness('in-flight-other-company', async (harness) => {
     const other = harness.otherCompany!;
-    const v1 = await liveV1(harness);
-    const v1B = await liveV1(other);
-    const lapsed = await stage(
-      other,
-      withFields(ordinaryModuleV1(), [gate, memo]),
-      v1B.compiled,
-    );
+    const v1 = await liveInV6(harness);
+    const v1B = await liveInV6(other);
+    const lapsed = await stage(other, inV6(uniqueBadge(memo)), v1B.compiled);
     await expire(other, await prepare(other, lapsed));
-    await failedGate(harness, v1);
+    await failedBadge(harness, v1);
+    await badgeLiveInOther(harness, v1B);
     assert.match(
       await liveCheck(harness),
       /changed stored tables before it failed/u,
-      "another company's release accounted a check only a failed go-live added",
+      "another company's release accounted an index only a failed go-live added",
     );
   });
 });
 
-/** The same definition in the language that has scoped uniqueness. */
-const inV6 = (definition: Record<string, unknown>): Record<string, unknown> =>
-  JSON.parse(
-    JSON.stringify(definition)
-      .replaceAll(`"${LANGUAGE_VERSIONS.v3}"`, `"${LANGUAGE_VERSIONS.v6}"`)
-      .replaceAll(
-        `"${NORMALIZATION_PROFILE_VERSIONS.v3}"`,
-        `"${NORMALIZATION_PROFILE_VERSIONS.v6}"`,
-      ),
-  ) as Record<string, unknown>;
-
-/** A text field no two records may share. */
-const badge = { local: 'badge', label: 'Badge', type: textType(40) };
-function uniqueBadge(): Record<string, unknown> {
-  const definition = withFields(ordinaryModuleV1(), [badge]) as {
-    fields: Array<Record<string, unknown>>;
-  };
-  const added = definition.fields.at(-1)!;
-  added.businessKey = { scope: 'everywhere' };
-  added.collation = 'unicodeCaseInsensitive';
-  return definition;
-}
-
 test('a unique index only a failed go-live built is not accepted for the same field without uniqueness (D1)', async () => {
   await withHarness('in-flight-unique-index', async (harness) => {
-    const empty = await stage(harness, inV6(emptyModuleDefinition()), null);
-    await goLive(harness, empty);
-    const v1 = await stage(harness, inV6(ordinaryModuleV1()), empty.compiled);
-    await prepare(harness, v1);
-    await goLive(harness, v1);
+    const v1 = await liveInV6(harness);
     // C1: the unique field beside Memo, lapsed.
     const both = inV6(withFields(uniqueBadge(), [memo]));
     const lapsed = await stage(harness, both, v1.compiled);
@@ -656,10 +695,7 @@ test('a unique index only a failed go-live built is not accepted for the same fi
     await failedForGood(harness, generationId);
     // C3: the same label and type, not unique: its records would be refused
     // by an index its design does not have.
-    const plainBadge = uniqueBadge();
-    delete (plainBadge.fields as Array<Record<string, unknown>>).at(-1)!
-      .businessKey;
-    const plain = await stage(harness, inV6(plainBadge), v1.compiled);
+    const plain = await stage(harness, inV6(plainBadge()), v1.compiled);
     assert.match(
       await refusal(prepare(harness, plain)),
       /changed stored tables before it failed/u,
@@ -722,6 +758,30 @@ test("a design is not prepared over the default values a failed go-live's backfi
     );
   });
 });
+
+/** The choice field alone goes live and fails for good after its check was
+ *  added to the live table. */
+async function failedGate(harness: Harness, live: Staged): Promise<Staged> {
+  const choice = await stage(
+    harness,
+    withFields(ordinaryModuleV1(), [gate]),
+    live.compiled,
+  );
+  const { generationId } = await goLiveThroughAttempt(
+    harness,
+    choice,
+    undefined,
+    { failBeforeSwap: true },
+  );
+  assert.ok(
+    (await attemptSteps(harness, generationId)).includes(
+      'addNotValidConstraint',
+    ),
+    'the failed go-live added no check to the live table',
+  );
+  await failedForGood(harness, generationId);
+  return choice;
+}
 
 test('a stored object changed after a failed go-live is refused with the plain sentence too (round 2)', async () => {
   await withHarness('in-flight-altered-object', async (harness) => {

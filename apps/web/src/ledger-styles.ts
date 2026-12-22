@@ -925,6 +925,11 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 .print-note{white-space:pre-wrap}
 .print-table{overflow-x:auto}
 @media print{.print-table{overflow:visible}}
+.print-section .print-amount{text-align:right;font-variant-numeric:tabular-nums}
+.open-accounts,.open-accounts-form{display:grid;gap:16px}
+.open-accounts-form{grid-template-columns:repeat(auto-fit,minmax(12rem,max-content));align-items:end}
+.open-accounts-form label{display:grid;gap:4px}
+.open-accounts-form .form-hint{grid-column:1/-1}
 .print-block h2{margin:0 0 4px;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:.06em;text-transform:uppercase}
 .print-totals{display:grid;gap:4px;justify-self:end;min-width:16rem;margin:0}
 .print-totals div{display:flex;justify-content:space-between;gap:16px}

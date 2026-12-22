@@ -557,7 +557,7 @@ export async function staffFreshInflow(
   if (books) {
     await assert.rejects(
       prepare,
-      { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+      { code: 'INVENTORY_STOCK_ACTION_NOT_ENABLED' },
       'publication enabled receipt accounting without designation',
     );
     await books.enable(operationId);
@@ -872,21 +872,23 @@ export async function staffFreshInflow(
     );
   }
   await onHand(5);
-  const values = await entry.run({}, (view) => {
-    const query = registeredSemanticQueryFromPinnedView(
-      view,
-      ns + 'query.inventory_value_get',
-    )!;
-    return queryGateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: query.queryId,
-      arguments: {
-        recordId: item,
-        includeArchived: false,
-        [query.legalEntityScope!.operand.parameterId]: f.company,
-      },
+  const readValue = () =>
+    entry.run({}, (view) => {
+      const query = registeredSemanticQueryFromPinnedView(
+        view,
+        ns + 'query.inventory_value_get',
+      )!;
+      return queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          recordId: item,
+          includeArchived: false,
+          [query.legalEntityScope!.operand.parameterId]: f.company,
+        },
+      });
     });
-  });
+  const values = await readValue();
   const figures = values.records[0]!.values;
   assert.equal(figures[ns + 'metric.on_hand'], '5');
   if (!priced) {
@@ -896,6 +898,29 @@ export async function staffFreshInflow(
       'fresh stock acquired a value without a price',
     );
     assert.equal(figures[ns + 'metric.average_cost'], null);
+  } else {
+    // OWNER-DISTRIBUTION-1: the page shows the cost frozen when this receipt
+    // posted, only to a person who may read every input of that cost.
+    const shown = (row: typeof figures) =>
+      ['inventory_value', 'average_cost', 'unvalued_quantity'].map(
+        (metric) => row[ns + 'metric.' + metric],
+      );
+    assert.deepEqual(
+      shown(figures),
+      ['CAD 20.00', 'CAD 4', '0'],
+      'inventory value lost the cost of the posted receipt',
+    );
+    const read = 'permission.' + receipt + '_read';
+    await revoke(ns + read, true);
+    try {
+      assert.deepEqual(
+        shown((await readValue()).records[0]!.values),
+        ['0.00', null, '5'],
+        'inventory value showed a cost its reader may not read',
+      );
+    } finally {
+      await revoke(ns + read, false);
+    }
   }
   const facts = await pool.query(
     `SELECT operation_id, source_entity_id, source_record_id, source_line_id,

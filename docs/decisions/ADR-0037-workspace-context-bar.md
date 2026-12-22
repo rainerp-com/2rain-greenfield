@@ -11,6 +11,8 @@ switching company opens the owning List and cannot retarget another tab's work.
 The never-remember/never-select passages below describe the former policy and
 continue only as the fallback for surfaces without a declared entry policy.
 Raw unscoped semantic calls and jobs/agents still require explicit operands.
+A launcher is entered on company access alone, and its tiles check themselves
+(SHARED-LISTS-2, 2026-12-22).
 
 Date: 2026-07-31
 Status: accepted — ruled by the orchestrator on a bridge request from

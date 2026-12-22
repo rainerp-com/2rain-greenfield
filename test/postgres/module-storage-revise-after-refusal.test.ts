@@ -487,6 +487,21 @@ test('a release the history shows was swapped away from is never read as a refus
       ),
       'a release a swap replaced is never inert',
     );
+    // STORAGE-ON-1: nor when its generation went through its go-live, as every
+    // past go-live's did.
+    await harness.admin.query(
+      `UPDATE north_star_internal.module_storage_generations
+          SET state = 'READY_TO_SWAP' WHERE target_release_id = $1`,
+      [wide.release],
+    );
+    assert.match(
+      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
+      new RegExp(
+        `surplus managed column [a-z0-9_]+\\.${columnOf(wide, 'notes')}`,
+        'u',
+      ),
+      'a past go-live is never read as one that failed',
+    );
   });
 });
 

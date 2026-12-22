@@ -161,7 +161,11 @@ export function ownerClicks(
   // the navigation cuts it, and nobody sees it (BATCH-250B).
   const listRefresh = (request: Request) =>
     request.method() === 'GET' && request.headers()['accept'] === 'text/html';
+  // SIGN-HOSTED-PROOF-1: a generated file's own answer, read by its status
+  // only (`generate`), which the browser drops with the page.
+  const unread = new Set<Request>();
   const onFailed = (request: Request) => {
+    if (unread.has(request)) return;
     if (
       request.failure()?.errorText === 'net::ERR_ABORTED' &&
       ['fetch', 'xhr'].includes(request.resourceType()) &&
@@ -439,6 +443,45 @@ export function ownerClicks(
       });
     },
 
+    /**
+     * OWNER-REPAIR-1: an address a person was handed (as an invitation link
+     * is handed over), typed into the address bar of this page.
+     */
+    async visit(address: string) {
+      note('visit ' + address);
+      assert.equal(new URL(address).origin, origin, 'not this ERP: ' + address);
+      await navigation(() => {
+        addressed++;
+        return page.goto(address);
+      });
+    },
+
+    /** OWNER-REPAIR-1: the account menu's link named `name`. */
+    async account(name: string) {
+      note('account menu ' + name);
+      await settled();
+      await page.getByLabel('Account and diagnostics', { exact: true }).click();
+      const link = await one(
+        page.getByRole('link', { name, exact: true }),
+        'account menu entry ' + name,
+      );
+      await navigation(() => link.click());
+    },
+
+    /** OWNER-REPAIR-1: whether the main region has a button or link `name`. */
+    async offers(name: string) {
+      await settled();
+      return (
+        (await main
+          .locator('button, a')
+          .filter({ hasText: exactly(name) })
+          .count()) > 0
+      );
+    },
+
+    /** The address of this page, as a person copies it. */
+    address: () => page.url(),
+
     /** OWNER-JOURNEYS-5: open the same page again (the browser's reload). */
     async reload() {
       note('reload');
@@ -449,19 +492,24 @@ export function ownerClicks(
      * A sidebar entry by its visible name. A collapsed group that holds it
      * is opened first by clicking the group's heading, as a person does.
      */
-    async sidebar(name: string) {
+    /**
+     * `local`: STARTER-INSTALL-1, where a built-in list has the same name
+     * (it stays in the menu): the part of the link that is the list's own.
+     */
+    async sidebar(name: string, local?: string) {
       note('sidebar ' + name);
       await settled();
       const sidebar = page.getByRole('navigation', {
         name: 'Release navigation',
       });
-      const entry = sidebar.locator('a').filter({
+      const own = local ? 'a[href*="' + local + '"]' : 'a';
+      const entry = sidebar.locator(own).filter({
         hasText: new RegExp('^\\s*' + escaped(name) + '\\s*›?\\s*$', 'u'),
       });
       assert.equal(await entry.count(), 1, 'the sidebar has no ' + name);
       // `has` is matched inside each group, so it is not rooted at the nav.
       const groups = sidebar.locator('details').filter({
-        has: page.locator('a').filter({
+        has: page.locator(own).filter({
           hasText: new RegExp('^\\s*' + escaped(name) + '\\s*›?\\s*$', 'u'),
         }),
       });
@@ -475,7 +523,7 @@ export function ownerClicks(
           await group.locator('summary').first().click();
       }
       const link = await one(
-        sidebar.getByRole('link', { name, exact: true }),
+        local ? entry : sidebar.getByRole('link', { name, exact: true }),
         'sidebar entry ' + name,
       );
       await navigation(() => link.click());
@@ -533,6 +581,54 @@ export function ownerClicks(
     },
 
     /**
+     * OWNER-REPAIR-1: a task that opens in a window over the page (a record
+     * page's own button, such as Add role): press it, fill the window's
+     * fields by their labels, press `submit` in the window, and wait until
+     * the window is gone and the page says "<name>: done". The page's
+     * script answers in place, so no page load is waited for.
+     */
+    async taskWindow(
+      name: string,
+      values: Readonly<Record<string, string>>,
+      submit = name,
+    ) {
+      note('task window ' + name);
+      await settled();
+      const opener = await one(
+        main
+          .locator('button, a')
+          .filter({ visible: true, hasText: exactly(name) }),
+        '"' + name + '"',
+      );
+      await opener.click();
+      const open = page.locator('dialog[open]');
+      await until(
+        async () => (await open.count()) === 1 && inflight.size === 0,
+        'the window of ' + name + ' did not open',
+      );
+      for (const [label, value] of Object.entries(values))
+        await api.fill(label, value, open);
+      await (
+        await one(
+          open
+            .locator('button')
+            .filter({ visible: true, hasText: exactly(submit) }),
+          '"' + submit + '" in the window of ' + name,
+        )
+      ).click();
+      await until(
+        async () =>
+          (await open.count()) === 0 &&
+          inflight.size === 0 &&
+          loads >= pending() &&
+          text(await main.innerText()).includes(name + ': done'),
+        name + ' did not finish',
+      );
+      note('  shows ' + (await heading()));
+      return text(await main.innerText());
+    },
+
+    /**
      * OWNER-JOURNEYS-5: the form a person recognises by its submit button
      * (`button`), to find a field among several forms with the same labels.
      */
@@ -540,6 +636,11 @@ export function ownerClicks(
       return main.locator('form').filter({
         has: page.locator('button').filter({ hasText: exactly(button) }),
       });
+    },
+
+    /** BUILDER-EXISTING-1: the hidden control naming what a form is for. */
+    valued(name: string, value: string): Locator {
+      return page.locator(`input[name="${name}"][value="${value}"]`);
     },
 
     /** OWNER-JOURNEYS-5: open the folded section whose heading is `summary`. */
@@ -606,6 +707,38 @@ export function ownerClicks(
         'link "' + name + '" on the request line ' + title,
       );
       await navigation(() => link.click());
+    },
+
+    /**
+     * SIGN-HOSTED-PROOF-1: press Generate PDF in the open Files section and
+     * wait until the page says the file is attached. The page never reads
+     * the body of that one answer, so the browser keeps the request open
+     * until the page goes; once it was answered 201 it is not waited for.
+     */
+    async generate() {
+      note('generate PDF');
+      await settled();
+      const button = await one(
+        main.getByRole('button', { name: 'Generate PDF', exact: true }),
+        '"Generate PDF"',
+      );
+      const [answer] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' &&
+            new URL(response.url()).searchParams.get('mode') === 'generate',
+          { timeout: STEP_WAIT },
+        ),
+        button.click(),
+      ]);
+      assert.equal(answer.status(), 201, 'the PDF was not generated');
+      unread.add(answer.request());
+      inflight.delete(answer.request());
+      await main
+        .locator('[data-documents-status]')
+        .filter({ hasText: 'PDF attached.' })
+        .waitFor({ timeout: STEP_WAIT });
+      await settled();
     },
 
     /** The link on a list or page whose visible text is `name`. */

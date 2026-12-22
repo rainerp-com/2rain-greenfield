@@ -20,6 +20,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { checkDiscoveryStep } from '../helpers/discovery-step.js';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -421,11 +422,7 @@ test('a fabrication project, built step by step through Customize', async (t) =>
       const kind = step.kind.startsWith('none exists')
         ? ''
         : step.kind.split(/[ (]/u)[0]!;
-      assert.equal(
-        kind !== '' && isDrafterKind(kind),
-        step.registered ?? step.drafter,
-        `${step.id}: drafter coverage of ${kind || 'a missing kind'} changed`,
-      );
+      checkDiscoveryStep(t, step, kind, kind !== '' && isDrafterKind(kind));
       let compileFailed = false;
       if (
         result.outcome === 'accepted' &&

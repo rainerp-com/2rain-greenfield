@@ -64,6 +64,7 @@ export async function openingStock(
   item: string,
   location: string,
   quantity: string,
+  effectiveAt = now(),
 ): Promise<void> {
   const id = randomUUID();
   const document = await world.create(
@@ -74,7 +75,7 @@ export async function openingStock(
       source_id: id,
       source_type: 'inventoryTransaction',
       state: `${NS}:option.inventory_transaction_state_draft`,
-      effective_at: now(),
+      effective_at: effectiveAt,
       reason_code: 'SETUP',
       reason_narrative: 'Arranged opening stock',
       type: `${NS}:option.inventory_transaction_type_adjustment`,

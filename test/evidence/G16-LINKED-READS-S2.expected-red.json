@@ -623,6 +623,11 @@
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "(a) a path through a link to a field of another record type is refused by name",
           "expected": "Hours is not a field of the record this link points to"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2b): a stored total on a record with no edit action is refused by name",
+          "expected": "a stored total that no line write can refresh was admitted"
         }
       ]
     }
