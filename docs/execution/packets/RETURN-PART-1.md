@@ -1,7 +1,7 @@
 # RETURN-PART-1 — put back part of a slip: the kernel and the readers (slices 1 and 2)
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51171528792
 Branch `packet/RETURN-PART-1` from `origin/packet/BATCH-252` 92c6860c8, joined twice, last with its e2d195620. Design: `origin/claude/design-RETURN-PART-1`. Critical: the posting kernel and one migration. Provisional numbers: migration `0231_document_stock_part_return`, reader rung 145, test shards 203 to 206 (numbers of BATCH-254). No table, role, permission, table grant or EXECUTE grant; the new functions are revoked from PUBLIC and both runtime roles.
 
 **HARD RULE FOR THE JOIN: nothing may publish `documentStock/v7` before slice 2 is joined.** Customize does not write it; only test fixtures do.

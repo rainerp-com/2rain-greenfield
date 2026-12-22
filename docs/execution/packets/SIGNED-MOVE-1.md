@@ -1,7 +1,7 @@
 # SIGNED-MOVE-1 — a move can wait for the customer's signature
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51171528792
 Lane 2026-12-22, `packet/SIGNED-MOVE-1`, from `origin/packet/BATCH-251L` cacd284d7; round 254 joined `origin/packet/BATCH-253` 3fe4ec9f6 and `origin/claude/older-controls-254`. Design: RENTAL-JOURNEY-1, P4. Tier: Critical (migration, grant SQL, release reading).
 Migration `0232_signed_move_guard`, operation reader rung 146 (numbers of BATCH-254).
 

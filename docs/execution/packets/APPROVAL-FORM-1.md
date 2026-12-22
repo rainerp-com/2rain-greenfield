@@ -1,7 +1,7 @@
 # APPROVAL-FORM-1 — put an approval on a move by clicking in Customize
 
 Status: BUILT (finished inside APPROVAL-FORM-2, which adds sending, review and go-live: see `APPROVAL-FORM-2.md`; where this record says a draft cannot be sent, that is no longer so)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51171528792
 Lane 2026-12-22, `packet/APPROVAL-FORM-1` from `e63716c48`. No migration, permission, grant or reader rung. BATCH-251L was not merged: it has no record.
 
 ## Start (what exists, what is missing, the slice)

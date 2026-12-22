@@ -1,7 +1,7 @@
 # SUPPLIER-RETURN-1 — Send received goods back to the supplier before they are billed
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51171528792
 
 Base `packet/BATCH-253` `3fe4ec9f6` with `claude/older-controls-254` `a970f63e3` joined.
 

@@ -1,7 +1,7 @@
 # NARROW-SCREENS-1 — the signed-in app is usable on a phone
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51171528792
 Branch `packet/NARROW-SCREENS-1` from `packet/BATCH-251L` `cacd284d7`, merged once more at `12b491d25` (billing only, no file in common but `ci.yml`). No migration, permission, grant or dependency. Stops: none.
 
 ## What exists, what was missing, the slice

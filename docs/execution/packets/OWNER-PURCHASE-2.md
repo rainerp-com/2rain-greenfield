@@ -1,7 +1,7 @@
 # OWNER-PURCHASE-2 — An owner buys an order that arrives in parts, checks and pays the bills and uses a supplier's credit by clicking
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51171528792
 Base `packet/OWNER-DISTRIBUTION-1` `6eb7d0592`; its review round `c12649b26` (which brings migration 0219) merged once before the final gates. This packet adds no migration, no permission or grant, no Critical-list file, no workflow dispatched. Shard 203 is provisional. Round 254 merged `packet/BATCH-253` `3fe4ec9f6` and `claude/older-controls-254` `a970f63e3`.
 
 **Exists (each step tried on the signed-in staff pages first).** An order with a supply plan, received in parts, each arrival at its own cost; "On order" on Stock by item is what is still to come (BUILDER-SUPPLY-REMAINDER-1). A bill against one arrival clears exactly its receipt (`bill_issue_exact_review`, 0181: supplier, order line, item, unit, whole unbilled quantity, price); the draft's page compares it with the receipt (`saved-charge-differences.ts`). A payment applied in parts. An open-item engine that can already post a lined supplier or customer credit (`open-item-posting.ts` role table).
