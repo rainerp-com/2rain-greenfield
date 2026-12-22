@@ -1,4 +1,4 @@
-// postgres-suite: postgres-208 (estimate 200 s)
+// postgres-suite: postgres-226 (estimate 200 s)
 /**
  * BOOKING-EDGES-1, the added point: a bookable record two other records hold
  * out of service stays blocked until BOTH let go, whoever presses: the other

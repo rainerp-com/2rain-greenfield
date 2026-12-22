@@ -1,4 +1,4 @@
-// postgres-suite: postgres-211 (estimate 240 s)
+// postgres-suite: postgres-229 (estimate 240 s)
 /**
  * BOOKING-EDGES-1 on the configured company, clicked: two jobs hold one unit
  * and it comes back only when both let go; the list a rental books from says

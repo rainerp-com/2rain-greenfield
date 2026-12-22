@@ -10,7 +10,11 @@ import {
   cancelledOnlyStates,
   compiledStateField,
 } from '../../../packages/canonical-model/src/cancel-effects.js';
-import { LINE_STOCK_DRAFT_CAPABILITY } from '../../../packages/canonical-model/src/line-stock.js';
+import {
+  LINE_STOCK_DRAFT_CAPABILITY,
+  type LineStockBinding,
+} from '../../../packages/canonical-model/src/line-stock.js';
+import { lineStockStepRefusal } from '../../../packages/runtime/src/line-stock-step-words.js';
 import { calculatedDisplaysForQuery } from '../../../packages/runtime/src/calculated-display.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -163,6 +167,18 @@ import {
   type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
+
+/**
+ * NARROW-SCREENS-1, BATCH-254: the rows a person reads before Confirm. A
+ * table on a wide screen; on a phone each row reads as label and value pairs
+ * (`table.review-pairs` in ledger-styles.ts), so no figure is out of view. The
+ * roles are written out because a table shown as blocks loses its own.
+ */
+export const reviewPairs = (
+  columns: readonly string[],
+  rows: readonly (readonly string[])[],
+): string =>
+  `<table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${columns.map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((row) => `<tr role="row">${row.map((cell, at) => `<td role="cell" data-column-label="${h(columns[at] ?? '')}">${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
 export { displayFieldValue, logicalSuffix } from './field-value-format.js';
 
@@ -769,16 +785,17 @@ function takeStepAllows(
  * TAKE-OFFER-1: Put back is pressed on the slip's page and waits for the same
  * steps of the record the slip was taken for. The record is reached through
  * the slip's own link and read with its own get, under the viewer's policy;
- * anything that cannot be read keeps the offer.
+ * anything that cannot be read keeps the offer. Answers the binding whose
+ * steps are not met, or null where Put back may be offered.
  */
-export async function putBackStepHolds(
+export async function putBackStepBlock(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
   slip: SemanticRecordDto,
   action: SurfaceComposition['actions'][number],
   scope: string | null,
   gateways: CompositionGateways,
-): Promise<boolean> {
+): Promise<LineStockBinding | null> {
   try {
     const catalog = parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -792,7 +809,7 @@ export async function putBackStepHolds(
       put.effect.kind !== 'registeredCapabilityEffect' ||
       put.effect.capability.targetId !== LINE_STOCK_DRAFT_CAPABILITY
     )
-      return true;
+      return null;
     const made = registeredSemanticQueryFromPinnedView(
       view as never,
       put.readBackQueryId,
@@ -813,7 +830,7 @@ export async function putBackStepHolds(
         : [];
     });
     const binding = takes.length === 1 ? takes[0]! : null;
-    if (!binding?.host.takeIn) return true;
+    if (!binding?.host.takeIn) return null;
     // The slip's own get, asked to state its link to the record.
     const linked = await query(
       view,
@@ -830,7 +847,7 @@ export async function putBackStepHolds(
       linked.outcome === 'exact' && linked.records.length === 1
         ? linked.records[0]!.relationLabels?.[binding.slip.host]?.recordId
         : null;
-    if (!recordId) return true;
+    if (!recordId) return null;
     const read = await query(
       view,
       gateways,
@@ -842,13 +859,48 @@ export async function putBackStepHolds(
       read.outcome === 'exact' && read.records.length === 1
         ? read.records[0]!
         : null;
-    return (
-      host?.entityId !== binding.host.entity ||
+    return host?.entityId !== binding.host.entity ||
       takeStepAllows(binding.host.takeIn, host)
-    );
+      ? null
+      : binding;
   } catch {
-    return true;
+    return null;
   }
+}
+
+/**
+ * REPAIR-EDGES-1: a press from an old page of a stock action its record's
+ * state no longer allows says which state it needs, in the engine's own
+ * sentence. Null for every other refusal, which keeps the general message.
+ */
+async function stockStepRefusal(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  record: SemanticRecordDto,
+  action: SurfaceComposition['actions'][number],
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<string | null> {
+  const operationId = action.steps[0]?.operation.targetId;
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === operationId);
+  const take =
+    operation && 'lineStock' in operation ? operation.lineStock : undefined;
+  if (take)
+    return take.host.entity === surfaceSourceEntityId(view, surface) &&
+      !takeStepAllows(take.host.takeIn, record)
+      ? lineStockStepRefusal(view, take, 'taken')
+      : null;
+  const back = await putBackStepBlock(
+    view,
+    surface,
+    record,
+    action,
+    scope,
+    gateways,
+  );
+  return back && lineStockStepRefusal(view, back, 'put back');
 }
 
 export async function loadSurfaceComposition(
@@ -889,7 +941,7 @@ export async function loadSurfaceComposition(
               action.steps.map((step) => step.operation.targetId),
               scope,
             )) === 'eligible' &&
-            (await putBackStepHolds(
+            !(await putBackStepBlock(
               view,
               surface,
               record,
@@ -3185,6 +3237,8 @@ interface TaskSession {
    * confirmation shows what the person entered.
    */
   boundInputs?: Record<string, string>;
+  /** The same for the per-row steps, by row. */
+  boundRowInputs?: Record<string, Record<string, string>>;
   /**
    * A multi-row Task's rows, frozen with the context when the Task started,
    * in the dataset's order, and what was entered on each (per-row inputs).
@@ -3225,6 +3279,10 @@ interface TaskSession {
     readonly rowInputs: Readonly<
       Record<string, Readonly<Record<string, string>>>
     >;
+    /** What the review binds on each row in place of what was typed. */
+    readonly boundRowInputs?: Readonly<
+      Record<string, Readonly<Record<string, string>>>
+    >;
     /** PRICE-FORMS-2: exactly what the step's own preview showed, if it did. */
     readonly stepShown?: string;
   } | null;
@@ -3253,6 +3311,8 @@ interface TaskJournalFrame {
   readonly scope: string | null;
   readonly inputs: Record<string, string>;
   readonly boundInputs: Record<string, string> | null;
+  /** Absent in a frame written before SUPPLIER-RETURN-1: nothing was bound. */
+  readonly boundRowInputs?: Record<string, Record<string, string>>;
   readonly labels: Readonly<Record<string, string>> | null;
   readonly rowIds: readonly string[];
   readonly rowInputs: Record<string, Record<string, string>>;
@@ -3838,6 +3898,7 @@ async function resumeTask(
       identity: identity(view),
       inputs: { ...frame.inputs },
       ...(frame.boundInputs ? { boundInputs: { ...frame.boundInputs } } : {}),
+      ...(frame.boundRowInputs ? { boundRowInputs: frame.boundRowInputs } : {}),
       ...(frame.labels ? { labels: frame.labels } : {}),
       rowIds: Object.freeze([...frame.rowIds]),
       rowInputs: frame.rowInputs,
@@ -4357,10 +4418,31 @@ async function submitTaskStage(
         ).length) ||
       !applicable(action, data) ||
       !action.steps.length
-    )
+    ) {
+      // Only to somebody who may do it: no words about steps to anyone else.
+      const step =
+        (await gateways.operationGateway
+          .previewTaskEligibility(
+            view,
+            action.steps.map((step) => step.operation.targetId),
+            scope,
+          )
+          .catch(() => null)) === 'eligible'
+          ? await stockStepRefusal(
+              view,
+              surface,
+              data.record,
+              action,
+              scope,
+              gateways,
+            )
+          : null;
       return taskDocument(() =>
-        compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        step
+          ? `<div role="alert" data-stock-step-refusal><p>${h(step)} Nothing was changed.</p></div><p><a href="${h(url.pathname + url.search)}">Back to the record</a></p>`
+          : compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
       );
+    }
     // TASKS-SURVIVE-3 (B1, M2): no new Task while one started on this record
     // and action is unfinished; the record page offers its Finish or Dismiss.
     if (gateways.taskJournal) {
@@ -5091,7 +5173,20 @@ async function submitTaskStage(
       // input binds what it resolved, and the review shows what it found.
       const reviewed = gateways.taskInputReview
         ? await gateways.taskInputReview
-            .review(view, current.action, current.data.record.recordId, inputs)
+            .review(
+              view,
+              current.action,
+              current.data.record.recordId,
+              inputs,
+              {
+                company: current.data.scope,
+                rows: includedRows.map((rowId) => ({
+                  rowId,
+                  values: frozenRow(rowId)?.record.values ?? {},
+                  inputs: preparedRows[rowId]!,
+                })),
+              },
+            )
             .catch(() => ({
               kind: 'refused' as const,
               message: 'The inputs could not be reviewed. Try again.',
@@ -5159,7 +5254,7 @@ async function submitTaskStage(
       const stepHtml = stepPreview
         ? `${reviewAgain ? '<div role="alert" data-task-review-changed><p>What this would do has changed since you reviewed it. Nothing was done. Review it again and confirm.</p></div>' : ''}<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
             stepPreview.rows.length
-              ? `<table><thead><tr>${stepPreview.columns.map((c) => `<th scope="col">${h(c)}</th>`).join('')}</tr></thead><tbody>${stepPreview.rows.map((row) => `<tr>${row.map((cell) => `<td>${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+              ? reviewPairs(stepPreview.columns, stepPreview.rows)
               : ''
           }</section>`
         : '';
@@ -5196,6 +5291,8 @@ async function submitTaskStage(
             ]),
           ),
         ),
+        ...(reviewed?.kind === 'reviewed' &&
+          reviewed.rowInputs && { boundRowInputs: reviewed.rowInputs }),
         ...(stepPreview && { stepShown: shownStep(stepPreview) }),
       });
       current.prepared = prepared;
@@ -5203,7 +5300,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -5236,6 +5333,12 @@ async function submitTaskStage(
       const prepared = current.prepared!;
       current.rowInputs = Object.fromEntries(
         prepared.rows.map((rowId) => [rowId, { ...prepared.rowInputs[rowId] }]),
+      );
+      current.boundRowInputs = Object.fromEntries(
+        Object.entries(prepared.boundRowInputs ?? {}).map(([rowId, bound]) => [
+          rowId,
+          { ...bound },
+        ]),
       );
       const runs: TaskRun[] = current.action.steps.flatMap(
         (step, index): TaskRun[] =>
@@ -5277,7 +5380,13 @@ async function submitTaskStage(
         : current.data;
       const bound = current.boundInputs ?? current.inputs;
       const values =
-        run.row === null ? bound : { ...bound, ...current.rowInputs[run.row] };
+        run.row === null
+          ? bound
+          : {
+              ...bound,
+              ...current.rowInputs[run.row],
+              ...current.boundRowInputs?.[run.row],
+            };
       const object: Record<string, ImmutableJsonValue> = {};
       for (const binding of step.bindings) {
         let target = object;
@@ -5387,6 +5496,9 @@ async function submitTaskStage(
           scope: current.data.scope,
           inputs: current.inputs,
           boundInputs: current.boundInputs ?? null,
+          ...(current.boundRowInputs
+            ? { boundRowInputs: current.boundRowInputs }
+            : {}),
           labels: current.labels ?? null,
           rowIds: current.rowIds,
           rowInputs: current.rowInputs,
@@ -6471,6 +6583,15 @@ export interface TaskInputReviewGateway {
     action: Action,
     recordId: string,
     inputs: Readonly<Record<string, string>>,
+    /** The page's company and the rows entered, with their values. */
+    context?: {
+      readonly company: string | null;
+      readonly rows: readonly {
+        readonly rowId: string;
+        readonly values: Readonly<Record<string, unknown>>;
+        readonly inputs: Readonly<Record<string, string>>;
+      }[];
+    },
   ): Promise<
     | null
     | {
@@ -6483,9 +6604,22 @@ export interface TaskInputReviewGateway {
          * next page of the same review must match).
          */
         readonly carried?: Readonly<Record<string, string>>;
+        /** Values the per-row steps bind in place of the typed, by row. */
+        readonly rowInputs?: Readonly<
+          Record<string, Readonly<Record<string, string>>>
+        >;
+        /** Said on the review, before the confirmation. */
+        readonly notice?: string;
       }
     | { readonly kind: 'refused'; readonly message: string }
   >;
+  /** What a person is told before confirming one operation on a record. */
+  operationNotice?(
+    view: RequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ): Promise<string | undefined>;
 }
 
 /**

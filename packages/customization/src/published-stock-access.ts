@@ -368,7 +368,9 @@ function listAccess(
       back.header.entity !== read.returnEntityId ||
       lineEntity(issue, issue.lines.relation) !== read.lineEntityId ||
       binding.host.entity !== host ||
-      binding.host.lineEntity !== hostLines
+      binding.host.lineEntity !== hostLines ||
+      ('lines' in back ? lineEntity(back, back.lines.relation) : undefined) !==
+        read.returnLine?.entityId
     )
       refuse('binding.mismatch', operationId);
     const slip = issue.header.entity;
@@ -430,6 +432,16 @@ function listAccess(
       [binding.slip.hostLine, read.lineEntityId, hostLines],
       [binding.return.host, returned, host],
       [read.returnSlipRelationId, returned, slip],
+      // RETURN-PART-1: reading return lines goes with reading the return.
+      ...(read.returnLine
+        ? [
+            [
+              read.returnLine.originalLineRelationId,
+              read.returnLine.entityId,
+              read.lineEntityId,
+            ] as [string, string, string],
+          ]
+        : []),
       [binding.host.item, hostLines, ''],
       [
         binding.host.location.relation,
@@ -465,6 +477,8 @@ function listAccess(
   view(read.slipQueryId, read.slipEntityId);
   if (read.direction === 'demand')
     view(read.returnQueryId, read.returnEntityId);
+  if (read.direction === 'demand' && read.returnLine)
+    view(read.returnLine.queryId, read.returnLine.entityId);
   // Every link a stock view follows must reach a listed, readable type.
   const item = linkTo(read.lineItemRelationId, read.lineEntityId);
   for (const [relationId, from, expected] of links) {

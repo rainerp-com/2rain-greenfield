@@ -11,6 +11,8 @@ import type {
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
 import { linePositionWords } from './line-position.js';
+import { invoicedWords, type RaisedFromRecords } from './record-invoiced.js';
+import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
@@ -45,6 +47,8 @@ import {
   type StaffLineColumn,
   type StaffStockPlan,
   distinctStaffReferences,
+  STAFF_CREDIT_ROLES,
+  staffCreditRoleLabel,
   type ChargeSourceValues,
   type StaffLineReference,
   type StaffInvoiceReceipt,
@@ -192,6 +196,10 @@ import type { StaffRefundScreen } from './staff-refund-screen.js';
 import type { StarterNames } from '@north-star/customization';
 import type { StarterRequest, StarterScreen } from './starter-screen.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
+import type {
+  StaffApprovalChoice,
+  StaffApprovalScreen,
+} from './staff-approval-screen.js';
 import {
   invoiceKey,
   staffDesignControls,
@@ -364,6 +372,8 @@ export interface StaffReceiptChoice {
   readonly target: string;
   readonly applicationLabel: string;
   readonly prefix: string;
+  /** OWNER-PURCHASE-2: a credit note against this account, not a payment. */
+  readonly creditRole?: string;
 }
 export interface StaffPayableChoice extends StaffReceiptChoice {
   readonly paymentLabel: string;
@@ -372,6 +382,8 @@ export interface StaffPayableChoice extends StaffReceiptChoice {
 export interface StaffReceiptTarget {
   readonly direction?: 'payable' | 'receivable';
   readonly stock?: boolean;
+  /** OWNER-PURCHASE-2: its revenue is recognized over months. */
+  readonly recognized?: true;
   readonly target: string;
   readonly label: string;
   readonly customerLabel: string;
@@ -395,6 +407,9 @@ export type SurfaceDataRenderState =
       readonly records: readonly SemanticRecordDto[];
       readonly chargeSources?: ChargeSourceValues;
       readonly linePosition?: readonly LineStockFigures[];
+      /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
+      readonly invoiced?: RecordInvoiced;
+      readonly raisedFrom?: RaisedFromRecords;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -500,6 +515,7 @@ export type SurfaceDataRenderState =
         readonly reviewWithheld?: string;
         readonly refund?: StaffRefundScreen;
         readonly role?: StaffRoleScreen;
+        readonly approval?: StaffApprovalScreen;
         readonly design?: StaffDesignScreen;
       };
       readonly importTask?: { company: string; state: ImportTaskState };
@@ -2185,6 +2201,129 @@ function referenceControls(
   );
 }
 
+// APPROVAL-FORM-1: the approval of a move (staff-approval-screen.ts).
+const moveValue = ({ entity, action }: StaffApprovalChoice) =>
+  `${entity}|${action}`;
+
+function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  return (
+    hidden('previewBase', base) +
+    hidden('previewLabel', 'Approval of a move') +
+    hidden('previewApprovalMove', moveValue(choice)) +
+    hidden('previewApprovalNeed', choice.required ? 'yes' : 'no') +
+    hidden('previewApprovalRole', choice.roleKey ?? '') +
+    (choice.requesterMayDecide ? hidden('previewApprovalAsker', 'yes') : '')
+  );
+}
+
+/** The form: which move, whether it needs an approval, who approves. */
+export function approvalForm(
+  base: string,
+  screen: StaffApprovalScreen,
+): string {
+  const filled = screen.request ?? screen.saved;
+  const option = (value: string, label: string, chosen: boolean) =>
+    `<option value="${escapeHtml(value)}"${chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  const roleLabel = (key: string) =>
+    screen.roles.find(({ roleKey }) => roleKey === key)?.label ?? key;
+  const now = (
+    approval:
+      | { readonly roleKey?: string; readonly requesterMayDecide: boolean }
+      | undefined,
+  ) =>
+    approval
+      ? ` (approved by ${approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}${approval.requesterMayDecide ? ', the asker too' : ''})`
+      : '';
+  const refusal = (field: 'move' | 'approver') =>
+    screen.refusal?.field === field
+      ? `<p role="alert" id="approval-refusal" data-approval-refusal="${field}">${escapeHtml(screen.refusal.message)}</p>`
+      : '';
+  const described = (field: 'move' | 'approver') =>
+    screen.refusal?.field === field
+      ? ' aria-invalid="true" aria-describedby="approval-refusal"'
+      : '';
+  const need = (value: 'yes' | 'no', label: string) =>
+    `<label><input type="radio" name="previewApprovalNeed" value="${value}"${(filled?.required ?? true) === (value === 'yes') ? ' checked' : ''}> ${label}</label>`;
+  return (
+    (screen.saved && !screen.request
+      ? '<p>Your saved approval draft is filled in. Preview it to check it again.</p>'
+      : '') +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+    '<input type="hidden" name="previewLabel" value="Approval of a move">' +
+    `<label>Move<select name="previewApprovalMove" required${described('move')}><option value="">Choose a move</option>` +
+    screen.types
+      .map(
+        (type) =>
+          `<optgroup label="${escapeHtml(type.label)}">${type.moves
+            .map((move) => {
+              const value = `${type.entity}|${move.action}`;
+              return option(
+                value,
+                `${type.label}: ${move.action}${now(move.approval)}`,
+                !!filled && moveValue(filled) === value,
+              );
+            })
+            .join('')}</optgroup>`,
+      )
+      .join('') +
+    `</select></label>${refusal('move')}` +
+    `<fieldset><legend>Before the move runs</legend>${need('yes', 'It needs an approval')}${need('no', 'It needs no approval')}</fieldset>` +
+    `<label>Who approves<select name="previewApprovalRole"${described('approver')}>` +
+    option('', 'Anyone who may approve it', filled?.roleKey === undefined) +
+    screen.roles
+      .map(({ roleKey, label }) =>
+        option(roleKey, label, filled?.roleKey === roleKey),
+      )
+      .join('') +
+    `</select></label>${refusal('approver')}` +
+    '<p>To name a staff role, do it in steps, each made live before the next: put the approval on, add its Approve permission and the permissions to read the record and its company (“legal_entity read”) to the role, then name the role here. Last, on the Decisions page, give the role again to everyone who already had it: until then they cannot approve, and the owner cannot approve alone in their place. Do the same after an approval was taken off and put back.</p>' +
+    `<label><input type="checkbox" name="previewApprovalAsker" value="yes"${filled?.requesterMayDecide ? ' checked' : ''}> The person who asks may also decide</label>` +
+    '<p>On a move that already needs an approval, choose another role to change only who approves. If the person who asks may decide there now, tick that box again. To change anything else, take the approval off first.</p>' +
+    '<button type="submit">Preview approval</button></form>'
+  );
+}
+
+/** One Customize slot while an approval is previewed; undefined: not ours. */
+export function renderApprovalSlot(
+  slot: string,
+  base: string,
+  screen: StaffApprovalScreen,
+  reviewToken?: string,
+): string | undefined {
+  const { request } = screen;
+  if (!request) return undefined;
+  const terms = (screen.sentences ?? [])
+    .map((sentence) => `<p>${escapeHtml(sentence)}</p>`)
+    .join('');
+  switch (slot) {
+    case 'selection':
+      return terms
+        ? `<section class="panel"><h2>Approval of a move</h2>${terms}</section>`
+        : '';
+    case 'properties':
+      return (
+        '<aside class="panel"><h2>Approval of a move</h2>' +
+        approvalForm(base, screen) +
+        (screen.offer && terms
+          ? `<form method="post">${hiddenChoice(base, request)}<input type="hidden" name="previewSave" value="${escapeHtml(screen.offer)}">${terms}<button type="submit">Save draft</button></form>`
+          : '') +
+        // APPROVAL-FORM-2: a separate decision on the saved approval.
+        (reviewToken && terms
+          ? `<form method="post">${hiddenChoice(base, request)}<input type="hidden" name="previewApprovalReview" value="${escapeHtml(reviewToken)}"><p>Ask another person to review this change.</p>${terms}<button type="submit">Send for review</button></form>`
+          : '') +
+        '</aside>'
+      );
+    case 'publishDiff':
+      return terms
+        ? `<section class="panel"><h2>Proposed change</h2>${terms}</section>`
+        : '';
+    default:
+      return undefined;
+  }
+}
+
 // RENTAL-FORMS-1: two forms of the signed-in Builder. Each lists only what
 // the provider offers; preview, save and review repeat every check there.
 const designOptions = (
@@ -2898,7 +3037,8 @@ export function roleTerms(role: StaffRoleScreen): string {
             : `<p>When this goes live, ${losses.people === 1 ? '1 person who holds this role loses' : `${losses.people} people who hold this role lose`}:</p><ul>${lost}</ul>`) +
         '<p>Nobody gains an added permission until an owner assigns this version.</p>'
       : '<p>Nobody holds it until an owner assigns it.</p>') +
-    '<p>Another person must approve it.</p>'
+    // REPAIR-EDGES-1: true for a sole owner too; Decisions says who may.
+    '<p>It must be approved on Decisions before it goes live: by another person who may approve changes, or by you if you are the owner and nobody else can.</p>'
   );
 }
 
@@ -2941,7 +3081,7 @@ function renderRoleSlot(
         (reviewToken && role.terms
           ? `<form method="post">${chosen}` +
             `<input type="hidden" name="previewRoleReview" value="${escapeHtml(reviewToken)}">` +
-            `<p>Ask another person to review the role <strong>${escapeHtml(request.label)}</strong>.</p>${roleTerms(role)}<button type="submit">Send for review</button></form>`
+            `<p>Send the role <strong>${escapeHtml(request.label)}</strong> for review.</p>${roleTerms(role)}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>'
       );
@@ -2994,6 +3134,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     refund,
     activationGiveUps = [],
     role,
+    approval,
     design,
     assistant,
     starter,
@@ -3025,25 +3166,43 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const payingSupplier = invoiceTarget?.direction === 'payable';
   const hasBills = receiptChoices.some((c) => c.direction === 'payable');
   const hasInvoices = receiptChoices.some((c) => c.direction !== 'payable');
-  const settlementTitle = invoiceTarget
-    ? payingSupplier
-      ? 'New supplier payment'
-      : 'New customer receipt'
-    : hasBills
-      ? hasInvoices
-        ? 'New payment or receipt'
-        : 'New supplier payment'
-      : 'New customer receipt';
+  const creditAccount = staffCreditRoleLabel(
+    invoiceTarget?.direction,
+    receipt?.creditRole,
+  );
+  const creditTerms =
+    invoiceTarget && creditAccount
+      ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
+        (payingSupplier
+          ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
+          : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
+        `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
+        '<p>A credit moves no stock and no money, does not change what stock cost and calculates no tax. Enter the agreed amount.</p>'
+      : '';
+  const settlementTitle =
+    receipt?.creditRole !== undefined
+      ? 'New credit note'
+      : invoiceTarget
+        ? payingSupplier
+          ? 'New supplier payment'
+          : 'New customer receipt'
+        : hasBills
+          ? hasInvoices
+            ? 'New payment or receipt'
+            : 'New supplier payment'
+          : 'New customer receipt';
   const receiptTerms =
     receipt && invoiceTarget && !invalid
-      ? payingSupplier
-        ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a payment debits payables and credits cash.</p>` +
-          `<p>Apply the payment to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, supplier and currency must match. Publishing this design does not issue a bill or send money.</p>` +
-          (invoiceTarget.stock
-            ? '<p>Stock received into inventory cannot be expensed again. A draft bill cannot receive a payment.</p>'
-            : '')
-        : `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a receipt debits undeposited funds and credits receivables.</p>` +
-          `<p>Apply the payment to <strong>${escapeHtml(invoiceTarget.label)}</strong> in a separate step using <strong>${applicationName}</strong>. The company, customer and currency must match. Publishing this design does not record a payment.</p>`
+      ? receipt.creditRole !== undefined
+        ? creditTerms
+        : payingSupplier
+          ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a payment debits payables and credits cash.</p>` +
+            `<p>Apply the payment to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, supplier and currency must match. Publishing this design does not issue a bill or send money.</p>` +
+            (invoiceTarget.stock
+              ? '<p>Stock received into inventory cannot be expensed again. A draft bill cannot receive a payment.</p>'
+              : '')
+          : `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a receipt debits undeposited funds and credits receivables.</p>` +
+            `<p>Apply the payment to <strong>${escapeHtml(invoiceTarget.label)}</strong> in a separate step using <strong>${applicationName}</strong>. The company, customer and currency must match. Publishing this design does not record a payment.</p>`
       : '';
   const selected = chainChoices.filter(
     (choice) => choice.target === chain?.target,
@@ -3327,6 +3486,17 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     );
     if (roleSlot !== undefined) return roleSlot;
   }
+  if (approval?.request) {
+    const approvalSlot = renderApprovalSlot(
+      context.slot.slot,
+      base,
+      approval,
+      outcome === 'saved' || outcome === 'reused'
+        ? reviewOffer?.token
+        : undefined,
+    );
+    if (approvalSlot !== undefined) return approvalSlot;
+  }
   if (design?.request) {
     const designSlot = renderDesignSlot(
       context.slot.slot,
@@ -3530,7 +3700,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     case 'selection':
       if (standalone)
         return standaloneTerms
-          ? `<section class="panel"><h2>${additions ? `Add to ${addedTo}` : charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : booking ? 'Bookings that move stock' : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
+          ? `<section class="panel"><h2>${additions ? `Add to ${addedTo}` : charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : booking ? 'Bookings that move stock' : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : receipt?.creditRole !== undefined ? 'Credit note' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
           : '';
       if (document && label && !invalid)
         return (
@@ -3722,6 +3892,53 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           `<label>Payment application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +
           `<button type="submit">${hasBills ? 'Preview settlement' : 'Preview receipt'}</button></form>`
         : '';
+      // OWNER-PURCHASE-2: the same change with an account in place of cash.
+      // An invoice recognized over months is left out, and the form says why.
+      const creditable = receiptChoices.filter((choice) => !choice.recognized);
+      const uncreditable = receiptChoices
+        .filter((choice) => choice.recognized)
+        .map(
+          (choice) =>
+            `<p><strong>${escapeHtml(choice.label)}</strong> is not offered here: its lines can be recognized over months. A credit note would lower the revenue at once and leave the remaining months as they are.</p>`,
+        )
+        .join('');
+      const creditForm = !creditable.length
+        ? uncreditable
+        : `<form method="post">${previewBase}` +
+          '<p>Record what a supplier or customer agreed to take off, then apply it to an open bill or invoice.</p>' +
+          `<label>Credit record name<input name="previewLabel" maxlength="80" required value="${receipt ? name : ''}"></label>` +
+          '<label>Apply the credit to<select name="previewReceiptTarget" required><option value="">Choose a document type</option>' +
+          creditable
+            .map(
+              (choice) =>
+                `<option value="${escapeHtml(choice.target)}"${choice.target === receipt?.target ? ' selected' : ''}>${choice.direction === 'payable' ? 'From supplier · ' : 'To customer · '}${escapeHtml(choice.label)} · ${escapeHtml(choice.customerLabel)}</option>`,
+            )
+            .join('') +
+          '</select></label>' +
+          '<label>Account the credit goes against<select name="previewCreditRole" required><option value="">Choose an account</option>' +
+          (['payable', 'receivable'] as const)
+            .filter((direction) =>
+              creditable.some(
+                (choice) =>
+                  (choice.direction === 'payable') ===
+                  (direction === 'payable'),
+              ),
+            )
+            .flatMap((direction) => [...STAFF_CREDIT_ROLES[direction]])
+            .map(
+              (choice) =>
+                `<option value="${escapeHtml(choice.role)}"${choice.role === receipt?.creditRole ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
+            )
+            .join('') +
+          '</select></label>' +
+          uncreditable +
+          (creditable.some((choice) => choice.direction === 'payable') &&
+          creditable.some((choice) => choice.direction !== 'payable')
+            ? '<p>A supplier credit goes against Expense or Other expense. A customer credit goes against Revenue or Discounts given.</p>'
+            : '') +
+          `<label>Credit number prefix<input name="previewReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${receiptPrefix}"></label>` +
+          `<label>Credit application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +
+          '<button type="submit">Preview credit note</button></form>';
       const fieldForm =
         '<h2>New field</h2>' +
         `<form method="post">${previewBase}` +
@@ -3805,7 +4022,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? `<label><input type="checkbox" name="previewEnteredUnits" value="yes"${enteredUnits ? ' checked' : ''}> Lines can be entered in any unit (for example buy by the case, stock each)</label>`
               : '') +
             (combined && requiredValue
-              ? `<label>Limit per slip (optional field name)<input name="previewStockLimit" maxlength="80" value="${stockLimitName}"></label><p>Name a field to set a maximum quantity per line on each slip. Leave blank to take the full remaining quantity.</p>`
+              ? `<label>Limit per slip (optional field name)<input name="previewStockLimit" maxlength="80" value="${stockLimitName}"></label><p>Name a field to set a maximum quantity per line on each slip. Leave blank for no maximum: the person taking stock chooses how much, up to the full remaining quantity.</p>`
               : '') +
             (planning && !combined && requiredValue
               ? `<label>Progress record name (optional)<input name="previewProgress" maxlength="80" value="${progressName}"></label><p>To track partial quantities, name a second record type. This adds a required Unit code to the plan lines.</p>` +
@@ -3874,7 +4091,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">`
             : '') +
           (receipt
-            ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}"><input type="hidden" name="previewApplication" value="${applicationName}">`
+            ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}"><input type="hidden" name="previewApplication" value="${applicationName}">` +
+              (receipt.creditRole !== undefined
+                ? `<input type="hidden" name="previewCreditRole" value="${escapeHtml(receipt.creditRole)}">`
+                : '')
             : '') +
           (invoice
             ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
@@ -3940,7 +4160,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : payable
                 ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
                 : receipt
-                  ? `the ${payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
+                  ? `the ${receipt.creditRole !== undefined ? 'credit note' : payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
                   : document
                     ? `<strong>${name}</strong> linked to ${target}` +
                       (headerReference
@@ -3978,7 +4198,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   : payable
                     ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
                     : receipt
-                      ? '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
+                      ? receipt.creditRole !== undefined
+                        ? '<p role="alert">Check that the document type is available, that the account suits it (Expense or Other expense for a supplier, Revenue or Discounts given for a customer) and choose two distinct, unused record names.</p>'
+                        : '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
                       : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
           : '') +
         (invalid && document
@@ -4011,7 +4233,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   : payable
                     ? '<h2>New supplier bills and payments</h2>' + payableForm
                     : receipt
-                      ? '<h2>' + settlementTitle + '</h2>' + receiptForm
+                      ? '<h2>' +
+                        settlementTitle +
+                        '</h2>' +
+                        (receipt.creditRole !== undefined
+                          ? creditForm
+                          : receiptForm)
                       : document
                         ? '<h2>New record with lines</h2>' + documentForm
                         : fieldForm) +
@@ -4031,7 +4258,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? `<details class="draft-more"${reopened ? ' open' : ''}><summary>${reopened ? 'Saved supplier bills and payments' : 'New supplier bills and payments'}</summary>${reopened ? payableFormFor(reopened) : payableForm}</details>`
               : '') +
             (receiptForm
-              ? `<details class="draft-more"><summary>${settlementTitle}</summary>${receiptForm}</details>`
+              ? `<details class="draft-more"><summary>${settlementTitle}</summary>${receiptForm}</details>` +
+                `<details class="draft-more"><summary>New credit note</summary>${creditForm}</details>`
               : '') +
             (chargeForm
               ? `<details class="draft-more"><summary>New charge draft</summary>${chargeForm}</details>`
@@ -4048,6 +4276,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             (role?.choices.length
               ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${roleForm(base, role)}</details>`
+              : '') +
+            (approval?.types.length
+              ? `<details class="draft-more"${approval.saved ? ' open' : ''}><summary>${approval.saved ? 'Saved approval of a move' : 'Approval of a move'}</summary>${approvalForm(base, approval)}</details>`
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)
@@ -4448,8 +4679,71 @@ function renderLayoutDetailSection(
   );
 }
 
+/** The record page of a type, for a link; none when the release has none. */
+function recordPageOf(
+  context: SurfaceComponentContext,
+  entityId: string,
+): CompiledSurfaceDefinition | undefined {
+  return context.surfaces?.find(
+    (surface) =>
+      surface.lifecycle === 'active' &&
+      surface.surfaceRole === 'record' &&
+      surfaceSourceEntityId(context.view, surface) === entityId,
+  );
+}
+
+/** REPAIR-EDGES-1: the records this bill or invoice was raised from. */
+export function renderRaisedFrom(context: SurfaceComponentContext): string {
+  const raised =
+    context.data?.status === 'READY' ? context.data.raisedFrom : undefined;
+  if (!raised?.records.length) return '';
+  const items = raised.records.map(({ entityId, record }) => {
+    const page = record ? recordPageOf(context, entityId) : undefined;
+    return record && page
+      ? `<li>${escapeHtml(entityLabel(page))}: <a href="${escapeHtml(surfaceHref(page, record.recordId, record.archived, context))}">${escapeHtml(listRecordTitle(page, record, context))}</a></li>`
+      : '<li>A record you cannot open</li>';
+  });
+  return `<section class="panel" data-raised-from><h2>Raised from</h2><ul>${items.join('')}</ul>${raised.more ? `<p>And ${String(raised.more)} more.</p>` : ''}</section>`;
+}
+
+/** REPAIR-EDGES-1: what was invoiced from the record, beside its costs. */
+export function renderInvoiced(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  if (!data?.invoiced) return '';
+  const words = invoicedWords(
+    data.invoiced,
+    (data.composition?.record ?? data.records[0])?.costObjectProfitAndLoss,
+  );
+  const invoices =
+    data.invoiced.status === 'ready' ? data.invoiced.invoices : [];
+  const links = invoices.map((invoice) => {
+    const page = recordPageOf(context, invoice.entityId);
+    const name = escapeHtml(
+      invoice.number ??
+        (page ? `Draft ${entityLabel(page).toLowerCase()}` : 'Draft'),
+    );
+    return `<li>${page ? `<a href="${escapeHtml(surfaceHref(page, invoice.recordId, false, context))}">${name}</a>` : name} · ${escapeHtml(invoice.currency)} ${escapeHtml(invoice.amount)}${invoice.issued ? '' : ' · not issued yet'}</li>`;
+  });
+  return (
+    `<div data-record-invoiced="${data.invoiced.status}">` +
+    (words.rows.length
+      ? htmlTable(
+          'Invoiced from this record',
+          ['Currency', 'Invoiced', 'In draft', 'Cost'],
+          words.rows.map((row) => [...row]),
+        )
+      : '') +
+    words.notes
+      .map((note) => `<p class="record-invoiced-note">${escapeHtml(note)}</p>`)
+      .join('') +
+    (links.length ? `<ul>${links.join('')}</ul>` : '') +
+    '</div>'
+  );
+}
+
 function renderCostObjectProfitAndLoss(
   record: SemanticRecordDto | undefined,
+  invoiced = '',
 ): string {
   const report = record?.costObjectProfitAndLoss;
   if (!report) return '';
@@ -4481,6 +4775,7 @@ function renderCostObjectProfitAndLoss(
   return (
     '<section class="panel"><h2>Profit and loss</h2>' +
     body +
+    invoiced +
     renderLabourCost(record) +
     '</section>'
   );
@@ -4790,10 +5085,10 @@ export function renderLinePosition(
       const words = linePositionWords(position);
       if (!words) return '';
       const table = words.rows.length
-        ? `<div class="data-table-wrap"><table><thead><tr>${words.columns.map((column) => `<th scope="col">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${words.rows
+        ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${words.columns.map((column) => `<th scope="col" role="columnheader">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${words.rows
             .map(
               ({ line, cells }) =>
-                `<tr><th scope="row">${escapeHtml(line)}</th>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`,
+                `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th>${cells.map((cell, at) => `<td role="cell" data-column-label="${escapeHtml(words.columns[at + 1] ?? '')}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
             )
             .join('')}</tbody></table></div>`
         : '';
@@ -4837,12 +5132,14 @@ export function renderChargeSources(sources?: ChargeSourceValues): string {
 function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
-      ? renderLinePosition(context.data.linePosition) +
+      ? renderRaisedFrom(context) +
+        renderLinePosition(context.data.linePosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +
         (context.data.documentsSection ?? '') +
         renderCostObjectProfitAndLoss(
           context.data.composition?.record ?? context.data.records[0],
+          renderInvoiced(context),
         )
       : '';
   const layout =

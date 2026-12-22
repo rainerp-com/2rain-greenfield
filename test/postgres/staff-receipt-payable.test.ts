@@ -1180,6 +1180,21 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         /Bill remains a draft/u,
         'did not explain the blocked issue',
       );
+      // OWNER-PURCHASE-2: why, and the way back to the bill's own page.
+      assert.match(
+        blocked.html,
+        /only for all of an arrival that is not billed yet, at the quantity and price received/u,
+        'did not say what a bill must match',
+      );
+      assert.ok(
+        blocked.html.includes('record=' + partial.bill),
+        'the refusal has no way back to the bill',
+      );
+      assert.match(
+        (await visit(detail(partial.bill))).html,
+        /This charge leaves 3 EA of this receipt line unbilled\./u,
+        'the bill page does not say what is left unbilled',
+      );
       assert.doesNotMatch(
         blocked.html,
         /confirmationGrant|<form|openItemPost|accountId|movementId/u,
@@ -1521,11 +1536,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       };
       const legsShown = (html: string) =>
         [
-          ...(/<tbody>(.*?)<\/tbody>/su.exec(html)?.[1] ?? '').matchAll(
-            /<tr>(.*?)<\/tr>/gsu,
+          ...(/<tbody[^>]*>(.*?)<\/tbody>/su.exec(html)?.[1] ?? '').matchAll(
+            /<tr[^>]*>(.*?)<\/tr>/gsu,
           ),
         ].map((row) =>
-          [...row[1]!.matchAll(/<td>(.*?)<\/td>/gsu)].map((c) => c[1]).slice(1),
+          [...row[1]!.matchAll(/<td[^>]*>(.*?)<\/td>/gsu)]
+            .map((c) => c[1])
+            .slice(1),
         );
       const confirmIssue = (
         recordId: string,

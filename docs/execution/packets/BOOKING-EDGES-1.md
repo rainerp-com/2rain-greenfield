@@ -1,8 +1,14 @@
 # BOOKING-EDGES-1 — A booking follows its order in plain sight, says what is not free, and a unit two records hold waits for both
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: BUILT (gates green in lane at 2adf695ab; review round 1 says REVISE and is being fixed; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-controls-254` and `packet/THREE-IN-ONE-1`. Critical by path: migration 0231 (provisional). No permission, grant, table, Customize change kind, AI exception or dependency added.
+Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-controls-254` and `packet/THREE-IN-ONE-1`. Critical by path: migration 0237 (provisional). No permission, grant, table, Customize change kind, AI exception or dependency added.
+
+**Open from review round 1 (`claude/review-BOOKING-EDGES-1`); until they are fixed the claims below are too wide:**
+- B1: a rule on a move made BEFORE its linked step can leave a unit that nobody can bring back (claim 1).
+- B2: two holders with different blocked stages: one can never let go (claim 1).
+- B3: dates that become empty or reversed after booking are not said on the page (claim 3).
+- B4: a warning is not shown when the assistant makes the move (claim 2).
 
 ## Start
 - **Exists, reused:** linked steps between moves; "Rule on an action" (`guardMove`), which only refuses, also when nothing is linked; blocked states of a bookable type; the availability read; the `addBookingSlotTasks` setting of a role; the read of an owner's open bookings (0205).
@@ -35,8 +41,8 @@ Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-cont
 - A unit booked for hire still looks like free stock to a sale, and one order carries one hand-over (THREE-IN-ONE-1 review): not in this brief.
 
 ## Join notes
-- Migration 0231 replaces 0205's `booking_move_open` body (same name, arguments and grants; `open` and `named` unchanged, `booked` added). Two CANCEL-EFFECTS-1 controls now point at 0231. `db/schema.snapshot.json`: that one definition.
-- Reader rungs 145 (surface, `periodFrom`) and 146 (operation, `conditions`) are provisional; RATE-CARD-1 also claims 145. Shards 208 to 211 are provisional.
+- Migration 0237 replaces 0205's `booking_move_open` body (same name, arguments and grants; `open` and `named` unchanged, `booked` added). Two CANCEL-EFFECTS-1 controls now point at 0237. `db/schema.snapshot.json`: that one definition.
+- Reader rungs 145 (surface, `periodFrom`) and 147 (operation, `conditions`) are provisional; RATE-CARD-1 also claims 145. Shards 221 to 229 are provisional.
 - RATE-CARD-1 edits the same rows of `ChargesPreviewed`: keep its reason column and this packet's From/To words.
 - THREE-IN-ONE-1 is being revised: its rows N3, N5, N7, N8, C1, C2 are marked here; its fleet journey now reads the list's own words.
 - Edited outside the topic, kept small: `staff-role-selection.ts` (words), `billing-quote.ts` and `billing-generate.ts` (words).
@@ -44,7 +50,7 @@ Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-cont
 ## Controls (`test/evidence/BOOKING-EDGES-1.expected-red.json`; 9/9 red for the declared reason and restored in the sandbox)
 `be-hold-of-another-record-forgotten`, `be-hold-only-on-the-step`, `be-guard-only-on-the-page`, `be-booking-named-to-a-stranger`, `be-taken-named-to-a-stranger`, `be-blocked-offered-as-free`, `be-booking-differs-without-a-word`, `be-other-hours-without-a-word`, `be-wording-changes-the-amount`. Re-pointed because their lines moved, same meaning, 4/4 red and restored here too: `cancel-effects-hold-ignored`, `cancel-effects-line-booking-ignored`, `bl2-revoked-grant-read`, `board-hides-held-money`.
 
-## Gates (Node 22.22.2, sandbox PostgreSQL 16, Chromium)
+## Gates (Node 22.22.2, sandbox PostgreSQL 16, Chromium; at 2adf695ab, before `packet/BATCH-254` was merged: nothing was run on the merged tree, nor the production build gate)
 - PostgreSQL, 0 failed: new `booking-edges-holds` 4, `-moves` 4, `-hold` 2, `three-in-one-service` 1 (240 s beside other jobs); extended `three-in-one-fleet` 1 (287 s beside others), `-rental` 1 (281 s beside others), `billing-binding-possession` 16; with the changed configuration `three-in-one-repair` 1, `-distribution` 1 (252 s alone, 309 s beside others), `-together` 1 (271 s alone, 331 s beside others).
 - Neighbours, 0 failed: `booking-slot-ui` 3, `-ui-states` 6, `-ui-tasks` 4, `booking-times` 5, `unit-down` 1, `guard-move` 7, `x3-guarded-moves` 9, `linked-step-move` 14, `-move-controls` 4, `linked-move-approval` 7, `cancel-effects` 6, `-lines` 4, `builtin-links-2` 6, `board-held-money` 1, `party-runtime` 2, `owner-clicks-rental` 1, `customer-price-form` 15. They ran once, most of them before the last small changes (the review of a unit that is not free, the place of `billed-period.ts`).
 - Unit, all 282 files: green, after five files were run again (three compile tests passed their 90 s limit only once the machine was less busy: 89.1 s on the starting commit and 89.7 s here, side by side; two needed a fix or a committed tree).

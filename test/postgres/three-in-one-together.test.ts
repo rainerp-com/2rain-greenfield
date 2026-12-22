@@ -1,4 +1,4 @@
-// postgres-suite: postgres-206 (estimate 270 s)
+// postgres-suite: postgres-224 (estimate 270 s)
 /**
  * THREE-IN-ONE-1, all three at once: in ONE company, on one day, with one
  * item master, one stock, one invoice series and one set of books, goods are
