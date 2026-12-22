@@ -26,6 +26,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import type {
+  ApprovalBlocked,
   ApprovalDeparture,
   RecordApprovalRequest,
 } from '../../runtime/src/record-approvals.js';
@@ -365,8 +366,11 @@ export class PostgresMoveApprovalService {
           departures: readonly ApprovalDeparture[] | null;
           approver_label: string | null;
           deciders: readonly string[] | null;
-          nobody_can: boolean | null;
+          blocked: ApprovalBlocked | null;
           requested_by_name: string | null;
+          decided_by_name: string | null;
+          lapsed: RecordApprovalRequest['lapsed'] | null;
+          only_to_say: boolean | null;
         }>(
           'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb, $2::uuid, $3::uuid, $4::uuid, $5::bigint)',
           [
@@ -421,7 +425,12 @@ export class PostgresMoveApprovalService {
               : {}),
             status: row.approval_status,
             decidedBy: row.decided_by,
+            ...(row.decided_by_name
+              ? { decidedByName: row.decided_by_name }
+              : {}),
             decisionReason: row.decision_reason,
+            ...(row.lapsed ? { lapsed: row.lapsed } : {}),
+            onlyToSay: row.only_to_say === true,
             // OWNER-APPROVER-1: what the lists say about who decides.
             ...(row.viewer_basis && row.viewer_basis !== 'selfRefused'
               ? { viewerMayDecide: true as const }
@@ -434,7 +443,7 @@ export class PostgresMoveApprovalService {
                   approver: {
                     label: row.approver_label,
                     deciders: row.deciders,
-                    nobody: row.nobody_can === true,
+                    nobody: row.blocked,
                   },
                 }
               : {}),
@@ -474,10 +483,13 @@ export class PostgresMoveApprovalService {
           (operation) => operation.operationId === row.operationId,
         )?.readBackQueryId,
       });
-    for (const { reviewedLine, ...unchecked } of rows) {
+    for (const { reviewedLine, onlyToSay, ...unchecked } of rows) {
       // BATCH-250A fix (review M2-c): only a policy denial is "may not
       // read"; any other failure hides the values and is said apart.
       const state = await readable(unchecked as RecordApprovalRequest);
+      // OWNER-APPROVER-1 (B2): the owner seat is shown a waiting request that
+      // nobody can decide only when the owner may read its record.
+      if (onlyToSay && state !== 'read') continue;
       const row: Omit<RecordApprovalRequest, 'reviewedLine'> =
         state === 'read'
           ? unchecked

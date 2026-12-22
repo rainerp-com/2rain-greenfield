@@ -2716,6 +2716,9 @@ function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
     approval.approver
       ? " Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve."
       : '';
+  // A named approver narrows the asker too.
+  const ifHeld = (approval: Json) =>
+    approval.approver ? ', if they hold that role' : '';
   const before = found(from);
   const after = found(to);
   const lines: string[] = [];
@@ -2725,7 +2728,7 @@ function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
     const place = states ? ` while in ${states}` : '';
     if (!was) {
       lines.push(
-        `${name}: now needs an approval${place}, decided by ${who(to, approval)}.${may ? ' The person who asked may also decide it.' : ''}${waits(approval)}`,
+        `${name}: now needs an approval${place}, decided by ${who(to, approval)}.${may ? ` The person who asked may also decide it${ifHeld(approval)}.` : ''}${waits(approval)}`,
       );
       continue;
     }
@@ -2742,7 +2745,7 @@ function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
     if ((was.approval.requesterMayDecide === true) !== may)
       lines.push(
         may
-          ? `${name}: the person who asked may now decide their own request.`
+          ? `${name}: the person who asked may now decide their own request${ifHeld(approval)}.`
           : `${name}: the person who asked may no longer decide their own request.`,
       );
   }

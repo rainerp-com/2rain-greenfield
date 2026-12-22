@@ -129,6 +129,7 @@ import {
 import type { SurfaceMessageCode } from './message-catalog.js';
 import {
   approvalDeciderSentence,
+  approvalFormOffered,
   approvalReadSentence,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
@@ -2344,18 +2345,20 @@ export function renderCompositionChildren(
         ? '<p role="alert">Approval requests could not be loaded.</p>'
         : `<section class="composition-rail__group"><h3>Approval requests</h3><ul>${data.approvals
             .map((request) => {
-              const decision = status[request.status];
+              const decision = request.lapsed
+                ? { label: 'No longer counts', role: 'attention' }
+                : status[request.status];
               // OWNER-APPROVER-1: whoever the database would let decide (the
               // named approver, a sole owner, an asker who may decide) is
-              // offered the form here, never without what is being approved.
-              const decide =
-                request.status === 'PENDING' && request.viewerMayDecide
-                  ? recordApprovalForm(
-                      operations,
-                      request,
-                      ' data-record-approval-decide',
-                    )
-                  : '';
+              // offered the form here, never without what is being approved. An
+              // approval that no longer counts is replaced here too (B1).
+              const decide = approvalFormOffered(request)
+                ? recordApprovalForm(
+                    operations,
+                    request,
+                    ' data-record-approval-decide',
+                  )
+                : '';
               return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
             })
             .join('')}</ul></section>`,

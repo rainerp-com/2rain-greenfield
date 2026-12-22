@@ -13,6 +13,16 @@ export interface ApprovalDeparture {
   readonly at: string;
 }
 
+/**
+ * OWNER-APPROVER-1 (B2): why nobody can decide a request under a named
+ * approver. `earlier`: these people hold the role from before it could
+ * approve. `asker`: only the person who asked holds it. `empty`: no one does.
+ */
+export interface ApprovalBlocked {
+  readonly because: 'earlier' | 'asker' | 'empty' | 'other';
+  readonly names?: readonly string[];
+}
+
 export interface RecordApprovalRequest {
   readonly approvalId: string;
   readonly kind: 'move' | 'change';
@@ -61,15 +71,24 @@ export interface RecordApprovalRequest {
     readonly departures: readonly ApprovalDeparture[];
   };
   /**
-   * OWNER-APPROVER-1 (D5): on a record's own history, for a waiting request
-   * whose approver the owner named: the role, the staff who can decide it now
-   * and whether nobody at all can.
+   * OWNER-APPROVER-1 (D5, B2): for a waiting or lapsed request whose approver
+   * the owner named: the role, the staff who can decide it now and, when
+   * nobody at all can, why.
    */
   readonly approver?: {
     readonly label: string | null;
     readonly deciders: readonly string[];
-    readonly nobody: boolean;
+    readonly nobody: ApprovalBlocked | null;
   };
+  /** OWNER-APPROVER-1: the decider's staff name, where they have an account. */
+  readonly decidedByName?: string;
+  /**
+   * OWNER-APPROVER-1 (B1): an approved move whose approval no longer counts
+   * under the named approver. `release`: the design changed since, so it can
+   * only be asked for again. `another`: the owner decided alone and someone
+   * else holds the right now. `decider`: its decider may no longer approve.
+   */
+  readonly lapsed?: 'release' | 'another' | 'decider';
 }
 
 /**
@@ -82,36 +101,95 @@ export function approvalDeciderSentence(
     | 'approver'
     | 'companyName'
     | 'decidedBy'
+    | 'decidedByName'
+    | 'lapsed'
     | 'requestedBy'
     | 'soleOwnerDecision'
     | 'status'
     | 'viewerMayDecide'
   >,
 ): string | null {
-  if (request.soleOwnerDecision) {
-    const gone = request.soleOwnerDecision.departures;
-    const left = gone.length
-      ? ` Lost the right to approve in the last 30 days: ${gone
-          .map(
-            (one) =>
-              `${one.name} (${one.how}${one.byName ? ` by ${one.byName}` : ''}, ${one.at.slice(0, 10)})`,
-          )
-          .join('; ')}.`
-      : '';
-    const verb = request.status === 'DECLINED' ? 'Declined' : 'Approved';
-    return `${
-      request.decidedBy === request.requestedBy
-        ? `${verb} by the person who asked; nobody else checked it.`
-        : `${verb} by the owner; nobody else could decide it.`
-    }${left}`;
+  const given = soleOwnerSentence(request);
+  if (request.lapsed) {
+    const why = {
+      release:
+        'the application changed after it was given, so it must be asked for again.',
+      another:
+        'someone else holds the right to approve now, so the owner alone is not enough.',
+      decider: `${request.decidedByName ?? 'the person who approved it'} may no longer approve it.`,
+    }[request.lapsed];
+    const next = whoDecides(request, 'replace it');
+    return `${given ? `${given} ` : ''}This approval no longer counts: ${why}${next ? ` ${next}` : ''}`;
   }
-  if (request.status !== 'PENDING' || !request.approver) return null;
+  if (given) return given;
+  return request.status === 'PENDING' ? whoDecides(request, 'decide') : null;
+}
+
+/** How the owner decided alone, and who lost the right before that. */
+function soleOwnerSentence(
+  request: Pick<
+    RecordApprovalRequest,
+    'decidedBy' | 'requestedBy' | 'soleOwnerDecision' | 'status'
+  >,
+): string | null {
+  if (!request.soleOwnerDecision) return null;
+  const gone = request.soleOwnerDecision.departures;
+  const left = gone.length
+    ? ` Lost the right to approve in the last 30 days: ${gone
+        .map(
+          (one) =>
+            `${one.name} (${one.how}${one.byName ? ` by ${one.byName}` : ''}, ${one.at.slice(0, 10)})`,
+        )
+        .join('; ')}.`
+    : '';
+  const verb = request.status === 'DECLINED' ? 'Declined' : 'Approved';
+  return `${
+    request.decidedBy === request.requestedBy
+      ? `${verb} by the person who asked; nobody else checked it.`
+      : `${verb} by the owner; nobody else could decide it.`
+  }${left}`;
+}
+
+/** Who can decide a request now, or what to change when nobody can. */
+function whoDecides(
+  request: Pick<
+    RecordApprovalRequest,
+    'approver' | 'companyName' | 'viewerMayDecide'
+  >,
+  what: string,
+): string | null {
+  if (!request.approver) return null;
   const { label, deciders, nobody } = request.approver;
   const role = label ? `“${label}”` : 'the named role';
-  if (nobody)
-    return `Nobody can approve this now: no one in ${request.companyName ?? 'this company'} holds ${role}.`;
+  const company = request.companyName ?? 'this company';
+  if (nobody) {
+    const names = nobody.names ?? [];
+    const cause = {
+      earlier: `: ${names.join(' and ')} ${names.length > 1 ? 'hold' : 'holds'} ${role} from before it could approve this. Give it to them again.`,
+      asker: `: the only person in ${company} who holds ${role} is the one who asked. Give ${role} to someone else.`,
+      empty: `: no one in ${company} holds ${role}. Give it to someone other than the person who asked.`,
+      other: '.',
+    }[nobody.because];
+    return `Nobody can approve this now${cause}`;
+  }
   if (request.viewerMayDecide || deciders.length === 0) return null;
-  return `Waiting for ${deciders.join(' or ')} to decide.`;
+  return `Waiting for ${deciders.join(' or ')} to ${what}.`;
+}
+
+/**
+ * OWNER-APPROVER-1 (B1): whether the record page offers this viewer the
+ * decision form: a waiting request, or an approval that no longer counts and
+ * can be replaced. Never an approval that stands.
+ */
+export function approvalFormOffered(
+  request: Pick<RecordApprovalRequest, 'lapsed' | 'status' | 'viewerMayDecide'>,
+): boolean {
+  return (
+    request.viewerMayDecide === true &&
+    (request.status === 'PENDING' ||
+      request.lapsed === 'another' ||
+      request.lapsed === 'decider')
+  );
 }
 
 /** What a list shown to a person carries for a record they may not read. */
