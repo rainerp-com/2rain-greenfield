@@ -923,6 +923,7 @@ async function handleRequest(
             ? bookingControls.filter((key) => Object.hasOwn(form, key)).length
             : 0) +
           (receipt ? 3 : 0) +
+          (form.previewReceiptGoesTo === undefined ? 0 : 1) +
           (starter
             ? 1 +
               (starter.second === undefined ? 0 : 1) +
