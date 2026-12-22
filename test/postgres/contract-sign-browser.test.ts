@@ -52,9 +52,9 @@ const verifier = (bundle: string, ...args: string[]) =>
 // a separate browser that reaches only the customer origin, makes a passkey,
 // opens the invitation, reads the agreement, types a name and signs. Then the
 // saved receipt is checked with the offline verifier, as a stranger would.
-// One named debt: the design is published by the installer's service (the
-// signed-in pages have no form for it yet). Its go-live gives the owner's seat
-// the document and signing permissions, which the fixture only reads.
+// One named debt: the design is published by the installer's service. The
+// owner holds the document and signing permissions by that design going live
+// (DOC-GRANTS-1); owner-clicks-contract clicks the design as well.
 test('a customer signs an agreement in their own browser on the hosted pages', async (t) => {
   const clock = phaseClock();
   const debts = new DebtLedger();
@@ -68,6 +68,25 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
         const { realm, pool } = f;
         assert.ok(f.signing);
         const hosted = (signing = f.signing);
+        const { rows: held } = await pool.query<{ held: number }>(
+          `SELECT count(*)::int AS held FROM platform.current_policy_roles r
+             JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+             JOIN unnest($3::text[],$4::text[]) AS asked(permission,resource)
+               ON (asked.permission,asked.resource)=(g.permission_id,g.resource_id)
+            WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+              AND r.revoked_at IS NULL AND g.revoked_at IS NULL`,
+          [
+            realm.tenantId,
+            realm.environmentId,
+            CONTRACT_PERMISSIONS.map(([permission]) => permission),
+            CONTRACT_PERMISSIONS.map(([, resource]) => resource),
+          ],
+        );
+        assert.equal(
+          held[0]!.held,
+          CONTRACT_PERMISSIONS.length,
+          'the owner does not hold what signing needs',
+        );
         clock.mark('installed and started');
         const [staffBrowser, customerBrowser] = await Promise.all([
           launchStaffBrowser(f),
@@ -332,7 +351,9 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
         deployed: true,
         debts,
         afterInstall: (installed) => publishContractDesign(debts, installed),
-        signing: CONTRACT_PERMISSIONS,
+        // DOC-GRANTS-1: the owner's seat got these rights when the design
+        // went live, so the fixture gives none.
+        signing: [],
         onErpRequest: ({ method, path }) => erpRequests.push({ method, path }),
       },
     );

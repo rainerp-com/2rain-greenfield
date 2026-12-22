@@ -303,8 +303,8 @@ export async function withStaffBrowser<T>(
     }) => Promise<void>;
     /**
      * SIGN-HOSTED-PROOF-1: with `deployed`, also run the customer origin, the
-     * document scanner and the receipt sealer as a deployment does;
-     * the owner's seat must hold the permissions listed.
+     * document scanner and the receipt sealer as a deployment does, and give
+     * the owner's seat the permissions listed (a named debt).
      */
     signing?: Parameters<typeof prepareCustomerSigning>[0]['permissions'];
     /**
@@ -981,6 +981,7 @@ export async function withStaffBrowser<T>(
               directory: dir,
               settings,
               permissions: options.signing,
+              debts,
               onClose: (close) => cleanup.push(close),
             }));
           const identityProcess = await startDeployedStaffProcess({

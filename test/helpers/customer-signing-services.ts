@@ -14,7 +14,10 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type pg from 'pg';
 import type { StaffRealm } from '../../apps/api/src/staff-protocol.js';
-import { type DebtLedger } from './from-blank-debts.js';
+import {
+  fixtureGrantsSigningPermissions,
+  type DebtLedger,
+} from './from-blank-debts.js';
 import {
   deployedEnvironment,
   startDeployedStaffProcess,
@@ -139,22 +142,30 @@ export async function prepareCustomerSigning(input: {
   readonly directory: string;
   /** The realm settings every staff process shares. */
   readonly settings: Readonly<Record<string, string>>;
-  /** Permission and resource pairs the owner's seat must hold after go-live. */
+  /** Permission and resource pairs the owner's seat lacks; [] for none. */
   readonly permissions: readonly (readonly [string, string])[];
+  readonly debts: DebtLedger | undefined;
   readonly onClose: (close: () => Promise<unknown>) => void;
 }): Promise<CustomerSigning> {
   const { realm, databaseUrl: db } = input;
-  // DOC-GRANTS-1: the go-live of the design gave the owner's seat all of them.
-  for (const [permission, resource] of input.permissions) {
-    const held = await input.pool.query(
-      `SELECT 1 FROM platform.current_policy_permission_grants g
-         JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
-        WHERE g.tenant_id=$1 AND g.environment_id=$2 AND g.permission_id=$3
-          AND g.resource_id=$4 AND r.role_key='staff-owner' AND r.revoked_at IS NULL`,
-      [realm.tenantId, realm.environmentId, permission, resource],
-    );
-    assert.equal(held.rowCount, 1, 'the owner does not hold ' + permission);
-  }
+  // BOOKED-STAGES-1: an owner whose design went live by clicking holds these
+  // rights already (DOC-GRANTS-1); an empty list gives none and owes nothing.
+  const { permissions } = input;
+  const grant = async () => {
+    for (const [permission, resource] of permissions) {
+      const granted = await input.pool.query(
+        `INSERT INTO platform.current_policy_permission_grants
+           (tenant_id,environment_id,role_id,permission_id,resource_id)
+         SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
+          WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
+        [realm.tenantId, realm.environmentId, permission, resource],
+      );
+      // A permission the seat already has would fail here: drop the debt.
+      assert.equal(granted.rowCount, 1, 'no owner seat for ' + permission);
+    }
+  };
+  if (permissions.length)
+    await fixtureGrantsSigningPermissions(input.debts, grant);
 
   const dir = join(input.directory, 'signing');
   const sealerDirectory = join(dir, 'sealer');

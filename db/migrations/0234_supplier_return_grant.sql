@@ -1,4 +1,4 @@
--- SUPPLIER-RETURN-1 (number provisional). Sending received goods back to the
+-- SUPPLIER-RETURN-1. Sending received goods back to the
 -- supplier is given to nobody by default. Its capability is explicit-only
 -- (0192), so a role with "all" (Admin) does not receive the permission; a role
 -- that names it and the owner seat (which names every permission) do. The

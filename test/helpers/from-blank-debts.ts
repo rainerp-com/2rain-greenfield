@@ -18,6 +18,7 @@ export const FROM_BLANK_DEBTS = Object.freeze([
   'reviewerIdReadFromStorage',
   'designChosenByStoredId',
   'servicePublishesSigningDesign',
+  'fixtureGrantsSigningPermissions',
 ] as const);
 
 /**
@@ -259,4 +260,11 @@ export const designChosenByStoredId = via('designChosenByStoredId');
 // contract before the staff realm exists. Counted once per company.
 export const servicePublishesSigningDesign = via(
   'servicePublishesSigningDesign',
+);
+
+// SIGN-HOSTED-PROOF-1. On an installed company nobody, the owner included,
+// holds the document and signing permissions (RENTAL-JOURNEY-1 finding 1), so
+// the fixture writes them to the owner's seat. Goes with P1 (DOC-GRANTS-1).
+export const fixtureGrantsSigningPermissions = via(
+  'fixtureGrantsSigningPermissions',
 );

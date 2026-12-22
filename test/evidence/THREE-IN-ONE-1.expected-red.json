@@ -6,8 +6,8 @@
       "name": "tio-return-wrong-cost",
       "file": "packages/postgres-provider/src/document-stock-cost.ts",
       "claim": "Goods taken back come back at exactly what they left at: were the mirrored cost one dollar short, the CAD 17.50 shipment would come back at CAD 16.50 and stock value would be wrong.",
-      "original": "      minorDelta: String(-BigInt(c.minorDelta)),",
-      "replacement": "      minorDelta: String(-BigInt(c.minorDelta) - 100n),",
+      "original": "        rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) -",
+      "replacement": "        rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) - 100n -",
       "test": {
         "files": ["test/postgres/three-in-one-goods-back.test.ts"],
         "namePattern": "a shipment comes back at what it left at and its money goes back"

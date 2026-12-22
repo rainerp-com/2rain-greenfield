@@ -653,18 +653,27 @@ export function renderReleaseDiff(input: {
     );
   // BATCH-254: two printed fields with one name are told apart by the record
   // type they are on, so "exactly these fields" says which.
-  const printedLabels = (definition: DiffDefinition, ids: readonly string[]) =>
-    ids.map((id) => {
-      const label = fieldLabel(definition, id);
-      if (
-        ids.filter((other) => fieldLabel(definition, other) === label).length <
-        2
-      )
-        return label;
-      const owner = definition.fields.find((field) => field.fieldId === id)
-        ?.entity as Json | undefined;
-      return `${label} (${owner ? entityLabel(definition, String(owner.targetId)) : id})`;
-    });
+  // Two on one record type are told apart by the end of the field's own ID.
+  const printedLabels = (
+    definition: DiffDefinition,
+    ids: readonly string[],
+  ) => {
+    const apart = (names: readonly string[], more: (id: string) => string) =>
+      names.map((name, at) =>
+        names.filter((other) => other === name).length > 1
+          ? `${name} (${more(ids[at]!)})`
+          : name,
+      );
+    const typed = apart(
+      ids.map((id) => fieldLabel(definition, id)),
+      (id) => {
+        const owner = definition.fields.find((field) => field.fieldId === id)
+          ?.entity as Json | undefined;
+        return owner ? entityLabel(definition, String(owner.targetId)) : id;
+      },
+    );
+    return apart(typed, (id) => id.split('.').at(-1)!);
+  };
   // INVENTORY-FOR-CUSTOM-APPS-1: an entered unit and its stock conversion.
   type Entered = {
     entityId: string;
