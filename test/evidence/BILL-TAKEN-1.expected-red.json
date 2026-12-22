@@ -317,8 +317,8 @@
       "name": "taken-returned-bill-named",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
       "claim": "When billed goods came back, every press names the bill that still charges for them (customer owes for goods returned).",
-      "original": "                row.issued\n                  ? `${what} is billed on",
-      "replacement": "                !row.issued\n                  ? `${what} is billed on",
+      "original": "            if (row.issued)\n              notes.push(",
+      "replacement": "            if (!row.issued)\n              notes.push(",
       "test": {
         "files": ["test/postgres/bill-taken.test.ts"]
       },
