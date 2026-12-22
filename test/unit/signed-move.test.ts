@@ -37,6 +37,7 @@ import {
   type DiffDefinition,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
+import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
 type Row = Record<string, unknown>;
@@ -334,6 +335,21 @@ test('the binder reads a slot as signature evidence of a move guard, never of an
 });
 
 test('type, stages, document, slot and guard compile in one change set, above every older reader', async () => {
+  // With the contact link that asks for the signature, as one design has it.
+  const link = draftCustomerLink(
+    customizationTargets(authored([unguarded]) as never).customerLinkTargets ??
+      [],
+    {
+      kind: 'declareCustomerLink',
+      revisionId: String(template.revisionId),
+      label: 'Send for signature',
+      contactRelationId: at('relation.custom_order_form_customer'),
+      maximumLifetimeHours: 2,
+      signatureFieldId: slotId,
+    },
+  ) as unknown as Row;
+  const oneDesign = set(...members, template, slot, link, guard);
+  assert.equal(parseCustomizationPatch(oneDesign).status, 'parsed');
   const tip = parseCompiledApplication(
     readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
   ).application;
@@ -343,7 +359,7 @@ test('type, stages, document, slot and guard compile in one change set, above ev
       'northstar.app:package.application',
     ),
     base,
-    chain: [whole],
+    chain: [oneDesign],
     tip: serializeRelease(tip),
   });
   assert.equal(
