@@ -263,7 +263,11 @@ test(
     ) => {
       const before = [await b.state(), await b.sides()];
       const html = await of.confirm(await of.review(when));
-      assert.match(beside(html) ?? html, sentence, when);
+      assert.match(
+        beside(html) ?? html,
+        sentence,
+        `${when} was not refused beside the field: ${sentence.source}`,
+      );
       assert.ok(html.includes(`value="${when}"`), 'the typed time was lost');
       assert.ok(html.includes('Written down later'), 'the note was lost');
       assert.deepEqual([await b.state(), await b.sides()], before, when);

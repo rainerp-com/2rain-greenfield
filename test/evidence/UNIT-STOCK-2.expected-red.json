@@ -150,8 +150,8 @@
       "name": "unit-stock-release-said-first",
       "claim": "Customize says it before anyone approves, with the way out. Without the first check the change is approved and refused only later.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "if (Number(stranded.rows[0]!.units) > 0)",
-      "replacement": "if (Number(stranded.rows[0]!.units) < 0)",
+      "original": "if (Number(rows[0]!.units) > 0)",
+      "replacement": "if (Number(rows[0]!.units) < 0)",
       "test": {
         "files": ["test/postgres/unit-stock-publish.test.ts"],
         "namePattern": "^(?:a\\ booking\\ that\\ moves\\ stock\\ goes\\ live\\ through\\ Customize\\;\\ the\\ change\\ that\\ would\\ strand\\ a\\ unit\\ waits\\ for\\ it\\,\\ in\\ words)$"
@@ -240,8 +240,8 @@
       "name": "unit-stock-stale-review",
       "claim": "A person is told that a press moves no stock only when that is so. Without the refusal, a booking that is no longer live reads as one that moves none.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "if (!found) return refused();",
-      "replacement": "if (!found) return null;",
+      "original": "return found?.inUse ? null : refused();",
+      "replacement": "return null;",
       "test": {
         "files": ["test/postgres/unit-stock-books.test.ts"],
         "namePattern": "^(?:a\\ review\\ of\\ a\\ booking\\ that\\ is\\ no\\ longer\\ live\\ is\\ refused\\,\\ and\\ never\\ says\\ that\\ it\\ moves\\ no\\ stock)$"

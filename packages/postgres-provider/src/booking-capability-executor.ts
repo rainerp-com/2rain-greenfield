@@ -784,7 +784,11 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     company: string,
     effectiveAt: string | null,
   ): Promise<
-    (Omit<UnitStock, 'image'> & { image: CustodyImage | null }) | null
+    | (Omit<UnitStock, 'image'> & {
+        image: CustodyImage | null;
+        inUse: boolean;
+      })
+    | null
   > {
     const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
       .payload as StorageTargetPayloadV1;
@@ -795,8 +799,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     );
     if (!operationId || !transaction) return refused();
     const binding = custodyBinding(storage, operationId);
-    const unitId = await this.#bookedUnit(request, recordId, bookingId);
-    if (!unitId) return null;
+    const booked = await this.#bookedUnit(request, recordId, bookingId);
+    if (!booked) return null;
+    const { unitId, inUse } = booked;
     const of = (phase: CustodyPhase) =>
       unitTransferCompanionId(binding, transaction.entityId, bookingId, phase);
     const subject: CustodySubject = {
@@ -811,13 +816,15 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       binding,
       subject,
       image: await this.#readUnitImage(request, binding, subject),
+      inUse,
     };
   }
 
   /** UNIT-STOCK-2: the three records a review shows; the gateway has decided
    * both permissions, and the caller reads their names under the person's own.
-   * Null only for the Return of a unit that left before its role moved stock; a
-   * booking that is no longer live (a stale page) is refused, not described. */
+   * Null only for the Return of a unit that is out and left before its role
+   * moved stock; any other booking that moves none (a stale page: cancelled, or
+   * not this record's) is refused, not described. */
   async previewUnitStock(
     request: UnitStockPreviewRequest,
   ): Promise<UnitStockPreview | null> {
@@ -828,8 +835,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       request.company,
       null,
     );
-    if (!found) return refused();
-    if (!found.image) return null;
+    if (!found?.image) return found?.inUse ? null : refused();
     const { binding, image } = found;
     const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
       .payload as StorageTargetPayloadV1;
@@ -1052,7 +1058,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     request: Pick<Execution, 'context' | 'definition' | 'view'>,
     recordId: string,
     bookingId: string,
-  ): Promise<string | null> {
+  ): Promise<{ readonly unitId: string; readonly inUse: boolean } | null> {
     try {
       const { live, latest } = await withTrustedRequestRead(
         this.service.pool,
@@ -1069,10 +1075,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
             )
           ).rows[0]!.state,
       );
-      return (
-        [live, latest].find((b) => b?.bookingId === bookingId)?.resourceId ??
-        null
-      );
+      const booked = [live, latest].find((b) => b?.bookingId === bookingId);
+      return booked?.resourceId
+        ? { unitId: booked.resourceId, inUse: booked.state === 'inUse' }
+        : null;
     } catch (error) {
       const { code, message } = error as { code?: unknown; message?: unknown };
       if (

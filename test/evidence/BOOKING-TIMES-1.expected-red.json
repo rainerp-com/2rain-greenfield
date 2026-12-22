@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/booking-times.test.ts",
           "name": "every refusal of a stated time is a sentence beside the field, keeps what was typed and moves nothing",
-          "expected": "too far back for this role"
+          "expected": "was not refused beside the field: too far back"
         }
       ]
     },
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/booking-times.test.ts",
           "name": "every refusal of a stated time is a sentence beside the field, keeps what was typed and moves nothing",
-          "expected": "went out after that time"
+          "expected": "was not refused beside the field: went out after"
         }
       ]
     },
