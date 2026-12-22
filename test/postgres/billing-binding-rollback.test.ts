@@ -1,4 +1,4 @@
-// postgres-suite: postgres-185 (estimate 135 s)
+// postgres-suite: postgres-185 (estimate 290 s)
 /**
  * BILLING-MANY-1 fix round 2 (B1), on PostgreSQL, through the Customize
  * service a person uses: one release adds a rate plan, the next binds it, a
@@ -6,6 +6,10 @@
  * "Roll back the latest change". The plan stays declared but bills nothing.
  * Another time plan, bound instead, must never bill the same week again:
  * coverage is kept per plan, so only this refusal stops it.
+ *
+ * BATCH-251L (review B1), the second test: the plan ID itself is used again,
+ * WITH the invoice, for a fee that is not due yet. Its old days must not be
+ * hidden by a review that finds nothing due.
  *
  * Service orders and invoices are a test case only (rule 17).
  */
