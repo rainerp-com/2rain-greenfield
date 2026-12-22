@@ -235,6 +235,11 @@
       "kills": [
         {
           "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a record type given by name only: every permission a second binding adds is given by name only too",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
           "name": "a second, named binding applies beside the first with its own IDs and prices, and joins its one Generate",
           "expected": "already bills under rate plan agreement-weekly"
         },
