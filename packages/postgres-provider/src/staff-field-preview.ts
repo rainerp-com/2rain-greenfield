@@ -563,6 +563,11 @@ export function staffFieldPreview(
      * shown on every drafting screen (field, refund and role share it).
      */
     readonly requests?: PostgresCustomizationService['staffReviewRequestLines'];
+    /** CUSTOMIZE-OPEN-1: told once this author's plain opening is worked out. */
+    readonly ready?: (
+      actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
+      releaseId: string,
+    ) => void;
     /** STARTER-INSTALL-1: ready-made apps, as data (composition root). */
     readonly starters?: readonly StarterDefinition[];
   },
@@ -865,6 +870,7 @@ export function staffFieldPreview(
           starterRefusal,
         };
       if (target.label === undefined) {
+        drafts?.ready?.(context, view.release.releaseId);
         const ready = {
           status: 'ready' as const,
           entityLabel,

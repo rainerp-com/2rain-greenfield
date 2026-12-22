@@ -3126,6 +3126,23 @@ export class PostgresCustomizationService {
 
   /** The host supplies the generation from the reviewed, signed-in view.
    * This is a staleness check, never an authorization credential. */
+  /**
+   * CUSTOMIZE-OPEN-1: what every draft does first (`#draft`): prove that the
+   * live release's own changes reproduce it. Done before a save, its compiled
+   * steps are found again by their inputs (`#steps`). It writes nothing.
+   */
+  async readyToDraft(
+    actor: TrustedRequestContext,
+    releaseId: string,
+  ): Promise<void> {
+    if (!isStaffRequest(actor)) return;
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    if (active.releaseId !== releaseId) return;
+    await this.#assertCurrentBase(context, active);
+    await this.#reproduce(context, active);
+  }
+
   async draftStaffPreview(
     input: unknown,
     actor: TrustedRequestContext,
