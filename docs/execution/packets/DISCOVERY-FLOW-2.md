@@ -1,7 +1,7 @@
 # DISCOVERY-FLOW-2 - let a new block register without rewriting industry walkthroughs
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: pending full
 
 Today: the fab, logistics and rental walkthroughs required the drafter registry to match each
 step exactly (`assert.equal(isDrafterKind(kind), step.registered ?? step.drafter)`), so merely
