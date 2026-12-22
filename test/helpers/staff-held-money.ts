@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
-import type { BoardSource } from '../../packages/canonical-model/src/index.js';
+import {
+  canonicalAuthoredProjection,
+  type BoardSource,
+} from '../../packages/canonical-model/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import {
   boardTargets,
@@ -85,9 +88,9 @@ export async function publishCreditUse(
 export async function publishOrderBoard(session: Session) {
   const { review, actor } = session;
   const before = await session.active();
-  const target = boardTargets(before.definition as unknown as BoardSource).find(
-    (offer) => offer.frame.entityId === ns + 'entity.' + ORDER,
-  );
+  const target = boardTargets(
+    canonicalAuthoredProjection(before.definition) as unknown as BoardSource,
+  ).find((offer) => offer.frame.entityId === ns + 'entity.' + ORDER);
   assert.ok(target, 'the orders offer no board');
   const board = draftBoardRevision(
     target,
@@ -95,7 +98,19 @@ export async function publishOrderBoard(session: Session) {
     defaultBoardChoices(target),
   );
   const drafted = await review.draft(
-    { kind: 'changeSet', patches: [board] },
+    // A signed-in change set holds two changes or more.
+    {
+      kind: 'changeSet',
+      patches: [
+        board,
+        {
+          kind: 'addField',
+          entity: ns + 'entity.location',
+          screens: 'record',
+          field: { type: 'text', label: 'Dock note' },
+        },
+      ],
+    },
     actor,
     before.generation,
   );
