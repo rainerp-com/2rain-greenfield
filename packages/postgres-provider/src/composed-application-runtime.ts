@@ -165,6 +165,10 @@ import {
   recordInvoicedRead,
   storedInvoiceLinks,
 } from './record-invoiced-read.js';
+import {
+  stockTrackingScreens,
+  type StockTrackingScreens,
+} from './stock-tracking-screens.js';
 import { ratePrices } from './rate-prices.js';
 import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
@@ -301,6 +305,8 @@ export interface ComposedApplicationRuntime {
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
+  /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
+  readonly stockTracking: StockTrackingScreens;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
   readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
@@ -632,6 +638,7 @@ export async function createComposedApplicationRuntime(
         storedInvoiceLinks(runtimePool),
       ),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
+      stockTracking: stockTrackingScreens(runtimePool),
       taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:

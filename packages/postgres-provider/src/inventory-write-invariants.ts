@@ -61,6 +61,107 @@ export const ITEM_TRACKING_FIXED_REFUSAL =
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
+/** The mode a stored or sent Tracking value means; empty is "Not tracked". */
+type TrackingMode = 'none' | 'batch' | 'unit';
+
+export interface ItemTrackingStorage {
+  readonly item: StorageTargetPayloadV1['entities'][number];
+  readonly fieldId: string;
+  readonly modeOf: (value: unknown) => TrackingMode;
+  /**
+   * Whether anything that fixes the item's mode names it: `SELECT ... AS used`
+   * over $1, the item's record id. Each part stops at its first row.
+   */
+  readonly usedSql: string | null;
+}
+
+/** LOT-SERIAL-2: one reading of "has stock history", for the guard and the page. */
+export function itemTrackingStorage(
+  storage: StorageTargetPayloadV1,
+): readonly ItemTrackingStorage[] {
+  const movement = storage.entities.find((entity) =>
+    entity.entityId.endsWith(MOVEMENT_ENTITY_SUFFIX),
+  );
+  return storage.entities
+    .filter((entity) => entity.entityId.endsWith(ITEM_ENTITY_SUFFIX))
+    .flatMap((item): ItemTrackingStorage[] => {
+      const namespace = item.entityId.slice(0, -ITEM_ENTITY_SUFFIX.length);
+      const fieldId = `${namespace}:field.item_tracking`;
+      const column = (
+        entity: (typeof storage.entities)[number],
+        field: string,
+      ) =>
+        entity.columns.find((candidate) => candidate.canonicalFieldId === field)
+          ?.physicalName;
+      // A release from before the tracking member has nothing to guard.
+      if (!column(item, fieldId)) return [];
+      const movementItem =
+        movement &&
+        column(movement, `${namespace}:field.inventory_movement_item_id`);
+      // A hold names its item as text, so no declared relation finds it.
+      const hold = storage.entities.find((entity) =>
+        entity.entityId.endsWith(HOLD_ENTITY_SUFFIX),
+      );
+      const holdItem =
+        hold && column(hold, `${namespace}:field.reservation_item_id`);
+      const referrers = storage.relations
+        .filter(
+          (relation) =>
+            relation.targetEntityId === item.entityId &&
+            relation.ownership === 'reference' &&
+            relation.sourceEntityId !== item.entityId,
+        )
+        .flatMap((relation) => {
+          const source = storage.entities.find(
+            (entity) => entity.entityId === relation.sourceEntityId,
+          );
+          return source
+            ? [
+                `SELECT FROM north_star_module.${quoted(source.physicalTableName)}
+                  WHERE tenant_id = north_star_internal.trusted_tenant_id()
+                    AND environment_id = north_star_internal.trusted_environment_id()
+                    AND ${quoted(relation.relationColumn.physicalName)} = $1::uuid
+                    AND ${quoted(source.archive.archivedAtColumn)} IS NULL`,
+              ]
+            : [];
+        });
+      const history = [
+        ...(movement && movementItem
+          ? [
+              `SELECT FROM north_star_module.${quoted(movement.physicalTableName)}
+                WHERE tenant_id = north_star_internal.trusted_tenant_id()
+                  AND environment_id = north_star_internal.trusted_environment_id()
+                  AND ${quoted(movementItem)} = $1::uuid`,
+            ]
+          : []),
+        ...(hold && holdItem
+          ? [
+              `SELECT FROM north_star_module.${quoted(hold.physicalTableName)}
+                WHERE tenant_id = north_star_internal.trusted_tenant_id()
+                  AND environment_id = north_star_internal.trusted_environment_id()
+                  AND lower(${quoted(holdItem)}::text) = lower($1::text)
+                  AND ${quoted(hold.archive.archivedAtColumn)} IS NULL`,
+            ]
+          : []),
+        ...referrers,
+      ];
+      const modes = new Map<unknown, TrackingMode>([
+        [`${namespace}:option.item_tracking_batch`, 'batch'],
+        [`${namespace}:option.item_tracking_unit`, 'unit'],
+      ]);
+      return [
+        {
+          item,
+          fieldId,
+          modeOf: (value) => modes.get(value) ?? 'none',
+          usedSql: history.length
+            ? `SELECT ${history.map((query) => `EXISTS (${query})`).join(' OR ')} AS used`
+            : null,
+        },
+      ];
+    });
+}
+
 /**
  * LOT-SERIAL-1 (ADR-0016 v2; review defect 1, orchestrator rulings a and d).
  * Inventory owns this declaration: an item's Tracking mode
@@ -89,92 +190,22 @@ export const ITEM_TRACKING_FIXED_INVARIANT = Object.freeze({
     return Object.freeze([]);
   },
   bindHistory(storage: StorageTargetPayloadV1) {
-    const movement = storage.entities.find((entity) =>
-      entity.entityId.endsWith(MOVEMENT_ENTITY_SUFFIX),
-    );
     return Object.freeze(
-      storage.entities
-        .filter((entity) => entity.entityId.endsWith(ITEM_ENTITY_SUFFIX))
-        .flatMap((item): HistoryDependentWriteInvariant[] => {
-          const namespace = item.entityId.slice(0, -ITEM_ENTITY_SUFFIX.length);
-          const fieldId = `${namespace}:field.item_tracking`;
-          const column = (
-            entity: (typeof storage.entities)[number],
-            field: string,
-          ) =>
-            entity.columns.find(
-              (candidate) => candidate.canonicalFieldId === field,
-            )?.physicalName;
-          // A release from before the tracking member has nothing to guard.
-          if (!column(item, fieldId)) return [];
-          const movementItem =
-            movement &&
-            column(movement, `${namespace}:field.inventory_movement_item_id`);
-          // A hold names its item as text, so no declared relation finds it.
-          const hold = storage.entities.find((entity) =>
-            entity.entityId.endsWith(HOLD_ENTITY_SUFFIX),
-          );
-          const holdItem =
-            hold && column(hold, `${namespace}:field.reservation_item_id`);
-          const referrers = storage.relations
-            .filter(
-              (relation) =>
-                relation.targetEntityId === item.entityId &&
-                relation.ownership === 'reference' &&
-                relation.sourceEntityId !== item.entityId,
-            )
-            .flatMap((relation) => {
-              const source = storage.entities.find(
-                (entity) => entity.entityId === relation.sourceEntityId,
-              );
-              return source
-                ? [
-                    `SELECT FROM north_star_module.${quoted(source.physicalTableName)}
-                      WHERE tenant_id = north_star_internal.trusted_tenant_id()
-                        AND environment_id = north_star_internal.trusted_environment_id()
-                        AND ${quoted(relation.relationColumn.physicalName)} = $1::uuid
-                        AND ${quoted(source.archive.archivedAtColumn)} IS NULL`,
-                  ]
-                : [];
-            });
-          const history = [
-            ...(movement && movementItem
-              ? [
-                  `SELECT FROM north_star_module.${quoted(movement.physicalTableName)}
-                    WHERE tenant_id = north_star_internal.trusted_tenant_id()
-                      AND environment_id = north_star_internal.trusted_environment_id()
-                      AND ${quoted(movementItem)} = $1::uuid`,
-                ]
-              : []),
-            ...(hold && holdItem
-              ? [
-                  `SELECT FROM north_star_module.${quoted(hold.physicalTableName)}
-                    WHERE tenant_id = north_star_internal.trusted_tenant_id()
-                      AND environment_id = north_star_internal.trusted_environment_id()
-                      AND lower(${quoted(holdItem)}::text) = lower($1::text)
-                      AND ${quoted(hold.archive.archivedAtColumn)} IS NULL`,
-                ]
-              : []),
-            ...referrers,
-          ];
-          const tracked = new Set([
-            `${namespace}:option.item_tracking_batch`,
-            `${namespace}:option.item_tracking_unit`,
-          ]);
-          const invariant: HistoryDependentWriteInvariant = {
+      itemTrackingStorage(storage).map(
+        ({ item, fieldId, modeOf, usedSql }): HistoryDependentWriteInvariant =>
+          Object.freeze({
             entityId: item.entityId,
             fieldId,
-            meaning: (value) =>
-              typeof value === 'string' && tracked.has(value) ? value : 'none',
+            meaning: modeOf,
             async check(client, write) {
-              if (typeof write.value === 'string' && tracked.has(write.value)) {
+              if (modeOf(write.value) !== 'none') {
                 const open = await client.query<{ enabled: boolean }>(
                   'SELECT north_star_internal.stock_tracking_enabled_anywhere() AS enabled',
                 );
                 if (open.rows[0]?.enabled !== true)
                   return ITEM_TRACKING_SWITCH_OFF_REFUSAL;
               }
-              if (write.prior === null || history.length === 0) return null;
+              if (write.prior === null || usedSql === null) return null;
               await client.query(
                 `SELECT 1 FROM north_star_module.${quoted(item.physicalTableName)}
                     WHERE tenant_id = north_star_internal.trusted_tenant_id()
@@ -183,17 +214,15 @@ export const ITEM_TRACKING_FIXED_INVARIANT = Object.freeze({
                     FOR UPDATE`,
                 [write.recordId],
               );
-              const used = await client.query<{ used: boolean }>(
-                `SELECT ${history.map((query) => `EXISTS (${query})`).join(' OR ')} AS used`,
-                [write.recordId],
-              );
+              const used = await client.query<{ used: boolean }>(usedSql, [
+                write.recordId,
+              ]);
               return used.rows[0]?.used === true
                 ? ITEM_TRACKING_FIXED_REFUSAL
                 : null;
             },
-          };
-          return [Object.freeze(invariant)];
-        }),
+          } satisfies HistoryDependentWriteInvariant),
+      ),
     );
   },
 } satisfies ModuleWriteInvariantProvider);

@@ -932,6 +932,15 @@ test('PARTS-FROM-STOCK: the stock refusals a slip meets map to plain messages', 
   );
   assert.deepEqual(
     operationMessageRef(
+      new InventoryPostingError('INVENTORY_TRACKING_NUMBER_REQUIRED', 'lot'),
+    ),
+    {
+      code: 'OPERATION_TRACKING_NUMBER',
+      subject: 'INVENTORY_TRACKING_NUMBER_REQUIRED',
+    },
+  );
+  assert.deepEqual(
+    operationMessageRef(
       new ModuleRuntimeInterpreterError(
         'LINE_STOCK_SLIP_WAITING',
         'Parts slip RP-4/1 is waiting.',
@@ -2989,7 +2998,7 @@ test('the message catalog honours the vocabulary it declares', () => {
   // LABOUR-COST-1 adds the take whose record cannot carry its cost.
   // GO-LIVE-WAIT-1 adds the page a go-live interrupted.
   // HELD-SESSION-2 adds the wait for another change that was ended.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 71);
+  assert.equal(SURFACE_MESSAGE_CODES.length, 72);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

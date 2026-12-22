@@ -1,4 +1,5 @@
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
+import type { StockTrackingSettings } from './surface-runtime.js';
 import {
   duplicateKindsSentence,
   duplicateWorkLogKinds,
@@ -4672,6 +4673,61 @@ export function renderStaffActivationSettings(
         : '<p>Only an owner can change this.</p>') +
       '</form>',
     `data-activation-upgrades="${settings.upgrades}"`,
+  );
+}
+
+/**
+ * LOT-SERIAL-2: the owner's switch, company by company. Turning it on takes
+ * two steps: choose the company, then read the permanent sentence, tick it and
+ * confirm. The database refuses anyone but the owner whatever is posted.
+ */
+export function renderStockTrackingSettings(
+  settings: StockTrackingSettings,
+  companies: StaffNameList,
+  stylesheetHref: string,
+  chosen: string | null,
+  turnedOn: boolean,
+) {
+  const h = escapeHtml;
+  const { words } = settings;
+  const company = companies.rows.find((row) => row.id === chosen);
+  const heading = pageHeading('Lot and serial numbers');
+  const alert = settings.refusal
+    ? `<p class="panel" role="alert" data-stock-tracking-refused>${h(settings.refusal)}</p>`
+    : '';
+  if (
+    settings.owner &&
+    company &&
+    !turnedOn &&
+    !settings.enabledAt.has(company.id)
+  )
+    return renderPage(
+      stylesheetHref,
+      'Lot and serial numbers',
+      heading +
+        alert +
+        `<form class="panel" method="post" data-stock-tracking-confirm><h2>${h(words.label)} for ${h(company.name)}</h2><p>${h(words.screenText)}</p><input type="hidden" name="stockTrackingCompany" value="${h(company.id)}"><label><input type="checkbox" name="stockTrackingConfirmation" value="${h(words.confirmation)}" required> ${h(words.confirmation)}</label><button class="primary-action" type="submit">Turn on for ${h(company.name)}, for good</button></form><p class="panel"><a href="/?customize=stock-tracking">Back without turning it on</a></p>`,
+    );
+  const rows = companies.rows
+    .map((row) => {
+      const since = settings.enabledAt.get(row.id);
+      const state = since
+        ? `On since ${h(since.slice(0, 10))}`
+        : settings.owner
+          ? `Off <form method="post"><input type="hidden" name="stockTrackingCompany" value="${h(row.id)}"><button type="submit" class="secondary-action">Turn on for ${h(row.name)}</button></form>`
+          : 'Off';
+      return `<li data-stock-tracking-company="${h(row.id)}"><strong>${h(row.name)}</strong>${row.detail ? ' · ' + h(row.detail) : ''}: ${state}</li>`;
+    })
+    .join('');
+  return renderPage(
+    stylesheetHref,
+    'Lot and serial numbers',
+    heading +
+      alert +
+      (turnedOn && company
+        ? `<p class="panel" role="status" data-stock-tracking-on>${h(words.label)} is on for ${h(company.name)}. Choose Tracking on an item before its first stock movement.</p>`
+        : '') +
+      `<section class="panel"><p>${h(words.screenText)}</p><ul>${rows}</ul>${companies.more ? '<p>Only the first companies are listed.</p><form method="get"><input type="hidden" name="customize" value="stock-tracking"><label>Company <input name="search"></label><button type="submit">Search</button></form>' : ''}${settings.owner ? '' : '<p>Only the owner can turn this on.</p>'}</section>`,
   );
 }
 

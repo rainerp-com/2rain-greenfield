@@ -410,6 +410,8 @@ export type SurfaceDataRenderState =
       /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
       readonly invoiced?: RecordInvoiced;
       readonly raisedFrom?: RaisedFromRecords;
+      /** LOT-SERIAL-2: one sentence about this record, shown above its sections. */
+      readonly recordNote?: string;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -3630,7 +3632,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '</section>'
         : '';
       const settings =
-        '<p class="panel"><a href="/?customize=activation">Go-live settings</a></p>';
+        '<p class="panel"><a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a></p>';
       const givenUp = stopped.length
         ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
           stopped
@@ -5132,7 +5134,10 @@ export function renderChargeSources(sources?: ChargeSourceValues): string {
 function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
-      ? renderRaisedFrom(context) +
+      ? (context.data.recordNote
+          ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}</p>`
+          : '') +
+        renderRaisedFrom(context) +
         renderLinePosition(context.data.linePosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +

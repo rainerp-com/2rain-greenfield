@@ -2,7 +2,7 @@
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 Status (Part 2, generic capture): NOT BUILT. Goods receipts, shipments, stock counts, owner-built stock documents (Customize line stock: form and AI drafter) and holds still refuse tracked stock (fail-closed); only the built-in stock adjustment and transfer carry a number.
-MERGE HOLD: owner decision on ADR-0016 v2 pending
+Merge hold lifted: the owner's yes of 2026-12-22 accepts ADR-0016 v2. Continued by LOT-SERIAL-2, whose record is the current one.
 Branch `packet/LOT-SERIAL-1` (from `fc2b52794`, with INVENTORY-FOR-CUSTOM-APPS-1 and STOCK-DIMENSIONS-1 merged). Critical: kernel. ADR-0016 amendment v2 stays **Proposed (awaiting owner)**.
 **Migration 0237** (`stock_tracking_switch`): needed for ruling d (an owner-only, one-way company setting the kernel reads). It adds one fixed platform permission ID, `northstar.runtime:permission.stock_tracking_enable`, that no release declares and no seed grants (the card-merchant and document-tolerance pattern), as the ruling requires.
 

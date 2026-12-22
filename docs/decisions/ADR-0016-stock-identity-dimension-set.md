@@ -144,10 +144,12 @@ era boundary that nobody declared.
 
 ## Amendment v2 — one tracking-number member (LOT-SERIAL-1)
 
-Status: **Proposed (awaiting owner)**. Built on branch `packet/LOT-SERIAL-1` only, under
-merge hold. Decision memo: `lane-briefs/STOCK-DIMENSIONS-DECISION.md`, option A.
+Status: **Accepted, 2026-12-22.** The owner's words: "Yes, add serial and lot tracking,
+also returns". Built on `packet/LOT-SERIAL-1` and `packet/LOT-SERIAL-2`. The yes covers one
+permanent tracking-number member of stock identity, off until the company's owner turns it
+on, one-way. It is no yes to anything else: the switch is the owner seat's alone.
 
-**The question for the owner:** add one permanent "tracking number" member to stock
+**The question the owner answered:** add one permanent "tracking number" member to stock
 identity, used for both lots and serials, with all earlier stock shown as "Not tracked",
 accepting that the member can never be removed from a database once it has posted its
 first tracked (v2) movement?
@@ -180,20 +182,23 @@ What v2 declares (the frozen contract `stockDimensionSet.v2`, validated by the c
 - **The tracking number's one canonical form** (fixed before any v2 movement can exist):
   Unicode NFKC; zero-width, format and control characters removed; surrounding whitespace
   trimmed; inner whitespace runs collapsed to one space; compared without case (the stored
-  key is upper case). That form is the stock identity and the key of every uniqueness rule:
+  key is upper case). Variation selectors are invisible too. A character the running Unicode
+  version does not know refuses the number, so the key never depends on which version wrote it. That form is the stock identity and the key of every uniqueness rule:
   `S-001`, `s-001` and a spelling with a zero-width space are one stock. The form as typed
   stays on the document line for display only. An empty canonical form is refused.
   (`canonicalStockTrackingNumber`, `packages/domain/src/inventory/contracts.ts`.)
 - **The door is a company setting, off by default** (migration 0237): "Track lots and
-  serial numbers". Only the owner seat turns it on (a fixed platform permission that no
-  release declares and no seed grants), by confirming in plain words that once the first
+  serial numbers". Only the owner seat turns it on (a signed-in staff owner; there is no
+  permission for it, so no role, not even one with "all", can hold it, and an AI employee is
+  refused), for an active company of its own environment, by confirming in plain words that once the first
   tracked movement posts, the tracking part of stock identity can never be removed from
   this database. It is one-way. Until a company turns it on, no movement carrying a number
   posts there (kernel), and no item can be given a tracking mode while no company of the
   environment has it on (item write path; items are shared by every company).
 - **An item's Tracking mode is fixed once the item has stock history**: any movement (in
-  any company), or any live record that refers to it (a hold, a stock document line, an
-  order line). The item write path refuses the change under the item row lock, and the
+  any company), a live hold, or a live record whose declared link names it (a stock document
+  line, a stock count line, a line an owner built). An order line is not checked: it moves
+  nothing. Empty and "Not tracked" are one mode. The item write path refuses the change under the item row lock, and the
   kernel fails closed if an item's history and its mode ever disagree. A later guarded
   conversion ("assign tracking numbers") may lift the untracked-to-tracked case only.
 - Serial uniqueness is per company; the same number may exist under two items or in two

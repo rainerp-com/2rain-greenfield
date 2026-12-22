@@ -664,6 +664,29 @@ interface RatePriceRow {
   readonly prices: readonly string[];
 }
 
+/** LOT-SERIAL-2: the owner's lot and serial switch, and the item page's note. */
+export interface StockTrackingScreens {
+  readonly settings: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    turnOn?: { readonly company: string; readonly confirmation: string },
+  ) => Promise<StockTrackingSettings>;
+  readonly itemNote: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    record: SemanticRecordDto,
+  ) => Promise<string | null>;
+}
+export interface StockTrackingSettings {
+  readonly owner: boolean;
+  /** Company record id to the instant it was turned on. */
+  readonly enabledAt: ReadonlyMap<string, string>;
+  readonly refusal: string | null;
+  readonly words: {
+    readonly label: string;
+    readonly confirmation: string;
+    readonly screenText: string;
+  };
+}
+
 export interface SurfaceRuntimeGateways {
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;
@@ -671,6 +694,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordInvoiced?: RecordInvoicedGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
   readonly raisedFrom?: RaisedFromGateway;
+  /** LOT-SERIAL-2: the owner's switch, and what the item page says of it. */
+  readonly stockTracking?: StockTrackingScreens;
   readonly chargeSources?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
@@ -2019,6 +2044,16 @@ async function renderSurfaceRuntimeWithDataInContext(
             gateways,
           ),
         };
+        if (
+          gateways.stockTracking &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const note = await gateways.stockTracking
+            .itemNote(view, data.records[0]!)
+            .catch(() => null);
+          if (note) data = { ...data, recordNote: note };
+        }
         if (
           gateways.lineStockPosition &&
           compositionScope &&
@@ -7211,6 +7246,7 @@ function operationDiagnostic(
     | 'OPERATION_SLIP_WAITING'
     | 'OPERATION_STOCK_NOT_PREPARED'
     | 'OPERATION_STOCK_SHORT'
+    | 'OPERATION_TRACKING_NUMBER'
   >,
   statusCode: number,
 ): SurfaceRuntimeResponse {
