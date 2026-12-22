@@ -5,9 +5,9 @@
     {
       "name": "rf1-price-unit-shown",
       "claim": "The unit shown beside a price is the unit the plan charges in (silent harm: CAD 45.00 per week shown and confirmed, charged per day).",
-      "file": "packages/postgres-provider/src/rate-prices.ts",
-      "original": "    ? PRICE_UNIT_WORDS[unit]\n",
-      "replacement": "    ? PRICE_UNIT_WORDS.week\n",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "''}${PRICE_UNIT_WORDS[unit]}`;",
+      "replacement": "''}${PRICE_UNIT_WORDS.week}`;",
       "test": {
         "files": ["test/unit/rate-prices.test.ts"]
       },
@@ -31,6 +31,11 @@
           "file": "test/unit/rate-prices.test.ts",
           "name": "an amount or day the engine would misread is refused in words",
           "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "a price for each unit says so, and a plan with other terms is never given a plain unit",
+          "expected": "per unit, once, at the start"
         }
       ]
     },
@@ -99,6 +104,11 @@
           "file": "test/postgres/rate-price-form.test.ts",
           "name": "the preview writes nothing and is exactly what is drafted, once",
           "expected": "Total CAD 90"
+        },
+        {
+          "file": "test/postgres/rate-price-form.test.ts",
+          "name": "the preview names the draft lines that confirming replaces or takes off",
+          "expected": "the replaced draft lines are not named"
         }
       ]
     },
@@ -116,6 +126,11 @@
           "file": "test/postgres/rate-price-form.test.ts",
           "name": "the preview writes nothing and is exactly what is drafted, once",
           "expected": "Nothing new to charge"
+        },
+        {
+          "file": "test/postgres/rate-price-form.test.ts",
+          "name": "the preview names the draft lines that confirming replaces or takes off",
+          "expected": "the replaced draft lines are not named"
         }
       ]
     },
@@ -133,6 +148,11 @@
           "file": "test/postgres/rate-price-form.test.ts",
           "name": "the preview writes nothing and is exactly what is drafted, once",
           "expected": "Total CAD 90"
+        },
+        {
+          "file": "test/postgres/rate-price-form.test.ts",
+          "name": "the preview names the draft lines that confirming replaces or takes off",
+          "expected": "the replaced draft lines are not named"
         }
       ]
     },
@@ -150,6 +170,164 @@
           "file": "test/postgres/owner-clicks-rental.test.ts",
           "name": "an owner alone builds, prices and bills a booked record by clicking",
           "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    },
+    {
+      "name": "rf1-existing-invoice-change-admitted",
+      "claim": "A price rule on an existing invoice is admitted by the staff worker only when its choices rebuild it whole (silent harm: a release activated that should be refused, such as a second hidden price).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "      return isDeepStrictEqual(expected, patch);\n",
+      "replacement": "      return true;\n",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the staff worker’s rebuild admits what the forms produce and nothing else",
+          "expected": "a second price component"
+        }
+      ]
+    },
+    {
+      "name": "rf1-unbuilt-booked-record-admitted",
+      "claim": "A booked record is admitted by the staff worker only when its choices rebuild it whole (silent harm: a release activated that should be refused, such as a record type shared by every company).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "  return sameChange(authored, patch, () =>\n    draftBookedRecord(authored, {",
+      "replacement": "  return !!patch || sameChange(authored, patch, () =>\n    draftBookedRecord(authored, {",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the staff worker’s rebuild admits what the forms produce and nothing else",
+          "expected": "a booked record the form never makes was admitted"
+        }
+      ]
+    },
+    {
+      "name": "rf1-built-in-type-booked",
+      "claim": "The staff worker books only a record type the owner built, as the form does (silent harm: a release activated that should be refused, making a built-in type bookable).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "      !ownBookableTypes(authored).has(slot.choices.resource.entityId))\n",
+      "replacement": "      ownBookableTypes(authored).size < 0)\n",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the staff worker’s rebuild admits what the forms produce and nothing else",
+          "expected": "a built-in record type was admitted as booked"
+        }
+      ]
+    },
+    {
+      "name": "rf1-fee-per-unit-said",
+      "claim": "A fee charged for each unit is shown as one (silent harm: CAD 5.00 confirmed, CAD 100.00 charged on 20 units).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "      : 'perQuantity' in component && component.perQuantity === true;\n",
+      "replacement": "      : false;\n",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "a price for each unit says so, and a plan with other terms is never given a plain unit",
+          "expected": "a fee for each unit is shown as one fee"
+        }
+      ]
+    },
+    {
+      "name": "rf1-other-terms-hidden",
+      "claim": "A plan with a minimum, a cap, a discount or a partial rule is never described as a plain price per unit of time (silent harm: another amount charged than the words say).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "        !PLAIN_TERMS.has(term) &&\n",
+      "replacement": "        term === '' &&\n",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "a price for each unit says so, and a plan with other terms is never given a plain unit",
+          "expected": "a plan with other terms is described as a plain price"
+        }
+      ]
+    },
+    {
+      "name": "rf1-preview-total-shown",
+      "claim": "The total in the preview is the sum of the drafted charges (silent harm: another total confirmed than charged).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            total += BigInt(line.cents);\n",
+      "replacement": "            total += BigInt(line.cents) / 2n;\n",
+      "test": {
+        "files": ["test/postgres/rate-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-price-form.test.ts",
+          "name": "the preview writes nothing and is exactly what is drafted, once",
+          "expected": "Total CAD 90"
+        },
+        {
+          "file": "test/postgres/rate-price-form.test.ts",
+          "name": "the preview names the draft lines that confirming replaces or takes off",
+          "expected": "the replaced draft lines are not named"
+        }
+      ]
+    },
+    {
+      "name": "rf1-preview-withdrawal-hidden",
+      "claim": "The preview names every draft line that confirming takes off (silent harm: CAD 90.00 leaves a draft invoice after a page that said nothing changes).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "              !set.withdraw.includes(line.lineId) ||\n",
+      "replacement": "              set.withdraw.length > 0 ||\n",
+      "test": {
+        "files": ["test/postgres/rate-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-price-form.test.ts",
+          "name": "the preview names the draft lines that confirming replaces or takes off",
+          "expected": "the replaced draft lines are not named"
+        }
+      ]
+    },
+    {
+      "name": "rf1-price-other-company",
+      "claim": "A price is entered only in the company the record belongs to (silent harm: a crossed company boundary, the page naming one company and the price published in another).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    if (read.outcome !== 'exact' || read.records[0]?.recordId !== recordId)\n",
+      "replacement": "    if (read.outcome === 'unsupported')\n",
+      "test": {
+        "files": ["test/postgres/rate-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-price-form.test.ts",
+          "name": "an address that names another company changes nothing",
+          "expected": "a price was offered for another company"
+        }
+      ]
+    },
+    {
+      "name": "rf1-held-session-unchecked",
+      "claim": "A read nested in the transaction that holds the person’s session still verifies that session (silent harm: an expired or revoked person goes on reading).",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "    await setTrustedIdentity(\n      client,\n      context,\n      holdsStaffSession(context) ? 'read' : 'write',\n    );\n",
+      "replacement": "    if (!holdsStaffSession(context)) await setTrustedIdentity(client, context);\n",
+      "test": {
+        "files": ["test/postgres/staff-signin.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-signin.test.ts",
+          "name": "staff sessions derive one live scoped principal at entry and again at the protected write",
+          "expected": "an expired session was read inside a held one"
         }
       ]
     }

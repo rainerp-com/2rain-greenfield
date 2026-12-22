@@ -13,10 +13,7 @@ import {
   resolveTypedEntry,
   zoneOffsetSeconds,
 } from '../../canonical-model/src/date-time-field.js';
-import {
-  planPriceUnit,
-  PRICE_UNIT_WORDS,
-} from '../../customization/src/booked-record-draft.js';
+import { planPriceWords } from '../../customization/src/booked-record-draft.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -63,13 +60,11 @@ const plansOf = (view: RequestRuntimeView, termsQueryId: string) =>
       : [];
   });
 
-/** What one slot's amount buys; a richer plan's slot is named by its ID. */
-const slotWords = (plan: AuthoredBillingPlan, slot: Slot) => {
-  const unit = plan.slots.length === 1 ? planPriceUnit(plan) : null;
-  return unit
-    ? PRICE_UNIT_WORDS[unit]
-    : `for ${slot.id.replace(/[_-]+/gu, ' ')}`;
-};
+/** What one slot's amount buys. A plan with other terms is not described by
+ * one price: its slot is named by its ID, and the words say there is more. */
+const slotWords = (plan: AuthoredBillingPlan, slot: Slot) =>
+  (plan.slots.length === 1 ? planPriceWords(plan) : null) ??
+  `for ${slot.id.replace(/[_-]+/gu, ' ')}, with the rule’s other terms`;
 const slotUnit = (slot: Slot) =>
   slot.kind === 'money'
     ? slot.currency
@@ -194,7 +189,7 @@ export function ratePrices(pool: Pool) {
           };
         if ((value.split('.')[1]?.length ?? 0) > places)
           return {
-            refusal: `Enter the price ${slotWords(plan, slot)} with at most ${String(places)} decimal places.`,
+            refusal: `Enter the price ${slotWords(plan, slot)} with at most ${String(places)} decimal places.${places < slot.scale ? ` This form takes no more, although this price rule could hold ${String(slot.scale)}.` : ''}`,
           };
       }
       if (!/^\d{4}-\d{2}-\d{2}$/u.test(from))
