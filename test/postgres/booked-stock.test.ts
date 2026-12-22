@@ -9,10 +9,12 @@ import { after, before, test } from 'node:test';
 import pg from 'pg';
 
 import {
+  COMPANY,
   seededId,
   withAgentWorlds,
   type AgentWorld,
 } from '../agent/agent-world.js';
+import { bookedStockRead } from '../../packages/postgres-provider/src/booked-stock-read.js';
 import { f, NAMES, q, salesOrder, ship } from '../agent/arrange.js';
 import { costedStockWork } from '../helpers/unit-stock-costs.js';
 import { costedUnitStock } from '../helpers/unit-stock-fixture.js';
@@ -54,6 +56,12 @@ after(async () => {
   await running;
 });
 
+/** What the stock pages show, read as the signed-in person's page does. */
+const shown = (item: string | null) =>
+  world.runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    (view) => bookedStockRead(world.runtime.queryGateway)(view, COMPANY, item),
+  );
 const work = () => costedStockWork({ world, admin, supplier, take, back });
 const heldBack = (free: string, booked: string) => (error: unknown) => {
   const { code, details } = error as {
@@ -117,7 +125,7 @@ test('one unit with two bookings is held once, and the rest of the item stays fr
   const item = await newItem();
   await receive(item, from);
   const unit = await u.unitOf(from, out, item);
-  await u.confirmedVisit(unit);
+  const v = await u.confirmedVisit(unit);
   const later = (await world.create('custom_visit', { name: 'Later' }))
     .recordId;
   await world.invoke('custom_visit_rental_hold', {
@@ -129,11 +137,27 @@ test('one unit with two bookings is held once, and the rest of the item stays fr
       interval: { kind: 'time', start: u.local(30), end: u.local(36) },
     },
   });
+  const held = async () => {
+    const stock = await shown(item);
+    assert.equal(stock?.status, 'ready');
+    return stock.rows.map(({ place, onHand, booked, free, units }) => [
+      place,
+      onHand,
+      booked,
+      free,
+      units.map(({ out: away }) => away),
+    ]);
+  };
+  assert.deepEqual(await held(), [['Yard', '20', '1', '19', [false]]]);
   // Twenty on hand, one held: nineteen may go, the twentieth may not.
   await assert.rejects(takeOut(item, from, '20'), heldBack('-1', '1'));
   const { cost } = await takeOut(item, from, '19');
   assert.equal(cost, 'issue -19 complete CAD -19000');
   assert.equal(await u.onHand(from, item), 1);
+  assert.deepEqual(await held(), [['Yard', '1', '1', '0', [false]]]);
+  // Out, and booked again for later: held once, where it is.
+  await v.handOver();
+  assert.deepEqual(await held(), [['Out', '1', '1', '0', [true]]]);
 });
 
 test("an item that is nobody's unit keeps today's figures while others are booked", async () => {
@@ -145,4 +169,26 @@ test("an item that is nobody's unit keeps today's figures while others are booke
     (await takeOut(item, at, '20')).cost,
     'issue -20 complete CAD -20000',
   );
+  assert.deepEqual(await shown(item), { status: 'ready', rows: [] });
+});
+
+test('a booking of the unit being made at this moment is never overtaken: "try again", and nothing moves', async () => {
+  const s = await u.stockedUnit();
+  const holder = await admin.connect();
+  try {
+    await holder.query('BEGIN');
+    // As the booking engine locks the unit a Hold books.
+    await holder.query(
+      `SELECT FROM ${u.table('custom_equipment')} WHERE record_id=$1 FOR UPDATE`,
+      [s.unit],
+    );
+    await assert.rejects(sell(u.item, s.from), {
+      code: 'INVENTORY_STOCK_BOOKED',
+      message: /being changed right now\. Nothing was moved\. Try again\./u,
+    });
+  } finally {
+    await holder.query('ROLLBACK');
+    holder.release();
+  }
+  assert.deepEqual(await u.sides(s), [1, 0]);
 });

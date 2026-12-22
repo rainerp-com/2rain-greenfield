@@ -60,15 +60,18 @@ DECLARE t uuid:=(moved->>'tenant_id')::uuid; e uuid:=(moved->>'environment_id'):
     OR EXISTS (SELECT FROM platform.inventory_document_grants a WHERE a.consumed_at IS NOT NULL AND a.reviewed ? 'custody'
       AND (a.tenant_id,a.environment_id,a.company_id,a.transaction_id::text)=(t,e,c,moved->>(cols->>'sourceId'))) THEN RETURN; END IF;
   item:=(moved->>(cols->>'itemId'))::uuid; place:=(moved->>(cols->>'locationId'))::uuid;
-  -- A booking of a unit being made right now holds the unit's row. Never wait for
-  -- it here: this posting already holds the item, and the two could stop each other.
-  FOR link IN SELECT DISTINCT ent->>'physicalTableName' AS tab,rel#>>'{relationColumn,physicalName}' AS item
+  -- A booking being made right now of a unit kept here holds the unit's row. Never
+  -- wait for it: this posting already holds the item, and the two could stop each
+  -- other. A hand-over or return of this item here is already kept out by the
+  -- stock locks; a unit kept elsewhere is no concern of this posting.
+  FOR link IN SELECT DISTINCT ent->>'physicalTableName' AS tab,rel#>>'{relationColumn,physicalName}' AS item,at#>>'{relationColumn,physicalName}' AS place
     FROM jsonb_array_elements(plan#>'{documentStock,operations}') v
     JOIN jsonb_array_elements(plan->'entities') ent ON ent->>'entityId'=v#>>'{block,header,entity}'
     JOIN jsonb_array_elements(plan->'relations') rel ON rel->>'relationId'=v#>>'{block,roles,item}'
+    JOIN jsonb_array_elements(plan->'relations') at ON at->>'relationId'=v#>>'{block,roles,location}'
     WHERE v#>>'{block,effect}'='transfer' LOOP BEGIN
-      EXECUTE format('SELECT FROM north_star_module.%I u WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.%I)=($1,$2,$3,$4)
-        AND u.archived_at IS NULL ORDER BY u.record_id FOR SHARE NOWAIT',link.tab,link.item) USING t,e,c,item;
+      EXECUTE format('SELECT FROM north_star_module.%I u WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.%I,u.%I)=($1,$2,$3,$4,$5)
+        AND u.archived_at IS NULL ORDER BY u.record_id FOR SHARE NOWAIT',link.tab,link.item,link.place) USING t,e,c,item,place;
     EXCEPTION WHEN lock_not_available THEN RAISE EXCEPTION 'stock.bookingChanging'; END; END LOOP;
   SELECT count(*) INTO held FROM north_star_internal.booking_stock_held(t,e,r,c) h WHERE (h.item_id,h.location_id)=(item,place);
   IF held=0 THEN RETURN; END IF;

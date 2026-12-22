@@ -3,6 +3,7 @@ import type {
   RecordAdditionOffers,
   StaffRecordAdditions,
 } from '../../../packages/customization/src/record-additions.js';
+import { showsBookedStock, type BookedStockGateway } from './booked-stock.js';
 import type { LineStockPositionGateway } from './line-position.js';
 import {
   distinctStaffReferences,
@@ -650,6 +651,8 @@ interface RatePriceRow {
 export interface SurfaceRuntimeGateways {
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;
+  /** BOOKED-STOCK-1: what bookings hold of one item, or of every item. */
+  readonly bookedStock?: BookedStockGateway;
   readonly chargeSources?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
@@ -1968,6 +1971,19 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceId,
         gateways.chargesSoFar,
       );
+      if (
+        gateways.bookedStock &&
+        compositionScope &&
+        data.status === 'READY' &&
+        showsBookedStock(binding.query.queryId)
+      ) {
+        const bookedStock = await gateways.bookedStock(
+          view,
+          compositionScope,
+          null,
+        );
+        if (bookedStock) data = { ...data, bookedStock };
+      }
     } else {
       const result = await gateways.queryGateway.invoke(view, request);
       data = dataState(result);
@@ -1987,6 +2003,20 @@ async function renderSurfaceRuntimeWithDataInContext(
             gateways,
           ),
         };
+        if (
+          gateways.bookedStock &&
+          compositionScope &&
+          selection.selected.surfaceRole === 'record' &&
+          data.records[0]!.entityId.endsWith(':entity.item') &&
+          !url.searchParams.has('print')
+        ) {
+          const bookedStock = await gateways.bookedStock(
+            view,
+            compositionScope,
+            data.records[0]!.recordId,
+          );
+          if (bookedStock) data = { ...data, bookedStock };
+        }
         if (
           gateways.lineStockPosition &&
           compositionScope &&

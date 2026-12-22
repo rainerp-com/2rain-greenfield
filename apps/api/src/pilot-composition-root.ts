@@ -1,6 +1,7 @@
 import type { StaffDrafting } from './staff-drafting.js';
 import { readFileSync } from 'node:fs';
 import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
+import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
 import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import { accountLinkStates } from '../../../packages/postgres-provider/src/account-link-read-model.js';
@@ -236,6 +237,7 @@ export async function createPilotApplication(options: {
         accountLinkStates: (view, entityId, ids) =>
           accountLinkStates(pool, view, entityId, ids),
         lineStockPosition: lineStockPositionRead(queryGateway, pool),
+        bookedStock: bookedStockRead(queryGateway),
         activationSettings: staffActivationSettings(pool),
         // RENTAL-FORMS-1: the price form of a record a rate plan bills.
         ratePrices: ratePrices(pool),

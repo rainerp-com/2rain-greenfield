@@ -1,4 +1,5 @@
 import type { StagedDocumentScanner } from '../../../packages/postgres-provider/src/document-content.js';
+import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
 import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
@@ -346,6 +347,7 @@ export async function startComposedApplication(
         taskInputReview: runtime.taskInputReview,
         ratePrices: runtime.ratePrices,
         lineStockPosition: lineStockPositionRead(runtime.queryGateway),
+        bookedStock: bookedStockRead(runtime.queryGateway),
         chargesSoFar: runtime.chargesSoFar,
         taskJournal: runtime.taskJournal,
         timeClock: runtime.timeClock as never,

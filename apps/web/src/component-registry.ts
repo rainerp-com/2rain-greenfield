@@ -9,7 +9,9 @@ import type {
   StatementSelection,
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
+import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
 import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
+import { renderBookedStock } from './booked-stock.js';
 import { linePositionWords } from './line-position.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
@@ -395,6 +397,8 @@ export type SurfaceDataRenderState =
       readonly records: readonly SemanticRecordDto[];
       readonly chargeSources?: ChargeSourceValues;
       readonly linePosition?: readonly LineStockFigures[];
+      /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
+      readonly bookedStock?: BookedStock;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -1383,7 +1387,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           ? (record, title) => selectionCell(formId, record, recordLabel, title)
           : null,
         state: data.declaredList.state,
-      })}`,
+      })}${renderBookedStock(data.bookedStock)}`,
       'data-grid-slot',
     );
   }
@@ -4837,7 +4841,8 @@ export function renderChargeSources(sources?: ChargeSourceValues): string {
 function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
-      ? renderLinePosition(context.data.linePosition) +
+      ? renderBookedStock(context.data.bookedStock) +
+        renderLinePosition(context.data.linePosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +
         (context.data.documentsSection ?? '') +
