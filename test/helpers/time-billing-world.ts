@@ -18,6 +18,7 @@ import {
   outcome,
   timeWorld,
   type Person,
+  type World,
 } from './time-clock-world.js';
 
 export interface Pressed {
@@ -30,8 +31,12 @@ export const TIME = (local: string) => `${local}_customer_bill_time_generate`;
 export const field = (local: string) => `${NS}:field.${local}`;
 
 /** A time world on `release` with what the scenarios press and read. */
-export async function timeBillingWorld(name: string, release: unknown) {
-  const w = await timeWorld(name, release as Parameters<typeof timeWorld>[1]);
+export async function timeBillingWorld(
+  name: string,
+  release: unknown,
+  own?: World,
+) {
+  const w = await timeWorld(name, release, own);
   await w.link(w.ana);
   await w.link(w.ben);
   const { world, admin } = w;

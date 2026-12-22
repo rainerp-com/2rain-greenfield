@@ -31,6 +31,7 @@ import {
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import { readApp } from './labour-cost-fixture.js';
+import { rentalApplication } from './line-totals-fixture.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -226,7 +227,10 @@ export const timeBillingRelease = () =>
 export function twoInvoiceTypes() {
   const { authored } = timeBillingAuthored(BEFORE_BUTTONS, [SECOND_INVOICE]);
   return {
-    release: releaseOf(authored),
+    release: rentalApplication(
+      authored as never,
+      customPermissionBindings(authored),
+    ),
     button: (document: string) => timeButton(authored, VISIT, {}, document),
   };
 }
