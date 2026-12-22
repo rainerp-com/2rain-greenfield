@@ -6,13 +6,16 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
+import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import {
   CLOCK_PERMISSION,
   DELIVERY,
   ENTRIES_PERMISSION,
+  headers,
   memberships,
   op,
   outcome,
@@ -686,6 +689,270 @@ test('A2: a same-key retry after the clock permission is revoked is refused, not
   );
   await tick();
   await w.clockOut(ben, REPAIR, order, String(opened.entryId), 1);
+});
+
+/** Clocks the person in and out on the record with a note; answers the entry. */
+async function noted(
+  w: TimeWorld,
+  tick: () => Promise<string>,
+  who: TimeWorld['ana'],
+  order: string,
+  note?: string,
+) {
+  await tick();
+  const opened = await w.clockIn(who, REPAIR, order);
+  await tick();
+  await w.invoke(who.actor, op(REPAIR, 'clock_out'), {
+    recordId: order,
+    arguments: {
+      entryId: opened.entryId,
+      entryRevision: 1,
+      ...(note === undefined ? {} : { note }),
+    },
+  });
+  return String(opened.entryId);
+}
+
+test('TIME-NOTES-1: each entry is read with the note typed at its own clock out, from the page or from the top bar', async () => {
+  const { w, ana, ben, tick } = await world();
+  await w.settle();
+  const order = await w.record(REPAIR, 'RO-NOTES');
+  const first = await noted(w, tick, ana, order, 'Replaced the seal');
+  const silent = await noted(w, tick, ana, order);
+  const second = await noted(w, tick, ben, order, 'Tested under load');
+  await tick();
+  const fourth = await w.clockIn(ana, REPAIR, order);
+  await tick();
+  const closed = await w.run(ana.actor, (view) =>
+    w.world.runtime.timeClock.ownClockOut(view, {
+      entryId: String(fourth.entryId),
+      entryRevision: 1,
+      note: 'Closed from the top bar',
+    }),
+  );
+  assert.ok(!('refused' in closed));
+  await tick();
+  const open = await w.clockIn(ben, REPAIR, order);
+  const rows = await w.entries(ana.actor, REPAIR, order);
+  assert.deepEqual(
+    rows.map((row) => [row.entryId, row.personName, row.note]),
+    [
+      [first, 'Ana Ruiz', 'Replaced the seal'],
+      [silent, 'Ana Ruiz', null],
+      [second, 'Ben Okafor', 'Tested under load'],
+      [fourth.entryId, 'Ana Ruiz', 'Closed from the top bar'],
+      [open.entryId, 'Ben Okafor', null],
+    ],
+    'a note was read on the wrong entry',
+  );
+  await tick();
+  await w.clockOut(ben, REPAIR, order, String(open.entryId), 1);
+});
+
+test('TIME-NOTES-1: a person who may open the record but not see its time never reads a note', async () => {
+  const { w, ana, ben, tick } = await world();
+  await w.settle();
+  const order = await w.record(REPAIR, 'RO-NOTES-HIDDEN');
+  await noted(w, tick, ana, order, 'Private to time readers');
+  const recordOnly = await memberOfRole(w, ben, 'record-without-time', [
+    `${NS}:permission.${REPAIR}_read`,
+  ]);
+  const served = await outcome(w.entries(ben.actor, REPAIR, order));
+  // Past the gateway: SQL refuses on its own.
+  const direct = await outcome(
+    w.asRuntime(ben.actor, (client, view) =>
+      client.query('SELECT platform.time_entries_for_record($1,$2,$3,$4,$5)', [
+        view.release.releaseId,
+        ENTRIES_PERMISSION(REPAIR),
+        `${NS}:entity.${REPAIR}`,
+        order,
+        COMPANY,
+      ]),
+    ),
+  );
+  await recordOnly.restore();
+  assert.notEqual(served, 'succeeded', 'the page read gave a note away');
+  assert.equal(
+    direct,
+    'timeClock.readRefused',
+    'a person without the time permission read a note',
+  );
+});
+
+test('TIME-NOTES-1: a reader in company A never reads a note of company B', async () => {
+  const { w, ana, tick } = await world();
+  await w.settle();
+  const order = await w.record(REPAIR, 'RO-NOTES-A');
+  const kept = await noted(w, tick, ana, order, 'Company A note');
+  const moved = await noted(w, tick, ana, order, 'Company B note');
+  const company = (value: string) =>
+    w.admin.query(
+      'UPDATE platform.time_entry_heads SET company_id=$1 WHERE (tenant_id,environment_id,entry_id)=($2,$3,$4)',
+      [value, w.tenant, w.environment, moved],
+    );
+  await company(w.companyB);
+  const rows = await w.entries(ana.actor, REPAIR, order, COMPANY);
+  await company(COMPANY);
+  assert.deepEqual(
+    rows.map((row) => [row.entryId, row.note]),
+    [[kept, 'Company A note']],
+    'a company A reader read a company B note',
+  );
+});
+
+/** The page server on the world's runtime, for the pages a person opens. */
+async function pages(w: TimeWorld) {
+  const { runtime } = w.world;
+  const server = createSurfaceRuntimeServer(runtime.entry, {
+    operationGateway: runtime.operationGateway,
+    operationMediation: runtime.operationMediation,
+    queryGateway: runtime.queryGateway,
+    timeClock: runtime.timeClock as never,
+  });
+  await new Promise<void>((resolve) =>
+    server.listen(0, '127.0.0.1', () => resolve()),
+  );
+  const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  return {
+    open: async (who: TimeWorld['ana'], path: string) => {
+      const response = await fetch(new URL(path, base), headers(who.actor));
+      const html = await response.text();
+      assert.equal(response.status, 200, html.slice(0, 2_000));
+      return html;
+    },
+    close: () => {
+      server.closeAllConnections();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+test("TIME-NOTES-1: My time lists the viewer's own entries across record types and companies, and only those", async () => {
+  const { w, ana, ben, tick } = await world();
+  await w.settle();
+  const order = await w.record(REPAIR, 'RO-MINE');
+  const elsewhere = await w.record(REPAIR, 'RO-MINE-B', w.companyB);
+  const delivery = await w.record(DELIVERY, 'DEL-MINE');
+  const first = await noted(w, tick, ben, order, 'Ben fixed <it>');
+  await noted(w, tick, ana, order, 'Not Ben but Ana');
+  const second = await noted(w, tick, ben, elsewhere, 'Ben in company B');
+  await tick();
+  const open = await w.clockIn(ben, DELIVERY, delivery);
+  const mine = await w.run(ben.actor, (view) =>
+    w.world.runtime.timeClock.myTime(view),
+  );
+  assert.ok(
+    mine.rows.every((row) => row.principalId === ben.principal),
+    'My time listed an entry of another person',
+  );
+  assert.deepEqual(
+    mine.rows.slice(0, 3).map((row) => [row.entryId, row.title, row.note]),
+    [
+      [open.entryId, 'DEL-MINE', null],
+      [second, 'RO-MINE-B', 'Ben in company B'],
+      [first, 'RO-MINE', 'Ben fixed <it>'],
+    ],
+    'My time listed something other than the entries of the viewer',
+  );
+  // The page itself, then the record's Time list through the page's own link.
+  const served = await pages(w);
+  try {
+    const page = await served.open(ben, '/?myTime');
+    assert.match(page, /<h1>My time<\/h1>/u);
+    assert.match(page, /<a href="\/\?myTime">My time<\/a>/u);
+    assert.match(page, /Ben fixed &lt;it&gt;/u);
+    assert.doesNotMatch(page, /Not Ben but Ana/u);
+    const link = /<a href="([^"]+)">RO-MINE<\/a>/u.exec(page);
+    assert.ok(link, 'My time does not link the record');
+    const record = await served.open(ben, link[1]!.replaceAll('&amp;', '&'));
+    const list = record.split('data-time-entries>')[1]!.split('</section>')[0]!;
+    assert.match(list, /Ben Okafor.*Ben fixed &lt;it&gt;/su);
+    assert.match(list, /Ana Ruiz.*Not Ben but Ana/su);
+  } finally {
+    await served.close();
+  }
+  await tick();
+  await w.clockOut(ben, DELIVERY, delivery, String(open.entryId), 1);
+});
+
+test('TIME-NOTES-1: My time leaves out, and counts, own entries whose record or time the viewer may not read', async () => {
+  const { w, ben, tick } = await world();
+  await w.settle();
+  const order = await w.record(REPAIR, 'RO-LEFT-OUT');
+  const other = await w.record(REPAIR, 'RO-LEFT-OUT-B', w.companyB);
+  const kept = await noted(w, tick, ben, order, 'Still readable');
+  await noted(w, tick, ben, other, 'Company Ben left');
+  const myTime = () =>
+    w.run(ben.actor, (view) => w.world.runtime.timeClock.myTime(view));
+  const all = await myTime();
+  assert.equal(all.hidden, 0);
+  const member = await memberOfRole(w, ben, 'left-company-b', [
+    ENTRIES_PERMISSION(REPAIR),
+    `${NS}:permission.${REPAIR}_read`,
+  ]);
+  const left = await myTime();
+  await member.restore();
+  const noTime = await memberOfRole(w, ben, 'my-time-without-time', [
+    `${NS}:permission.${REPAIR}_read`,
+  ]);
+  const none = await myTime();
+  await noTime.restore();
+  assert.equal(left.rows[0]!.entryId, kept);
+  assert.equal(
+    left.rows.some((row) => row.note === 'Company Ben left'),
+    false,
+    'My time read a note in a company the viewer has left',
+  );
+  assert.ok(left.hidden >= 1, 'a left-out entry was not counted');
+  assert.equal(left.hidden + left.rows.length, all.rows.length);
+  assert.deepEqual(
+    [none.rows, none.hidden],
+    [[], all.rows.length],
+    'My time gave time to a person without the time permission',
+  );
+});
+
+test('BATCH-253: My time says an entry is left out because its record is archived, and only to a person who may read that time', async () => {
+  const { w, ana, ben, tick } = await world();
+  await w.settle();
+  const order = await w.record(REPAIR, 'RO-MINE-ARCHIVED');
+  await noted(w, tick, ben, order, 'Before it was archived');
+  const myTime = () =>
+    w.run(ben.actor, (view) => w.world.runtime.timeClock.myTime(view));
+  const before = await myTime();
+  const current = await w.world.read(REPAIR, order);
+  const done = await w.invoke(ana.actor, `${REPAIR}_archive`, {
+    recordId: order,
+    expectedRevision: current.revision,
+  });
+  assert.equal(done.outcome, 'succeeded');
+  const after = await myTime();
+  assert.deepEqual(
+    [after.archived, after.hidden, after.rows.length],
+    [before.archived + 1, before.hidden, before.rows.length - 1],
+    'an entry on an archived record was given another reason',
+  );
+  const served = await pages(w);
+  try {
+    const page = await served.open(ben, '/?myTime');
+    assert.match(
+      page,
+      /not listed, because (?:its|their) records? (?:is|are) archived/u,
+    );
+    assert.doesNotMatch(page, /you may not see time/u);
+  } finally {
+    await served.close();
+  }
+  const noTime = await memberOfRole(w, ben, 'archived-without-time', [
+    `${NS}:permission.${REPAIR}_read`,
+  ]);
+  const none = await myTime();
+  await noTime.restore();
+  assert.equal(
+    none.archived,
+    0,
+    'a person without the time permission was told which records are archived',
+  );
 });
 
 test("C26: the entry's company is the record's company, for a person in two companies", async () => {

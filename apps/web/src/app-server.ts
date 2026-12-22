@@ -92,6 +92,7 @@ import {
   loadStaffNames,
   renderSurfaceRuntime,
   renderOpenAccounts,
+  renderMyTime,
   renderRecordApprovals,
   renderGuideTourBanner,
   renderRoleGuidePage,
@@ -1386,6 +1387,39 @@ async function handleRequest(
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
           '/?recordApprovals',
+        ),
+      );
+      return;
+    }
+    // TIME-NOTES-1: the viewer's own entries, read as their Time lists read them.
+    if (
+      request.method === 'GET' &&
+      gateways?.timeClock?.myTime &&
+      url.searchParams.has('myTime')
+    ) {
+      const clock = gateways.timeClock;
+      const result = await entry.run(
+        { headers: request.headers },
+        async (view) =>
+          renderMyTime(
+            view,
+            await clock.myTime!(view as never).catch(() => null),
+          ),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          await withTimeClockIndicator(
+            result,
+            url,
+            clock,
+            (read) => entry.run({ headers: request.headers }, read),
+            takeTimeClockOutcome(request, response),
+          ),
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          workflowApprovals && WORKFLOW_APPROVALS_HREF,
         ),
       );
       return;

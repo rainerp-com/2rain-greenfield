@@ -15,7 +15,11 @@ import {
 } from '../../../packages/canonical-model/src/record-members.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../../packages/canonical-model/src/move-approval.js';
-import type { TimeClockPageGateway } from './time-clock.js';
+import type {
+  MyTimeRowView,
+  MyTimeView,
+  TimeClockPageGateway,
+} from './time-clock.js';
 import type { ViewerPageGateway } from './work-log.js';
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
@@ -91,6 +95,7 @@ import {
   submitCompositionAction,
   displayFieldValue,
   renderCompositionPrintDocument,
+  renderMyTimeEntries,
   renderCompositionChildren,
   taskTransportError,
   DECIMAL_KINDS,
@@ -9375,6 +9380,48 @@ export function renderRecordApprovals(
   };
 }
 
+/** TIME-NOTES-1: My time, the viewer's own entries across record types. */
+export function renderMyTime(
+  view: RuntimeViewContract.RequestRuntimeView,
+  mine: MyTimeView | null,
+): SurfaceRuntimeResponse {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const hrefOf = (row: MyTimeRowView): string | null => {
+    const surface = selection.surfaces.find(
+      (candidate) =>
+        candidate.surfaceRole === 'record' &&
+        surfaceSourceEntityId(view, candidate) === row.entityId,
+    );
+    if (!surface) return null;
+    const query = registeredSemanticQueryFromPinnedView(
+      view,
+      surface.dataSourceQueryId,
+    );
+    const target = new URLSearchParams({
+      surface: surface.surfaceId,
+      record: row.recordId,
+    });
+    if (query?.legalEntityScope && row.companyId)
+      target.set(query.legalEntityScope.operand.parameterId, row.companyId);
+    return `/?${target.toString()}`;
+  };
+  return {
+    statusCode: 200,
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<h1>My time</h1>${renderMyTimeEntries(mine, hrefOf)}`,
+      null,
+      false,
+      null,
+      'My time',
+    ),
+  };
+}
+
 /**
  * BATCH-250A fix (review M2-b, M2-c): a workflow step on a record the
  * operator may not read, or that could not be read. No owner is named: who
@@ -9565,7 +9612,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${openAccounts}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
