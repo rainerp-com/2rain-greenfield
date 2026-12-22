@@ -1,0 +1,308 @@
+import assert from 'node:assert/strict';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { COMPANY, NS, type AgentWorld } from '../agent/agent-world.js';
+import {
+  canonical,
+  f,
+  ids,
+  purchaseOrder,
+  q,
+  salesOrder,
+  ship,
+} from '../agent/arrange.js';
+import { type Builtin } from './builtin-extension-kinds.js';
+
+export async function runOrders(
+  world: AgentWorld,
+  customized: boolean,
+  instant: string,
+) {
+  const {
+    notebook: item,
+    calgary: location,
+    cascade: supplier,
+    lethbridge: customer,
+  } = ids();
+  const po = await purchaseOrder(
+    world,
+    supplier,
+    [{ item, quantity: '7', price: '3.25' }],
+    false,
+  );
+  const so = await salesOrder(
+    world,
+    customer,
+    [{ item, quantity: '3', price: '12.5' }],
+    false,
+  );
+
+  const records: {
+    local: Builtin;
+    id: string;
+    values: Record<string, string>;
+  }[] = (
+    [
+      ['item', item],
+      ['location', location],
+      ['party', supplier],
+      ['party', customer],
+      ['purchase_order', po.recordId],
+      ['sales_order', so.recordId],
+    ] as const
+  ).map(([local, id], index) => {
+    const ext = (suffix: string) => f(`custom_${local}_${suffix}`);
+    return {
+      local,
+      id,
+      values: {
+        [ext('thickness')]: `${index + 1}.125`,
+        [ext('tolerance')]: `${index + 1}.45`,
+        [ext('quote_currency')]: 'USD',
+        [ext('quoted_fee')]: `${index + 1}.73`,
+        [ext('deposit')]: `${index + 1}.99`,
+        [ext('handling_notes')]: `${local} ${index}\nKeep upright.`,
+      },
+    };
+  });
+
+  const update = async (
+    local: Builtin,
+    id: string,
+    patch: Record<string, string>,
+  ) => {
+    const current = await world.read(local, id);
+    const result = await world.invoke(`${local}_update`, {
+      recordId: id,
+      expectedRevision: current.revision,
+      patch,
+    });
+    assert.equal(
+      result.outcome,
+      'succeeded',
+      `update ${local}: ${JSON.stringify(result)}`,
+    );
+  };
+  await update('sales_order', so.recordId, {
+    [f('sales_order_payment_terms')]:
+      `${NS}:option.sales_order_payment_terms_net_30`,
+  });
+  if (customized) {
+    for (const { local, id, values } of records)
+      await update(local, id, values);
+  }
+  async function checkExtensions(step: string) {
+    for (const { local, id, values } of records) {
+      const record = await world.read(local, id);
+      for (const [field, value] of Object.entries(values)) {
+        if (customized)
+          assert.equal(record.values[field], value, `${step} ${field}`);
+        else
+          assert.equal(
+            Object.hasOwn(record.values, field),
+            false,
+            `${step} exposed ${field}`,
+          );
+      }
+    }
+  }
+  await checkExtensions('initial values');
+  const invoke: AgentWorld['invoke'] = async (op, input, options) => {
+    const result = await world.invoke(op, input, options);
+    assert.equal(
+      result.outcome,
+      'succeeded',
+      `${op}: ${JSON.stringify(result)}`,
+    );
+    await checkExtensions(op);
+    return result;
+  };
+  const transition = async (local: string, id: string, op: string) =>
+    invoke(op, {
+      recordId: id,
+      expectedRevision: (await world.read(local, id)).revision,
+    });
+  const status = async () =>
+    (await world.read('commercial_purchase_order', po.recordId)).values[
+      `${NS}:metric.approval_status`
+    ];
+  const approve = async () => {
+    await invoke(
+      'purchase_order_submit',
+      {
+        recordId: po.recordId,
+        expectedRevision: (await world.read('purchase_order', po.recordId))
+          .revision,
+      },
+      { actor: 'buyer' },
+    );
+    const requests = await world.list(q('purchase_order_approval_list'));
+    const pending = requests.filter(
+      (r) =>
+        r.values[f('purchase_order_approval_state')] ===
+        `${NS}:option.purchase_order_approval_state_pending`,
+    );
+    assert.equal(pending.length, 1);
+    const request = pending[0]!;
+    await invoke('purchase_order_approval_approve', {
+      recordId: request.recordId,
+      expectedRevision: request.revision,
+      arguments: { reason: 'Approved for delivery' },
+    });
+    assert.equal(await status(), 'Approved');
+  };
+  await approve();
+  if (customized) {
+    const field = f('custom_purchase_order_tolerance');
+    const changed = '9.87';
+    await update('purchase_order', po.recordId, { [field]: changed });
+    records.find((record) => record.local === 'purchase_order')!.values[field] =
+      changed;
+    assert.equal(await status(), 'Not requested');
+    await checkExtensions('approval invalidated');
+    await approve();
+  }
+  await transition('purchase_order', po.recordId, 'purchase_order_release');
+  const receipt = await world.create(
+    'goods_receipt',
+    {
+      state: `${NS}:option.goods_receipt_state_draft`,
+      kind: `${NS}:option.goods_receipt_kind_initial`,
+      effective_at: instant,
+      location_id: location,
+      reason_code: 'RECEIVE',
+      reason_narrative: 'Received in full',
+    },
+    { order: po.recordId },
+  );
+  await world.create(
+    'goods_receipt_line',
+    {
+      line_number: '1',
+      item_id: item,
+      quantity: '7',
+      unit_id: 'EA',
+      cost_status: `${NS}:option.goods_receipt_line_cost_status_known`,
+      unit_cost: '3.25',
+      currency: 'CAD',
+    },
+    { receipt: receipt.recordId, order_line: po.lines[0]! },
+  );
+  await checkExtensions('receipt drafted');
+  await transition('goods_receipt', receipt.recordId, 'goods_receipt_post');
+
+  await transition('sales_order', so.recordId, 'sales_order_release');
+  // The fixture reserves and posts through invoke, checking all values after both operations.
+  await ship({ ...world, invoke }, so, item, '3', location);
+  const invoice = await world.create(
+    'customer_invoice',
+    {
+      state: `${NS}:option.customer_invoice_state_draft`,
+      invoice_date: instant,
+    },
+    { order: so.recordId },
+  );
+  await transition(
+    'customer_invoice',
+    invoice.recordId,
+    'customer_invoice_post',
+  );
+  const posted = await world.read('customer_invoice', invoice.recordId);
+  const amounts = Object.fromEntries(
+    [
+      'subtotal',
+      'charges',
+      'tax',
+      'total',
+      'balance',
+      'paid_amount',
+      'credited_amount',
+    ].map((name) => [
+      name,
+      canonical(String(posted.values[f(`customer_invoice_${name}`)])),
+    ]),
+  );
+  assert.equal(amounts.subtotal, '37.5');
+  const due = posted.values[f('customer_invoice_due_date')];
+  assert.equal(
+    due,
+    new Date(Date.parse(instant) + 30 * 86400000).toISOString(),
+  );
+
+  const rows = async (local: string, fields: string[]) =>
+    (await world.list(q(local + '_list')))
+      .map((r) =>
+        fields.map((name) => {
+          const value = r.values[f(local + '_' + name)];
+          assert.notEqual(value, undefined, `${local}.${name}`);
+          return canonical(String(value));
+        }),
+      )
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  const movements = await rows('inventory_movement', [
+    'source_type',
+    'quantity_delta',
+    'unit_id',
+    'item_id',
+    'location_id',
+    'posting_role',
+    'reason_code',
+  ]);
+  assert.deepEqual(
+    movements.map((m) => m.slice(0, 5)),
+    [
+      ['goodsReceipt', '7', 'EA', item, location],
+      ['shipment', '-3', 'EA', item, location],
+    ],
+  );
+  const balances = await rows('posted_stock_balance', [
+    'posted_quantity',
+    'unit_id',
+    'item_id',
+    'location_id',
+  ]);
+  const received = await rows('purchase_order_received', [
+    'received_quantity',
+    'unit_id',
+  ]);
+  const shipped = await rows('sales_order_shipped', [
+    'shipped_quantity',
+    'unit_id',
+  ]);
+  const reserved = await rows('reservation_balance', [
+    'remaining_quantity',
+    'unit_id',
+  ]);
+  assert.deepEqual(balances, [['4', 'EA', item, location]]);
+  assert.deepEqual(received, [['7', 'EA']]);
+  assert.deepEqual(shipped, [['3', 'EA']]);
+  assert.deepEqual(reserved, [['0', 'EA']]);
+
+  // Reconcile a real aggregate anchor along with the documents, ledger and projections.
+  const horizon = new Date().toISOString();
+  const onHand = await world.runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    (view) =>
+      world.runtime.queryGateway.invokeAggregate(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: q('inventory_movement_on_hand'),
+        arguments: {
+          [`${NS}:parameter.on_hand_at_time`]: horizon,
+          [`${NS}:parameter.on_hand_recorded_at_horizon`]: horizon,
+          [`${NS}:parameter.on_hand_legal_entity_id`]: COMPANY,
+          [`${NS}:parameter.on_hand_item_id`]: item,
+          [`${NS}:parameter.on_hand_location_id`]: location,
+        },
+      }),
+  );
+  assert.equal(canonical(String(onHand.value.value)), '4');
+  return {
+    movements,
+    balances,
+    received,
+    shipped,
+    reserved,
+    amounts,
+    due,
+    currency: posted.values[f('customer_invoice_currency')],
+  };
+}

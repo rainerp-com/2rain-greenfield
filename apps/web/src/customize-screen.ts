@@ -105,6 +105,7 @@ import {
   canonicalizeAndHash,
   DEFAULT_TIME_TOTAL_SCALE,
   layoutDigest,
+  LOGICAL_DECIMAL_MAXIMUM_SCALE,
   TIME_TOTAL_OPEN_NOTE,
   type RecordTemplateOffer,
 } from '@north-star/canonical-model';
@@ -155,6 +156,7 @@ import {
   type LineFillOffer,
 } from '../../../packages/customization/src/line-fill.js';
 import {
+  FIXED_MONEY_CURRENCIES,
   parseCustomizationPatch,
   type CustomizationPatch,
 } from '../../../packages/customization/src/patch.js';
@@ -533,6 +535,11 @@ const FIELD_TYPES = [
   ['date', 'Date'],
   ['yesNo', 'Yes or no'],
   ['choice', 'Choice'],
+  ['decimal', 'Decimal number'],
+  ['quantity', 'Quantity in a unit'],
+  ['currency', 'Currency code'],
+  ['money', 'Money'],
+  ['longText', 'Long text'],
 ] as const;
 
 export async function renderCustomizeScreen(
@@ -1998,6 +2005,45 @@ function uniqueSelect(
   return `<select name="${name}" aria-label="${label}"><option value="">Allow duplicates</option><option value="everywhere">Across all companies</option><option value="company">Within each company</option>${allowParent ? '<option value="parent">Within each parent record</option>' : ''}</select>`;
 }
 
+/**
+ * EXT-FIELDS-1: what a decimal, quantity or money field also names. One
+ * currency for every record is a code; otherwise each record's own currency
+ * field, by its name.
+ */
+function measureInputs(key: string, field: string): string {
+  const codes = FIXED_MONEY_CURRENCIES.map(
+    (code) => `<option value="${code}">Always ${code}</option>`,
+  ).join('');
+  return `<input name="${key}_scale" type="number" min="0" max="${String(LOGICAL_DECIMAL_MAXIMUM_SCALE)}" aria-label="${field} decimal places" placeholder="Decimal places"> <input name="${key}_unit" aria-label="${field} unit" placeholder="Unit, e.g. kg"> <select name="${key}_currency" aria-label="${field} currency"><option value="">Currency for money</option>${codes}<option value="stored">The record's own currency field</option></select> <input name="${key}_currencyField" aria-label="${field} currency field" placeholder="Name of that currency field">`;
+}
+
+/** The typed measure of a submitted field; the change's schema checks it. */
+function submittedMeasure(
+  form: CustomizeScreenSubmission,
+  key: string,
+  type: string,
+): Record<string, unknown> {
+  const entered = (name: string) => String(form[`${key}_${name}`] ?? '').trim();
+  const scale = entered('scale');
+  const currency = entered('currency');
+  return {
+    ...((type === 'decimal' || type === 'quantity') && scale
+      ? { scale: Number(scale) }
+      : {}),
+    ...(type === 'quantity' && entered('unit')
+      ? { unit: entered('unit') }
+      : {}),
+    ...(type === 'money' && currency
+      ? {
+          currency:
+            currency === 'stored'
+              ? { kind: 'stored', fieldLabel: entered('currencyField') }
+              : { kind: 'fixed', code: currency },
+        }
+      : {}),
+  };
+}
+
 function fieldRows(mode: 'record' | 'line' | 'additional'): string {
   const prefix = mode === 'line' ? 'line' : 'field';
   const offset = mode === 'additional' ? 1 : 0;
@@ -2015,11 +2061,12 @@ function fieldRows(mode: 'record' | 'line' | 'additional'): string {
           `Field ${n} uniqueness`,
           mode !== 'record',
         ),
+        first ? '' : measureInputs(`${prefix}_${n}`, `Field ${n}`),
       ],
     };
   });
   return customizeTable(
-    ['Field', 'Type', 'Required', 'Choices', 'Unique value'],
+    ['Field', 'Type', 'Required', 'Choices', 'Unique value', 'Number details'],
     rows,
   );
 }
@@ -2162,7 +2209,7 @@ function fieldForm(targets: CustomizationTargets): string {
   return (
     journalCostObjectForms(targets) +
     postingForms(targets) +
-    `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label>` +
+    `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <fieldset><legend>For a decimal, quantity or money field</legend>${measureInputs('field_1', 'Field')}</fieldset>` +
     // The field picker's "Pick from" label sits on its own line: the web
     // layer's no-SQL scan reads a <select> and a later "from" on one line as SQL.
     ` <label>Pick from <select name="field_1_pickFrom"><option value="">(typed text)</option>${options}</select></label><p class="hint">For a text field on a sales or purchase order that holds another record, such as a supplier: people choose that record by name.</p> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><details><summary>Add more fields to this record type</summary><p class="hint">Review and activate all the fields together. Leave unused rows blank.</p>${fieldRows('additional')}</details><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft fields</button></p></fieldset></form>`
@@ -2580,7 +2627,7 @@ function laterLinkForm(targets: CustomizationTargets): string {
     )
     .join('');
   if (!sources || !linkTargets) return '';
-  return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.${targets.builtInLinkSources?.length ? ' A sales or purchase order links only to a record type you built.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.${targets.builtInLinkSources?.length ? ' A built-in record links only to a record type you built; an item or location, which every company shares, only to a shared one.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
 }
 
 function validationSelector(targets: CustomizationTargets): string {
@@ -2793,6 +2840,7 @@ export function patchFromForm(
       ...(form[`${key}_unique`] ? { unique: form[`${key}_unique`] } : {}),
       ...(form[`${key}_required`] === 'on' ? { required: true } : {}),
       ...(type === 'choice' ? { options } : {}),
+      ...submittedMeasure(form, key, type),
     };
   };
   switch (form.kind) {

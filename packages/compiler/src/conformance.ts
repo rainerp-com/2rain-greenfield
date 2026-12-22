@@ -1095,6 +1095,14 @@ export function resolveLegalEntityRelationSemantics(
     packageId,
     source.entityId,
   );
+  // EXT-FIELDS-1: a classified built-in record may link to a shared record
+  // type the owner built: every company reads that one.
+  if (
+    isTenantRecordFamily(target.entityId) &&
+    declaredTenantOwnership(target) === 'tenantShared' &&
+    sourceFamily.status === 'classified'
+  )
+    return 'crossEntityAllowed';
   const targetFamily = resolvePinnedLegalEntityFamily(
     packageId,
     target.entityId,

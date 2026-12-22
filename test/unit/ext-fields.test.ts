@@ -3,22 +3,33 @@
  * long-text fields to the built-in item, location, party, purchase order and
  * sales order, as to a record type they built. The fields are optional and
  * the owner's own: no built-in field changes meaning, and posting records and
- * built-in lines stay refused.
+ * built-in lines stay refused. The shared item and location also take an
+ * optional link to a shared record type the owner built.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
+import {
   CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import { compileLogicalFields } from '../../packages/compiler/src/logical-fields.js';
 import {
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
   CustomizationPatchSchema,
+  DRAFT_CUSTOMIZATION_TOOL,
   applyCustomizationPatches,
   customizationTargets,
+  draftPatchFromRequest,
+  parseCustomizationPatch,
   preparePatchForRecording,
+  type CustomizationTargets,
+  type DraftingModel,
 } from '../../packages/customization/src/index.js';
 import {
   builtins,
@@ -182,4 +193,207 @@ test('the compiler refuses a forged declaration on a posting record, on a built-
     }),
     /reads a currency field the owner added to that record/u,
   );
+});
+
+// ---- slice 3: links from the shared item and location ----
+const category = (companyOwnership?: string) => ({
+  kind: 'addRecordType',
+  label: 'Category',
+  ...(companyOwnership ? { companyOwnership } : {}),
+  fields: [{ label: 'Name', type: 'text', required: true }],
+});
+const categoryLink = (local: string) => ({
+  kind: 'addLink',
+  entity: entity(local),
+  label: 'Group',
+  target: entity('custom_category'),
+});
+
+test('an item, a location and both orders link to a shared owner record: compiled with no company in the key', () => {
+  const sources = ['item', 'location', 'purchase_order', 'sales_order'];
+  const typed = applied(base, category()).authored as Row;
+  const outcome = applied(typed, ...sources.map(categoryLink));
+  const compiled = compileOpenItems(
+    outcome.authored as never,
+    outcome.permissionBindings,
+  ) as unknown as Row;
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled).slice(0, 2000),
+  );
+  const storage = (compiled.bundle.artifacts as Row[])
+    .map((a) => JSON.parse(new TextDecoder().decode(a.canonicalBytes)) as Row)
+    .find((a) => a.kind === 'storageTargetPayload')!;
+  for (const local of sources) {
+    const relation = (storage.relations as Row[]).find(
+      (r) => r.relationId === `${NS}:relation.custom_${local}_group`,
+    )!;
+    assert.equal(relation.relationColumn.nullable, true);
+    assert.deepEqual(relation.foreignKey.targetColumns, [
+      'tenant_id',
+      'environment_id',
+      'record_id',
+    ]);
+  }
+});
+
+test('a shared record never links to a company record, a built-in record, or as required', () => {
+  const owned = applied(base, category('entityOwned')).authored as Row;
+  const shared = applied(base, category()).authored as Row;
+  for (const local of ['item', 'location']) {
+    const outcome = apply(owned, categoryLink(local));
+    assert.equal(
+      outcome.status === 'unsupported' && outcome.missingCapability,
+      'a link from a shared record to a company record',
+      'a shared record linked to one company’s record',
+    );
+    for (const change of [{ target: entity('party') }, { required: true }]) {
+      const refused = apply(shared, { ...categoryLink(local), ...change });
+      assert.equal(
+        refused.status === 'unsupported' && refused.missingCapability,
+        'this link on a built-in record type',
+      );
+    }
+  }
+});
+
+test('the compiler refuses a forged link from a shared record to a company record', () => {
+  const outcome = applied(
+    applied(base, category()).authored as Row,
+    categoryLink('item'),
+  );
+  const forged = structuredClone(outcome.authored) as Row;
+  (forged.entities as Row[]).find(
+    (e) => e.entityId === entity('custom_category'),
+  )!.companyOwnership = 'entityOwned';
+  const compiled = compileOpenItems(
+    forged as never,
+    outcome.permissionBindings,
+  ) as { status: string };
+  assert.notEqual(
+    compiled.status,
+    'compiled',
+    'a shared record compiled a link into one company',
+  );
+  assert.match(
+    JSON.stringify(compiled),
+    /INVENTORY_RELATION_ENTITY_SEMANTICS_UNDECLARED/u,
+  );
+});
+
+// ---- the Customize form and the AI drafter draft the same change ----
+function screen(targets: CustomizationTargets, drafted: unknown[]) {
+  const service = {
+    draft: (input: unknown) => {
+      drafted.push(input);
+      return Promise.resolve({
+        canonicalDiffDigest: 'c'.repeat(64),
+        patchId: '11111111-1111-4111-8111-111111111111',
+        releaseId: 'r',
+        releaseRoot: 'b'.repeat(64),
+        renderedDigest: 'd'.repeat(64),
+        renderedDiff: 'drafted',
+        revisionId: 'v',
+        reused: false,
+        status: 'drafted',
+      });
+    },
+    status: () =>
+      Promise.resolve({
+        rollbackAvailable: false,
+        activeChain: [],
+        activeFence: 1,
+        upgrades: [],
+        upgradeRefusal: null,
+        activeReleaseId: 'r',
+        patches: [],
+      }),
+    targets: () => Promise.resolve(targets),
+  } as unknown as CustomizeScreenService;
+  return (form: Record<string, string> | null) =>
+    renderCustomizeScreen(
+      service,
+      'http://local/?customize',
+      form && { action: 'draft', ...form },
+    );
+}
+function scripted(kind: string, input: unknown): DraftingModel {
+  const answers = [
+    { tool: CHOOSE_CUSTOMIZATION_KINDS_TOOL, input: { kinds: [kind] } },
+    { tool: DRAFT_CUSTOMIZATION_TOOL, input },
+  ];
+  let index = 0;
+  return {
+    modelId: 'ext-fields-scripted',
+    next() {
+      const answer = answers[index++];
+      return Promise.resolve({
+        text: answer ? '' : 'no tool',
+        toolCalls: answer
+          ? [
+              {
+                id: `c${String(index)}`,
+                input: answer.input,
+                name: answer.tool,
+              },
+            ]
+          : [],
+      });
+    },
+  };
+}
+
+test('the Customize form offers every kind and drafts the same bytes as the AI drafter', async () => {
+  const targets = customizationTargets(base as never);
+  const drafted: unknown[] = [];
+  const page = screen(targets, drafted);
+  const { html } = await page(null);
+  for (const { type } of extensionFields)
+    assert.match(
+      html,
+      new RegExp(
+        `<select name="field_1_type"[^>]*>(?:(?!</select>).)*value="${type}"`,
+        'su',
+      ),
+    );
+  const form: Record<string, string> = {
+    kind: 'addField',
+    entity: entity('item'),
+  };
+  extensionFields.forEach((field: Row, index) => {
+    const key = `field_${String(index + 1)}`;
+    form[`${key}_label`] = field.label;
+    form[`${key}_type`] = field.type;
+    if (field.scale !== undefined) form[`${key}_scale`] = String(field.scale);
+    if (field.unit) form[`${key}_unit`] = field.unit;
+    if (field.currency) {
+      form[`${key}_currency`] = field.currency.code ?? 'stored';
+      form[`${key}_currencyField`] = field.currency.fieldLabel ?? '';
+    }
+  });
+  const response = await page(form);
+  assert.equal(response.statusCode, 200, response.html);
+  const change = { kind: 'changeSet', patches: extensionPatches('item') };
+  const proposal = await draftPatchFromRequest(
+    scripted('addField', change),
+    'Record thickness, tolerance, a quoted fee, a deposit and handling notes on items',
+    targets,
+  );
+  assert.equal(proposal.status, 'parsed', JSON.stringify(proposal));
+  assert.deepEqual(
+    parseCustomizationPatch(drafted[0]),
+    parseCustomizationPatch((proposal as { patch: unknown }).patch),
+  );
+  applied(base, drafted[0]);
+  // Money without a currency is refused, never given a guessed one.
+  await page({
+    kind: 'addField',
+    entity: entity('item'),
+    field_1_label: 'Fee',
+    field_1_type: 'money',
+  });
+  const blank = parseCustomizationPatch(drafted[1]);
+  assert.equal(blank.status, 'invalid');
+  assert.match(JSON.stringify(blank), /a money field declares its currency/u);
 });
