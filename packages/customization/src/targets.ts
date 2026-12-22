@@ -399,6 +399,8 @@ export interface CustomizationTargets {
     readonly roleKey: string;
     readonly label: string;
     readonly permissions: 'all' | readonly string[];
+    /** SHARED-NAMES-1: the role sees the names every company shares. */
+    readonly sharedNames?: true;
   }[];
   /**
    * APPROVAL-FORM-1: the moves that need an approval now, with the settings
@@ -1697,6 +1699,7 @@ export function customizationTargets(definition: {
                 role.applicationPermissions === 'all'
                   ? ('all' as const)
                   : (role.applicationPermissions as readonly string[]),
+              ...(role.sharedNames === true && { sharedNames: true as const }),
             }),
           ),
         }

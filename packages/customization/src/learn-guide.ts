@@ -19,6 +19,8 @@
 import { createHash } from 'node:crypto';
 
 import {
+  SHARED_NAMES_PERMISSION_ID,
+  SHARED_NAMES_RESOURCE_ID,
   canonicalize,
   payRatePermissionIds,
 } from '@north-star/canonical-model';
@@ -77,6 +79,7 @@ interface StaffRole {
   readonly label: string;
   readonly applicationPermissions: 'all' | readonly string[];
   readonly manageStaff: boolean;
+  readonly sharedNames?: true;
 }
 
 /** The parts of a normalized definition the guide reads. */
@@ -255,6 +258,9 @@ export function staffRoleGrants(
     definition,
     new Set([...pairs.values()].map(([permissionId]) => permissionId)),
   ).forEach(add);
+  // SHARED-NAMES-1: the mark's own pair (staff_role_catalog, 0233).
+  if (listed && role.sharedNames === true)
+    add([SHARED_NAMES_PERMISSION_ID, SHARED_NAMES_RESOURCE_ID]);
   const grants = [...pairs.values()].sort(
     (left, right) =>
       byCodeUnit(left[0], right[0]) || byCodeUnit(left[1], right[1]),

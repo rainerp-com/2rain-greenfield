@@ -194,6 +194,7 @@ import type { StaffRefundScreen } from './staff-refund-screen.js';
 import type { StarterNames } from '@north-star/customization';
 import type { StarterRequest, StarterScreen } from './starter-screen.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
+import { SHARED_NAMES_LABEL } from '@north-star/customization';
 import type {
   StaffApprovalChoice,
   StaffApprovalScreen,
@@ -2983,6 +2984,8 @@ function roleForm(base: string, role: StaffRoleScreen): string {
       )
       .join('') +
     '</fieldset>' +
+    `<label><input type="checkbox" name="previewRoleSharedNames" value="yes"${filled?.sharedNames ? ' checked' : ''}> ${escapeHtml(SHARED_NAMES_LABEL)}</label>` +
+    '<p>Only names, codes and units, of the record types whose read permission you also tick. Untick it to take the names away.</p>' +
     '<p>Use the name of an existing role to change its permissions.</p>' +
     unreadRoles(role) +
     '<button type="submit">Preview role</button></form>'
@@ -3015,12 +3018,18 @@ export function roleTerms(role: StaffRoleScreen): string {
       ? `<p role="note">This changes the existing role <strong>${escapeHtml(terms.revises.priorLabel)}</strong>.</p>`
       : '') +
     `<p>The role <strong>${escapeHtml(terms.label)}</strong> allows exactly:</p>${list(terms.permissions)}` +
+    (terms.sharedNames
+      ? `<p role="note" data-role-shared-names="${terms.sharedNames.on ? 'on' : 'off'}">${terms.sharedNames.on ? '<strong>Access change:</strong> ' : ''}${escapeHtml(terms.sharedNames.sentence)}</p>`
+      : '') +
     (terms.revises
       ? (terms.revises.added.length
           ? `<p>Added to the current role:</p>${list(terms.revises.added)}`
           : '') +
         (terms.revises.removed.length
           ? `<p>Removed from the current role:</p>${list(terms.revises.removed)}`
+          : '') +
+        (terms.revises.sharedNames
+          ? `<p>${terms.revises.sharedNames === 'added' ? 'Added to' : 'Removed from'} the current role: the names every company shares.</p>`
           : '') +
         // Review fix S1 / ruling 2: "nobody loses" only for a counted zero;
         // a count that was not read is said to be unavailable.
@@ -3053,7 +3062,10 @@ function renderRoleSlot(
         (id) =>
           `<input type="hidden" name="previewRolePermission" value="${escapeHtml(id)}">`,
       )
-      .join('');
+      .join('') +
+    (request.sharedNames
+      ? '<input type="hidden" name="previewRoleSharedNames" value="yes">'
+      : '');
   switch (slot) {
     case 'selection':
       return role.terms

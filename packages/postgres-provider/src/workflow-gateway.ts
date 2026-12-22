@@ -181,7 +181,10 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
             ? null
             : request.decisionInput,
         );
-        const actorDecision = await current.authorize(request);
+        // SHARED-NAMES-1: a workflow reads whole records or nothing. The shared
+        // names of its own role are never an answer to it.
+        const { namesOnly: _names, ...actorDecision } =
+          await current.authorize(request);
         if (
           !binding ||
           scope.status !== 'valid' ||

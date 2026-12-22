@@ -322,6 +322,7 @@ import type {
   StarterRequest,
   StarterScreen,
 } from './starter-screen.js';
+import { sharedNamesPage } from './shared-names-page.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 import {
   sameApproval,
@@ -1899,6 +1900,43 @@ async function renderSurfaceRuntimeWithDataInContext(
       );
     }
   }
+  // SHARED-NAMES-1: a person who may see only the names of this type reads a
+  // page of its own; the ordinary page and its sections are never built.
+  if (
+    selection.selected.surfaceRole === 'list' ||
+    selection.selected.surfaceRole === 'record'
+  ) {
+    const recordSurface = selection.surfaces.find(
+      (surface) =>
+        surface.surfaceRole === 'record' &&
+        surface.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
+    );
+    const names = await sharedNamesPage(view, gateways.queryGateway, {
+      label: selection.selected.label,
+      query: binding.query,
+      url,
+      recordHref: (recordId) =>
+        recordSurface
+          ? surfaceHref(recordSurface, recordId, false, {
+              view,
+              legalEntitySelection: [],
+            })
+          : null,
+    });
+    if (names)
+      return rendered(() => ({
+        statusCode: names.statusCode,
+        html: shellDocument(
+          view,
+          selection.surfaces,
+          selection.navigation,
+          selection.selected,
+          names.body,
+          workspaceContext,
+        ),
+      }));
+  }
   const relationPickers = await loadRelationPickers(
     view,
     selection,
@@ -3034,6 +3072,8 @@ async function renderSurfaceRuntimeWithDataInContext(
               !shown ||
               (shown.status === 'preview' &&
                 (shown.role.label !== roleRequest.label ||
+                  (shown.role.sharedNames?.on === true) !==
+                    (roleRequest.sharedNames === true) ||
                   JSON.stringify(
                     shown.role.permissions.map((p) => p.permissionId),
                   ) !== JSON.stringify([...roleRequest.permissionIds].sort())))
@@ -3472,28 +3512,34 @@ async function loadFormReferences(
       if (!query || query.queryType !== 'list' || query.legalEntityScope)
         return [reference.field, unavailable] as const;
       try {
-        const result = await queryGateway.invoke(view, {
-          arguments: {
-            includeArchived: false,
-            list: {
-              cursor: null,
-              matchMode: 'substring',
-              pageSize: query.maximumResultCount,
-              relationLabels: [],
-              schemaVersion: SHARED_LIST_QUERY_VERSION,
-              search: '',
-              sort: [],
+        const result = await queryGateway.invoke(
+          view,
+          {
+            arguments: {
+              includeArchived: false,
+              list: {
+                cursor: null,
+                matchMode: 'substring',
+                pageSize: query.maximumResultCount,
+                relationLabels: [],
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                search: '',
+                sort: [],
+              },
             },
+            queryId: query.queryId,
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
           },
-          queryId: query.queryId,
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        });
+          { acceptNamesOnly: true },
+        );
         if (result.outcome !== 'exact')
           return [reference.field, unavailable] as const;
         const shared = requireSharedListResult(result);
         if (shared.listCoverage.hasMore)
           return [reference.field, unavailable] as const;
         const labelFieldId = reference.labelField.targetId;
+        if (!labelShown(shared.records, labelFieldId))
+          return [reference.field, unavailable] as const;
         const options = shared.records
           .map((record) => {
             const label =
@@ -6567,6 +6613,21 @@ export async function loadStaffNames(
   return { kind, search: text, rows, more: listCoverage.hasMore };
 }
 
+/**
+ * SHARED-NAMES-1: whether a choice list can name its records. One whose label
+ * is a hidden field offers no choice, never the records' IDs in its place.
+ */
+function labelShown(
+  records: readonly SemanticRecordDto[],
+  labelFieldId: string | null | undefined,
+): boolean {
+  return records.every(
+    (record) =>
+      !record.namesOnly ||
+      (typeof labelFieldId === 'string' && labelFieldId in record.values),
+  );
+}
+
 async function recordPickerOptions(
   view: RuntimeViewContract.RequestRuntimeView,
   target: PickerListSurface,
@@ -6584,28 +6645,33 @@ async function recordPickerOptions(
   const scope = query.legalEntityScope;
   if (scope && legalEntitySelection.length !== 1) return null;
   try {
-    const result = await queryGateway.invoke(view, {
-      arguments: {
-        includeArchived: false,
-        list: {
-          cursor: null,
-          matchMode: 'substring',
-          pageSize: query.maximumResultCount,
-          relationLabels: [],
-          schemaVersion: SHARED_LIST_QUERY_VERSION,
-          search: '',
-          sort: [],
+    const result = await queryGateway.invoke(
+      view,
+      {
+        arguments: {
+          includeArchived: false,
+          list: {
+            cursor: null,
+            matchMode: 'substring',
+            pageSize: query.maximumResultCount,
+            relationLabels: [],
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            search: '',
+            sort: [],
+          },
+          ...(scope
+            ? { [scope.operand.parameterId]: legalEntitySelection[0]! }
+            : {}),
         },
-        ...(scope
-          ? { [scope.operand.parameterId]: legalEntitySelection[0]! }
-          : {}),
+        queryId: query.queryId,
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
       },
-      queryId: query.queryId,
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-    });
+      { acceptNamesOnly: true },
+    );
     if (result.outcome !== 'exact') return null;
     const shared = requireSharedListResult(result);
     const displayFieldId = target.binding.displayFieldId;
+    if (!labelShown(shared.records, displayFieldId)) return null;
     const options = shared.records
       .map((record) => {
         const displayValue = displayFieldId

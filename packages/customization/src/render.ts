@@ -101,6 +101,7 @@ import type {
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
+import { sharedNamesOpens } from './shared-name-words.js';
 
 /**
  * The plain-language release diff an approver reads (plan §11.9 item 9). It is
@@ -244,6 +245,7 @@ export interface DiffDefinition extends LayoutDefinition {
         readonly roleKey?: string;
         readonly label: string;
         readonly manageStaff?: boolean;
+        readonly sharedNames?: true | undefined;
         readonly applicationPermissions: 'all' | readonly string[];
       }[]
     | undefined;
@@ -3684,7 +3686,11 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
           nextList
             ? `exactly these permissions: ${nextList.map((id) => named(to, id)).join('; ')}`
             : 'all permissions'
-        }${role.manageStaff ? ', and staff management' : ''}. Nobody holds it until an owner assigns it.`,
+        }${role.manageStaff ? ', and staff management' : ''}. Nobody holds it until an owner assigns it.${
+          role.sharedNames && nextList
+            ? ` Access change: ${sharedNamesOpens(to, nextList)}`
+            : ''
+        }`,
       );
       continue;
     }
@@ -3693,6 +3699,7 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
     const same =
       old.label === role.label &&
       Boolean(old.manageStaff) === Boolean(role.manageStaff) &&
+      Boolean(old.sharedNames) === Boolean(role.sharedNames) &&
       JSON.stringify(prior) === JSON.stringify(next);
     if (same) continue;
     const parts: string[] = [];
@@ -3716,8 +3723,18 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
       parts.push(
         role.manageStaff ? 'adds staff management' : 'removes staff management',
       );
+    if (Boolean(old.sharedNames) !== Boolean(role.sharedNames))
+      parts.push(
+        role.sharedNames
+          ? 'adds the names every company shares'
+          : 'removes the names every company shares',
+      );
     lines.push(
-      `Changes the staff role “${role.label}”: ${parts.join('; ')}. People who hold it lose what it removes when this goes live; nobody gains what it adds until an owner assigns this version.`,
+      `Changes the staff role “${role.label}”: ${parts.join('; ')}. People who hold it lose what it removes when this goes live; nobody gains what it adds until an owner assigns this version.${
+        role.sharedNames && nextList
+          ? ` Access change: ${sharedNamesOpens(to, nextList)}`
+          : ''
+      }`,
     );
   }
   for (const [key, role] of before)

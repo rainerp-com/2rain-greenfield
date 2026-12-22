@@ -411,22 +411,28 @@ async function query(
   queryId: string,
   scope: string | null,
   args: Record<string, ImmutableJsonValue>,
+  /** SHARED-NAMES-1: only for a read whose shown field is checked after it. */
+  names?: { readonly acceptNamesOnly: true },
 ) {
   const definition = registeredSemanticQueryFromPinnedView(view, queryId);
   if (!definition || definition.queryType === 'aggregate')
     throw new Error('The declared record query is unavailable.');
   if (definition.legalEntityScope && !scope)
     throw new Error('Choose a legal entity.');
-  return gateways.queryGateway.invoke(view, {
-    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-    queryId,
-    arguments: {
-      ...args,
-      ...(definition.legalEntityScope
-        ? { [definition.legalEntityScope.operand.parameterId]: scope }
-        : {}),
+  return gateways.queryGateway.invoke(
+    view,
+    {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: {
+        ...args,
+        ...(definition.legalEntityScope
+          ? { [definition.legalEntityScope.operand.parameterId]: scope }
+          : {}),
+      },
     },
-  });
+    ...(names ? [names] : []),
+  );
 }
 
 /** A dataset column naming its rows' to-one link, read through the target's List. */
@@ -484,6 +490,11 @@ async function withheldNames(
         queryId,
         scope === null ? [] : [scope],
         isRowLinkColumn(view, column) ? 'label' : 'query',
+        columns.flatMap((other) =>
+          other.reference?.query.targetId === queryId
+            ? [other.reference.labelField.targetId]
+            : [],
+        ),
       )
     )
       withheld.add(queryId);
@@ -507,6 +518,10 @@ export function referenceLabel(
         text(value))
     : text(value);
 }
+
+/** SHARED-NAMES-1: a field of a names-only record that is not its name. */
+const fieldHidden = (record: SemanticRecordDto, fieldId: string): boolean =>
+  record.namesOnly === true && !(fieldId in record.values);
 
 async function present(
   view: RequestRuntimeView,
@@ -583,6 +598,7 @@ async function present(
         column.reference.query.targetId,
         scope,
         { recordId: value, includeArchived: false },
+        { acceptNamesOnly: true },
       );
     } catch (error) {
       if (error instanceof SemanticQueryPolicyDeniedError) {
@@ -603,6 +619,10 @@ async function present(
     }
     if (result.outcome !== 'exact' || result.records.length !== 1)
       throw new Error('A referenced record is unavailable.');
+    if (fieldHidden(result.records[0]!, column.reference.labelField.targetId)) {
+      notShown();
+      continue;
+    }
     cells[column.columnId] = referenceLabel(
       view,
       column.reference.labelField.targetId,
@@ -3108,8 +3128,14 @@ async function derivedInputValue(
       declared.reference.query.targetId,
       data.scope,
       { recordId: value, includeArchived: false },
+      { acceptNamesOnly: true },
     );
-    if (result.outcome !== 'exact' || result.records.length !== 1) return null;
+    if (
+      result.outcome !== 'exact' ||
+      result.records.length !== 1 ||
+      fieldHidden(result.records[0]!, declared.reference.labelField.targetId)
+    )
+      return null;
     const derived = recordValue(
       result.records[0]!,
       declared.reference.labelField.targetId,
@@ -6138,19 +6164,26 @@ async function referenceChoices(
   do {
     const page: ReturnType<typeof requireSharedListResult<SemanticRecordDto>> =
       requireSharedListResult(
-        await query(view, gateways, input.query.targetId, scope, {
-          includeArchived: false,
-          list: {
-            schemaVersion: SHARED_LIST_QUERY_VERSION,
-            cursor,
-            matchMode: 'substring',
-            pageSize: definition.maximumResultCount,
-            search: '',
-            sort: [],
-            relationLabels: [],
-            ...(relatedFilter ? { relatedFilter } : {}),
+        await query(
+          view,
+          gateways,
+          input.query.targetId,
+          scope,
+          {
+            includeArchived: false,
+            list: {
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              cursor,
+              matchMode: 'substring',
+              pageSize: definition.maximumResultCount,
+              search: '',
+              sort: [],
+              relationLabels: [],
+              ...(relatedFilter ? { relatedFilter } : {}),
+            },
           },
-        }),
+          { acceptNamesOnly: true },
+        ),
       );
     const applied = page.listCoverage.relatedFilter;
     if (
@@ -6165,6 +6198,12 @@ async function referenceChoices(
         ))
     )
       throw new Error('Reference eligibility was not applied');
+    if (
+      page.records.some((record) =>
+        fieldHidden(record, input.labelField?.targetId ?? ''),
+      )
+    )
+      throw new Error('Reference choices are not shown to this person');
     records.push(...page.records);
     if (
       page.listCoverage.hasMore &&

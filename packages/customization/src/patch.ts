@@ -816,6 +816,9 @@ const singlePatchKinds = [
         .refine((ids) => new Set(ids).size === ids.length, {
           message: 'Each permission is selected once',
         }),
+      // SHARED-NAMES-1: sees the names every company shares. Absent, never
+      // false: the same role is one change on every channel.
+      sharedNames: z.literal(true).optional(),
     }),
   }),
   z.strictObject({
