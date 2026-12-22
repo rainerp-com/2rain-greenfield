@@ -376,11 +376,128 @@ export function reusableDraft(
  * round 2: declared is not enough, a rolled back binding leaves its plan
  * declared). A replaced plan would otherwise start with no coverage and bill
  * every period again (ADR-0083: "refuse unknown coverage"). Two plans bound
- * to one record type keep their own coverage.
+ * to one record type keep their own coverage. Their charges are read and
+ * compared by `chargesBilledAgain` (BILLING-FOLLOWUPS-1): a fee whose rule
+ * was rolled back does not stop the record's time.
  */
 export function unknownCoveragePlans(
   livePlanIds: readonly string[],
   boundPlanIds: ReadonlySet<string>,
 ): string[] {
   return [...new Set(livePlanIds)].filter((id) => !boundPlanIds.has(id)).sort();
+}
+
+/** What of a plan says which work it bills. */
+interface PlanWork {
+  readonly id: string;
+  readonly components: readonly (
+    | { readonly id: string; readonly kind: 'time' | 'fixed' }
+    | {
+        readonly id: string;
+        readonly kind: 'meter';
+        readonly streamId: string;
+      }
+    | {
+        readonly id: string;
+        readonly kind: 'percentage';
+        readonly base: { readonly componentId: string };
+      }
+  )[];
+}
+
+/** A live charge of the billed record, under the plan that drafted it. */
+export interface PlanCharge {
+  readonly planId: string;
+  readonly componentId: string;
+  readonly occurrence: string;
+}
+
+/**
+ * BILLING-FOLLOWUPS-1: whether `next` bills the work a live charge of another
+ * plan already bills. It is the rule two bindings of one record type are held
+ * to when they are bound (`billedTwiceProblem`): time beside time, the same
+ * meter stream, or a fixed fee with the same component ID; a percentage
+ * follows its base. What a charge billed is read from its own stored
+ * occurrence, which never changes, because the plan that drafted it may be
+ * rolled back or its ID used again for other work. `source` is the charge's
+ * plan while Generate still drafts it; without it a meter's stream is not
+ * known, so any meter counts. An occurrence this does not know always counts.
+ */
+function billsAgain(
+  charge: Pick<PlanCharge, 'componentId' | 'occurrence'>,
+  source: PlanWork | undefined,
+  next: PlanWork,
+): boolean {
+  let parts: unknown;
+  try {
+    parts = JSON.parse(charge.occurrence);
+  } catch {
+    return true;
+  }
+  const [kind, base] = Array.isArray(parts) ? (parts as unknown[]) : [];
+  const own = source?.components.find((c) => c.id === charge.componentId);
+  switch (kind) {
+    case 'time':
+      return next.components.some((c) => c.kind === 'time');
+    case 'meter': {
+      const stream = own?.kind === 'meter' ? own.streamId : undefined;
+      return next.components.some(
+        (c) =>
+          c.kind === 'meter' && (stream === undefined || c.streamId === stream),
+      );
+    }
+    case 'fee':
+    case 'serviceStart':
+    case 'serviceEnd':
+      return next.components.some(
+        (c) => c.kind === 'fixed' && c.id === charge.componentId,
+      );
+    case 'pct': {
+      if (typeof base !== 'string') return true;
+      if (own?.kind === 'percentage')
+        return billsAgain(
+          { componentId: own.base.componentId, occurrence: base },
+          source,
+          next,
+        );
+      // The base's component is not known: any percentage of a fee counts.
+      return (
+        billsAgain({ componentId: '', occurrence: base }, undefined, next) ||
+        next.components.some(
+          (c) =>
+            c.kind === 'percentage' &&
+            next.components.some(
+              (b) => b.id === c.base.componentId && b.kind === 'fixed',
+            ),
+        )
+      );
+    }
+    default:
+      return true;
+  }
+}
+
+/**
+ * The plans whose live charges a Generate drafting `drafted` would bill
+ * again, and the drafted plans that would. Every live charge of the record
+ * is given, also those of plans it drafts: a plan ID used again for other
+ * work keeps its earlier charges, which its own review may never compare.
+ */
+export function chargesBilledAgain(
+  charges: readonly PlanCharge[],
+  drafted: readonly PlanWork[],
+): { readonly planIds: string[]; readonly by: string[] } | null {
+  const planIds = new Set<string>(),
+    by = new Set<string>();
+  for (const charge of charges) {
+    const source = drafted.find((p) => p.id === charge.planId);
+    for (const next of drafted)
+      if (next.id !== charge.planId && billsAgain(charge, source, next)) {
+        planIds.add(charge.planId);
+        by.add(next.id);
+      }
+  }
+  return planIds.size
+    ? { planIds: [...planIds].sort(), by: [...by].sort() }
+    : null;
 }

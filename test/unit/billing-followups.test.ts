@@ -1,0 +1,344 @@
+/**
+ * BILLING-FOLLOWUPS-1: which live charges another plan would bill again,
+ * read from the occurrences the calculation really writes, and the
+ * calculation's answers about a person's own record said as sentences.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  chargesBilledAgain,
+  type PlanCharge,
+} from '../../packages/canonical-model/src/billing-charge-set.js';
+import {
+  BillingReviewRefusal,
+  type BillingQuoteEvidence,
+} from '../../packages/canonical-model/src/billing-evidence.js';
+import { billingAnswer } from '../../packages/canonical-model/src/billing-refusals.js';
+import type { BillingPlan } from '../../packages/canonical-model/src/billing.js';
+import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
+import { serviceUseCoverage } from '../../packages/domain/src/billing/service-use.js';
+import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
+
+type Json = Record<string, unknown>;
+const at = (day: number) =>
+  new Date(
+    Date.parse('2027-06-10T06:00:00.000Z') + day * 86_400_000,
+  ).toISOString();
+const late = { stage: 'afterCapBeforeTax', taxClassification: 'standard' };
+const time = {
+  id: 'time',
+  kind: 'time',
+  base: 'serviceInterval',
+  stage: 'beforeMinimum',
+  taxClassification: 'standard',
+  rates: { day: 'money' },
+  timing: { when: 'arrears' },
+};
+const fee = (id: string, occurrence: Json) => ({
+  ...late,
+  id,
+  kind: 'fixed',
+  base: 'enrollment',
+  amount: 'money',
+  ...(occurrence.kind === 'recurring' && { timing: { when: 'arrears' } }),
+  occurrence,
+});
+const start = (id: string) => fee(id, { kind: 'oneOff', at: 'serviceStart' });
+const meter = (id: string, streamId: string) => ({
+  ...late,
+  id,
+  kind: 'meter',
+  streamId,
+  unit: 'hours',
+  overageRate: 'money',
+  allowanceBasis: { kind: 'perCycle', quantity: 'free' },
+});
+const share = (id: string, componentId: string) => ({
+  ...late,
+  id,
+  kind: 'percentage',
+  rate: 'share',
+  base: { componentId, stage: 'net' },
+});
+/** A plan holding these components. */
+const plan = (id: string, ...components: Json[]) =>
+  ({ id, components }) as unknown as Pick<BillingPlan, 'id' | 'components'>;
+
+const everything = [
+  time,
+  start('opening'),
+  fee('closing', { kind: 'oneOff', at: 'serviceEnd' }),
+  fee('weekly', {
+    kind: 'recurring',
+    cadence: { kind: 'fixedDays', days: 7 },
+  }),
+  meter('running', 'engine'),
+  share('waiver', 'time'),
+  share('fuel', 'opening'),
+  share('wear', 'running'),
+];
+const review = (components: Json[], quantity = '1', more: Json = {}) => {
+  const { plan: compiled, digest } = compileRatePlan({
+    schemaVersion: 'v6',
+    id: 'old',
+    version: '1',
+    currency: 'CAD',
+    serviceUnit: 'each',
+    schedule: { kind: 'fixedDays', days: 7 },
+    slots: [
+      { id: 'money', kind: 'money', currency: 'CAD', scale: 2 },
+      ...(components.length > 1
+        ? [
+            { id: 'free', kind: 'quantity', unit: 'hours', scale: 0 },
+            { id: 'share', kind: 'percentage', scale: 0 },
+          ]
+        : []),
+    ],
+    components,
+  });
+  return reviewArrearsCharges(compiled, {
+    schemaVersion: 'northstar.billing-quote-evidence/v1',
+    tenantId: 't',
+    environmentId: 'e',
+    companyId: 'c',
+    serviceId: 's',
+    sourceQueryId: 'q',
+    sourceRevision: '1',
+    cursor: '1',
+    release: 'r',
+    customerId: 'account',
+    currency: 'CAD',
+    serviceUnit: 'each',
+    zone: 'America/Edmonton',
+    anchor: at(0),
+    periodStart: at(0),
+    serviceEnd: at(7),
+    asOf: at(8),
+    basis: 'agreed',
+    bands: [
+      {
+        id: 's',
+        quantity,
+        intervals: [{ id: 's', revision: '1', start: at(0), end: at(7) }],
+      },
+    ],
+    pauses: [],
+    usage: [
+      {
+        id: 'u',
+        revision: '1',
+        streamId: 'engine',
+        unit: 'hours',
+        at: at(1),
+        quantity: '5',
+      },
+    ],
+    tables: [
+      {
+        schemaVersion: 'northstar.billing-rate-table/v1',
+        publishedAt: '2020-01-01T00:00:00.000Z',
+        version: 'a',
+        planDigest: digest,
+        currency: 'CAD',
+        effectiveFrom: '2020-01-01T00:00:00.000Z',
+        selector: { kind: 'base' },
+        values: {
+          money: '30',
+          ...(components.length > 1 && { free: '1', share: '10' }),
+        },
+      },
+    ],
+    assignments: [],
+    allocations: [],
+    ...more,
+  } as unknown as BillingQuoteEvidence);
+};
+
+/** The charges plan "old" left, one of each kind, as the calculation keys them. */
+const left = (() => {
+  const reviewed = review(everything);
+  assert.ok(reviewed.status === 'due', JSON.stringify(reviewed));
+  return new Map<string, PlanCharge>(
+    reviewed.quote.lines.map((l) => [
+      l.componentId,
+      { planId: 'old', componentId: l.componentId, occurrence: l.occurrence },
+    ]),
+  );
+})();
+
+test('every kind of charge the calculation writes is known by its occurrence', () => {
+  assert.deepEqual([...left.keys()].sort(), [
+    'closing',
+    'fuel',
+    'opening',
+    'running',
+    'time',
+    'waiver',
+    'wear',
+    'weekly',
+  ]);
+  for (const charge of left.values())
+    assert.equal(
+      chargesBilledAgain([charge], [plan('new', start('unrelated'))]),
+      null,
+      `${charge.componentId}: a charge must be known, never taken for any work`,
+    );
+});
+
+test('a rolled-back plan’s charges stop only a plan that bills the same work', () => {
+  const stops = (componentId: string, ...next: Json[]) =>
+    chargesBilledAgain([left.get(componentId)!], [plan('new', ...next)]) !==
+    null;
+  // A fee leaves time billable; time leaves a fee billable.
+  for (const id of ['opening', 'closing', 'weekly', 'fuel', 'running', 'wear'])
+    assert.equal(stops(id, time), false, `${id} must not stop time`);
+  assert.equal(stops('time', start('opening')), false);
+  const twice = 'the same work must never be billed twice';
+  for (const id of ['time', 'waiver'])
+    assert.equal(stops(id, { ...time, id: 'renamed' }), true, twice);
+  for (const id of ['opening', 'closing', 'weekly'])
+    assert.equal(stops(id, time, start(id)), true, twice);
+  assert.equal(stops('opening', start('other')), false);
+  // The stream of a plan that is gone is not known, so any meter counts.
+  for (const id of ['running', 'wear'])
+    assert.equal(stops(id, meter('any', 'other')), true, twice);
+  // So is the fee a percentage was taken of: any percentage of a fee counts.
+  assert.equal(stops('fuel', start('x'), share('y', 'x')), true, twice);
+});
+
+test('two plans drafted side by side are held to what they bind: their own streams and fees', () => {
+  const old = plan('old', ...everything);
+  for (const charge of left.values())
+    assert.equal(
+      chargesBilledAgain(
+        [charge],
+        [
+          old,
+          plan(
+            'new',
+            meter('any', 'other'),
+            start('x'),
+            share('y', 'x'),
+            share('z', 'any'),
+          ),
+        ],
+      ),
+      null,
+      `${charge.componentId}: another meter or fee beside it must stay billable`,
+    );
+  assert.deepEqual(
+    chargesBilledAgain(
+      [left.get('running')!],
+      [old, plan('new', meter('any', 'engine'))],
+    ),
+    { planIds: ['old'], by: ['new'] },
+  );
+  // The plan ID used again for a fee: its earlier days stay billed.
+  assert.deepEqual(
+    chargesBilledAgain(
+      [left.get('time')!],
+      [plan('old', start('opening')), plan('new', time)],
+    ),
+    { planIds: ['old'], by: ['new'] },
+    'days billed under a plan ID used again must never be billed by another plan',
+  );
+  // Its own charges are compared by its own review.
+  assert.equal(chargesBilledAgain([left.get('time')!], [old]), null);
+});
+
+test('an occurrence that is not known counts as the same work', () => {
+  for (const occurrence of ['', 'week-1', '{}', '["new"]', '["pct"]'])
+    assert.deepEqual(
+      chargesBilledAgain(
+        [{ planId: 'old', componentId: 'opening', occurrence }],
+        [plan('new', time)],
+      ),
+      { planIds: ['old'], by: ['new'] },
+    );
+});
+
+const said = (act: () => unknown) => {
+  try {
+    act();
+  } catch (error) {
+    return billingAnswer(error) as Error;
+  }
+  return assert.fail('it must be refused');
+};
+
+test('N3: a zero quantity and hand-overs that do not fit together are sentences', () => {
+  const zero = said(() => review([time], '0'));
+  assert.ok(zero instanceof BillingReviewRefusal);
+  assert.equal(
+    zero.message,
+    'billing.quantityInvalid: This record’s quantity is zero, so there is nothing to bill. Enter its quantity, then generate charges again.',
+  );
+  const leg = (id: string, from: number, quantity: string) => ({
+    id,
+    revision: '1',
+    start: at(from),
+    end: at(from + 1),
+    quantity,
+    unit: 'each',
+  });
+  const owner = { entityId: 'e', recordId: 'r', companyId: 'c' };
+  const mixed = said(() =>
+    serviceUseCoverage(
+      {
+        subjectId: 'unit',
+        owner,
+        snapshot: {
+          owner,
+          complete: true,
+          cursor: '1',
+          asOf: at(9),
+          engagements: [
+            {
+              id: 'b',
+              subjectId: 'unit',
+              mode: 'actual',
+              unit: 'each',
+              legs: [leg('l1', 0, '1'), leg('l2', 1, '2')],
+              pauses: [],
+            },
+          ],
+        } as never,
+      },
+      'each',
+      at(8),
+    ),
+  );
+  assert.ok(mixed instanceof BillingReviewRefusal);
+  assert.match(
+    mixed.message,
+    /^billing\.quantitiesDisagree: The hand-overs recorded for this record have different quantities/u,
+  );
+});
+
+test('a record first billed at prices of earlier plan terms says so', () => {
+  const replaced = said(() =>
+    review([time], '1', {
+      termPins: [
+        {
+          opening: at(0),
+          publishedAt: '2020-01-01T00:00:00.000Z',
+          tableDigest: '0'.repeat(64),
+          version: 'earlier',
+          assignment: null,
+        },
+      ],
+    }),
+  );
+  assert.match(replaced.message, /^billing\.pricesReplaced: /u);
+});
+
+test('N3: a failure is never read as an answer', () => {
+  for (const failure of [
+    new Error('Connection terminated unexpectedly'),
+    new Error('toString'),
+    Object.assign(new Error('Empty billing quantity'), { code: '57P01' }),
+    'text',
+  ])
+    assert.equal(billingAnswer(failure), failure);
+});

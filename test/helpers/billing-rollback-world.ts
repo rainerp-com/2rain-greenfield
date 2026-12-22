@@ -37,19 +37,17 @@ const timePlan = (example.patches.at(-2)! as { ratePlan: Json }).ratePlan;
 const quantity = orderField('seats');
 
 /** The record types alone, with a required quantity on the service order. */
-export const recordTypes: Json[] = example.patches
-  .slice(0, -2)
-  .map((patch) =>
-    patch.label === 'Service order'
-      ? {
-          ...patch,
-          fields: [
-            ...(patch.fields as Json[]),
-            { label: 'Seats', type: 'number', required: true },
-          ],
-        }
-      : patch,
-  );
+export const recordTypes: Json[] = example.patches.slice(0, -2).map((patch) =>
+  patch.label === 'Service order'
+    ? {
+        ...patch,
+        fields: [
+          ...(patch.fields as Json[]),
+          { label: 'Seats', type: 'number', required: true },
+        ],
+      }
+    : patch,
+);
 /** A time plan (a daily price per seat) as its own version. */
 export const addTime = (id: string, more: Json = {}): Json => ({
   kind: 'addRatePlanVersion',
@@ -57,11 +55,7 @@ export const addTime = (id: string, more: Json = {}): Json => ({
   ratePlan: { ...timePlan, id, ...more },
 });
 /** A plan with one one-off fee at the start, under component `feeId`. */
-export const addFee = (
-  id: string,
-  feeId = 'cleaning',
-  more: Json = {},
-): Json =>
+export const addFee = (id: string, feeId = 'cleaning', more: Json = {}): Json =>
   addTime(id, {
     slots: [{ kind: 'money', id: 'fee', currency: 'CAD', scale: 2 }],
     components: [

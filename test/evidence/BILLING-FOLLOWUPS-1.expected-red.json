@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "BILLING-FOLLOWUPS-1",
+  "entries": [
+    {
+      "name": "bf1-fee-twice-under-another-plan",
+      "claim": "A fee already charged under a plan that was rolled back is never charged again by another plan that carries the same fee (silent harm: the fee on a second invoice; coverage is kept per plan). The mutation forgets a fee whose plan is gone.",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "        (c) => c.kind === 'fixed' && c.id === charge.componentId,",
+      "replacement": "        (c) => c.kind === 'fixed' && c.id === charge.componentId && source !== undefined,",
+      "test": {
+        "files": ["test/postgres/billing-fee-rolled-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-fee-rolled-back.test.ts",
+          "name": "the same fee under another plan: refused in words, naming both plans, never charged twice",
+          "expected": "charged again under another plan"
+        }
+      ]
+    },
+    {
+      "name": "bf1-fee-twice-after-new-go-live",
+      "claim": "A fee issued before its rule was rolled back is known when the same rule goes live again (silent harm: the fee, and issued days, charged twice). The mutation forgets issued charges.",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "    if (line.released) continue;\n    if (!line.issued",
+      "replacement": "    if (line.released || line.issued) continue;\n    if (!line.issued",
+      "test": {
+        "files": ["test/postgres/billing-fee-rolled-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-fee-rolled-back.test.ts",
+          "name": "the same fee rule goes live again: the issued fee is known, the drafted one is drafted once",
+          "expected": "never be charged again after a new go-live"
+        }
+      ]
+    },
+    {
+      "name": "bf1-time-on-held-back-draft",
+      "claim": "Time billed after a fee was rolled back never joins the draft that still carries that fee: once the record changed the fee cannot be issued, and the whole draft is held back with it (harm: the time is on a draft nobody can send). The mutation offers that draft again.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "                  heldBack.has(line.documentId) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/billing-fee-rolled-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-fee-rolled-back.test.ts",
+          "name": "N2: the fee only drafted, then rolled back: the time moves to a draft that can be issued, the old draft keeps the fee in sight",
+          "expected": "held back by a charge no rule refreshes"
+        }
+      ]
+    },
+    {
+      "name": "bf1-rolled-back-fee-stops-time",
+      "claim": "A rolled-back fee leaves the record’s time billable (N2). The mutation restores the old answer: any charge of a plan that is gone stops everything.",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "        (c) => c.kind === 'fixed' && c.id === charge.componentId,",
+      "replacement": "        () => true,",
+      "test": {
+        "files": ["test/postgres/billing-fee-rolled-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-fee-rolled-back.test.ts",
+          "name": "N2: the fee issued, then its rule rolled back: two more days are billed, once, and the fee is not",
+          "expected": "must not stop the record"
+        }
+      ]
+    },
+    {
+      "name": "bf1-reused-plan-id-billed-twice",
+      "claim": "A plan ID that billed days, was rolled back and is used again for other work keeps those days billed: another time plan drafted beside it is refused (silent harm, reproduced on the base: the same week drafted again, 210.00 on a second invoice). The mutation compares only the plans this Generate does not draft.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "              ...stored.flatMap((s, k) => liveLines(s, groupIds[k]!)),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/billing-plan-id-reused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-plan-id-reused.test.ts",
+          "name": "BILLING-FOLLOWUPS-1: a plan ID that billed time, used again for a fee: another time plan never bills the same week again",
+          "expected": "must never be billed again under another plan"
+        }
+      ]
+    },
+    {
+      "name": "bf1-rolled-back-time-billed-twice",
+      "claim": "Days billed under a plan that is gone are never billed by another time plan (silent harm: the same days twice). The mutation forgets time whose plan is gone.",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "      return next.components.some((c) => c.kind === 'time');",
+      "replacement": "      return source !== undefined && next.components.some((c) => c.kind === 'time');",
+      "test": {
+        "files": ["test/unit/billing-followups.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-followups.test.ts",
+          "name": "a rolled-back plan’s charges stop only a plan that bills the same work",
+          "expected": "must never be billed twice"
+        }
+      ]
+    }
+  ]
+}

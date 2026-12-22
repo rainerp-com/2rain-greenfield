@@ -16,7 +16,12 @@ export class BillingReviewRefusal extends Error {
       | 'billing.possessionBeforeStart'
       | 'billing.agreedEndDiffersFromBooking'
       | 'billing.oneBookingPerRecord'
-      | 'billing.issuedChargesUnmatched',
+      | 'billing.issuedChargesUnmatched'
+      | 'billing.quantityInvalid'
+      | 'billing.quantitiesDisagree'
+      | 'billing.readingsInvalid'
+      | 'billing.periodTooLong'
+      | 'billing.pricesReplaced',
     message: string,
     readonly sentence?: string,
     /** The instants a sentence was built from, so a caller that knows more

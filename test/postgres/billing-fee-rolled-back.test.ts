@@ -1,4 +1,4 @@
-// postgres-suite: postgres-185 (estimate 240 s)
+// postgres-suite: postgres-179 (estimate 240 s)
 /**
  * BILLING-FOLLOWUPS-1 on PostgreSQL, through the Customize service a person
  * uses. A service order's time is billed by one plan and a one-off fee by a
@@ -126,7 +126,10 @@ test(
         async () => {
           for (const [seats, why] of [
             ['0', /quantity is zero, so there is nothing to bill/u],
-            ['-2', /quantity cannot be billed: it must be a number above zero/u],
+            [
+              '-2',
+              /quantity cannot be billed: it must be a number above zero/u,
+            ],
           ] as const) {
             const none = await w.order('Nil Clinic', { seats });
             const pressed = await w.generate(none.recordId);

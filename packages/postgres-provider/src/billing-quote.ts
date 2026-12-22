@@ -36,7 +36,11 @@ import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
-import { withIssuedStart } from '../../canonical-model/src/billing-refusals.js';
+import {
+  billingAnswer,
+  QUANTITY_INVALID,
+  withIssuedStart,
+} from '../../canonical-model/src/billing-refusals.js';
 import { quoteBillingService } from '../../domain/src/billing/quote.js';
 import {
   canonicalize,
@@ -78,6 +82,9 @@ export function agreedQuantity(
     ? String(value)
     : undefined;
 }
+
+/** A quantity the evidence carries exactly (its schema's own shape). */
+const EXACT_QUANTITY = /^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u;
 
 /** The parent a billed line's roles were read from, as a draft fences it. */
 function parentOf(parent: {
@@ -169,6 +176,16 @@ export function billingQuoteReadModel(
  * model's (periodStart at the anchor, no allocations, no pins).
  */
 export async function billingServiceReview(
+  ...args: Parameters<typeof reviewService>
+): Promise<BillingServiceReview> {
+  try {
+    return await reviewService(...args);
+  } catch (error) {
+    throw billingAnswer(error);
+  }
+}
+
+async function reviewService(
   pool: Pool,
   { view, definition, result, arguments: args, gateway }: ReadModelRequest,
   prior?: BillingPriorCoverage,
@@ -314,6 +331,7 @@ export async function billingServiceReview(
       throw new Error(
         'Billing source identity, currency or interval disagrees',
       );
+    if (!EXACT_QUANTITY.test(quantity)) throw new Error(QUANTITY_INVALID);
     const { plan } = compileRatePlan(p);
     const snapshot = await withTrustedRequestRead(
       pool,

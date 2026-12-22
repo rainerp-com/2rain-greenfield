@@ -58,6 +58,7 @@ const suiteDefinitions = [
       'test/unit/bank-statement-csv.test.ts',
       'test/unit/billable-sources-customize.test.ts',
       'test/unit/billing-binding-customize.test.ts',
+      'test/unit/billing-followups.test.ts',
       'test/unit/billing-many-bindings.test.ts',
       'test/unit/booking-slot-tracked.test.ts',
       'test/unit/booking-slot-ui-states.test.ts',

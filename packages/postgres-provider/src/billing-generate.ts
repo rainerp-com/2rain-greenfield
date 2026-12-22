@@ -14,6 +14,7 @@ import {
 import {
   chargeSetOf,
   chargeDigest,
+  chargesBilledAgain,
   coverageEvidence,
   reusableDraft,
   sameFence,
@@ -90,12 +91,14 @@ function refused(reason: string): never {
   throw refusal(reason);
 }
 
-/** Live charges of this record under plans that no longer bill its type. */
-const coverageUnknown = (planIds: readonly string[]) =>
+const quoted = (planIds: readonly string[]) =>
+  planIds.map((id) => `“${id}”`).join(' and ');
+/** Live charges of this record for work another plan would bill again. */
+const coverageUnknown = (planIds: readonly string[], by: readonly string[]) =>
   new BillingReviewRefusal(
     'billing.coverageUnknown',
-    'Live coverage under a plan not bound to the record type',
-    `Nothing was drafted. This record was already billed under rate plan ${planIds.map((id) => `“${id}”`).join(' and ')}, which no longer bills this kind of record, so billing it again could charge the same thing twice. Void the invoice that carries those charges (issue it first if it is still a draft), then generate charges again.`,
+    'Live coverage of the same work under another plan',
+    `Nothing was drafted. This record was already billed under rate plan ${quoted(planIds)}, before the billing rules changed, for something rate plan ${quoted(by)} bills now, so billing it again could charge the same thing twice. Void the invoice that carries those charges (issue it first if it is still a draft), or put the earlier billing rules back, then generate charges again.`,
   );
 
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
@@ -435,8 +438,8 @@ function generateExecutor(
       // Fix round 2 (B1) and its review's N4: known coverage is that of a
       // plan THIS Generate drafts, whose charges are quoted against it below.
       // Never one merely declared (a binding rolled back leaves its plan
-      // declared and its charges issued), nor one bound for quotes only (its
-      // old charges are compared with nothing here).
+      // declared and its charges issued), nor one bound for quotes only: the
+      // charges of every other plan are read and compared by what they billed.
       const draftedPlans = new Set(group.map((g) => g.plan.id));
       const quoteRequest = {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -514,14 +517,14 @@ function generateExecutor(
             }
             return rows;
           };
-          const readCoverage = async () => {
+          const readCoverage = async (planIds: readonly string[]) => {
             const states: StoredCoverage[] = [];
-            for (const { plan } of bindings)
+            for (const planId of planIds)
               states.push(
                 (
                   await client.query<{ state: StoredCoverage }>(
                     'SELECT platform.billing_coverage_state($1,$2,$3,$4) AS state',
-                    coverageKey(plan.id),
+                    coverageKey(planId),
                   )
                 ).rows[0]!.state,
               );
@@ -531,7 +534,36 @@ function generateExecutor(
           // row is locked before anything is read, in the group's one order:
           // two presses queue here and never wait on each other in a circle.
           const held = await lockCoverage();
-          const stored = await readCoverage();
+          const groupIds = bindings.map(({ plan }) => plan.id);
+          const stored = await readCoverage(groupIds);
+          // Fix 6, BILLING-FOLLOWUPS-1: the record's live charges under plans
+          // this Generate does not draft (a rule rolled back or replaced). It
+          // stops only when a live charge is for work another plan here would
+          // bill again; a fee whose rule is gone leaves the time billable.
+          const others = unknownCoveragePlans(
+            stored[0]!.livePlans,
+            draftedPlans,
+          );
+          const left = await readCoverage(others);
+          const liveLines = (state: StoredCoverage, planId: string) =>
+            state.lines
+              .filter((line) => !line.released)
+              .map((line) => ({ ...line, planId }));
+          const leftLines = left.flatMap((s, k) => liveLines(s, others[k]!));
+          const again = chargesBilledAgain(
+            [
+              ...stored.flatMap((s, k) => liveLines(s, groupIds[k]!)),
+              ...leftLines,
+            ],
+            group.map((g) => g.plan),
+          );
+          if (again) throw coverageUnknown(again.planIds, again.by);
+          // A draft that carries a charge no rule refreshes takes no new line:
+          // once the record changes that charge can no longer be issued, and
+          // it would hold back every line beside it.
+          const heldBack = new Set(
+            leftLines.filter((l) => !l.issued).map((l) => l.documentId),
+          );
           /** One binding's charges against its own coverage; writes nothing. */
           const review = async (
             {
@@ -544,13 +576,6 @@ function generateExecutor(
             held: CoverageRow,
             stored: StoredCoverage,
           ) => {
-            // Fix 6: coverage under a plan this Generate does not draft would
-            // be billed again by the plan that replaced it.
-            const unknown = unknownCoveragePlans(
-              stored.livePlans,
-              draftedPlans,
-            );
-            if (unknown.length) throw coverageUnknown(unknown);
             const states = await suppliedLineStates(
               client,
               storage,
@@ -772,6 +797,7 @@ function generateExecutor(
                   !now ||
                   !now.documentDraft ||
                   now.documentArchived ||
+                  heldBack.has(line.documentId) ||
                   candidates.has(line.documentId)
                 )
                   continue;
