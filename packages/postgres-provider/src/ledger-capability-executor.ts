@@ -539,7 +539,7 @@ const MAP_PUT: LedgerAction = Object.freeze({
     'expectedVersion',
   ]),
   engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
-  // Which account money posts to: a role must name the permission (0226).
+  // Which account money posts to: a role must name the permission (0223).
   explicitRoleOnly: true,
   localDemoOwnerWithheld: true,
   target: 'company',

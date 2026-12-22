@@ -381,17 +381,6 @@ function assertCompanyBooksComposition(
       ],
       [
         [
-          id('operation', 'bookkeeping_account_choose'),
-          [
-            ['recordId', 'record'],
-            ['expectedRevision', 'record'],
-            ['arguments.roleId', 'input'],
-            ['arguments.accountId', 'input'],
-          ],
-        ],
-      ],
-      [
-        [
           id('operation', 'bookkeeping_chart_setup'),
           [
             ['recordId', 'record'],

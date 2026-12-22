@@ -218,11 +218,13 @@ export function withoutBooks<T extends Record<string, unknown>>(
     ),
     surfaces: list('surfaces')
       .filter((surface) => !ofBooks(surface))
-      .map((surface) =>
-        JSON.stringify(surface).includes(':operation.bookkeeping_')
-          ? archivedSurfaces.get(surface.surfaceId)!
-          : surface,
-      ),
+      // A page Books itself added (Posting accounts) has no archived form.
+      .flatMap((surface) => {
+        if (!JSON.stringify(surface).includes(':operation.bookkeeping_'))
+          return [surface];
+        const archived = archivedSurfaces.get(surface.surfaceId);
+        return archived ? [archived] : [];
+      }),
   } as T;
 }
 

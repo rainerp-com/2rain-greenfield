@@ -69,10 +69,12 @@ test('only a posting review with an ambiguous role receives account guidance', (
   const message = issueAccountGuidance(refusal(cash));
   assert.ok(message?.includes('More than one active cash account'));
   assert.ok(message?.includes('Ask your bookkeeper'));
+  assert.ok(message?.includes('Posting accounts'));
   const other = issueAccountGuidance(
     refusal('ledger.ambiguousRole: northstar.ledger:role.undeposited_funds'),
   );
   assert.ok(other?.includes('More than one active account'));
+  assert.ok(other?.includes('Posting accounts'));
   assert.ok(!other?.includes('undeposited_funds'));
   for (const error of [
     cash,

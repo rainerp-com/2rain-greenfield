@@ -57,6 +57,7 @@ import {
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { TRUCK_SLOT, setFixture } from '../helpers/booking-set-fixture.js';
+import { MAPPED_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/open-item.js';
 import { DELIVERY } from '../helpers/resource-rows-fixture.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { holdId } from '../helpers/booking-rule-fixture.js';
@@ -285,7 +286,11 @@ test('the compiler admits a limit on Hold, Confirm and Change hours only', () =>
 });
 
 test('a limited release needs the booking-precondition reader (floor 3) and compiles', async () => {
-  assert.deepEqual(postingOperationReaderFloors(normalized(f.typed)), []);
+  // The base application needs the account-map reader since ACCOUNT-MAP-1
+  // (Books' "Choose account"); a limit still raises it to its own.
+  assert.deepEqual(postingOperationReaderFloors(normalized(f.typed)), [
+    MAPPED_POSTING_OPERATION_READER,
+  ]);
   assert.deepEqual(postingOperationReaderFloors(normalized(limited)), [
     BOOKING_STATE_LIMIT_OPERATION_READER,
   ]);
