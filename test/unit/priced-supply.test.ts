@@ -411,9 +411,13 @@ test('the form says beside the billed amount when it is before a discount', () =
     described(types, 'mixed_order'),
     /\/ Amount \(Amount is the amount before Rebate percent: /u,
   );
+  // After its own discount, and still before the two it does not take off.
+  assert.match(
+    described(types, 'mixed_order', 'net'),
+    /\/ Net \(Net is the amount before Amount off, No charge: .* an amount after the discount\.\) · /u,
+  );
   // After its discount, or typed: nothing is known to be wrong with it.
   for (const [order, amount] of [
-    ['mixed_order', 'net'],
     ['priced_order', 'amount'],
     ['plain_order', 'amount'],
     ['both_order', 'amount'],

@@ -212,10 +212,8 @@ export function beforeDiscountWords(
   if (!amount) return '';
   const derived = derivedOn(def, amount.entity.targetId);
   const calculated = derived.some((d) => d.fieldId === amountFieldId);
-  const behind = [
-    ...fieldsBehind(derived, amountFieldId),
-    ...pricingBehind(derived, amountFieldId).flatMap(pricingFieldIds),
-  ];
+  const rules = pricingBehind(derived, amountFieldId).flatMap(pricingFieldIds);
+  const behind = [...fieldsBehind(derived, amountFieldId), ...rules];
   const takenOff = derived
     .filter((d) => fieldsBehind(derived, d.fieldId).includes(amountFieldId))
     .flatMap((d) => pricingFieldIds(d.pricing ?? {}));
@@ -234,7 +232,7 @@ export function beforeDiscountWords(
     ),
   );
   return names.size
-    ? `${amount.label} is the amount before ${[...names].join(', ')}: a line is not billed when such a discount is copied. To bill after the discount, choose an amount after the discount, such as Net.`
+    ? `${amount.label} is the amount before ${[...names].join(', ')}: a line is not billed when such a discount is copied. To bill after the discount, choose an amount after the discount${rules.length ? '' : ', such as Net'}.`
     : '';
 }
 
