@@ -10,7 +10,7 @@ import {
   lineStockFigures,
   type LineStockSlipLine,
 } from '../../packages/canonical-model/src/line-stock.js';
-import { renderLinePosition } from '../../apps/web/src/line-position.js';
+import { renderLinePosition } from '../../apps/web/src/component-registry.js';
 
 const check = (
   typed: string,

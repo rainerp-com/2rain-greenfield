@@ -5,7 +5,7 @@ import type {
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
-import { renderLinePosition } from './line-position.js';
+import { linePositionWords } from './line-position.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
@@ -3920,6 +3920,27 @@ export function renderRecordProfitability(
         ' postings. The totals include every posting.</p>'
       : '')
   );
+}
+
+/** LINE-OWED-1: what each stock line ordered, took, got back and is owed. */
+export function renderLinePosition(
+  positions: readonly LineStockFigures[] | undefined,
+): string {
+  return (positions ?? [])
+    .map((position) => {
+      const words = linePositionWords(position);
+      if (!words) return '';
+      const table = words.rows.length
+        ? `<div class="data-table-wrap"><table><thead><tr>${words.columns.map((column) => `<th scope="col">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${words.rows
+            .map(
+              ({ line, cells }) =>
+                `<tr><th scope="row">${escapeHtml(line)}</th>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`,
+            )
+            .join('')}</tbody></table></div>`
+        : '';
+      return `<section class="panel" data-line-position="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}</section>`;
+    })
+    .join('');
 }
 
 export function renderChargeSources(sources?: ChargeSourceValues): string {

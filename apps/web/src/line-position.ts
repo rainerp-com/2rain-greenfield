@@ -1,11 +1,12 @@
 import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
-import { escapeHtml } from './html.js';
 
 /**
- * LINE-OWED-1: the record page's table of what its stock lines ordered, took,
- * got back and are still owed. The figures come from the signed-in person's
- * own reads; when one is not theirs the table says so and shows no number.
+ * LINE-OWED-1: the words of the record page's table of what its stock lines
+ * ordered, took, got back and are still owed (`renderLinePosition` in the
+ * component registry shows them). The figures come from the signed-in
+ * person's own reads; when one is not theirs the table says so and holds no
+ * number.
  */
 export type LineStockPositionGateway = (
   view: RequestRuntimeView,
@@ -13,35 +14,67 @@ export type LineStockPositionGateway = (
   record: { readonly entityId: string; readonly recordId: string },
 ) => Promise<readonly LineStockFigures[]>;
 
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export interface LinePositionWords {
+  readonly status: LineStockFigures['status'];
+  readonly heading: string;
+  readonly columns: readonly string[];
+  readonly rows: readonly {
+    readonly line: string;
+    readonly cells: readonly string[];
+  }[];
+  readonly notes: readonly string[];
+}
 
-export function renderLinePosition(
-  positions: readonly LineStockFigures[] | undefined,
-): string {
-  return (positions ?? [])
-    .map((position) => {
-      const heading = `<h2>${escapeHtml(capital(position.noun))} taken and still owed</h2>`;
-      if (position.status === 'withheld')
-        return `<section class="panel" data-line-position="withheld">${heading}<p>Not shown to you.</p></section>`;
-      if (!position.lines.length && !position.strays) return '';
-      const billed = position.lines.some((line) => line.billed !== undefined);
-      const rows = position.lines
-        .map((line) => {
-          const back = line.owed.startsWith('-');
-          const cells = [
-            line.ordered,
-            line.taken,
-            line.putBack,
-            back ? `0 (${line.owed.slice(1)} to put back)` : line.owed,
-            ...(billed ? [line.billed ?? 'Whole line'] : []),
-          ];
-          return `<tr><th scope="row">${escapeHtml(`Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}`)}</th>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`;
-        })
-        .join('');
-      const table = rows
-        ? `<div class="data-table-wrap"><table><thead><tr><th scope="col">Line</th>${['Ordered', 'Taken', 'Put back', 'Still owed', ...(billed ? ['Billed by button'] : [])].map((label) => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`
-        : '';
-      return `<section class="panel" data-line-position="ready">${heading}${table}${position.waiting === null ? '' : `<p>${escapeHtml(`${position.waiting || 'A slip'} is waiting to be confirmed and is not counted here.`)}</p>`}${position.strays ? '<p>Stock is out for a line that was removed or changed its item. Put that slip back.</p>' : ''}</section>`;
-    })
-    .join('');
+/** One table's words; null when the record has no stock line to speak of. */
+export function linePositionWords(
+  position: LineStockFigures,
+): LinePositionWords | null {
+  const { noun, status } = position;
+  const heading = `${noun.charAt(0).toUpperCase()}${noun.slice(1)} taken and still owed`;
+  if (position.status === 'withheld')
+    return {
+      status,
+      heading,
+      columns: [],
+      rows: [],
+      notes: ['Not shown to you.'],
+    };
+  if (!position.lines.length && !position.strays) return null;
+  const billed = position.lines.some((line) => line.billed !== undefined);
+  return {
+    status,
+    heading,
+    columns: [
+      'Line',
+      'Ordered',
+      'Taken',
+      'Put back',
+      'Still owed',
+      ...(billed ? ['Billed by button'] : []),
+    ],
+    rows: position.lines.map((line) => ({
+      line: `Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}`,
+      cells: [
+        line.ordered,
+        line.taken,
+        line.putBack,
+        line.owed.startsWith('-')
+          ? `0 (${line.owed.slice(1)} to put back)`
+          : line.owed,
+        ...(billed ? [line.billed ?? 'Whole line'] : []),
+      ],
+    })),
+    notes: [
+      ...(position.waiting === null
+        ? []
+        : [
+            `${position.waiting || 'A slip'} is waiting to be confirmed and is not counted here.`,
+          ]),
+      ...(position.strays
+        ? [
+            'Stock is out for a line that was removed or changed its item. Put that slip back.',
+          ]
+        : []),
+    ],
+  };
 }
