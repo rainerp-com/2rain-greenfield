@@ -1300,6 +1300,26 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .list-bar>.list-export{margin-left:0;height:44px;min-height:44px}
 .data-table-wrap td[data-cell-role=actions]:empty{display:none}
 }
+/* ---------- NARROW-SCREENS-1: one hand, a thumb, a phone or small tablet ----
+   Shared by every page: what is tapped is at least 44px each way, what is
+   typed into is 16px so the phone does not zoom, and a field reached by tap or
+   key stops clear of the bars stuck to the top and bottom. */
+@container ledger (max-width:900px){
+.topbar{padding-block:2px 6px;row-gap:4px}
+.shell-menu{top:2px;left:max(4px,env(safe-area-inset-left,0px))}
+.shell-menu>summary,.shell-account>summary{width:44px;height:44px}
+.shell-search label{height:46px}
+.shell-search input{font-size:16px}
+.topbar>.assistant-toggle{height:44px;min-height:44px}
+.sidebar .workspace-company{display:flex;align-items:center;min-height:44px}
+main details>summary:not(.sr-only){min-width:44px;min-height:44px;align-content:center}
+main :is(button,.button,.primary-action,.secondary-action,.link-action):not(.sr-only){min-width:44px;min-height:44px}
+main :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea){min-height:44px;font-size:16px}
+main :is(.record-breadcrumb,.panel__heading,[data-composition-task],.data-table-wrap,.composition-collection) a,main a:is(.button,.composition-back){display:inline-flex;align-items:center;min-width:44px;min-height:44px}
+main .composition-task-header button{width:44px}
+main .composition-task-rows button[value=fill]{min-height:44px}
+}
+@media(max-width:900px){html:not(:has([data-page-header])){scroll-padding-top:108px}}
 `;
 
 /** Additional styles for resource-grouped Calendar entries. */

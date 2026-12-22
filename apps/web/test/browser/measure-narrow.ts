@@ -1,0 +1,191 @@
+/**
+ * NARROW-SCREENS-1: what makes a page hard to use on a phone or a small
+ * tablet, measured on the rendered page, one line per finding. It knows no
+ * record type and no page: every rule is about any control or any box.
+ *
+ * Runs in the page (Playwright serializes it), so it closes over nothing.
+ */
+export function measureNarrow(): string[] {
+  const findings: string[] = [];
+  const TAP = 44;
+  const root = document.documentElement;
+  const width = root.clientWidth;
+  const text = (value: string | null | undefined) =>
+    (value ?? '').replaceAll(/\s+/gu, ' ').trim();
+  const describe = (element: Element) =>
+    `${element.tagName.toLowerCase()}${element.getAttribute('name') ? `[name=${element.getAttribute('name')}]` : ''}${typeof element.className === 'string' && element.className ? `.${element.className.split(' ')[0]}` : ''} "${text(element.textContent).slice(0, 32)}"`;
+  // An open dialog or menu is all a person can use until it is closed.
+  const scope =
+    document.querySelector('dialog:modal') ??
+    document.querySelector('.app-shell:has(.shell-menu[open]) .sidebar') ??
+    document.body;
+  /** Kept for a screen reader only: clipped to nothing, or inside such a box. */
+  const spoken = (element: Element) => {
+    for (
+      let box: Element | null = element;
+      box && box !== document.body;
+      box = box.parentElement
+    ) {
+      const style = getComputedStyle(box);
+      const size = box.getBoundingClientRect();
+      if (
+        style.clipPath === 'inset(50%)' ||
+        (style.overflowX === 'hidden' && size.width <= 1 && size.height <= 1)
+      )
+        return true;
+    }
+    return false;
+  };
+  const visible = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    return (
+      box.width > 1 &&
+      box.height > 1 &&
+      !spoken(element) &&
+      element.checkVisibility({
+        visibilityProperty: true,
+        opacityProperty: true,
+        contentVisibilityAuto: true,
+      })
+    );
+  };
+  /** The nearest box that scrolls sideways inside itself, or hides content. */
+  const clipper = (element: Element) => {
+    for (
+      let box = element.parentElement;
+      box && box !== document.body;
+      box = box.parentElement
+    )
+      if (getComputedStyle(box).overflowX !== 'visible') return box;
+    return null;
+  };
+
+  // 1. The page itself never scrolls sideways.
+  if (root.scrollWidth > width)
+    findings.push(
+      `sideways: the page is ${String(root.scrollWidth)} wide in ${String(width)}`,
+    );
+
+  // 2. Nothing pokes out of the page, or is cut off by a box that cannot scroll.
+  for (const element of scope.querySelectorAll('*')) {
+    if (!visible(element) || element.closest('svg')) continue;
+    const box = element.getBoundingClientRect();
+    const around = clipper(element);
+    const scrolls =
+      around && /auto|scroll/u.test(getComputedStyle(around).overflowX);
+    if (scrolls) continue;
+    if (box.right > width + 1 || box.left < -1)
+      findings.push(
+        `outside: ${describe(element)} spans ${box.left.toFixed(0)}-${box.right.toFixed(0)} of ${String(width)}`,
+      );
+    const style = getComputedStyle(element);
+    if (
+      style.overflowX !== 'visible' &&
+      !/auto|scroll/u.test(style.overflowX) &&
+      style.textOverflow !== 'ellipsis' &&
+      !element.matches('input,select,textarea') &&
+      element.scrollWidth > element.clientWidth + 1
+    )
+      findings.push(
+        `cut off: ${describe(element)} shows ${String(element.clientWidth)} of ${String(element.scrollWidth)}`,
+      );
+  }
+
+  const controls = [
+    ...scope.querySelectorAll<HTMLElement>(
+      'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=option],[role=combobox]',
+    ),
+  ].filter(visible);
+  const labelled = (control: HTMLElement) =>
+    [...((control as HTMLInputElement).labels ?? [])].filter(visible);
+  for (const control of controls) {
+    // 3. A finger-sized target. A tick box counts with the label that toggles
+    // it. A link inside a sentence keeps its line (WCAG 2.5.8, inline).
+    const inline =
+      control.matches('a') &&
+      getComputedStyle(control).display === 'inline' &&
+      text(control.parentElement?.textContent) !== text(control.textContent);
+    if (!inline) {
+      const boxes = [
+        control,
+        ...(control.matches('[type=checkbox],[type=radio]')
+          ? labelled(control)
+          : []),
+      ].map((target) => target.getBoundingClientRect());
+      const high = Math.max(...boxes.map((box) => box.height));
+      const wide = Math.max(...boxes.map((box) => box.width));
+      if (high < TAP - 0.5 || wide < TAP - 0.5)
+        findings.push(
+          `small: ${describe(control)} is ${wide.toFixed(0)}x${high.toFixed(0)}`,
+        );
+    }
+    // 4. A name a screen reader can say.
+    const by = control
+      .getAttribute('aria-labelledby')
+      ?.split(/\s+/u)
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(' ');
+    const name =
+      text(by) ||
+      text(control.getAttribute('aria-label')) ||
+      text(
+        [...((control as HTMLInputElement).labels ?? [])]
+          .map((label) => label.textContent)
+          .join(' '),
+      ) ||
+      (control.matches('input,select,textarea')
+        ? ''
+        : text(control.textContent)) ||
+      text(control.getAttribute('title'));
+    if (!name) findings.push(`unnamed: ${describe(control)}`);
+
+    // 5. Typing: text a phone does not zoom into, and the right keyboard.
+    if (
+      control.matches(
+        'input:not([type=checkbox],[type=radio],[type=file],[type=submit],[type=button],[type=range],[type=color]),select,textarea',
+      )
+    ) {
+      const size = parseFloat(getComputedStyle(control).fontSize);
+      if (size < 16)
+        findings.push(
+          `zooms: ${describe(control)} is set in ${String(size)}px`,
+        );
+    }
+    if (
+      control.matches('input:is([type=number],[data-cell-kind=number] *)') &&
+      !/^(?:decimal|numeric)$/u.test(control.getAttribute('inputmode') ?? '')
+    )
+      findings.push(`keyboard: ${describe(control)} asks for no number pad`);
+  }
+
+  // 6. Reached by keyboard or by a tap, a control is not under a stuck bar.
+  // The same step a browser takes on focus: the least scroll that shows it.
+  for (const control of controls) {
+    if (control.matches(':disabled')) continue;
+    control.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    const box = control.getBoundingClientRect();
+    const x = Math.min(Math.max(box.left + box.width / 2, 1), width - 1);
+    // Its middle, and just inside its top and bottom edge.
+    const inset = Math.min(6, box.height / 4);
+    for (const y of [
+      box.top + Math.min(box.height / 2, root.clientHeight / 2),
+      box.top + inset,
+      box.bottom - inset,
+    ]) {
+      const top = document.elementFromPoint(x, y);
+      if (
+        top &&
+        !control.contains(top) &&
+        !top.contains(control) &&
+        // The open choices of a picker lie over the fields below on purpose.
+        !top.closest('[role=listbox],.reference-results') &&
+        !labelled(control).some((label) => label.contains(top))
+      ) {
+        findings.push(`covered: ${describe(control)} by ${describe(top)}`);
+        break;
+      }
+    }
+  }
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  return [...new Set(findings)];
+}

@@ -1,0 +1,113 @@
+/**
+ * NARROW-SCREENS-1: the pages people use standing up, opened and worked on at
+ * a phone's width by tapping what the page shows. `see` is called on each page
+ * and at each step of each Task, so what is measured is what a person meets.
+ */
+import { expect, type Locator, type Page } from '@playwright/test';
+
+import { WALK_GOODS, type NarrowScreensWorld } from './narrow-screens-world.js';
+
+export type WalkTarget = Omit<NarrowScreensWorld, 'world' | 'admin'>;
+
+export async function walkNarrowScreens(
+  page: Page,
+  w: WalkTarget,
+  see: (name: string) => Promise<void>,
+): Promise<void> {
+  const button = (name: string | RegExp, within: Page | Locator = page) =>
+    within
+      .getByRole('button', { name, exact: true })
+      .or(within.getByRole('link', { name, exact: true }))
+      .filter({ visible: true })
+      .first();
+  const task = page.locator('[data-composition-task]');
+
+  await page.goto(w.baseUrl);
+  await see('today');
+  await page.locator('.shell-menu > summary').tap();
+  await see('menu');
+  await page.goto(w.list('party'));
+  await see('list, sideways table');
+  await page.goto(w.list('custom_equipment'));
+  await see('list, cards');
+  await page.locator('.list-filter > summary').tap();
+  await see('list, search and filters');
+
+  // Ordering goods, then receiving them where the van or the rack is.
+  await page.goto(w.list('purchase_order'));
+  await button('New').tap();
+  await see('new record with lines');
+  const pick = async (name: string, term: string, option: string) => {
+    const box = page.getByRole('combobox', { name, exact: true });
+    await box.fill(term);
+    const choice = page.getByRole('option').filter({ hasText: option }).first();
+    await expect(choice).toBeVisible();
+    if (name === 'Vendor') await see('choosing a linked record');
+    await choice.tap();
+    await expect(box).toHaveAttribute('data-selected-label', option);
+  };
+  await pick('Vendor', WALK_GOODS.vendor.slice(0, 7), WALK_GOODS.vendor);
+  await pick('Receive into', 'Calgary', WALK_GOODS.location);
+  await pick('Line 1 product', WALK_GOODS.sku, WALK_GOODS.item);
+  await page.getByLabel('Line 1 quantity', { exact: true }).fill('10');
+  await page.getByLabel('Line 1 unit cost', { exact: true }).fill('12.00');
+  await see('new record, filled in');
+  await button('Save and place').tap();
+  await expect(page).toHaveURL(/purchase_order_detail/u);
+  await see('record with lines');
+  await page
+    .locator('.composition-progression-next :is(a,button)')
+    .first()
+    .tap();
+  await expect(task).toBeVisible();
+  await see('receiving stock');
+  await finish('receiving stock', /^Receive 10$/u);
+
+  // Parts for a job: clock in, take them, clock out.
+  await page.goto(w.detail('custom_repair_order', w.repair));
+  await see('job with lines');
+  await run(/^Clock in\b/u, 'clocking in');
+  await page.goto(w.detail('custom_repair_order', w.repair));
+  await see('job, clocked in');
+  await run(/^Clock out\b/u, 'clocking out');
+  await page.goto(w.detail('custom_repair_order', w.repair));
+  await run(/^Take parts from stock$/u, 'preparing parts');
+  await page.goto(w.detail('custom_repair_order', w.repair));
+  await button(/Open parts slip/u).tap();
+  await see('parts slip');
+  await run(/^Take from stock$/u, 'taking stock');
+
+  // A unit goes out and comes back.
+  await page.goto(w.detail('custom_visit', w.visit));
+  await see('booking');
+  await run(/^Hand over Rental unit$/u, 'handing over');
+  await page.goto(w.detail('custom_visit', w.visit));
+  await run('Return Rental unit', 'returning');
+
+  /** Open a Task by its button, wherever the page keeps it, and finish it. */
+  async function run(name: string | RegExp, step: string): Promise<void> {
+    const opener = button(name);
+    if (!(await opener.isVisible()))
+      await page.getByLabel('More record actions', { exact: true }).tap();
+    await opener.tap();
+    await page.waitForLoadState('networkidle');
+    await see(step);
+    await finish(step);
+  }
+  async function finish(step: string, confirm = /^Confirm\b/u) {
+    const confirms = button(confirm);
+    const review = button(/^Review\b/u);
+    // The review is prepared in place, or on its own page after Review.
+    let reviewed = false;
+    await expect(async () => {
+      if (await confirms.isVisible()) return;
+      await review.tap({ timeout: 1_000 });
+      reviewed = true;
+      await expect(confirms).toBeVisible();
+    }).toPass({ timeout: 20_000 });
+    if (reviewed) await see(`${step}, confirmation`);
+    await confirms.tap();
+    await page.waitForLoadState('networkidle');
+    await see(`${step}, done`);
+  }
+}
