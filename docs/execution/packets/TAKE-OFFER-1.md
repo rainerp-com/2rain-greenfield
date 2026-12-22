@@ -1,7 +1,7 @@
 # TAKE-OFFER-1 — Take and Put back are offered only at the record steps where they work
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: pending full
 Branch `packet/TAKE-OFFER-1` from `origin/packet/OWNER-REPAIR-1` `af1d70005`. Design: NEXT-GAPS-1 row 7. No migration, permission, grant or workflow dispatch.
 
 ## Before / slice
