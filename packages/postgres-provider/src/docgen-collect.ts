@@ -31,6 +31,13 @@ import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.j
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
+import {
+  readablePressNotes,
+  readableRecordTypes,
+  sayFor,
+  storedPressNotes,
+  type PressSentence,
+} from '../../runtime/src/press-notes.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -43,7 +50,11 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
-import { sourceStateFieldId } from './docgen-bill.js';
+import {
+  briefName,
+  oneSentenceEach,
+  sourceStateFieldId,
+} from './docgen-bill.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -373,6 +384,19 @@ export async function executeCollect(
   const blank = (v: string | null | undefined) =>
     v === null || v === undefined || v === '' ? null : v;
 
+  // Who may read what the sentences below tell about (as Bill asks): each
+  // billed type, and every invoice type whose draft may hold a record.
+  const sourceTypes = plans.map((plan) => plan.entity.entityId);
+  const told = [
+    ...sourceTypes,
+    ...issues.map((binding) => binding.item.entityId),
+  ];
+  const readable = await readableRecordTypes(
+    r.view,
+    ctx.queryGateway,
+    company,
+    told,
+  );
   const mutation = new PostgresTrustService(
     ctx.pool,
   ).executeIdempotentAcceptedMutation(
@@ -540,11 +564,32 @@ export async function executeCollect(
         candidates.map((c) => [`${c.entity.entityId}\u0000${c.recordId}`, c]),
       );
       const nameOf = (c: Candidate) =>
-        `${blank(c.name) ?? 'A record'} (${String(
+        `${briefName(blank(c.name) ?? 'A record')} (${String(
           c.entity.entityId.split('.').pop(),
         )
           .replace(/^custom_/u, '')
           .replace(/_/gu, ' ')})`;
+      /** A sentence about one collected record, and its words without it. */
+      const ofRecord = (
+        c: Candidate,
+        text: string,
+        plain: string,
+        also: readonly string[] = [],
+      ): PressSentence => ({
+        text,
+        plain: `${plain} Ask someone who may read the records billed here.`,
+        about: [c.entity.entityId, ...also],
+      });
+      const cannotCollect = (c: Candidate, text: string) =>
+        ofRecord(
+          c,
+          text,
+          'A record of this customer cannot be billed as it stands.',
+        );
+      const refuseWith = (sentences: readonly PressSentence[]): never =>
+        refused(
+          oneSentenceEach(sayFor(sentences, readable).map(({ text }) => text)),
+        );
 
       /**
        * RATED-SOURCES-1: the price of one candidate: as read, or its formula
@@ -770,10 +815,14 @@ export async function executeCollect(
         return `draft ${kind} “${named ?? row.item_id}”`;
       };
       /** Candidates another live draft already holds, named once each. */
-      const held: string[] = [];
+      const held: PressSentence[] = [];
       const covered = new Set<string>();
       const withdraw: string[] = [];
-      const notes: string[] = [];
+      /** Records whose line here is withdrawn to be drafted again. */
+      const replaced: Candidate[] = [];
+      const notes: PressSentence[] = [];
+      /** Records released from an archived draft, by key. */
+      const freed: Candidate[] = [];
       for (const row of supplied) {
         const source = row.sources[0];
         const key = `${source?.entityId ?? ''}\u0000${source?.recordId ?? ''}`;
@@ -796,7 +845,11 @@ export async function executeCollect(
             covered.add(key);
             if (byKey.has(key))
               held.push(
-                `${nameOf(byKey.get(key)!)} is already on another invoice.`,
+                ofRecord(
+                  byKey.get(key)!,
+                  `${nameOf(byKey.get(key)!)} is already on another invoice.`,
+                  'A record of this customer is already on another invoice.',
+                ),
               );
             continue;
           }
@@ -804,16 +857,23 @@ export async function executeCollect(
             other.archived || other.documentArchived || !other.documentDraft;
           if (strand) {
             withdraw.push(row.line_id);
-            notes.push(
-              byKey.has(key)
-                ? `Released ${nameOf(byKey.get(key)!)} from an invoice that was archived; it is collected here.`
-                : 'Released a record from an invoice that was archived.',
-            );
+            const released = byKey.get(key);
+            if (released) freed.push(released);
+            else {
+              const text =
+                'Released a record from an invoice that was archived.';
+              notes.push({ text, plain: text, about: [] });
+            }
           } else {
             covered.add(key);
             if (byKey.has(key))
               held.push(
-                `${nameOf(byKey.get(key)!)} is already on ${await draftNamed(row)}; it stays there.`,
+                ofRecord(
+                  byKey.get(key)!,
+                  `${nameOf(byKey.get(key)!)} is already on ${await draftNamed(row)}; it stays there.`,
+                  'A record of this customer is already on another draft; it stays there.',
+                  [holder.get(row.line_id)!.entityId],
+                ),
               );
           }
           continue;
@@ -829,11 +889,12 @@ export async function executeCollect(
           now.revision !== Number(row.line_revision);
         if (stale) {
           withdraw.push(row.line_id);
-          if (!candidate) {
+          if (candidate) replaced.push(candidate);
+          else {
             covered.add(key);
-            notes.push(
-              'Removed a line whose record is no longer billable on this invoice.',
-            );
+            const text =
+              'Removed a line whose record is no longer billable on this invoice.';
+            notes.push({ text, plain: text, about: [] });
           }
         } else covered.add(key);
       }
@@ -846,7 +907,7 @@ export async function executeCollect(
         refused(
           `${String(pending.length)} records are open for this customer and period; collect at most ${String(DOCGEN_COLLECT_CAP)} at a time by shortening the period.`,
         );
-      const refusals: string[] = [];
+      const refusals: PressSentence[] = [];
       const drafts: (SuppliedLine & {
         readonly candidate: Candidate;
         readonly earned: string;
@@ -856,18 +917,27 @@ export async function executeCollect(
       for (const c of pending) {
         const p = priced.get(keyOf(c))!;
         if ('refusal' in p) {
-          refusals.push(p.refusal);
+          refusals.push(cannotCollect(c, p.refusal));
           continue;
         }
         const amount = p.cents;
         if (amount === 0n) {
           skipped += 1;
-          notes.push(`${nameOf(c)} comes to 0.00 and was not billed.`);
+          notes.push(
+            ofRecord(
+              c,
+              `${nameOf(c)} comes to 0.00 and was not billed.`,
+              'A record of this customer was not billed.',
+            ),
+          );
           continue;
         }
         if (amount < 0n) {
           refusals.push(
-            `${nameOf(c)} comes to a negative amount; a credit is not billed here.`,
+            cannotCollect(
+              c,
+              `${nameOf(c)} comes to a negative amount; a credit is not billed here.`,
+            ),
           );
           continue;
         }
@@ -879,12 +949,15 @@ export async function executeCollect(
               ? code.code
               : blank(c.cells.tax);
         if (taxCode === null) {
-          refusals.push(`${nameOf(c)} has no tax code.`);
+          refusals.push(cannotCollect(c, `${nameOf(c)} has no tax code.`));
           continue;
         }
         if (taxCode !== undefined && !TAX_CODE_PATTERN.test(taxCode)) {
           refusals.push(
-            `${nameOf(c)} has tax code “${taxCode}”, which is not a code in the tax catalog.`,
+            cannotCollect(
+              c,
+              `${nameOf(c)} has tax code “${taxCode}”, which is not a code in the tax catalog.`,
+            ),
           );
           continue;
         }
@@ -906,16 +979,37 @@ export async function executeCollect(
       }
       // A refused draft part drafts nothing; the withdrawals commit.
       const lines = refusals.length ? [] : drafts;
-      if (!lines.length && !withdraw.length) {
-        if (refusals.length) refused(refusals.join(' '));
-        if (skipped && skipped === pending.length)
-          refused('Every open record comes to 0.00; nothing was billed.');
-        refused(
-          [
-            'Nothing new to collect for this customer and period.',
-            ...held,
-          ].join(' '),
+      // PRICED-SUPPLY-1: a line taken off and not drafted again is named.
+      for (const c of replaced)
+        if (!lines.some((line) => line.candidate === c))
+          notes.push(
+            ofRecord(
+              c,
+              `${nameOf(c)} was taken off this invoice.`,
+              'A record of this customer was taken off this invoice.',
+            ),
+          );
+      for (const c of freed)
+        notes.push(
+          ofRecord(
+            c,
+            `Released ${nameOf(c)} from an invoice that was archived${lines.some((line) => line.candidate === c) ? '; it is collected here' : ''}.`,
+            'Released a record of this customer from an invoice that was archived.',
+          ),
         );
+      if (!lines.length && !withdraw.length) {
+        if (refusals.length) refuseWith(refusals);
+        if (skipped && skipped === pending.length)
+          refuseWith([
+            {
+              text: 'Every open record comes to 0.00; nothing was billed.',
+              plain:
+                'Nothing was billed. Ask someone who may read the records billed here.',
+              about: pending.map((c) => c.entity.entityId),
+            },
+          ]);
+        const none = 'Nothing new to collect for this customer and period.';
+        refuseWith([{ text: none, plain: none, about: [] }, ...held]);
       }
       // The core writes one line set per call: copied cells must agree, so
       // lines of types that copy different fields go in separate calls.
@@ -1024,7 +1118,7 @@ export async function executeCollect(
         documentId: invoiceId,
         drafted: lines.length,
         withdrawn: withdraw.length,
-        notes: [...notes, ...held, ...refusals],
+        ...storedPressNotes(sayFor([...notes, ...held, ...refusals], readable)),
       };
       const metadata = {
         companyId: { classification: 'INTERNAL' as const, value: company },
@@ -1112,7 +1206,13 @@ export async function executeCollect(
     operationId: r.definition.operationId,
     outcome: 'succeeded',
     readBack,
-    capabilityResult: trust.mutationResult as unknown as ImmutableJsonValue,
+    capabilityResult: (await readablePressNotes(
+      r.view,
+      ctx.queryGateway,
+      company,
+      trust.mutationResult as unknown as ImmutableJsonValue,
+      told,
+    ))!,
     trust: {
       changeDocumentId: trust.changeDocumentId,
       domainEventId: trust.domainEventId,

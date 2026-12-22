@@ -614,6 +614,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             JSON.stringify({
               billMapping: lineBillingKey(t),
               description: t.description,
+              ...(t.discounts?.length && {
+                billDiscounts: t.discounts.map((d) => ({
+                  into: d.into,
+                  label: d.intoLabel,
+                  from: d.from,
+                  preselected: d.preselected ?? null,
+                })),
+              }),
             }),
           ),
         ]

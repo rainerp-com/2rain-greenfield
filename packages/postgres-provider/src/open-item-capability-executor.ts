@@ -2902,7 +2902,8 @@ export interface SuppliedLine {
    * X5-DOCGEN slice 2 (A11): plain line cells copied from the supplier's
    * source, the same field IDs on every line of one supply (null is blank).
    * The supplier's binder refuses amounts, classifications, calculated and
-   * totalled fields; the core refuses a field the line type does not store.
+   * totalled fields (PRICED-SUPPLY-1: except what a priced line computes its
+   * amount from, and what the supplier computed by its rules); the core refuses a field the line type does not store.
    */
   readonly cells?:
     | readonly { readonly fieldId: string; readonly value: string | null }[]

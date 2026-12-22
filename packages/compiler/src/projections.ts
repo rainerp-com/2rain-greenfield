@@ -16,6 +16,10 @@ import {
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
 import {
+  billsPricedLines,
+  DOCGEN_PRICED_SURFACE_READER,
+} from '../../canonical-model/src/priced-supply.js';
+import {
   readsTimeClock,
   TIME_CLOCK_SURFACE_READER,
 } from '../../canonical-model/src/time-clock.js';
@@ -1183,6 +1187,18 @@ export function lowerBaseProjectionPayloads(
           (g) => g.target.kind === 'bill' && g.target.lines.kind === 'time',
         )
           ? DOCGEN_TIME_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
+        // amount before its discount.
+        generations.some(
+          (g) =>
+            g.target.kind === 'bill' &&
+            g.target.lines.kind === 'relation' &&
+            billsPricedLines(verificationPackageRevision, {
+              lines: g.target.lines,
+            }),
+        )
+          ? DOCGEN_PRICED_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),

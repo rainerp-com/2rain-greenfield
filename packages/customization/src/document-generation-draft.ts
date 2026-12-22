@@ -17,6 +17,14 @@ import { z } from 'zod';
 import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
 import {
+  billedAmountWords,
+  discountChoices,
+  isDiscount,
+  otherAmounts,
+  pricedBillCopies,
+  type DiscountChoice,
+} from './priced-bill-copies.js';
+import {
   DeclareDocumentGenerationSchema,
   type DeclareDocumentGeneration,
 } from './document-generation.js';
@@ -769,6 +777,10 @@ export interface LineBillingTarget {
   readonly lines: string;
   readonly amount: string;
   readonly currency: { fieldId: string } | { code: string };
+  /** PRICED-SUPPLY-1: the quantity and price a document line is priced from. */
+  readonly copy?: readonly { readonly from: string; readonly to: string }[];
+  /** Its discount fields: the owner chooses what fills each, or nothing. */
+  readonly discounts?: readonly DiscountChoice[];
   readonly description: string;
 }
 
@@ -783,7 +795,12 @@ function lineBillingMember(t: LineBillingTarget, label: string) {
       document: t.document,
       counterparty: t.customer,
       currency: t.currency,
-      lines: { kind: 'relation', relation: t.lines, amount: t.amount },
+      lines: {
+        kind: 'relation',
+        relation: t.lines,
+        amount: t.amount,
+        ...(t.copy && { copy: t.copy }),
+      },
       earned: { kind: 'pressDay' },
     },
   });
@@ -855,7 +872,40 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
             f.fieldId === currency.fieldId &&
             targetOf(f.entity) === header.entityId,
         );
-        if (!code) continue;
+        if (
+          !code ||
+          isDiscount(
+            def,
+            String(table.entityId),
+            String(amount.fieldId),
+            invoice.lines.entityId,
+          )
+        )
+          continue;
+        const copy = pricedBillCopies(
+          def,
+          String(table.entityId),
+          invoice.lines.entityId,
+        );
+        const discounts = discountChoices(
+          def,
+          String(table.entityId),
+          String(amount.fieldId),
+          invoice.lines.entityId,
+          copy,
+        );
+        const nameOf = (id: string) =>
+          String(fields.find((f) => f.fieldId === id)?.label);
+        const asked = discounts
+          .map((d) => ` · ${discountQuestion(d)}`)
+          .join('');
+        const others = billedAmountWords(
+          String(amount.label),
+          otherAmounts(def, String(amount.fieldId)).map(nameOf),
+        );
+        const copied = copy.length
+          ? ` · copying ${copy.map((m) => String(fields.find((f) => f.fieldId === m.from)?.label)).join(', ')}`
+          : '';
         for (const customer of customers) {
           const choice: LineBillingTarget = {
             source: String(header.entityId),
@@ -864,7 +914,9 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
             lines: String(parent.relationId),
             amount: String(amount.fieldId),
             currency: { fieldId: String(code.fieldId) },
-            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${String(amount.label)} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}`,
+            ...(copy.length && { copy }),
+            ...(discounts.length && { discounts }),
+            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${String(amount.label)} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}`,
           };
           if (
             generationChoiceProblem(
@@ -901,18 +953,83 @@ export const lineBillingKey = (t: LineBillingTarget) =>
     t.lines,
     t.amount,
     t.currency,
+    ...(t.copy ? [t.copy] : []),
+    ...(t.discounts?.length
+      ? [t.discounts.map((d) => [d.into, d.preselected ?? null])]
+      : []),
   ]);
+
+/** What a listed mapping says of one discount field, before it is answered. */
+function discountQuestion(d: DiscountChoice): string {
+  const names = d.from.map((f) => f.label);
+  if (d.preselected !== undefined)
+    return `${d.intoLabel} is filled from ${names[0]!}, unless you choose none`;
+  return names.length
+    ? `you choose what fills ${d.intoLabel}: ${names.join(', ')} or none`
+    : `${d.intoLabel} stays blank: no value of the lines fits it`;
+}
+
+/** The owner's answers: the document's discount field to a source field, or null for none. */
+export type DiscountAnswers = Readonly<Record<string, string | null>>;
+
+/** Discount fields of a mapping somebody has still to answer. */
+export const openDiscounts = (
+  target: LineBillingTarget,
+  answers: DiscountAnswers = {},
+): readonly DiscountChoice[] =>
+  (target.discounts ?? []).filter(
+    (d) =>
+      d.from.length > 0 &&
+      d.preselected === undefined &&
+      answers[d.into] === undefined,
+  );
 export function draftLineBilling(
   targets: readonly LineBillingTarget[],
   key: string,
   label: string,
+  answers: DiscountAnswers = {},
 ) {
   const target = targets.find((t) => lineBillingKey(t) === key);
   if (!target)
     throw new Error('Choose a listed source, customer and invoice mapping.');
+  const discounts = target.discounts ?? [];
+  if (Object.keys(answers).some((id) => !discounts.some((d) => d.into === id)))
+    throw new Error('Choose a discount for a listed field of this invoice.');
+  const [open] = openDiscounts(target, answers);
+  if (open)
+    throw new Error(
+      `Choose what fills ${open.intoLabel}: ${open.from.map((f) => f.label).join(', ')}, or none.`,
+    );
+  const chosen = discounts.map((d) => {
+    const id =
+      answers[d.into] === undefined
+        ? (d.preselected ?? null)
+        : answers[d.into]!;
+    const from = d.from.find((f) => f.id === id);
+    if (id !== null && !from)
+      throw new Error(
+        `Choose a listed value for ${d.intoLabel}: ${d.from.map((f) => f.label).join(', ') || 'only none'}.`,
+      );
+    return { ...d, from };
+  });
+  const copy = [
+    ...(target.copy ?? []),
+    ...chosen.flatMap(({ from, into }) =>
+      from ? [{ from: from.id, to: into }] : [],
+    ),
+  ];
   return {
-    member: lineBillingMember(target, label),
+    member: lineBillingMember(
+      { ...target, ...(copy.length && { copy }) },
+      label,
+    ),
     description: target.description,
+    /** The pairs that were chosen, said beside the preview. */
+    discounts: chosen.map(({ from, intoLabel }) =>
+      from
+        ? `${intoLabel} is filled from ${from.label}.`
+        : `${intoLabel} stays blank: a discount on the line is not carried over.`,
+    ),
   };
 }
 
@@ -924,6 +1041,10 @@ export function draftLineBilling(
  * draftDocumentGenerationFromInput hands the choice to the very builder the
  * screen calls, by the screen's own rule (a billing key named means billing).
  */
+const BillDiscounts = z
+  .array(z.strictObject({ into: id, from: id.nullable() }))
+  .max(3);
+
 export const DocumentGenerationDrafterInput = z.strictObject({
   kind: z.literal('declareDocumentGeneration'),
   label: z.string().trim().min(1).max(60),
@@ -935,6 +1056,7 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   copyLines: z.strictObject({ from: id, to: id, copy: pairs }).optional(),
   repeat: z.enum(['once', 'eachPress']).optional(),
   billMapping: z.string().min(1).max(2000).optional(),
+  billDiscounts: BillDiscounts.optional(),
   // RATED-SOURCES-1: the Customize screen's collect form (collect-draft.ts).
   collect: CollectDraft.optional(),
   // HOURS-TO-BILL-1: the Customize screen's clocked-time form.
@@ -958,6 +1080,7 @@ const BillingDraft = z.strictObject({
   kind: z.literal('declareDocumentGeneration'),
   label: z.string().min(1).max(60),
   billMapping: z.string().min(1).max(2000),
+  billDiscounts: BillDiscounts.optional(),
 });
 
 export function draftDocumentGenerationFromInput(
@@ -1012,11 +1135,14 @@ export function draftDocumentGenerationFromInput(
   const parsed = BillingDraft.safeParse(input);
   if (!parsed.success)
     throw new Error(
-      'A billing button has only kind, label and billMapping (a listed billing key, copied exactly).',
+      'A billing button has only kind, label, billMapping (a listed billing key, copied exactly) and billDiscounts (one answer for each listed discount field).',
     );
   return draftLineBilling(
     targets.lineBilling ?? [],
     parsed.data.billMapping,
     parsed.data.label,
+    Object.fromEntries(
+      (parsed.data.billDiscounts ?? []).map((d) => [d.into, d.from]),
+    ),
   ).member;
 }
