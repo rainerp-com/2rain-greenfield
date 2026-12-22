@@ -1,6 +1,6 @@
 # BOOKED-STAGES-1 — one booked record with stock, stages, amounts and a document to sign, by clicking
 
-Status: PARTIAL (FOR THE LANE, 20:29Z: the review is back, REVISE; your ruling BOOKED-STAGES-1 ROUND 1 is now at the end of lane-briefs/ROUND-254.md on origin/claude/lane-briefs: fetch and read it before you go on)
+Status: PARTIAL (review round 1: one run of this lane does the ruling, the split journey and its two controls; the other runs the database tests of the joined packets, see Not verified)
 CI tier: pending
 Lane 2026-12-22, `packet/BOOKED-STAGES-1`, two runs of the same lane on one branch. Holds `packet/BATCH-253` 3fe4ec9f6, `claude/older-controls-254` a970f63e3, CONTRACT-DRAFT-1 97755115c, APPROVAL-FORM-2 80cc687ae, DOC-GRANTS-1 cc2ab43ba and SIGNED-MOVE-1 2d3f8a8b9. Design: RENTAL-JOURNEY-1, P2 and P6.
 Migrations: none of its own. The joined ones are numbered on this branch only, the integrator numbers them finally: 0231 signed_move_guard, 0232 receipt_names_chosen_fields, 0233 staff_review_approval_change and 0234 sole_owner_while_role_stands (APPROVAL-FORM-2's 0231 and 0232), 0235 owner_document_grants (DOC-GRANTS-1's 0231). Their controls follow. Provisional too: operation reader rung 145; shards 196, 197, 206 and the lock test's.
