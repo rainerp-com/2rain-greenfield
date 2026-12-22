@@ -40,7 +40,7 @@ All 15 were run red for their stated reason and restored in this round (six on t
 
 - Typecheck 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; `expected-red validate` OK (4894 entries). The built worker (`tsc` output, plain Node) answered a file in 76 ms.
 - PostgreSQL files, all run on the final product code: `staff-file-import` 1/1 (105 MB when it ended), `owner-clicks-file-import` 1/1 (deployed processes, Chromium), `record-import` 2/2, `staff-field-preview` 5/5.
-- Unit, contract and seam: `file-import-plan` 13/13; the profiler, CSV, corpus, import task, contract and seam files 159/159. All 37 architecture files: 6 tests fail, and the same 6 fail on the reviewed tip `7cd37563d` in this sandbox (three need a real `docker ps`, three are matrix lock and lease tests).
+- Unit, contract and seam: `file-import-plan` 13/13; the profiler, CSV, corpus, import task, contract and seam files 159/159, run again on the final code. All 37 architecture files: 6 tests fail, and the same 6 fail on the reviewed tip `7cd37563d` in this sandbox (three need a real `docker ps`, three are matrix lock and lease tests).
 - Not run: full CI, hosted runners, the other PostgreSQL files, the Playwright specs. Per-record currencies are proved on the unit test only. Both new files name suite `postgres-composed-advancement` provisionally; integration assigns the shard (about 145 s and 160 s here).
 
 ## Test it yourself
