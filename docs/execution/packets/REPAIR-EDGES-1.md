@@ -40,7 +40,12 @@ A take at average cost replays the item's whole cost history as the person confi
 `invoiced-voided-counted`, `invoiced-withheld-as-nothing`, `invoiced-other-lines-counted`, `invoiced-draft-as-sent`, `invoiced-words-withheld-as-zero`, `invoiced-words-unanswered-cost-as-zero`.
 
 ## Gates
-- Still running at this commit: unit core, neighbouring PostgreSQL files.
+- PostgreSQL (sandbox 16, Chromium, Node 22.22.2): `record-invoiced` 1/1 (new), `line-stock-offer` 4/4, `owner-clicks-repair` 1/1 (748 s with other suites beside it; two new steps: the invoice links to the job, the job shows CAD 165.00 invoiced beside 7.50 cost). Neighbours: `take-quantity` 9/9, `approval-composes` 11/11, `stock-issue-cost-object` 10/10, `docgen-bill` 20/20, `staff-signin` 10/10.
+- Red first: the new `line-stock-offer` checks failed on the base code (3 of 3 subtests). For item 2 the controls are the red; item 3 was already built, so there was no red to show.
+- Older controls red and restored again over the code I touched: `take-offer-page-ignores-steps`, `take-offer-put-back-ignores-steps`, `wait-never-names-an-account`.
+- Unit core 1033, 930 and 1128, all green; `surface-data-binding` 172/172; `surface-runtime-contract` with three unit files 133/133; architecture files that name the touched code 137 of 138 (`matrix lock and legacy-process waits` needs real docker, red in earlier lanes too).
+- `tsc` 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red validate OK (5086 entries).
+- **Not verified:** full CI, browser spec suites, the rest of the architecture and compiler suites, unit walkthroughs and compile-perf, PostgreSQL files not named here, OWNER-REPAIR-1's journey controls on the longer journey, the panel at a narrow width.
 
 ## Listed, not built
 - A voided invoice no longer shows "Raised from" (its stored link is released). Credit notes are not taken off the invoiced figure; the page says so.
@@ -56,3 +61,7 @@ A take at average cost replays the item's whole cost history as the person confi
 ## Decisions
 - The figure stands beside the margin and is not added to it: posting revenue to the record is a change to the books, not a display.
 - Edits in shared files, all small: `surface-composition.ts`, `surface-contract.ts`, `surface-runtime.ts`, `component-registry.ts`, both composition roots. `BILL-TAKEN-1` also edits four of them.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "REPAIR-EDGES-1", "base": "a970f63e3ff8cfeed98984dc830af63d17d9bdf6", "head": "765de2bfac561db914b9a3bb8fb67186b77d059f", "changedPaths": [".github/workflows/ci.yml", "apps/api/src/composition-root.ts", "apps/api/src/pilot-composition-root.ts", "apps/web/src/component-registry.ts", "apps/web/src/record-invoiced.ts", "apps/web/src/surface-composition.ts", "apps/web/src/surface-contract.ts", "apps/web/src/surface-runtime.ts", "package.json", "packages/canonical-model/src/record-invoiced.ts", "packages/postgres-provider/src/composed-application-runtime.ts", "packages/postgres-provider/src/line-stock-draft.ts", "packages/postgres-provider/src/line-stock-step-words.ts", "packages/postgres-provider/src/record-invoiced-read.ts", "packages/runtime/src/line-stock-step-words.ts", "scripts/run-matrix.sh", "test/architecture/repository-hygiene.test.ts", "test/evidence/REPAIR-EDGES-1.expected-red.json", "test/helpers/reachability-producers.ts", "test/postgres/line-stock-offer.test.ts", "test/postgres/owner-clicks-repair.test.ts", "test/postgres/record-invoiced.test.ts", "test/unit/record-invoiced-words.test.ts", "test/unit/staff-role-terms.test.ts"], "symbols": [{"path": "packages/postgres-provider/src/record-invoiced-read.ts", "name": "recordInvoicedRead"}, {"path": "packages/postgres-provider/src/record-invoiced-read.ts", "name": "raisedFromRead"}, {"path": "apps/web/src/surface-composition.ts", "name": "stockStepRefusal"}, {"path": "apps/web/src/record-invoiced.ts", "name": "invoicedWords"}]}
+```
