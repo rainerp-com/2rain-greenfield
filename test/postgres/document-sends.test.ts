@@ -294,7 +294,10 @@ test(
               assert.match(await takeBack(id, '  '), /openItem\.sendInput/u);
               assert.equal(await takeBack(id, 'It bounced'), 'succeeded');
               assert.match(await takeBack(id, 'Again'), /openItem\.sendNone/u);
-              assert.ok((await notSent()).includes(id));
+              assert.ok(
+                (await notSent()).includes(id),
+                'a document whose send was taken back is missing from Issued, not sent',
+              );
               assert.equal(
                 await mark(id, { ...FACT, way: 'byHand' }),
                 'succeeded',

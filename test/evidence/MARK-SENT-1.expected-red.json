@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "MARK-SENT-1",
+  "entries": [
+    {
+      "name": "document-marked-twice",
+      "claim": "A document has at most one standing send: a second person is told it is already marked.",
+      "file": "db/migrations/0237_open_item_sends.sql",
+      "original": "  IF live IS NOT NULL THEN RAISE EXCEPTION 'openItem.sendAlready'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/document-sends.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-sends.test.ts",
+          "name": "two people at once make one fact; the document does not change",
+          "expected": "two people marked one document as sent twice"
+        }
+      ]
+    },
+    {
+      "name": "draft-marked-as-sent",
+      "claim": "A draft is never marked as sent.",
+      "file": "db/migrations/0237_open_item_sends.sql",
+      "original": "  IF state = item->'states'->>'draft' THEN RAISE EXCEPTION 'openItem.sendDraft'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/document-sends.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-sends.test.ts",
+          "name": "a draft and a voided document are refused; a void after sending keeps the fact",
+          "expected": "a draft was marked as sent"
+        }
+      ]
+    },
+    {
+      "name": "another-companys-document-marked",
+      "claim": "The database itself refuses a person whose right to issue is in another company.",
+      "file": "db/migrations/0237_open_item_sends.sql",
+      "original": "      coalesce(op->'excludedRoleKeys','[]')) THEN RAISE EXCEPTION 'openItem.sendNotPermitted'; END IF;",
+      "replacement": "      coalesce(op->'excludedRoleKeys','[]')) AND false THEN RAISE EXCEPTION 'openItem.sendNotPermitted'; END IF;",
+      "test": {
+        "files": ["test/postgres/document-sends.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-sends.test.ts",
+          "name": "the database itself asks for the right to issue, in the document’s company",
+          "expected": "the database let another company’s person record a send"
+        }
+      ]
+    },
+    {
+      "name": "taken-back-send-still-counts",
+      "claim": "A send that was taken back no longer counts, so the document is on Issued, not sent again.",
+      "file": "db/migrations/0237_open_item_sends.sql",
+      "original": "      AND NOT EXISTS (SELECT FROM platform.open_item_send_withdrawals w\n        WHERE (w.tenant_id,w.environment_id,w.entity_id,w.record_id,w.send_no)\n             =(s.tenant_id,s.environment_id,s.entity_id,s.record_id,s.send_no)) $$;",
+      "replacement": " $$;",
+      "test": {
+        "files": ["test/postgres/document-sends.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-sends.test.ts",
+          "name": "undo is a fact of its own, with a reason; then it can be sent again",
+          "expected": "a document whose send was taken back is missing from Issued, not sent"
+        }
+      ]
+    }
+  ]
+}
