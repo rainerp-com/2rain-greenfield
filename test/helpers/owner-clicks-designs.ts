@@ -116,6 +116,7 @@ export async function saveAndSend(
   const sentAt = Date.now();
   for (const deadline = sentAt + PREPARE_WAIT; ;) {
     line = await o.requestLine(title);
+    if (line === earlier) line = undefined;
     if (!line) {
       const shown = (await o.requestTitles()).filter((one) =>
         pattern.test(one),

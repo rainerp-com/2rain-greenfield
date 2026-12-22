@@ -208,6 +208,7 @@ import {
 } from '../../../packages/runtime/src/list-behavior/index.js';
 
 import {
+  renderSharedNames,
   FORM_EMPTY_INTENT_PREFIX,
   entityLabel,
   recordWorkspaceOwners,
@@ -1912,27 +1913,33 @@ async function renderSurfaceRuntimeWithDataInContext(
         surface.lifecycle === 'active' &&
         surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
     );
-    const names = await sharedNamesPage(view, gateways.queryGateway, {
-      label: selection.selected.label,
-      query: binding.query,
+    const names = await sharedNamesPage(
+      view,
+      gateways.queryGateway,
+      binding.query,
       url,
-      recordHref: (recordId) =>
-        recordSurface
-          ? surfaceHref(recordSurface, recordId, false, {
-              view,
-              legalEntitySelection: [],
-            })
-          : null,
-    });
+    );
     if (names)
       return rendered(() => ({
-        statusCode: names.statusCode,
+        statusCode: 200,
         html: shellDocument(
           view,
           selection.surfaces,
           selection.navigation,
           selection.selected,
-          names.body,
+          renderSharedNames(
+            view,
+            selection.selected.label,
+            names,
+            url,
+            (recordId) =>
+              recordSurface
+                ? surfaceHref(recordSurface, recordId, false, {
+                    view,
+                    legalEntitySelection: [],
+                  })
+                : null,
+          ),
           workspaceContext,
         ),
       }));

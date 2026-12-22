@@ -2560,23 +2560,27 @@ function namesOnlyDefinition(
   if (definition.queryType === 'aggregate')
     throw new MalformedPinnedQueryCatalogError('a total has no name');
   const names = sharedNamesOf(view, definition);
-  const {
-    derivedTotals: _derived,
-    listSumFields: _sums,
-    resolveMatchKeys,
-    rollups: _rollups,
-    ...rest
-  } = definition;
+  // Named one by one: a total, a sum or anything added later is not carried.
   return Object.freeze({
-    ...rest,
-    ...(resolveMatchKeys && {
+    filter: definition.filter,
+    ...(definition.infrastructure && {
+      infrastructure: definition.infrastructure,
+    }),
+    lifecycle: definition.lifecycle,
+    maximumResultCount: definition.maximumResultCount,
+    permissionId: definition.permissionId,
+    queryId: definition.queryId,
+    queryType: definition.queryType,
+    ...(definition.resolveMatchKeys && {
       resolveMatchKeys: Object.freeze(
-        resolveMatchKeys.filter((key) => names.has(key.fieldId)),
+        definition.resolveMatchKeys.filter((key) => names.has(key.fieldId)),
       ),
     }),
     selections: Object.freeze(
       definition.selections.filter((selection) => names.has(selection.fieldId)),
     ),
+    sourceEntityId: definition.sourceEntityId,
+    tier: definition.tier,
   });
 }
 
