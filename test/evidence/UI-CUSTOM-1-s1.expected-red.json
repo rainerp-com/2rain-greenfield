@@ -169,7 +169,7 @@
       "claim": "R5: muted text on a tinted row reads through its own token at AA in the light theme.",
       "file": "apps/web/src/ledger-styles.ts",
       "original": ".data-table-wrap tbody tr[data-row-tone]:not([data-row-tone=neutral]) td{--muted:var(--muted-on-tint)}",
-      "replacement": ".data-table-wrap tbody tr[data-row-tone]:not([data-row-tone=neutral]) td{--muted:var(--muted)}",
+      "replacement": ".data-table-wrap tbody tr[data-row-tone]:not([data-row-tone=neutral]) td{--muted:var(--faint)}",
       "test": {
         "files": ["test/architecture/surface-grammar-conformance.test.ts"],
         "namePattern": "muted text on a tinted row"
