@@ -371,6 +371,9 @@ export async function heldMoneyBench(
         assert.equal(confirm?.fields.get('paymentAction'), 'heldUse');
         return sendOn(reviewed.instance)(confirm!.fields);
       },
+      /** The same, sent as it is: for sessions kept on one server, where two
+       * confirmations can travel at the same moment. */
+      press: () => session.visit(appliedPage, confirm!.fields),
     };
   };
   const apply = async (source: string, target: string, amount: string) =>

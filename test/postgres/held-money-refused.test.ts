@@ -18,6 +18,9 @@ import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
 
 // CREDIT-PART-1: a press on held money that cannot finish leaves nothing behind,
 // and of two people pressing on the same held money only one uses it.
+// Two confirmations at once need one server: the usual switch between the two
+// is turned off for them.
+let together = false;
 test('one press uses held money: all of its steps, or none, and never twice', async () => {
   await withStaffBrowser(
     async (f) => {
@@ -99,6 +102,7 @@ test('one press uses held money: all of its steps, or none, and never twice', as
       await b.voidHold(third.held.id);
       const fourth = await hold('60', receipt.id);
       const shared = await b.bill(customer, '60');
+      together = true;
       const two = [
         await b.reviewHeldUse(receipt.id, fourth.line, {
           target: shared.id,
@@ -111,7 +115,7 @@ test('one press uses held money: all of its steps, or none, and never twice', as
       ];
       const uses = (await b.applied(PAYMENT_LINE)).length;
       const { balance } = await b.header(RECEIPT, receipt.id);
-      const answers = await Promise.all(two.map((one) => one.confirm()));
+      const answers = await Promise.all(two.map((one) => one.press()));
       assert.equal(
         answers.filter((one) => one.status === 303).length,
         1,
@@ -127,6 +131,6 @@ test('one press uses held money: all of its steps, or none, and never twice', as
       assert.equal((await b.header(RECEIPT, receipt.id)).balance, balance);
       await b.agree();
     },
-    { drafts: true, initial: billInitial('payment') },
+    { drafts: true, initial: billInitial('payment'), sticky: () => together },
   );
 });
