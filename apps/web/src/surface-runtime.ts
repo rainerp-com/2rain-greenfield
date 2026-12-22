@@ -1248,7 +1248,13 @@ async function renderSurfaceRuntimeWithDataInContext(
     !explicitReport &&
     (selection.selected.surfaceRole === 'list' ||
       selection.selected.surfaceRole === 'record')
-      ? await sharedNamesPage(view, gateways.queryGateway, binding.query, url)
+      ? await sharedNamesPage(
+          view,
+          gateways.queryGateway,
+          binding.query,
+          url,
+          // The ordinary page asks again, and says what is wrong.
+        ).catch(() => null)
       : null;
   const entry =
     explicitReport || names
