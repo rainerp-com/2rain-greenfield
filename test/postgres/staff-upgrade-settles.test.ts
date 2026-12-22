@@ -178,7 +178,11 @@ test('a failed platform upgrade stops blocking once its approval ended, and is c
           (await review.activations(failing)).map((outcome) => outcome.status),
           [expected],
         );
-      assert.equal((await upgrade()).state, 'READY_TO_SWAP');
+      assert.equal(
+        (await upgrade()).state,
+        'READY_TO_SWAP',
+        'an upgrade that can still be approved again was closed',
+      );
 
       // 1. An operator can still run that approval, so a review waits for it.
       await company.send(note('Early item note'));

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-135 (estimate 60 s)
+// postgres-suite: postgres-95 (estimate 60 s)
 // BATCH-250C (STORAGE-RETIRE-2 review J1, J3, R1), on the materializer:
 //  J1. converging a refused change's empty table waits for its table lock
 //      only as long as the search-key rebuild's lock timeout; a busy table
@@ -192,6 +192,44 @@ test('converging a refused table waits for its lock only as long as the lock tim
         'the convergence lock waited without limit under the storage lock',
       );
       assert.ok(performance.now() - started < 20_000);
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+    }
+  });
+});
+
+test('a field added to a table somebody holds waits only as long as the lock timeout (STORAGE-ON-1 step 4)', async () => {
+  await withHarness('in-flight-live-lock-timeout', async (harness) => {
+    const v1 = await liveV1(harness);
+    const holder = await harness.admin.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(
+        `LOCK TABLE north_star_module."${masterTarget(v1).physicalTableName}" IN ACCESS SHARE MODE`,
+      );
+      const added = await stage(
+        harness,
+        withFields(ordinaryModuleV1(), [memo]),
+        v1.compiled,
+      );
+      const outcome = await Promise.race([
+        prepare(harness, added).then(
+          () => 'ACCEPTED',
+          (error: unknown) =>
+            String((error as { code?: unknown }).code ?? error),
+        ),
+        new Promise<string>((resolve) =>
+          setTimeout(() => resolve('STILL WAITING'), 20_000),
+        ),
+      ]);
+      assert.equal(
+        outcome,
+        '55P03',
+        'a preparation waited without limit for a table under the storage lock',
+      );
+      await holder.query('ROLLBACK');
+      assert.equal(await refusal(prepare(harness, added)), 'ACCEPTED');
     } finally {
       await holder.query('ROLLBACK');
       holder.release();

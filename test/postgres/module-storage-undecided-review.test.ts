@@ -280,6 +280,30 @@ test('what was applied and is gone, or is there and wrong, is still refused (C)'
       ),
       'a live check that is gone was read as not applied yet',
     );
+    await harness.admin.query(
+      `ALTER TABLE ${table} ADD CONSTRAINT "${bayCheck}"
+         CHECK ("${columnOf(liveB, 'bay')}" = ANY (ARRAY[${masterTarget(liveB)
+           .checkConstraints.find((item) => item.physicalName === bayCheck)!
+           .enumOptionIds.map((id) => `'${id}'`)
+           .join(', ')}])) NOT VALID`,
+    );
+    assert.equal(await check(other), '');
+
+    // The review is approved and its go-live has added its check, but has not
+    // switched yet; then the check is gone.
+    await goLiveThroughAttempt(harness, review.staged, review.ready, {
+      failBeforeSwap: true,
+      recorded: true,
+    });
+    assert.equal(await check(other), '');
+    await harness.admin.query(
+      `ALTER TABLE ${table} DROP CONSTRAINT "${gateCheck}"`,
+    );
+    assert.match(
+      await check(other),
+      new RegExp(`missing managed constraint .*${gateCheck}`, 'u'),
+      'a check a running go-live already added was read as not applied yet',
+    );
   });
 });
 
@@ -319,6 +343,20 @@ test('a waiting choice field with more options than the one that went live widen
     );
     assert.equal(await check(harness), '');
     assert.equal(await check(other), '');
+    // The stored check loses an option both live designs offer.
+    const name = entity.checkConstraints.find((item) =>
+      item.enumOptionIds.some((id) => id.endsWith('gate_locked')),
+    )!.physicalName;
+    const table = `north_star_module."${entity.physicalTableName}"`;
+    await harness.admin.query(
+      `ALTER TABLE ${table} DROP CONSTRAINT "${name}", ADD CONSTRAINT "${name}"
+         CHECK ("${columnOf(wide.staged, 'gate')}" = ANY (ARRAY['${FIXTURE_IDS.namespace}:option.gate_open'::text])) NOT VALID`,
+    );
+    assert.match(
+      await check(harness),
+      new RegExp(`altered managed constraint .*${name}`, 'u'),
+      'a stored check that refuses an option of a live design was accepted',
+    );
   });
 });
 

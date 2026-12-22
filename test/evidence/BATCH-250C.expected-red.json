@@ -16,6 +16,11 @@
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
           "name": "converging a refused table waits for its lock only as long as the lock timeout (J1)",
           "expected": "the convergence lock waited without limit under the storage lock"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a field added to a table somebody holds waits only as long as the lock timeout (STORAGE-ON-1 step 4)",
+          "expected": "a preparation waited without limit for a table under the storage lock"
         }
       ]
     },

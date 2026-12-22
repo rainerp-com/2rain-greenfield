@@ -1,4 +1,4 @@
-// postgres-suite: postgres-181 (estimate 300 s)
+// postgres-suite: postgres-183 (estimate 300 s)
 // STORAGE-ON-1 (BATCH-250C review N1), on the staff path: two companies of one
 // deployment, each with its own owner, drafting service and staff worker, on
 // the same shared tables.
@@ -9,6 +9,7 @@
 //  B. company B's number field is approved before A's next choice field is
 //     prepared; its go-live succeeds (measured before the fix: "missing
 //     managed constraint", counted as a refusal and given up);
+//  4. a table somebody holds makes a review wait, never refuses it;
 //  C. A's waiting reviews are still good: the last one goes live too.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -52,6 +53,34 @@ test("one company's undecided storage review stops no other company of the deplo
       assert.deepEqual(await a.pass(), ['PREPARED']);
       const bay = await b.send(
         field('location', choice('Bay state', ['Free', 'Taken'])),
+      );
+      // Step 4: somebody holds the shared table (a long read or an open save).
+      // The review waits for the next pass and spends no attempt.
+      const holder = await f.pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query(
+          `LOCK TABLE north_star_module."${f.locationTable}" IN ACCESS SHARE MODE`,
+        );
+        assert.deepEqual(
+          await b.pass(),
+          ['RETRY'],
+          'a table somebody holds refused the review instead of waiting',
+        );
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
+      assert.deepEqual(
+        (
+          await f.pool.query(
+            `SELECT status, attempts FROM platform.staff_customize_review_requests
+              WHERE patch_id = $1`,
+            [bay],
+          )
+        ).rows,
+        [{ status: 'REQUESTED', attempts: 0 }],
+        'a table somebody holds spent an attempt',
       );
       assert.deepEqual(
         await b.pass(),
