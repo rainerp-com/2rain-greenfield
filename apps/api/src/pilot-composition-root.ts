@@ -1,4 +1,6 @@
 import type { StaffDrafting } from './staff-drafting.js';
+import { readFileSync } from 'node:fs';
+import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import { accountLinkStates } from '../../../packages/postgres-provider/src/account-link-read-model.js';
 import {
@@ -8,6 +10,7 @@ import {
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
 import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
+import { staffStarterInvite } from '../../../packages/postgres-provider/src/staff-starter.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
 import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
@@ -58,6 +61,17 @@ import {
   type StaffRealm,
 } from './staff-protocol.js';
 import { erpTransport, sessionCookie } from './staff-erp-transport.js';
+
+/**
+ * STARTER-INSTALL-1: the ready-made apps, as data shipped beside the
+ * application (`apps/web/scripts/generate-starters.ts` writes the file).
+ */
+const STARTERS = JSON.parse(
+  readFileSync(
+    new URL('../../web/release/starters.json', import.meta.url),
+    'utf8',
+  ),
+) as readonly StarterDefinition[];
 
 export async function createPilotApplication(options: {
   realm: StaffRealm;
@@ -207,6 +221,10 @@ export async function createPilotApplication(options: {
             options.drafting.withdrawStaffReview,
           ),
         }),
+        // STARTER-INSTALL-1: Today's link, only where a change can be drafted.
+        ...(options.drafting && {
+          starterInvite: staffStarterInvite(pool, STARTERS),
+        }),
         fieldPreview: staffFieldPreview(
           pool,
           queryGateway,
@@ -219,6 +237,8 @@ export async function createPilotApplication(options: {
                 withheld: options.drafting.staffReviewWithheld,
                 // STAFF-APPROVAL-MERGE-1: the author's request status line.
                 requests: options.drafting.staffReviewRequestLines,
+                // STARTER-INSTALL-1: the ready-made apps, as data.
+                starters: STARTERS,
               }
             : undefined,
           // Offered only where the form it fills in can be saved.

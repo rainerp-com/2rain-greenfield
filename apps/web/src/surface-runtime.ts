@@ -117,6 +117,7 @@ import {
   companyParameterFor,
   launcherMetrics,
   launcherDigest,
+  firstListRecord,
   launcherTiles,
   loadDeclaredListCounts,
   resolveLauncherScan,
@@ -289,6 +290,11 @@ import type {
   StaffDesignResult,
 } from './staff-design-screen.js';
 import { ACCOUNT_LINK_READ_OUTPUT } from '../../../packages/canonical-model/src/constants.js';
+import type {
+  StarterInvitation,
+  StarterRequest,
+  StarterScreen,
+} from './starter-screen.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 import type {
   StaffNameKind,
@@ -440,6 +446,8 @@ type FieldPreviewRequest = {
   refund?: StaffRefundChoice;
   role?: StaffRoleChoice;
   design?: StaffDesignChoice;
+  /** STARTER-INSTALL-1: a starter's step, named; the gateway does the rest. */
+  starter?: StarterRequest;
   base: string;
   label: string;
   save?: string;
@@ -601,6 +609,19 @@ export interface SurfaceRuntimeGateways {
     },
     design?: StaffDesignChoice,
   ) => Promise<StaffDesignResult | null>;
+  /**
+   * STARTER-INSTALL-1: the starter app this person may install and how far
+   * it is; null for anybody who may not customize, or once it is all live.
+   */
+  readonly starterInvite?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    namespace: string,
+  ) => Promise<{
+    readonly label: string;
+    readonly on: string;
+    readonly live: number;
+    readonly total: number;
+  } | null>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -609,6 +630,7 @@ export interface SurfaceRuntimeGateways {
       queryId: string;
       entityId: string;
       label?: string;
+      starter?: StarterRequest;
       previewBase?: string;
       fieldType?: StaffLineValueType;
       document?: DocumentLabels;
@@ -634,6 +656,9 @@ export interface SurfaceRuntimeGateways {
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
         additionOffers?: readonly RecordAdditionOffers[];
+        starter?: StarterScreen;
+        /** STARTER-INSTALL-1: why this step cannot be previewed now. */
+        starterRefusal?: string;
         /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
         activationGiveUps?: readonly {
           readonly reason: string;
@@ -698,6 +723,7 @@ export interface SurfaceRuntimeGateways {
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
         additionOffers?: readonly RecordAdditionOffers[];
+        starter?: StarterScreen;
         activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
@@ -1344,6 +1370,10 @@ async function renderSurfaceRuntimeWithDataInContext(
               displayFieldValue(view, record, fieldId, value),
           )
         : undefined;
+    const starter =
+      gateways.starterInvite && digest && !digest.recent?.length
+        ? await starterInvitation(view, gateways, selection.surfaces, now)
+        : undefined;
     const metrics = launcher.metrics
       ? await launcherMetrics(
           view,
@@ -1368,6 +1398,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             tiles,
             ...(metrics ? { metrics } : {}),
             ...(digest ? { digest } : {}),
+            ...(starter ? { starter } : {}),
           },
           status: 'LAUNCHER_READY',
         },
@@ -2292,6 +2323,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             !reads.preview.design &&
             !reads.preview.role && {
               label: reads.preview.label,
+              ...(reads.preview.starter && { starter: reads.preview.starter }),
               ...(reads.preview.document && {
                 document: reads.preview.document,
               }),
@@ -2308,20 +2340,33 @@ async function renderSurfaceRuntimeWithDataInContext(
             }),
         });
         if (result && result.status !== 'eligible') {
-          const fieldType = reads.preview?.fieldType ?? 'text';
-          const columns = reads.preview?.document?.columns ?? [];
-          const headerReference = reads.preview?.document?.headerReference;
-          const stock = reads.preview?.document?.stock;
-          const invoice = reads.preview?.document?.invoice;
-          const charge = reads.preview?.charge;
+          // STARTER-INSTALL-1: a starter's step names no choices of its own;
+          // the ones the gateway made from the starter are what is shown.
+          const step = reads.preview?.starter;
+          const asked: FieldPreviewRequest | undefined =
+            step && reads.preview && result.status === 'preview'
+              ? {
+                  ...reads.preview,
+                  ...(result.fieldType && { fieldType: result.fieldType }),
+                  ...(result.document && { document: result.document }),
+                  ...(result.charge && { charge: result.charge }),
+                  ...(result.receipt && { receipt: result.receipt }),
+                }
+              : reads.preview;
+          const fieldType = asked?.fieldType ?? 'text';
+          const columns = asked?.document?.columns ?? [];
+          const headerReference = asked?.document?.headerReference;
+          const stock = asked?.document?.stock;
+          const invoice = asked?.document?.invoice;
+          const charge = asked?.charge;
           const options =
             charge &&
             staffChargeOptions(result.chargeChoices, result.referenceChoices);
-          const booking = reads.preview?.booking;
-          const chain = reads.preview?.chain;
-          const receipt = reads.preview?.receipt;
-          const payable = reads.preview?.payable;
-          const additions = reads.preview?.additions;
+          const booking = asked?.booking;
+          const chain = asked?.chain;
+          const receipt = asked?.receipt;
+          const payable = asked?.payable;
+          const additions = asked?.additions;
           // A gateway must both offer and preview the selected reference.
           // An older gateway may just echo the submitted document.
           if (
@@ -2377,11 +2422,11 @@ async function renderSurfaceRuntimeWithDataInContext(
                 (result.chargeAvailable !== true ||
                   fieldType !== 'text' ||
                   result.document !== undefined ||
-                  reads.preview?.document !== undefined ||
+                  asked?.document !== undefined ||
                   chain !== undefined ||
                   receipt !== undefined ||
                   payable !== undefined ||
-                  result.label !== reads.preview?.label.trim() ||
+                  result.label !== asked?.label.trim() ||
                   !options?.deliveries.some(
                     (choice) => choice.target === charge.target,
                   ) ||
@@ -2394,22 +2439,22 @@ async function renderSurfaceRuntimeWithDataInContext(
                   result.bookingOffered !== true ||
                   fieldType !== 'text' ||
                   result.document !== undefined ||
-                  reads.preview?.document !== undefined ||
+                  asked?.document !== undefined ||
                   charge !== undefined ||
                   chain !== undefined ||
                   receipt !== undefined ||
                   payable !== undefined ||
-                  result.label !== reads.preview?.label.trim())) ||
+                  result.label !== asked?.label.trim())) ||
               result.chain?.target !== chain?.target ||
               result.chain?.nextLabel !== chain?.nextLabel ||
               (chain !== undefined &&
                 (result.chainAvailable !== true ||
                   fieldType !== 'text' ||
                   result.document !== undefined ||
-                  reads.preview?.document !== undefined ||
+                  asked?.document !== undefined ||
                   receipt !== undefined ||
                   payable !== undefined ||
-                  result.label !== reads.preview?.label.trim() ||
+                  result.label !== asked?.label.trim() ||
                   result.chainChoices?.filter(
                     (choice) => choice.target === chain.target,
                   ).length !== 1)) ||
@@ -2422,9 +2467,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                 (result.payableAvailable !== true ||
                   fieldType !== 'text' ||
                   result.document !== undefined ||
-                  reads.preview?.document !== undefined ||
+                  asked?.document !== undefined ||
                   receipt !== undefined ||
-                  result.label !== reads.preview?.label.trim() ||
+                  result.label !== asked?.label.trim() ||
                   result.payableChoices?.filter(
                     (choice) => choice.target === payable.target,
                   ).length !== 1)) ||
@@ -2435,8 +2480,8 @@ async function renderSurfaceRuntimeWithDataInContext(
                 (result.receiptAvailable !== true ||
                   fieldType !== 'text' ||
                   result.document !== undefined ||
-                  reads.preview?.document !== undefined ||
-                  result.label !== reads.preview?.label.trim() ||
+                  asked?.document !== undefined ||
+                  result.label !== asked?.label.trim() ||
                   result.receiptChoices?.filter(
                     (choice) => choice.target === receipt.target,
                   ).length !== 1)) ||
@@ -2460,7 +2505,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                       column.label === invoice.amountLabel,
                   ))) ||
               result.document?.stockLimitLabel !==
-                reads.preview?.document?.stockLimitLabel ||
+                asked?.document?.stockLimitLabel ||
               (result.document?.stockLimitLabel !== undefined &&
                 (result.stockLimitAvailable !== true ||
                   fieldType !== 'exactDecimal' ||
@@ -2475,8 +2520,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 ] as const
               ).some(
                 ([option, available]) =>
-                  result.document?.[option] !==
-                    reads.preview?.document?.[option] ||
+                  result.document?.[option] !== asked?.document?.[option] ||
                   (result.document?.[option] !== undefined &&
                     (result.document[option] !== true ||
                       result[available] !== true)),
@@ -2490,8 +2534,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 stock !== 'demandAndTakeWithCost') ||
               // INVENTORY-FOR-CUSTOM-APPS-1: lines entered in any unit, only
               // on a receipt or on lines that take stock.
-              result.document?.enteredUnits !==
-                reads.preview?.document?.enteredUnits ||
+              result.document?.enteredUnits !== asked?.document?.enteredUnits ||
               (result.document?.enteredUnits !== undefined &&
                 (result.document.enteredUnits !== true ||
                   result.enteredUnitsAvailable !== true ||
@@ -2502,7 +2545,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                     isStaffStockReceipt(stock)
                   ))) ||
               result.document?.progressBaseUnit !==
-                reads.preview?.document?.progressBaseUnit ||
+                asked?.document?.progressBaseUnit ||
               (result.document?.progressBaseUnit !== undefined &&
                 (result.document.progressBaseUnit !== true ||
                   result.progressBaseUnitAvailable !== true ||
@@ -2510,14 +2553,14 @@ async function renderSurfaceRuntimeWithDataInContext(
                   fieldType !== 'exactDecimal' ||
                   (stock !== 'supply' && stock !== 'demand'))) ||
               result.document?.progressRateLabel !==
-                reads.preview?.document?.progressRateLabel ||
+                asked?.document?.progressRateLabel ||
               (result.document?.progressRateLabel !== undefined &&
                 (result.progressRateAvailable !== true ||
                   !result.document.progressLabel ||
                   fieldType !== 'exactDecimal' ||
                   (stock !== 'supply' && stock !== 'demand'))) ||
               result.document?.progressLabel !==
-                reads.preview?.document?.progressLabel ||
+                asked?.document?.progressLabel ||
               (result.document?.progressLabel !== undefined &&
                 result.progressAvailable !== true) ||
               (isStaffStockReceipt(stock) &&
@@ -2533,7 +2576,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               (isStaffStockPlan(stock) && !result.plans?.includes(stock)) ||
               (headerReference && result.headerReferenceAvailable !== true) ||
               (['headerReference', 'reference'] as const).some((role) => {
-                const requested = reads.preview?.document?.[role];
+                const requested = asked?.document?.[role];
                 const offered = result.document?.[role];
                 return (
                   offered?.label !== requested?.label ||
@@ -2550,11 +2593,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                   column.label !== result.document?.columns?.[index]?.label ||
                   column.format !== result.document?.columns?.[index]?.format,
               ) ||
-              result.document?.linesLabel !==
-                reads.preview?.document?.linesLabel ||
-              result.document?.valueLabel !==
-                reads.preview?.document?.valueLabel ||
-              (result.document && result.label !== reads.preview?.label.trim()))
+              result.document?.linesLabel !== asked?.document?.linesLabel ||
+              result.document?.valueLabel !== asked?.document?.valueLabel ||
+              (result.document && result.label !== asked?.label.trim()))
           )
             return renderApplicationDiagnostic(409, {
               code: 'FIELD_PREVIEW_STALE',
@@ -2595,9 +2636,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             writeDraft = () => draft.save(save);
           }
           // BUILDER-SUPPLIER-REOPEN-UI-1: never on a submitted request.
-          const savedPayable = reads.preview
-            ? undefined
-            : savedPayablePrefill(result);
+          const savedPayable = asked ? undefined : savedPayablePrefill(result);
           data = {
             ...data,
             fieldPreview: {
@@ -2632,36 +2671,36 @@ async function renderSurfaceRuntimeWithDataInContext(
                 chargeChoices: result.chargeChoices,
               }),
               ...(charge &&
-                reads.preview && {
+                asked && {
                   charge,
-                  label: reads.preview.label,
+                  label: asked.label,
                 }),
               ...(result.bookingOffered && { bookingOffered: true as const }),
-              ...(reads.preview?.booking && {
-                booking: reads.preview.booking,
-                label: reads.preview.label,
+              ...(asked?.booking && {
+                booking: asked.booking,
+                label: asked.label,
               }),
               ...(result.chainChoices && {
                 chainChoices: result.chainChoices,
               }),
-              ...(reads.preview?.chain && {
-                chain: reads.preview.chain,
-                label: reads.preview.label,
+              ...(asked?.chain && {
+                chain: asked.chain,
+                label: asked.label,
               }),
               ...(result.payableChoices && {
                 payableChoices: result.payableChoices,
               }),
-              ...(reads.preview?.payable && {
-                payable: reads.preview.payable,
-                label: reads.preview.label,
+              ...(asked?.payable && {
+                payable: asked.payable,
+                label: asked.label,
               }),
               ...(savedPayable && { savedPayable }),
               ...(result.additionOffers && {
                 additionOffers: result.additionOffers,
               }),
               ...(additions
-                ? { additions, label: reads.preview!.label }
-                : !reads.preview &&
+                ? { additions, label: asked!.label }
+                : !asked &&
                   result.status === 'ready' &&
                   result.savedAdditions && {
                     savedAdditions: result.savedAdditions,
@@ -2672,20 +2711,28 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...(result.receiptChoices && {
                 receiptChoices: result.receiptChoices,
               }),
-              ...(reads.preview?.receipt && {
-                receipt: reads.preview.receipt,
-                label: reads.preview.label,
+              ...(asked?.receipt && {
+                receipt: asked.receipt,
+                label: asked.label,
               }),
-              ...(reads.preview?.document && {
-                document: reads.preview.document,
-                label: reads.preview.label,
+              ...(asked?.document && {
+                document: asked.document,
+                label: asked.label,
               }),
               ...(result.status === 'preview' ? { label: result.label } : {}),
               ...(draft &&
-                reads.preview &&
+                asked &&
                 !writeDraft && {
-                  offer: { token: draft.token, label: reads.preview.label },
+                  offer: { token: draft.token, label: asked.label },
                 }),
+              ...(result.starter && { starter: result.starter }),
+              ...(step && {
+                starterRequest: step,
+                ...(result.status === 'invalid' &&
+                  result.starterRefusal !== undefined && {
+                    starterRefusal: result.starterRefusal,
+                  }),
+              }),
               invalid: result.status === 'invalid',
             },
           };
@@ -3056,6 +3103,51 @@ async function renderSurfaceRuntimeWithDataInContext(
     relationPickers,
     formReferences,
   );
+}
+
+/** STARTER-INSTALL-1: Today's link to the Builder that installs a starter. */
+async function starterInvitation(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  now: Date,
+): Promise<StarterInvitation | undefined> {
+  const invite = await gateways.starterInvite!(
+    view,
+    surfaces[0]!.surfaceId.split(':')[0]!,
+  );
+  if (!invite) return undefined;
+  const of = surfaces.filter(
+    (surface) =>
+      surface.lifecycle === 'active' &&
+      (surface.archetype === 'builder' ||
+        ['list', 'record', 'form'].includes(surface.surfaceRole ?? '')) &&
+      readCompiledSurfaceDataBinding(view, surface).query.sourceEntityId ===
+        invite.on,
+  );
+  const builder = of.find((surface) => surface.archetype === 'builder');
+  const list = of.find((surface) => surface.surfaceRole === 'list');
+  const form = of.find((surface) => surface.surfaceRole === 'form');
+  if (!builder || !list) return undefined;
+  const { label, live, total } = invite;
+  const record = await firstListRecord(view, list, gateways.queryGateway, now);
+  const context = { view, legalEntitySelection: [] };
+  if (record)
+    return {
+      label,
+      live,
+      total,
+      href: surfaceHref(builder, record, false, context),
+    };
+  return form
+    ? {
+        label,
+        live,
+        total,
+        href: surfaceHref(form, undefined, false, context),
+        first: form.label.replace(/ form$/iu, '').toLowerCase(),
+      }
+    : undefined;
 }
 
 export async function offeredSurfaceOperations(

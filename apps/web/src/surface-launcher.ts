@@ -1,4 +1,5 @@
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
+import type { StarterInvitation } from './starter-screen.js';
 import type {
   SurfaceLauncher,
   SurfaceList,
@@ -75,6 +76,8 @@ export interface LauncherRenderData {
    * other launcher.
    */
   readonly digest?: LauncherDigest;
+  /** STARTER-INSTALL-1: the way to the starter app, while nothing is entered. */
+  readonly starter?: StarterInvitation;
   /** The last code scanned and why it opened nothing; null before a scan. */
   readonly scan: {
     readonly code: string;
@@ -367,6 +370,72 @@ export async function launcherDigest(
               DIGEST_ROWS,
             ),
   };
+}
+
+/**
+ * STARTER-INSTALL-1: the first record a List shows the person, by its own
+ * query and order, or null when it shows none or may not be read.
+ */
+export async function firstListRecord(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  queryGateway: SemanticQueryGateway,
+  now: Date,
+): Promise<string | null> {
+  const list = surface.list;
+  if (!list) return null;
+  const { queryId, legalEntityScope } = readCompiledSurfaceDataBinding(
+    view,
+    surface,
+  ).query;
+  if (legalEntityScope) return null;
+  const state = readDeclaredListState(
+    list,
+    new URL(
+      `http://launcher.local/?${new URLSearchParams({ surface: surface.surfaceId }).toString()}`,
+    ),
+  );
+  const args = declaredListArguments({ ...list, pageSize: 1 }, state, {
+    mode: 'page',
+    now,
+    pageOffset: 0,
+    queryId,
+    scopeArguments: {},
+    viewId: state.viewId,
+  });
+  if (
+    !(await countEligible(
+      view,
+      queryGateway,
+      [queryId, ...namedQueries(args)],
+      null,
+    ))
+  )
+    return null;
+  const { records } = requireSharedListResult(
+    await queryGateway.invoke(view, {
+      arguments: args,
+      queryId,
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    }),
+  );
+  return records[0]?.recordId ?? null;
+}
+
+function starterInvitePanel(invite: StarterInvitation): string {
+  return (
+    '<section class="panel" data-starter-invite><h2>' +
+    (invite.live ? 'Continue the starter app' : 'Start with a ready-made app') +
+    `</h2><p>${h(invite.label)}: ` +
+    (invite.live
+      ? `${String(invite.live)} of ${String(invite.total)} steps are live.`
+      : `${String(invite.total)} steps, each one approved by you or your reviewer.`) +
+    '</p>' +
+    (invite.first
+      ? `<p>First add a ${h(invite.first)}. Then open it and choose Customize, or come back here.</p><p><a class="primary-action" href="${h(invite.href)}">Add the first ${h(invite.first)}</a></p>`
+      : `<p><a class="primary-action" href="${h(invite.href)}">Open the starter app</a></p>`) +
+    '</section>'
+  );
 }
 
 /** Today's two digest panels, each a short table of linked records. */
@@ -717,7 +786,7 @@ export function renderLauncherTiles(
       return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">View queue</a></header>${body}</section>`;
     })
     .join('');
-  return `<nav class="launcher-tiles" aria-label="${h(surface.label)}"><ul>${data.tiles
+  return `${data.starter ? starterInvitePanel(data.starter) : ''}<nav class="launcher-tiles" aria-label="${h(surface.label)}"><ul>${data.tiles
     .map(
       (tile) =>
         `<li><a class="launcher-tile" href="${h(tile.href)}" data-launcher-tile="${h(tile.tileId)}"><strong class="launcher-tile__label">${declaredIcon(icons.get(tile.tileId)) ? `<span class="nav-icon" aria-hidden="true">${declaredIcon(icons.get(tile.tileId))}</span>` : ''}${h(tile.label)}</strong>${tile.count === null ? '' : `<span class="launcher-tile__count" data-launcher-count>${String(tile.count)}</span>`}${tile.viewLabel ? `<span class="launcher-tile__view">${h(tile.viewLabel)}</span>` : ''}<span class="launcher-tile__description">${h(tile.description)}</span></a></li>`,

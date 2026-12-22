@@ -43,6 +43,8 @@ import {
   staffProgressTargets,
   draftSupplierSettlement,
   savedSupplierSettlement,
+  type StarterDefinition,
+  type StarterNames,
   type StaffPayableChoice,
   staffSettlementTargets,
   draftLinkedDocument,
@@ -75,6 +77,7 @@ import {
 } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
 import { customizeChangeTitleFromPayload } from './change-title.js';
+import { starterChanges, staffStarter } from './staff-starter.js';
 
 // The active, verified release an environment author may build on: the
 // pointer, fence and content the issued view pins, under the same snapshot.
@@ -560,6 +563,8 @@ export function staffFieldPreview(
      * shown on every drafting screen (field, refund and role share it).
      */
     readonly requests?: PostgresCustomizationService['staffReviewRequestLines'];
+    /** STARTER-INSTALL-1: ready-made apps, as data (composition root). */
+    readonly starters?: readonly StarterDefinition[];
   },
   /**
    * AI-NEW-RECORD-1: the drafting model, when the deployment has one. It reads
@@ -570,12 +575,17 @@ export function staffFieldPreview(
 ) {
   return async (
     view: RequestRuntimeView,
-    target?: {
+    requested?: {
       readonly recordSurfaceId: string;
       readonly builderSurfaceId: string;
       readonly queryId: string;
       readonly entityId: string;
       readonly label?: string;
+      /**
+       * STARTER-INSTALL-1: a starter's step and the names a person gave it.
+       * Every other choice is the starter's own, made below from its data.
+       */
+      readonly starter?: { readonly step: string } & StarterNames;
       readonly previewBase?: string;
       readonly fieldType?: StaffLineValueType;
       readonly chain?: { readonly target: string; readonly nextLabel: string };
@@ -621,7 +631,7 @@ export function staffFieldPreview(
       context,
       async (client, snapshot) => {
         if (!snapshot) return null;
-        if (!target) {
+        if (!requested) {
           const result = await client.query(
             'SELECT 1 WHERE EXISTS (SELECT FROM platform.customization_permission_roles())',
           );
@@ -646,8 +656,15 @@ export function staffFieldPreview(
           givenUp,
           definition,
           policyEpoch: snapshot.policyVersion,
+          // Read for a plain open and for a starter's own request only.
+          starterChanges:
+            drafts?.submit &&
+            drafts.starters?.length &&
+            (requested.label === undefined || requested.starter)
+              ? await starterChanges(client, context)
+              : undefined,
           saved:
-            drafts && target.label === undefined
+            drafts && requested.label === undefined
               ? await savedStaffChanges(
                   client,
                   snapshot,
@@ -659,10 +676,14 @@ export function staffFieldPreview(
       },
     );
     if (!source || source.status === 'eligible') return source;
-    if (target && drafts?.requests && drafts.submit) {
-      const lines = await drafts.requests(context);
+    const lines =
+      requested && drafts?.requests && drafts.submit
+        ? await drafts.requests(context)
+        : [];
+    const requestLines = lines ?? [];
+    if (requestLines.length)
       source.givenUp.push(
-        ...(lines ?? []).map((line) => ({
+        ...requestLines.map((line) => ({
           reason: line.sentence,
           failures: 0,
           request: {
@@ -672,24 +693,49 @@ export function staffFieldPreview(
           },
         })),
       );
-      // GO-LIVE-WAIT-1: a failed read is said, never shown as an empty list.
-      if (lines === null)
-        source.givenUp.push({
-          reason: 'Your review requests could not be read just now.',
-          failures: 0,
-          requestsUnread: true,
-        });
-    }
-    if (target) {
+    // GO-LIVE-WAIT-1: a failed read is said, never shown as an empty list.
+    if (lines === null)
+      source.givenUp.push({
+        reason: 'Your review requests could not be read just now.',
+        failures: 0,
+        requestsUnread: true,
+      });
+    if (requested) {
       const definition = parseNormalizedApplicationPackageJson(
         source.definition,
       );
-      const entity = pairedBuilderEntity(definition, target);
+      const entity = pairedBuilderEntity(definition, requested);
       if (!entity) return null;
       const entityLabel = entity.label;
       const authored = canonicalAuthoredProjection(
         definition,
       ) as unknown as Record<string, unknown>;
+      const offered = drafts?.starters?.find(
+        (one) =>
+          `${definition.package.namespace}:entity.${one.on}` ===
+          entity.entityId,
+      );
+      const starter =
+        offered && source.starterChanges
+          ? await staffStarter(
+              pool,
+              context,
+              definition,
+              offered,
+              source.starterChanges,
+              requestLines,
+            )
+          : undefined;
+      // Checked again on every preview, save and send. The step's choices
+      // then meet the same checks as a person's own below.
+      const { starter: step, ...plain } = requested;
+      const made = step && starter?.request(step);
+      const starterRefusal =
+        step && (!made || 'refusal' in made)
+          ? (made?.refusal ?? 'This starter app is not offered here.')
+          : undefined;
+      const target: typeof plain =
+        made && !('refusal' in made) ? { ...plain, ...made } : plain;
       // Complete the joined SQL read before invoking the query gateway.
       // It joins this same page snapshot separately for each live grant.
       // A new type is environment-wide; a company-only grant is insufficient.
@@ -808,7 +854,15 @@ export function staffFieldPreview(
         ...(chainChoices.length && { chainChoices }),
         ...(referenceChoices.length && { payableChoices: referenceChoices }),
         ...(receiptChoices.length && { receiptChoices }),
+        ...(starter && { starter: starter.view }),
       };
+      if (starterRefusal !== undefined)
+        return {
+          status: 'invalid' as const,
+          entityLabel,
+          ...choices,
+          starterRefusal,
+        };
       if (target.label === undefined) {
         const ready = {
           status: 'ready' as const,

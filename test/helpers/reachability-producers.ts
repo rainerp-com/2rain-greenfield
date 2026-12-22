@@ -312,6 +312,7 @@ export const reachabilityProducers = [
     'test/unit/rate-prices.test.ts',
     'test/unit/app-being-updated.test.ts',
     'test/unit/staff-names.test.ts',
+    'test/unit/starter-install.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

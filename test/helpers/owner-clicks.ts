@@ -488,19 +488,24 @@ export function ownerClicks(
      * A sidebar entry by its visible name. A collapsed group that holds it
      * is opened first by clicking the group's heading, as a person does.
      */
-    async sidebar(name: string) {
+    /**
+     * `local`: STARTER-INSTALL-1, where a built-in list has the same name
+     * (it stays in the menu): the part of the link that is the list's own.
+     */
+    async sidebar(name: string, local?: string) {
       note('sidebar ' + name);
       await settled();
       const sidebar = page.getByRole('navigation', {
         name: 'Release navigation',
       });
-      const entry = sidebar.locator('a').filter({
+      const own = local ? 'a[href*="' + local + '"]' : 'a';
+      const entry = sidebar.locator(own).filter({
         hasText: new RegExp('^\\s*' + escaped(name) + '\\s*›?\\s*$', 'u'),
       });
       assert.equal(await entry.count(), 1, 'the sidebar has no ' + name);
       // `has` is matched inside each group, so it is not rooted at the nav.
       const groups = sidebar.locator('details').filter({
-        has: page.locator('a').filter({
+        has: page.locator(own).filter({
           hasText: new RegExp('^\\s*' + escaped(name) + '\\s*›?\\s*$', 'u'),
         }),
       });
@@ -514,7 +519,7 @@ export function ownerClicks(
           await group.locator('summary').first().click();
       }
       const link = await one(
-        sidebar.getByRole('link', { name, exact: true }),
+        local ? entry : sidebar.getByRole('link', { name, exact: true }),
         'sidebar entry ' + name,
       );
       await navigation(() => link.click());

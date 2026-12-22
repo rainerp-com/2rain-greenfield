@@ -741,6 +741,7 @@ async function handleRequest(
     const chain = previewChain(form);
     const booking = previewBooking(form);
     const receipt = previewReceipt(form);
+    const starter = previewStarter(form);
     const refund = previewRefund(form);
     const role = previewRole(form);
     const payable = previewPayable(form);
@@ -808,6 +809,18 @@ async function handleRequest(
           document ||
           fieldType !== 'text')) ||
       receipt === null ||
+      starter === null ||
+      (starter &&
+        (charge ||
+          booking ||
+          additions ||
+          chain ||
+          receipt ||
+          payable ||
+          refund ||
+          role ||
+          document ||
+          form.previewType !== undefined)) ||
       refund === null ||
       role === null ||
       (role && review !== undefined) ||
@@ -905,6 +918,11 @@ async function handleRequest(
             ? bookingControls.filter((key) => Object.hasOwn(form, key)).length
             : 0) +
           (receipt ? 3 : 0) +
+          (starter
+            ? 1 +
+              (starter.second === undefined ? 0 : 1) +
+              (starter.prefix === undefined ? 0 : 1)
+            : 0) +
           (refund ? 3 : 0) +
           (form.previewRefundHeldFor === undefined ? 0 : 1) +
           (role ? 1 : 0) +
@@ -945,6 +963,7 @@ async function handleRequest(
       ...(chain && { chain }),
       ...(booking && { booking }),
       ...(receipt && { receipt }),
+      ...(starter && { starter }),
       ...(refund && {
         refund: { ...refund, label: form.previewLabel.trim() },
       }),
@@ -1814,6 +1833,9 @@ const additionControls = [
 ];
 const lineControlNames = [
   ...bookingControls,
+  'starterStep',
+  'starterSecond',
+  'starterPrefix',
   ...payableControls,
   ...additionControls,
   'chargeTarget',
@@ -1854,6 +1876,29 @@ const lineControlNames = [
   'previewRolePermission',
   'previewRoleReview',
 ];
+// STARTER-INSTALL-1: a starter's step and the names given to it. Nothing
+// else may ride along: the server makes the other choices from the starter.
+function previewStarter(form: Readonly<Record<string, string>>) {
+  const step = form.starterStep;
+  const second = form.starterSecond;
+  const prefix = form.starterPrefix;
+  if (step === undefined && second === undefined && prefix === undefined)
+    return undefined;
+  if (
+    !step ||
+    !/^[a-z][a-z0-9-]{0,63}$/u.test(step) ||
+    form.previewLabel === undefined ||
+    (second !== undefined && second.length > 80) ||
+    (prefix !== undefined && prefix.length > 8)
+  )
+    return null;
+  return {
+    step,
+    name: form.previewLabel,
+    ...(second !== undefined && { second }),
+    ...(prefix !== undefined && { prefix }),
+  };
+}
 function previewCharge(form: Readonly<Record<string, string>>) {
   const target = form.chargeTarget;
   const account = form.chargeAccount;
