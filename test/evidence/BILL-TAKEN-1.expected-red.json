@@ -494,8 +494,53 @@
       "kills": [
         {
           "file": "test/postgres/bill-taken.test.ts",
+          "name": "7 of 10 taken is billed 35.00, once",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "the other 3 are billed 15.00 on their own",
+          "expected": "the second shipment joined the first bill"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "goods that came back and left again wait for the first bill to be voided",
+          "expected": "the first press does not name the bill of returned goods"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a draft of goods that came back is not issued; the next press removes it",
+          "expected": "the books changed"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "two presses at once draft one bill line; new slips join the open draft",
+          "expected": "the draft is not what both slips took"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a typed total that is not quantity times price is said, and the price is billed",
+          "expected": "the price per unit was not billed"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a line an earlier design billed whole is never billed again by slip",
+          "expected": "the earlier bill was not named"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
           "name": "a part taken is billed at the price of that part, never the whole line",
           "expected": "4 of 10 at 5.00 is not billed 20.00"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "after an edited line the words say what is billed and what is still to bill",
+          "expected": "openItem.totalChanged"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a person who may not read bills is not told a bill number",
+          "expected": "openItem.totalChanged"
         }
       ]
     },
