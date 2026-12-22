@@ -136,6 +136,18 @@ test('a starter step is refused to a non-author, before its links are live, beyo
 
       // Control 4: only names and the prefix may differ.
       for (const more of [
+        // Whole, well-formed choices of the Builder's other forms: only the
+        // starter's own rule refuses these two.
+        {
+          previewLines: 'Other lines',
+          previewValue: 'Other',
+          previewType: 'exactDecimal',
+        },
+        {
+          previewReceiptTarget: 'northstar.app:entity.party',
+          previewReceiptPrefix: 'X',
+          previewApplication: 'Other uses',
+        },
         { previewStock: 'demand' },
         { previewLines: 'Other lines', previewValue: 'Other' },
         { previewType: 'exactDecimal' },
