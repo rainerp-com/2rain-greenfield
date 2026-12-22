@@ -191,8 +191,8 @@
       "name": "bs1-record-takes-its-hold",
       "claim": "An owner-built record takes what it held before the booking, whole or in part. Judged as a new promise, its slip is refused although nothing new is promised.",
       "file": "db/migrations/0231_booked_unit_stock.sql",
-      "original": "\n  turned:=let_go>0 AND taken+anew<=let_go; END $$;",
-      "replacement": "\n  END $$;",
+      "original": "turned:=let_go>0 AND taken+anew<=let_go;",
+      "replacement": "turned:=false;",
       "test": {
         "files": ["test/postgres/booked-stock-orders.test.ts"],
         "namePattern": "^(?:an\\ owner\\-built\\ record\\ takes\\ all\\ it\\ held\\ before\\ the\\ booking\\,\\ though\\ more\\ is\\ promised\\ than\\ there\\ is|an\\ owner\\-built\\ record\\ that\\ holds\\ everything\\ takes\\ a\\ part\\ and\\ keeps\\ the\\ rest\\,\\ never\\ the\\ booked\\ unit\\ itself)$"
