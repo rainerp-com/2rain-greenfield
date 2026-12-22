@@ -1,0 +1,404 @@
+import type { V6NormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
+import { documentGenerationsOf } from '../../canonical-model/src/document-generation.js';
+import { HELD_MONEY_ROLE } from '../../canonical-model/src/open-item.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { PAYABLES_SETTLEMENT_SPEC } from './payables-capability-executor.js';
+import { RECEIVABLES_SETTLEMENT_SPEC } from './receivables-capability-executor.js';
+import type { MergeEntity } from './record-merge-state.js';
+
+/**
+ * MERGE-RECORDS-1, review round 1: a record in its last stage may still have
+ * something open on it. Approved time, delivered goods and received goods are
+ * in their last stage exactly when they become billable. Each term below is
+ * true for a stored row on which a declared block could still bill, or on
+ * which goods came or went that no issued document has billed.
+ */
+export interface MergeRelease {
+  readonly definition: unknown;
+  readonly storage: StorageTargetPayloadV1;
+}
+type Bind = (value: unknown) => string;
+
+export const quoted = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+export const tableOf = (entity: MergeEntity) =>
+  'north_star_module.' + quoted(entity.physicalTableName);
+const live = (entity: MergeEntity, alias: string) =>
+  alias + '.' + quoted(entity.archive.archivedAtColumn) + ' IS NULL';
+const idOf = (entity: MergeEntity, alias: string) =>
+  alias + '.' + quoted(entity.recordIdentity.column);
+export const definitionOf = (release: MergeRelease) =>
+  release.definition as V6NormalizedApplicationPackage;
+
+export function columnOf(
+  storage: StorageTargetPayloadV1,
+  entity: MergeEntity,
+  id: string,
+): string | undefined {
+  return (
+    entity.columns.find((c) => c.canonicalFieldId === id)?.physicalName ??
+    entity.derivedStateFields.find((c) => c.fieldId === id)?.physicalName ??
+    storage.relations.find(
+      (r) => r.relationId === id && r.sourceEntityId === entity.entityId,
+    )?.relationColumn.physicalName
+  );
+}
+
+/** Money held for somebody stays owed until its document is void: it is
+ * stored settled the moment it is held. */
+export const holdsMoney = (release: MergeRelease, entityId: string) =>
+  definitionOf(release).openItemPostings?.some(
+    (rule) =>
+      rule.openItemEntityId === entityId &&
+      rule.counterRole.allowedRoleIds.includes(HELD_MONEY_ROLE),
+  ) ?? false;
+
+function machineOf(release: MergeRelease, entity: MergeEntity) {
+  const machine = definitionOf(release).stateMachines.find(
+    (m) => m.lifecycle === 'active' && m.entity.targetId === entity.entityId,
+  );
+  const column =
+    machine && columnOf(release.storage, entity, machine.stateField.fieldId);
+  return machine && column ? { machine, column } : null;
+}
+
+/** The line tables of the money documents of one direction. */
+function moneyLines(
+  release: MergeRelease,
+  direction: 'receivable' | 'payable',
+): readonly string[] {
+  const { storage } = release;
+  return (definitionOf(release).openItems ?? []).flatMap((item) => {
+    if (item.direction !== direction || !item.lines) return [];
+    const { relationId } = item.lines;
+    const relation = storage.relations.find((r) => r.relationId === relationId);
+    const line = storage.entities.find(
+      (e) => e.entityId === relation?.sourceEntityId,
+    );
+    return line ? [tableOf(line) + ' m ON ' + idOf(line, 'm')] : [];
+  });
+}
+
+/** Is the row `id` of `entityId` on an issued document line that stands? */
+const billed = (
+  bind: Bind,
+  entityId: string,
+  id: string,
+  documents: readonly string[],
+) =>
+  '(' +
+  (documents.length
+    ? documents
+        .map(
+          (join) =>
+            'EXISTS (SELECT FROM north_star_internal.open_item_line_invoiced(' +
+            bind(entityId) +
+            '::text,' +
+            id +
+            ') v JOIN ' +
+            join +
+            '=v.line_id WHERE v.issued)',
+        )
+        .join(' OR ')
+    : 'false') +
+  ')';
+
+/** What Collect would still put on an invoice. */
+function uncollected(
+  release: MergeRelease,
+  entity: MergeEntity,
+  alias: string,
+  bind: Bind,
+): string[] {
+  const states = documentGenerationsOf(definitionOf(release)).flatMap(
+    ({ target }) =>
+      target.kind === 'collect'
+        ? target.sources
+            .filter((s) => s.entityId === entity.entityId)
+            .flatMap((s) => s.billableStateIds)
+        : [],
+  );
+  if (!states.length) return [];
+  const machine = machineOf(release, entity);
+  const billable = machine
+    ? alias +
+      '.' +
+      quoted(machine.column) +
+      '::text=ANY(' +
+      bind([...new Set(states)]) +
+      '::text[])'
+    : 'true';
+  return [
+    '(' +
+      billable +
+      ' AND NOT ' +
+      billed(
+        bind,
+        entity.entityId,
+        idOf(entity, alias),
+        moneyLines(release, 'receivable'),
+      ) +
+      ')',
+  ];
+}
+
+/** What a button that bills the record's lines would still bill. A last stage
+ * that the button does not accept can never be billed by it. */
+function unbilledLines(
+  release: MergeRelease,
+  entity: MergeEntity,
+  alias: string,
+  bind: Bind,
+): string[] {
+  const { storage } = release;
+  const definition = definitionOf(release);
+  return documentGenerationsOf(definition).flatMap((generation) => {
+    const { target } = generation;
+    if (target.kind !== 'bill' || generation.sourceEntityId !== entity.entityId)
+      return [];
+    const relation = storage.relations.find(
+      (r) => r.relationId === target.lines.relationId,
+    );
+    const line = storage.entities.find(
+      (e) => e.entityId === relation?.sourceEntityId,
+    );
+    const amount = line && columnOf(storage, line, target.lines.amountFieldId);
+    // A block that cannot be read cannot say that nothing is open.
+    if (!relation || !line || !amount) return ['true'];
+    const machine = machineOf(release, entity);
+    const gate =
+      generation.gateStateIds?.length && machine
+        ? alias +
+          '.' +
+          quoted(machine.column) +
+          '::text=ANY(' +
+          bind([...generation.gateStateIds]) +
+          '::text[]) AND '
+        : '';
+    const direction =
+      definition.openItems?.find((i) => i.entityId === target.documentEntityId)
+        ?.direction ?? 'receivable';
+    return [
+      '(' +
+        gate +
+        'EXISTS (SELECT FROM ' +
+        tableOf(line) +
+        ' b WHERE b.' +
+        quoted(relation.relationColumn.physicalName) +
+        '=' +
+        idOf(entity, alias) +
+        ' AND ' +
+        live(line, 'b') +
+        ' AND b.' +
+        quoted(amount) +
+        ' IS DISTINCT FROM 0 AND NOT ' +
+        billed(
+          bind,
+          line.entityId,
+          idOf(line, 'b'),
+          moneyLines(release, direction),
+        ) +
+        '))',
+    ];
+  });
+}
+
+/** Goods received that the supplier's bill lines name by link: each line of
+ * the receipt is billed for its whole quantity by issued bills. */
+function unbilledReceipts(
+  release: MergeRelease,
+  entity: MergeEntity,
+  alias: string,
+  bind: Bind,
+): string[] {
+  const { storage } = release;
+  const definition = definitionOf(release);
+  return (definition.openItemPostings ?? []).flatMap((rule) => {
+    const stock = rule.counterRole.stockLines;
+    const item = definition.openItems?.find(
+      (i) => i.entityId === rule.openItemEntityId,
+    );
+    const link = storage.relations.find(
+      (r) => r.relationId === stock?.receiptLink,
+    );
+    const receives = (storage.documentStock?.operations ?? []).flatMap(
+      ({ block }) =>
+        block.effect === 'receive' && block.header.entity === entity.entityId
+          ? [block]
+          : [],
+    );
+    const receipt = receives.find(
+      (block) =>
+        storage.relations.find((r) => r.relationId === block.lines.relation)
+          ?.sourceEntityId === link?.targetEntityId,
+    );
+    if (
+      !stock ||
+      !item?.lines ||
+      item.direction !== 'payable' ||
+      !link ||
+      !receipt
+    )
+      return [];
+    const entityOf = (id: string | undefined) =>
+      storage.entities.find((e) => e.entityId === id);
+    const line = entityOf(link.targetEntityId);
+    const parent = storage.relations.find(
+      (r) => r.relationId === receipt.lines.relation,
+    );
+    const billLine = entityOf(link.sourceEntityId);
+    const bill = entityOf(item.entityId);
+    const billParent = storage.relations.find(
+      (r) => r.relationId === item.lines!.relationId,
+    );
+    const quantity =
+      line && columnOf(storage, line, receipt.roles.quantity ?? '');
+    const taken =
+      billLine && columnOf(storage, billLine, stock.quantityFieldId);
+    const machine = bill && machineOf(release, bill);
+    if (
+      !line ||
+      !parent ||
+      !billLine ||
+      !bill ||
+      !billParent ||
+      !quantity ||
+      !taken ||
+      !machine
+    )
+      return ['true'];
+    return [
+      [
+        'EXISTS (SELECT FROM',
+        tableOf(line),
+        'b WHERE b.' + quoted(parent.relationColumn.physicalName),
+        '=' + idOf(entity, alias),
+        'AND',
+        live(line, 'b'),
+        'AND b.' + quoted(quantity),
+        '>coalesce((SELECT sum(l.' + quoted(taken) + ') FROM',
+        tableOf(billLine),
+        'l JOIN',
+        tableOf(bill),
+        'h ON',
+        idOf(bill, 'h'),
+        '=l.' + quoted(billParent.relationColumn.physicalName),
+        'WHERE l.' + quoted(link.relationColumn.physicalName),
+        '=' + idOf(line, 'b'),
+        'AND',
+        live(billLine, 'l'),
+        'AND h.' + quoted(machine.column),
+        '::text<>ALL(' + bind([item.states.draft, item.states.void]),
+        '::text[])),0))',
+      ].join(' '),
+    ];
+  });
+}
+
+/** The built-in orders: what was shipped or received and is on no issued
+ * invoice or bill. Their documents declare this in the settlement specs. */
+function unsettledOrders(
+  release: MergeRelease,
+  entity: MergeEntity,
+  alias: string,
+  bind: Bind,
+): string[] {
+  const { storage } = release;
+  const local = entity.entityId.split(':entity.')[1];
+  const namespace = entity.entityId.split(':')[0]!;
+  return [PAYABLES_SETTLEMENT_SPEC, RECEIVABLES_SETTLEMENT_SPEC].flatMap(
+    (spec) => {
+      if (spec.entities.order !== local) return [];
+      const of = (name: string) =>
+        storage.entities.find(
+          (e) => e.entityId === namespace + ':entity.' + name,
+        );
+      const link = (name: string) =>
+        storage.relations.find(
+          (r) => r.relationId === namespace + ':relation.' + name,
+        )?.relationColumn.physicalName;
+      const line = of(spec.entities.orderLine);
+      const progress = of(spec.entities.progress);
+      const billLine = of(spec.entities.line);
+      const bill = of(spec.entities.document);
+      const field = (
+        of_: MergeEntity | undefined,
+        family: string,
+        name: string,
+      ) =>
+        of_ &&
+        columnOf(storage, of_, namespace + ':field.' + family + '_' + name);
+      const names = {
+        parent: link(spec.relations.orderLineOrder),
+        progress: link(spec.relations.progressOrderLine),
+        bill: link(spec.relations.lineDocument),
+        orderLine: link(spec.relations.lineOrderLine),
+        moved: field(
+          progress,
+          spec.entities.progress,
+          spec.fields.progressQuantity,
+        ),
+        quantity: field(billLine, spec.entities.line, 'quantity'),
+        state: field(bill, spec.entities.document, 'state'),
+      };
+      if (
+        !line ||
+        !progress ||
+        !billLine ||
+        !bill ||
+        Object.values(names).some((name) => name === undefined)
+      )
+        return ['true'];
+      const issued = bill.columns
+        .find((c) => c.physicalName === names.state)!
+        .fieldContract.enumOptionIds.filter(
+          (id) => !/_state_(?:draft|void)$/u.test(id),
+        );
+      const at = (table: string, name: string | undefined) =>
+        table + '.' + quoted(name!);
+      return [
+        [
+          'EXISTS (SELECT FROM',
+          tableOf(line),
+          'b WHERE',
+          at('b', names.parent) + '=' + idOf(entity, alias),
+          'AND',
+          live(line, 'b'),
+          'AND coalesce((SELECT sum(' + at('p', names.moved) + ') FROM',
+          tableOf(progress),
+          'p WHERE',
+          at('p', names.progress) + '=' + idOf(line, 'b'),
+          'AND',
+          live(progress, 'p'),
+          '),0)>coalesce((SELECT sum(' + at('l', names.quantity) + ') FROM',
+          tableOf(billLine),
+          'l JOIN',
+          tableOf(bill),
+          'h ON',
+          idOf(bill, 'h') + '=' + at('l', names.bill),
+          'WHERE',
+          at('l', names.orderLine) + '=' + idOf(line, 'b'),
+          'AND',
+          live(billLine, 'l'),
+          'AND',
+          at('h', names.state) + '::text=ANY(' + bind(issued),
+          '::text[])),0))',
+        ].join(' '),
+      ];
+    },
+  );
+}
+
+/** SQL terms, each true when the row still has something to bill. */
+export function owedTerms(
+  release: MergeRelease,
+  entity: MergeEntity,
+  alias: string,
+  bind: Bind,
+): readonly string[] {
+  return [
+    ...uncollected(release, entity, alias, bind),
+    ...unbilledLines(release, entity, alias, bind),
+    ...unbilledReceipts(release, entity, alias, bind),
+    ...unsettledOrders(release, entity, alias, bind),
+  ];
+}

@@ -74,8 +74,13 @@ const newItem = async (sku: string, unit = 'EA') => {
   assert.equal(made.outcome, 'succeeded');
   return recordId;
 };
-/** Bought and received: 10 for each cost, in its own closed order. */
-const receive = async (item: string, costs: readonly string[]) => {
+/** Bought, received, billed and paid: 10 for each cost, in its own closed
+ * order. `billed` false leaves the received goods without a bill. */
+const receive = async (
+  item: string,
+  costs: readonly string[],
+  billed = true,
+) => {
   const seeded = await seedInventoryValuation(
     {
       item,
@@ -84,11 +89,59 @@ const receive = async (item: string, costs: readonly string[]) => {
       scope: COMPANY,
       invoke: w.world.invoke,
       create: (local, values, relations) =>
-        w.world.create(local, values, relations),
+        w.world.create(
+          local,
+          local === 'purchase_order'
+            ? { ...values, freight_amount: null, other_fee_amount: null }
+            : local === 'purchase_order_line'
+              ? { ...values, tax_rate_percent: '0' }
+              : values,
+          relations,
+        ),
     } satisfies Parameters<typeof seedInventoryValuation>[0],
     { costs: [...costs] },
   );
-  for (const { order } of seeded.receipts) await closeOrder(order.recordId);
+  for (const { order } of seeded.receipts) {
+    if (billed) await payBill(order.recordId);
+    await closeOrder(order.recordId);
+  }
+  return seeded.receipts.map(({ order }) => order.recordId);
+};
+/** The supplier's bill for all that came, posted and paid. */
+const payBill = async (order: string) => {
+  const post = async (
+    kind: string,
+    values: Record<string, string | null>,
+    relations: Record<string, string>,
+  ) => {
+    const draft = await w.world.create('vendor_' + kind, values, relations);
+    const posted = await w.world.invoke('vendor_' + kind + '_post', {
+      recordId: draft.recordId,
+      expectedRevision: draft.revision,
+    });
+    assert.equal(posted.outcome, 'succeeded');
+    return draft.recordId;
+  };
+  const at = new Date().toISOString();
+  const bill = await post(
+    'bill',
+    {
+      state: w.ns + 'option.vendor_bill_state_draft',
+      bill_date: at,
+      supplier_total: '990',
+    },
+    { order },
+  );
+  await post(
+    'payment',
+    {
+      state: w.ns + 'option.vendor_payment_state_draft',
+      payment_date: at,
+      amount: '990',
+      method: w.ns + 'option.vendor_payment_method_cheque',
+    },
+    { bill },
+  );
 };
 const closeOrder = async (recordId: string) => {
   const { rows } = await w.pool.query<{ revision: string }>(
@@ -250,6 +303,42 @@ test('no stock moves when the archive does not happen', async () => {
     ['10', '0', false],
   );
   assert.equal((await confirm(pair, await ready(pair))).kind, 'merged');
+});
+
+test('goods received and not billed yet keep the part where it is', async () => {
+  const [old, kept] = [await newItem('MS-4B-OLD'), await newItem('MS-4B')];
+  const [order] = await receive(old, ['3'], false);
+  const pair = pairOf(old, kept);
+  const { blockers } = await guardsOf(pair);
+  assert.deepEqual(
+    blockers.map((g) => [g.entityId, g.shown.map((s) => s.recordId)]),
+    [[w.ns + 'entity.purchase_order', [order]]],
+    'a closed order whose goods were never billed was taken for finished',
+  );
+  await payBill(order!);
+  assert.equal((await confirm(pair, await ready(pair))).kind, 'merged');
+});
+
+test('stock never comes back under a part that was merged away', async () => {
+  const [old, kept] = [await newItem('MS-4C-OLD'), await newItem('MS-4C')];
+  await receive(old, ['3']);
+  const issue = await w.draft('2', undefined, false, old);
+  assert.equal((await w.post(await w.review(issue.id))).outcome, 'succeeded');
+  const pair = pairOf(old, kept);
+  const seen = await ready(pair);
+  assert.equal(seen.laterReturns, true, 'the preview says nothing of returns');
+  assert.equal((await confirm(pair, seen)).kind, 'merged');
+  const books = [await facts(old), await facts(kept)];
+  const back = await w.createReturn(issue.id);
+  const putBack = w.f.fullReturn!.operation.operationId;
+  const reviewed = await w.review(back, putBack);
+  await assert.rejects(
+    w.post(reviewed, randomUUID(), reviewed.grant, putBack),
+    /was merged into another item, so nothing can come in or go out under it/u,
+    'two pieces came back to a part nobody can use, merge or restore',
+  );
+  assert.deepEqual([await onHand(old), await onHand(kept)], ['0', '8']);
+  assert.deepEqual([await facts(old), await facts(kept)], books);
 });
 
 const guardsOf = async (pair: MergePair) => {
@@ -481,17 +570,14 @@ test('what a merge moved is valued only for a person who may read every cost beh
   }
 });
 
-test('a record type an owner built is merged by the same block', async () => {
+test('an owner-built document that is still a draft does not merge away', async () => {
+  // A finished one is merged by the same block in merge-owed.test.ts.
   const entityId = w.f.block.header.entity;
   const [old, kept] = [await w.createHeader(), await w.createHeader()];
   const pair = { entityId, duplicateId: old, keepId: kept };
-  assert.equal((await confirm(pair, await ready(pair))).kind, 'merged');
-  const { rows } = await w.pool.query<{ archived: boolean }>(
-    `SELECT archived_at IS NOT NULL AS archived FROM ${w.table(entityId)} WHERE record_id=ANY($1::uuid[]) ORDER BY 1`,
-    [[old, kept]],
-  );
+  const { blockers } = await guardsOf(pair);
   assert.deepEqual(
-    rows.map((r) => r.archived),
-    [false, true],
+    blockers.map((g) => [g.entityId, g.count]),
+    [[entityId, 1]],
   );
 });

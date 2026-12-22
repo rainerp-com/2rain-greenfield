@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 
 import { canonicalizeAndHash } from '@north-star/canonical-model';
+import { RUNNING_CHARGE_PAGE_LIMIT } from '../../canonical-model/src/surface-list.js';
 import type { V6NormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
@@ -31,13 +32,19 @@ import {
 import {
   UNOPENABLE_RECORD,
   readRecordLabels,
-  recordLabelFields,
+  readableLabelFields,
 } from './record-labels.js';
-import { readAlikeGroups } from './record-merge-alike.js';
+import type { chargesSoFar } from './charge-so-far.js';
+import { ALIKE_GROUPS, readAlikeGroups } from './record-merge-alike.js';
+import { lockForMerge } from './record-merge-lock.js';
 import {
+  finishedReferences,
+  judgeOwn,
   openReferences,
   type MergeRelease,
+  type FinishedReference,
   type OpenReference,
+  type OwnLines,
 } from './record-merge-references.js';
 import {
   readMergeDocuments,
@@ -82,6 +89,7 @@ export type MergeGuard =
   | 'connection'
   | 'agreedPrices'
   | 'stockRight'
+  | 'chargesUnread'
   | MergeStockGuard;
 export type MergeRefusal =
   | 'unavailable'
@@ -97,7 +105,8 @@ export type MergeRefusal =
   | 'stockReserved'
   | 'stockBooks'
   | 'stockApproval'
-  | 'stockRefused';
+  | 'stockRefused'
+  | 'stage';
 
 /** What moves with the duplicate, for the preview. */
 export interface MergeStockPreview {
@@ -133,6 +142,13 @@ export type RecordMergeAnswer =
       readonly blockers: readonly MergeBlockerGroup[];
       readonly guards: readonly MergeGuard[];
       readonly stock: MergeStockPreview | null;
+      /** Goods on its old documents can no longer be returned on them. */
+      readonly laterReturns: boolean;
+      /** Its own lines, aliases and addresses, which stay with it. */
+      readonly lines: readonly {
+        readonly typeLabel: string;
+        readonly count: number;
+      }[];
       /** Only when nothing blocks: what the confirmation must carry back. */
       readonly confirmation: {
         readonly token: string;
@@ -179,6 +195,8 @@ export interface RecordMergeGateway {
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const SHOWN = 5;
+/** Finished records whose billed time one look works out. */
+const CHARGED_RECORDS = 100;
 const quoted = (name: string) => '"' + name.replaceAll('"', '""') + '"';
 
 interface StoredSide {
@@ -228,9 +246,10 @@ async function databaseGuard(
   client: PoolClient,
   entityId: string,
   recordId: string,
+  merging = true,
 ): Promise<readonly MergeGuard[]> {
   await client.query("SELECT set_config('north_star.merging_record',$1,true)", [
-    recordId,
+    merging ? recordId : '',
   ]);
   await client.query('SAVEPOINT merge_guard');
   try {
@@ -257,6 +276,10 @@ interface MergePlan {
   readonly open: readonly OpenReference[];
   readonly guards: readonly MergeGuard[];
   readonly stock: MergeStockPlan | null;
+  readonly laterReturns: boolean;
+  /** Its own id, then its lines'. */
+  readonly ids: readonly string[];
+  readonly lines: readonly OwnLines[];
 }
 
 /** One reading for the preview and, under both row locks, for the write. */
@@ -268,6 +291,9 @@ async function readPlan(
   pair: MergePair,
   lock: boolean,
 ): Promise<MergePlan> {
+  // Before anything is read: a writer that names the duplicate by its stored
+  // id either committed already, and is seen below, or waits for this merge.
+  if (lock) await lockForMerge(client, pair.duplicateId);
   const sides = await readSides(
     client,
     entity,
@@ -289,6 +315,9 @@ async function readPlan(
               ? 'keepArchived'
               : null;
   const judged = refusal === null;
+  const own = judged
+    ? await judgeOwn(client, release, entity, pair.duplicateId)
+    : { open: false, ids: [], lines: [] };
   const stock = judged
     ? await readMergeStock(
         client,
@@ -306,7 +335,16 @@ async function readPlan(
     keep,
     open: judged
       ? [
-          ...(await openReferences(client, release, entity, pair.duplicateId)),
+          ...(own.open
+            ? [
+                {
+                  entityId: entity.entityId,
+                  recordId: pair.duplicateId,
+                  company: duplicate!.company,
+                },
+              ]
+            : []),
+          ...(await openReferences(client, release, entity, own.ids)),
           ...stock!.open,
         ]
       : [],
@@ -317,6 +355,9 @@ async function readPlan(
         ]
       : [],
     stock: stock?.plan ?? null,
+    laterReturns: stock?.laterReturns ?? false,
+    ids: own.ids,
+    lines: own.lines,
   };
 }
 
@@ -350,6 +391,7 @@ export function createRecordMergeGateway(options: {
   /** Without the approval issuer no stock can be moved. */
   readonly approvalPool?: Pool | undefined;
   readonly storageHash: (releaseId: string) => Promise<string>;
+  readonly charges: ReturnType<typeof chargesSoFar>;
 }): RecordMergeGateway {
   const { pool, operationGateway, mediation, queryGateway } = options;
 
@@ -521,23 +563,123 @@ export function createRecordMergeGateway(options: {
     recordId: string,
     company: string | null,
   ): Promise<readonly (readonly MergeSide[])[]> => {
-    const fields = recordLabelFields(view, entity.entityId);
-    const fieldId = fields.code ?? fields.title;
-    if (!fieldId) return [];
+    // Only what this person may read is compared: two records grouped by a
+    // hidden code would tell them that the codes are nearly the same.
+    const fields = await readableLabelFields(
+      queryGateway,
+      view,
+      entity.entityId,
+      recordId,
+      company ?? '',
+    );
     const groups = await read(view, (client) =>
       withModuleRuntimeRole(client, () =>
-        readAlikeGroups(client, entity, fieldId, recordId),
+        readAlikeGroups(client, entity, fields, recordId),
+      ),
+    ).catch((error: unknown) => {
+      // It took too long: the page goes without the list.
+      if ((error as { code?: unknown }).code === '57014') return [];
+      throw error;
+    });
+    const shown: (readonly MergeSide[])[] = [];
+    for (const ids of groups) {
+      if (shown.length === ALIKE_GROUPS) break;
+      const names = await labels(view, entity.entityId, ids, company);
+      const group = ids
+        .map((id) => ({ recordId: id, label: names.get(id)! }))
+        .filter((side) => side.label !== UNOPENABLE_RECORD);
+      if (group.length > 1) shown.push(group);
+    }
+    return shown;
+  };
+
+  /**
+   * Records in their last stage that a price rule bills by time: whether all
+   * of it is on an invoice is the billing engine's own answer, read as this
+   * person. A record it cannot answer for is not finished.
+   */
+  const unbilledTime = async (
+    view: RequestRuntimeView,
+    release: MergeRelease,
+    entity: MergeEntity,
+    pair: MergePair,
+    plan: MergePlan,
+  ): Promise<{
+    readonly open: readonly OpenReference[];
+    readonly guards: readonly MergeGuard[];
+  }> => {
+    const quoteOf = (entityId: string) =>
+      options.charges.quoteFor(view, entityId);
+    const finished = await read(view, (client) =>
+      withModuleRuntimeRole(client, () =>
+        finishedReferences(
+          client,
+          release,
+          entity,
+          plan.ids,
+          (entityId) => quoteOf(entityId) !== null,
+          CHARGED_RECORDS + 1,
+        ),
       ),
     );
-    const names = await labels(view, entity.entityId, groups.flat(), company);
-    return groups
-      .map((ids) =>
-        ids
-          .map((id) => ({ recordId: id, label: names.get(id)! }))
-          .filter((side) => side.label !== UNOPENABLE_RECORD),
-      )
-      .filter((group) => group.length > 1);
+    const own = plan.open.some((one) => one.recordId === pair.duplicateId);
+    const asked: FinishedReference[] = [
+      ...(!own && quoteOf(pair.entityId) !== null
+        ? [
+            {
+              entityId: pair.entityId,
+              recordId: pair.duplicateId,
+              company: plan.company,
+              revision: Number(plan.duplicate!.revision),
+            },
+          ]
+        : []),
+      ...finished,
+    ];
+    // More than can be worked out in one look are not known to be billed.
+    const open: OpenReference[] = asked.slice(CHARGED_RECORDS);
+    let unread = false;
+    const pages = new Map<string, FinishedReference[][]>();
+    for (const one of asked.slice(0, CHARGED_RECORDS)) {
+      const key = one.entityId + ' ' + (one.company ?? '');
+      const list = pages.get(key) ?? [[]];
+      if (list.at(-1)!.length === RUNNING_CHARGE_PAGE_LIMIT) list.push([]);
+      list.at(-1)!.push(one);
+      pages.set(key, list);
+    }
+    for (const page of [...pages.values()].flat()) {
+      const { entityId, company } = page[0]!;
+      const answer = await options.charges.read(view, {
+        quoteQueryId: quoteOf(entityId)!,
+        records: page,
+        company,
+      });
+      if (answer.status === 'withheld') {
+        unread = true;
+        continue;
+      }
+      for (const one of page) {
+        const cell = answer.cells[one.recordId];
+        if (
+          cell?.status === 'charge' &&
+          /^0+(?:\.0+)?$/u.test(cell.unbilled) &&
+          !(cell.atEnd !== null && (await stillOut(view, one)))
+        )
+          continue;
+        open.push(one);
+      }
+    }
+    return { open, guards: unread ? ['chargesUnread'] : [] };
   };
+  /** A rule billed when the time ends has nothing due before that end. */
+  const stillOut = (view: RequestRuntimeView, one: OpenReference) =>
+    read(view, (client) =>
+      withModuleRuntimeRole(client, async () =>
+        (
+          await databaseGuard(client, one.entityId, one.recordId, false)
+        ).includes('booking'),
+      ),
+    );
 
   const preview = async (
     view: RequestRuntimeView,
@@ -596,7 +738,14 @@ export function createRecordMergeGateway(options: {
         )) !== 'eligible')
         ? [...plan.guards, 'stockRight']
         : plan.guards;
-    const blocked = plan.open.length > 0 || guards.length > 0;
+    const time = await unbilledTime(view, release, type.entity, pair, plan);
+    const open = [...plan.open, ...time.open];
+    const blocked = open.length > 0 || guards.length + time.guards.length > 0;
+    const typeLabels = new Map<string, string>(
+      (release.definition as V6NormalizedApplicationPackage).entities.map(
+        (e) => [e.entityId, e.label],
+      ),
+    );
     return {
       kind: 'preview',
       typeLabel: type.label,
@@ -606,8 +755,13 @@ export function createRecordMergeGateway(options: {
         label: names.get(pair.duplicateId)!,
       },
       keep: { recordId: pair.keepId, label: names.get(pair.keepId)! },
-      blockers: await namedBlockers(view, release, plan.open),
-      guards,
+      blockers: await namedBlockers(view, release, open),
+      guards: [...guards, ...time.guards],
+      laterReturns: plan.laterReturns,
+      lines: plan.lines.map(({ entityId, count }) => ({
+        typeLabel: typeLabels.get(entityId) ?? 'Line',
+        count,
+      })),
       stock: stock && {
         quantity: stock.quantity,
         unitId: stock.unitId,
@@ -972,10 +1126,12 @@ export function createRecordMergeGateway(options: {
 function stockRefusal(error: unknown): MergeRefusal | null {
   for (let e: unknown = error, depth = 0; e && depth < 4; depth++) {
     if (e instanceof ModuleRuntimeInterpreterError)
-      return e.code === 'MODULE_MERGE_REFUSED' ||
-        e.code === 'MODULE_REVISION_CONFLICT'
-        ? 'changed'
-        : null;
+      return e.code === 'MODULE_OPERATION_PRECONDITION_REFUSED'
+        ? 'stage'
+        : e.code === 'MODULE_MERGE_REFUSED' ||
+            e.code === 'MODULE_REVISION_CONFLICT'
+          ? 'changed'
+          : null;
     const { code, message } = e as { code?: unknown; message?: unknown };
     if (typeof message === 'string' && message.includes('stockAccounting.'))
       return 'stockBooks';

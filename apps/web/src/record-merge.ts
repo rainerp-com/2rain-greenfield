@@ -17,7 +17,7 @@ export interface RecordMergeStanding {
     (MergeSide & { readonly at: string; readonly stockMoved: boolean }) | null;
   readonly from: readonly (MergeSide & { readonly at: string })[];
   readonly mayMerge: boolean;
-  /** Records with almost the same code; this record's own group first. */
+  /** Records with almost the same code or name; this record's own group first. */
   readonly alike: readonly (readonly MergeSide[])[];
 }
 export interface MergeBlockerGroup {
@@ -47,6 +47,11 @@ export type RecordMergeAnswer =
       readonly blockers: readonly MergeBlockerGroup[];
       readonly guards: readonly string[];
       readonly stock: MergeStockPreview | null;
+      readonly laterReturns: boolean;
+      readonly lines: readonly {
+        readonly typeLabel: string;
+        readonly count: number;
+      }[];
       readonly confirmation: {
         readonly token: string;
         readonly digest: string;
@@ -145,6 +150,8 @@ export const RECORD_MERGE_REFUSALS: Readonly<Record<string, string>> = {
     "This company's books do not accept the stock move today. Check that the books are open and that every receipt of both items is posted. Nothing was merged.",
   stockApproval:
     'This much stock may only be moved with an approval, which a merge cannot ask for. Nothing was merged.',
+  stage:
+    'A record of this type cannot be archived at its present stage, so it cannot be merged. Nothing was merged.',
   stockRefused: 'The stock could not be moved. Nothing was merged.',
 };
 
@@ -174,6 +181,8 @@ export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
     'The value of the stock of one of the two items is not known exactly. Correct its receipts or counts first.',
   stockCurrency:
     'The stock of the two items was bought in different currencies, and this company keeps stock in its books.',
+  chargesUnread:
+    'It is on finished records that are charged by time, and you may not see whether all of that time was billed. Ask somebody who may see their prices and invoices to merge it.',
   stockRight: 'It has stock, and you do not have the right to post stock.',
 };
 
@@ -185,8 +194,13 @@ export function mergeEffects(sides: {
   readonly duplicate: MergeSide;
   readonly keep: MergeSide;
   readonly stock: MergeStockPreview | null;
+  readonly laterReturns: boolean;
+  readonly lines: readonly {
+    readonly typeLabel: string;
+    readonly count: number;
+  }[];
 }): readonly string[] {
-  const { duplicate, keep, stock } = sides;
+  const { duplicate, keep, stock, laterReturns, lines } = sides;
   const value = stock?.values.length
     ? `, worth ${stock.values.join(' and ')}`
     : '';
@@ -201,7 +215,17 @@ export function mergeEffects(sides: {
         ]
       : []),
     `${duplicate.label} is archived and marked as merged into ${keep.label}. It is not deleted.`,
-    `Finished documents, postings and stock movements that name ${duplicate.label} keep that name.`,
+    `Finished documents, postings and stock movements that name ${duplicate.label} keep that name. Lists, statements and sales history of ${keep.label} do not include them.`,
+    ...(lines.length
+      ? [
+          `What belongs to ${duplicate.label} stays with it and is not copied: ${lines.map(({ typeLabel, count }) => `${typeLabel} (${String(count)})`).join(', ')}.`,
+        ]
+      : []),
+    ...(laterReturns
+      ? [
+          `Goods of ${duplicate.label} that already came in or went out can no longer be returned on their old documents. If some come back or go back later, record them on ${keep.label} with a stock adjustment.`,
+        ]
+      : []),
     `Lists and pickers no longer offer ${duplicate.label}. Searching for its old name or code finds ${keep.label}.`,
     `Nothing on ${keep.label} is changed: its own fields stay as they are.`,
     stock

@@ -54,9 +54,11 @@ import {
   type LineStockHoldReliefWrite,
 } from './line-stock-hold.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { mergedAway } from './record-merge-lock.js';
 import {
   InventoryPostingError,
   type InventoryPostingErrorCode,
+  ITEM_MERGED_SENTENCE,
 } from './inventory-posting-error.js';
 
 import { canonicalize, canonicalizeAndHash } from '@north-star/canonical-model';
@@ -2194,6 +2196,7 @@ export class PostgresInventoryPostingService {
         );
       await assertPostingMasters(
         client,
+        this.registration.storageTarget,
         this.#binding,
         context,
         parsed.legalEntityId,
@@ -5025,6 +5028,7 @@ async function businessPeriodFor(
 
 async function assertPostingMasters(
   client: PoolClient,
+  storage: StorageTargetPayloadV1,
   binding: PostingStorageBinding,
   context: TrustedRequestContext,
   legalEntityId: string,
@@ -5034,19 +5038,40 @@ async function assertPostingMasters(
   const itemIds = [
     ...new Set(movements.map((movement) => movement.itemId)),
   ].toSorted();
-  const items = await client.query<{ baseUnit: string; itemId: string }>(
+  const items = await client.query<{
+    archived: boolean;
+    baseUnit: string;
+    itemId: string;
+  }>(
     `SELECT ${quoted(binding.item.recordIdColumn)}::text AS "itemId",
-            ${quoted(binding.itemBaseUnitColumn)}::text AS "baseUnit"
+            ${quoted(binding.itemBaseUnitColumn)}::text AS "baseUnit",
+            ${quoted(binding.item.archiveColumn)} IS NOT NULL AS archived
        FROM ${table(binding, binding.item)}
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.item.recordIdColumn)} = ANY($3::uuid[])
-        ${storedReturn ? '' : 'AND ' + quoted(binding.item.archiveColumn) + ' IS NULL'}
       ORDER BY ${quoted(binding.item.recordIdColumn)}
       FOR NO KEY UPDATE`,
     [context.tenantId, context.environmentId, itemIds],
   );
+  // MERGE-RECORDS-1: stock never comes back under an item that was merged
+  // away: it could not be issued, counted, merged or restored there.
+  const archivedItems = items.rows
+    .filter((item) => item.archived)
+    .map((item) => item.itemId);
+  if (
+    archivedItems.length &&
+    (await mergedAway(client, storage, archivedItems, async (read) => {
+      await resetModuleRole(client);
+      const result = await read();
+      await assumeModuleRole(client);
+      return result;
+    })) !== null
+  )
+    throw postingError('INVENTORY_ITEM_MERGED', ITEM_MERGED_SENTENCE);
   const checkedItems = new Map(
-    items.rows.map((item) => [item.itemId.toLowerCase(), item.baseUnit]),
+    items.rows
+      .filter((item) => storedReturn || !item.archived)
+      .map((item) => [item.itemId.toLowerCase(), item.baseUnit]),
   );
   const legal = await client.query<{ status: string }>(
     `SELECT ${quoted(binding.legalEntityStatusColumn)} AS status

@@ -27,6 +27,7 @@ import {
   searchKeyServesText,
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
+import { holdNamedRecords, namedRecordIds } from './record-merge-lock.js';
 import {
   MERGED_INTO,
   MERGED_STOCK,
@@ -7140,6 +7141,22 @@ async function prepareMutationBody(
     await merge.prepare(client, storage);
     merge.checked = true;
   }
+  // MERGE-RECORDS-1: a record named by its id in a text field (the built-in
+  // documents) is held against a merge of it, and must not be merged away.
+  if (!verifying) {
+    const merged = await holdNamedRecords(
+      client,
+      storage,
+      namedRecordIds(
+        entity.columns
+          .filter((c) => c.fieldContract.fieldKind === 'textFieldType')
+          .map((c) => input.patch[c.canonicalFieldId]),
+      ),
+      (read) => asTrustedRuntimeLogin(client, read),
+    );
+    if (merged !== null)
+      throw failure('MODULE_NAMED_RECORD_MERGED', NAMED_RECORD_MERGED, merged);
+  }
   if (kind === 'restoreRecordEffect' && !verifying)
     await requireNoMergedStock(client, entity, input.recordId);
   // BOM-3a: a list never contains itself. Every edge write (a line created
@@ -10186,6 +10203,10 @@ async function setArchiveState(
   );
   requireMutation(result.rowCount);
 }
+
+/** Names no record: the person sees the old name on the page they pressed. */
+const NAMED_RECORD_MERGED =
+  'This names a record that was merged into another one. Nothing was saved. Choose the record that stayed: a search for the old name or code finds it.';
 
 /** A merge that moved stock cannot be taken back by restoring the record. */
 async function requireNoMergedStock(

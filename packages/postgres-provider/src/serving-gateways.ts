@@ -42,6 +42,7 @@ import {
   createOpenAccountsGateway,
   type OpenAccountsRelease,
 } from './open-accounts.js';
+import { chargesSoFar } from './charge-so-far.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
@@ -600,6 +601,7 @@ export function composeServingGateways(
     approvalPool: options.approvalPool,
     storageHash: async (releaseId) =>
       (await servingFor(releaseId)).storageTargetHash,
+    charges: chargesSoFar(runtimePool, queryGateway),
   });
   return {
     companyCivilDays,

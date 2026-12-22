@@ -72,8 +72,15 @@ export interface MergeStockReading {
   readonly guards: readonly MergeStockGuard[];
   readonly open: readonly OpenReference[];
   readonly plan: MergeStockPlan | null;
+  /** Goods moved on its documents that could still be returned on them. */
+  readonly laterReturns: boolean;
 }
-const NOTHING: MergeStockReading = { guards: [], open: [], plan: null };
+const NOTHING: MergeStockReading = {
+  guards: [],
+  open: [],
+  plan: null,
+  laterReturns: false,
+};
 const refused = (guard: MergeStockGuard): MergeStockReading => ({
   ...NOTHING,
   guards: [guard],
@@ -132,6 +139,53 @@ function stockOf(release: MergeRelease, entity: MergeEntity) {
       (e) => e.entityId === namespace + ':entity.stock_count_line',
     ),
   };
+}
+
+/**
+ * Did goods come in or go out on a document, and not all of them back? The
+ * merge leaves those documents alone, and the stock kernel refuses a return
+ * under a merged item, so the preview says it first.
+ */
+async function returnable(
+  client: PoolClient,
+  release: MergeRelease,
+  itemId: string,
+): Promise<boolean> {
+  const movement = release.storage.entities.find((e) => e.factStorage)!;
+  const column = (name: string) =>
+    movement.columns.find((c) =>
+      c.canonicalFieldId.endsWith(':field.inventory_movement_' + name),
+    )?.physicalName;
+  const names = {
+    item: column('item_id'),
+    quantity: column('quantity_delta'),
+    source: column('source_type'),
+    role: column('posting_role'),
+    reversal: column('reversal_of_movement_id'),
+  };
+  if (Object.values(names).some((name) => name === undefined)) return true;
+  const at = (alias: string, name: string | undefined) =>
+    alias + '.' + quoted(name!);
+  const id = quoted(movement.recordIdentity.column);
+  const { rows } = await client.query<{ left: boolean }>(
+    [
+      'SELECT EXISTS (SELECT FROM north_star_module.' +
+        quoted(movement.physicalTableName),
+      'm WHERE ' + at('m', names.item) + '::text=$1',
+      'AND ' + at('m', names.reversal) + ' IS NULL',
+      'AND (' + at('m', names.role) + "::text ~ '(receipt|shipment)$'",
+      'OR ' + at('m', names.source) + "::text='documentStock')",
+      'AND abs(' + at('m', names.quantity) + ')>coalesce((SELECT',
+      'abs(sum(' +
+        at('b', names.quantity) +
+        ')) FROM north_star_module.' +
+        quoted(movement.physicalTableName),
+      'b WHERE ' + at('b', names.reversal) + '::text=m.' + id + '::text),0)',
+      ') AS left',
+    ].join(' '),
+    [itemId],
+  );
+  return rows[0]?.left ?? true;
 }
 
 const GUARD_OF: Readonly<Record<string, MergeStockGuard>> = {
@@ -262,7 +316,8 @@ export async function readMergeStock(
     ].join(' '),
     [pair.duplicateId],
   );
-  if (!held.length) return NOTHING;
+  const laterReturns = await returnable(client, release, pair.duplicateId);
+  if (!held.length) return { ...NOTHING, laterReturns };
   if (new Set(held.map((h) => h.company)).size > 1)
     return refused('stockCompanies');
   if (held.some((h) => h.quantity.startsWith('-')))
@@ -272,7 +327,7 @@ export async function readMergeStock(
   // A count of the part that stays has read what is there: finish it first.
   const counted =
     stock.count &&
-    openReferenceSql(release, stock.count, entity.entityId, pair.keepId, 200);
+    openReferenceSql(release, stock.count, entity.entityId, [pair.keepId], 200);
   const open: OpenReference[] = counted
     ? (
         await client.query<{ id: string; company: string | null }>(
@@ -325,6 +380,7 @@ export async function readMergeStock(
       return {
         guards: [],
         open,
+        laterReturns,
         plan: {
           company,
           transactionId,

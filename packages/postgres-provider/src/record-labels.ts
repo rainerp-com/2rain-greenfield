@@ -111,16 +111,39 @@ function labelQuery(
   }
 }
 
-/** One record's label through the type's get, read as the person. */
-export async function readRecordLabel(
+/**
+ * MERGE-RECORDS-1: the title and code this person may read, asked through one
+ * record. A field withheld from the person is left out, so nothing they are
+ * shown rests on it. Nothing is readable when the record is not.
+ */
+export async function readableLabelFields(
+  gateway: SemanticQueryGateway,
+  view: IssuedRequestRuntimeView,
+  entityId: string,
+  id: string,
+  company: string,
+): Promise<LabelFields> {
+  const fields = recordLabelFields(view, entityId);
+  const query = labelQuery(view, entityId, fields);
+  const row = query && (await readLabelRow(gateway, view, query, id, company));
+  const may = (field: string | undefined) =>
+    field &&
+    row &&
+    field in row.values &&
+    !row.withheldFieldIds?.includes(field)
+      ? field
+      : undefined;
+  return { title: may(fields.title), code: may(fields.code) };
+}
+
+async function readLabelRow(
   gateway: SemanticQueryGateway,
   view: IssuedRequestRuntimeView,
   query: RegisteredQueryDefinition,
-  fields: LabelFields,
   id: string,
   company: string,
   includeArchived = false,
-): Promise<string> {
+): Promise<SemanticRecordDto | undefined> {
   const scope = query.legalEntityScope;
   try {
     const result = await gateway.invoke(view, {
@@ -137,15 +160,28 @@ export async function readRecordLabel(
           : {}),
       },
     });
-    return recordLabel(
-      result.outcome === 'exact'
-        ? result.records.find((r) => r.recordId === id)
-        : undefined,
-      fields,
-    );
+    return result.outcome === 'exact'
+      ? result.records.find((r) => r.recordId === id)
+      : undefined;
   } catch {
-    return UNOPENABLE_RECORD;
+    return undefined;
   }
+}
+
+/** One record's label through the type's get, read as the person. */
+export async function readRecordLabel(
+  gateway: SemanticQueryGateway,
+  view: IssuedRequestRuntimeView,
+  query: RegisteredQueryDefinition,
+  fields: LabelFields,
+  id: string,
+  company: string,
+  includeArchived = false,
+): Promise<string> {
+  return recordLabel(
+    await readLabelRow(gateway, view, query, id, company, includeArchived),
+    fields,
+  );
 }
 
 /**

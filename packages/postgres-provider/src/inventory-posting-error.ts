@@ -60,6 +60,7 @@ export type InventoryPostingErrorCode =
   | 'INVENTORY_DOCUMENT_FACT_INCOMPLETE'
   | 'INVENTORY_FORWARD_DATE_REFUSED'
   | 'INVENTORY_ITEM_INACTIVE'
+  | 'INVENTORY_ITEM_MERGED'
   | 'INVENTORY_ITEM_UNIT_MISMATCH'
   | 'INVENTORY_LEGAL_ENTITY_INACTIVE'
   | 'INVENTORY_LOCATION_INACTIVE'
@@ -101,3 +102,7 @@ export class InventoryPostingError extends Error {
  * press the action. */
 export const STOCK_ACTION_NOT_ENABLED_SENTENCE =
   'Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to open the company page and use Set up stock accounting.';
+
+/** MERGE-RECORDS-1: names no record, for the same reason. */
+export const ITEM_MERGED_SENTENCE =
+  'An item on this document was merged into another item, so nothing can come in or go out under it any more. Nothing was changed. Open the old item to see which one stayed, and record these goods on that one with a stock adjustment.';

@@ -85,6 +85,23 @@ export async function readMergeDocuments(
   return rows;
 }
 
+/** The same documents for some records of any type, as the runtime login. */
+export async function readMergedRecords(
+  client: PoolClient,
+  recordIds: readonly string[],
+): Promise<readonly (MergeDocument & { readonly recordType: string })[]> {
+  const { rows } = await client.query<MergeDocument & { recordType: string }>(
+    `SELECT d.record_type AS "recordType", d.record_id AS source,
+            d.revision::text AS revision, '' AS target,
+            NULL AS "stockTransactionId", '' AS by, '' AS at
+       FROM platform.trust_business_change_documents d
+      WHERE d.changes @> '[{"fieldId":"mergedInto"}]'::jsonb
+        AND d.record_id=ANY($1::text[])`,
+    [recordIds],
+  );
+  return rows;
+}
+
 const quoted = (name: string) => `"${name.replace(/"/gu, '""')}"`;
 
 /** The documents whose record is still archived at that revision, module role. */

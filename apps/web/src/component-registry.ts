@@ -8325,7 +8325,7 @@ export function recordMergeBody(
         )
         .join('');
       return page(
-        `${sides}<p role="alert" data-merge-blocked>${escapeHtml(duplicate.label)} cannot be merged yet. Finish these first, or change them to name ${escapeHtml(keep.label)}:</p><ul>${groups}${guards}</ul>${other}${again}`,
+        `${sides}<p role="alert" data-merge-blocked>${escapeHtml(duplicate.label)} cannot be merged yet: something on these is not finished, or not billed, paid or returned yet. Finish them first, or change them to name ${escapeHtml(keep.label)}:</p><ul>${groups}${guards}</ul>${other}${again}`,
       );
     }
     return page(
@@ -8358,7 +8358,7 @@ export function recordMergeBody(
   );
 }
 
-/** Probable duplicates: codes equal but for capitals, spaces, punctuation. */
+/** Probable duplicates: names or codes equal but for how they are written. */
 function mergeAlikeHtml(
   ask: RecordMergeAsk,
   groups: RecordMergeStanding['alike'],
@@ -8372,13 +8372,13 @@ function mergeAlikeHtml(
     `<a href="${escapeHtml(recordMergeHref({ entityId: ask.entityId, duplicateId, keepId: keep.recordId }))}">${escapeHtml(keep.label)}</a>`;
   return [
     own
-      ? `<h2>Almost the same code</h2><ul data-merge-alike>${own
+      ? `<h2>Almost the same name or code</h2><ul data-merge-alike>${own
           .filter((one) => one.recordId !== ask.duplicateId)
           .map((one) => `<li>${pick(ask.duplicateId, one)}</li>`)
           .join('')}</ul>`
       : '',
     others.length
-      ? `<h2>Other probable duplicates</h2><p>Their codes differ only by capitals, spaces or punctuation. Choose the one that should stay. At most ten groups are shown.</p><ul data-merge-probable>${others
+      ? `<h2>Other probable duplicates</h2><p>Their names or codes differ only by capitals, spaces, punctuation or a word such as Inc. Choose the one that should stay. At most ten groups are shown.</p><ul data-merge-probable>${others
           .map(
             (group) =>
               `<li>${group.map((one, at) => pick(group[at === 0 ? 1 : 0]!.recordId, one)).join(' or ')}</li>`,

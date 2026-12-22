@@ -430,7 +430,7 @@ test('codes that differ only by capitals, spaces or punctuation are listed as pr
 
   const url = `/?merge=${one}&type=${encodeURIComponent(ITEM)}`;
   const choose = await page(url);
-  assert.match(choose.text, /Almost the same code/u);
+  assert.match(choose.text, /Almost the same name or code/u);
   assert.match(choose.text, /Other probable duplicates/u);
   const alike = /<ul data-merge-alike>(.*?)<\/ul>/su.exec(choose.html)![1]!;
   assert.match(alike, new RegExp(`merge=${one}[^"]*keep=${two}`, 'u'));
@@ -450,6 +450,154 @@ test('codes that differ only by capitals, spaces or punctuation are listed as pr
     await f.measure('allow', undefined, undefined, 'item_archive');
   }
 });
+
+test('names count as well as codes, and a point between two digits is a difference', async () => {
+  const acme = await newParty('AL-1', 'Acme');
+  const inc = await newParty('AL-2', 'ACME Inc.');
+  await newParty('AL-3', 'Acme Foods');
+  const small = await newItem('PIPE-1.5', 'Pipe small');
+  const large = await newItem('PIPE-15', 'Pipe large');
+  const same = await newItem('pipe 1.5', 'Pipe again');
+  const half = await newItem('ROD-1/2', 'Rod half');
+  await newItem('ROD 12', 'Rod twelve');
+  const own = async (entityId: string, id: string) =>
+    (await as((view) => merges().standing(view, entityId, id)))!.alike
+      .filter((group) => group.some((x) => x.recordId === id))
+      .flatMap((group) => group.map((x) => x.recordId));
+  assert.deepEqual(await own(PARTY, acme), [acme, inc]);
+  assert.deepEqual(await own(ITEM, small), [small, same]);
+  assert.deepEqual(await own(ITEM, large), []);
+  assert.deepEqual(await own(ITEM, half), []);
+});
+
+const waitsFor = async (pid: number, ended: Promise<unknown>) => {
+  let done = false;
+  void ended.then(() => {
+    done = true;
+  });
+  for (let tries = 0; tries < 400 && !done; tries++) {
+    const { rowCount } = await f.pool.query(
+      'SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))',
+      [pid],
+    );
+    if (rowCount) return;
+    await new Promise((next) => setTimeout(next, 25));
+  }
+};
+
+/**
+ * The document is written and not committed yet: its own evidence waits for
+ * a table held by this test. The merge is confirmed meanwhile. Whatever the
+ * order in which they end, no live document names an archived record.
+ */
+for (const [what, entityId, write] of [
+  [
+    'a purchase order',
+    PARTY,
+    async (duplicateId: string) =>
+      f.create('purchase_order', {
+        supplier_party_id: duplicateId,
+        order_date: new Date().toISOString(),
+        expected_date: null,
+        currency: 'CAD',
+        notes: null,
+      }),
+  ],
+  [
+    'an order without a customer price rule',
+    PARTY,
+    async (duplicateId: string) =>
+      f.create('sales_order', {
+        customer_party_id: duplicateId,
+        order_date: new Date().toISOString(),
+        requested_date: null,
+        currency: 'CAD',
+        notes: null,
+        ...SHIP_TO,
+      }),
+  ],
+  [
+    'a line of a purchase order',
+    ITEM,
+    async (duplicateId: string, order: string) =>
+      f.create(
+        'purchase_order_line',
+        {
+          line_number: '1',
+          item_id: duplicateId,
+          ordered_quantity: '1',
+          unit_price: '1',
+        },
+        { order },
+      ),
+  ],
+] as const)
+  test(`${what} written at the same moment as the merge is seen by it`, async () => {
+    const make = entityId === PARTY ? newParty : newItem;
+    const code = 'RC-' + randomUUID().slice(0, 8);
+    const duplicateId = await make(code + '-A', code + ' old');
+    const keepId = await make(code + '-B', code + ' kept');
+    const order = (
+      await f.create('purchase_order', {
+        supplier_party_id: f.customer,
+        order_date: new Date().toISOString(),
+        expected_date: null,
+        currency: 'CAD',
+        notes: null,
+      })
+    ).recordId;
+    const pair = { entityId, duplicateId, keepId };
+    const seen = await ready(pair);
+    const gate = await f.pool.connect();
+    try {
+      await gate.query('BEGIN');
+      await gate.query(
+        'LOCK TABLE platform.trust_business_change_documents IN SHARE MODE',
+      );
+      const pid = (
+        await gate.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+      ).rows[0]!.pid;
+      const written = write(duplicateId, order).then(
+        (record) => record.recordId,
+        (error: unknown) => error as Error,
+      );
+      await waitsFor(pid, written);
+      const merged = confirm(pair, seen).then(
+        (answer) => answer.kind,
+        (error: unknown) => (error as Error).message,
+      );
+      // Time for the merge to read, and to wait where it must.
+      await new Promise((next) => setTimeout(next, 1_500));
+      await gate.query('COMMIT');
+      const [record, answer] = await Promise.all([written, merged]);
+      assert.equal(typeof record, 'string', String(record));
+      assert.equal(
+        answer,
+        'preview',
+        'the merge went through beside a document that names the record',
+      );
+      assert.equal(
+        await archived(entityId === PARTY ? 'party' : 'item', duplicateId),
+        false,
+      );
+    } finally {
+      await gate.query('ROLLBACK').catch(() => undefined);
+      gate.release();
+    }
+    // The other way round: a document that comes after the merge is refused.
+    const [late, stays] = [
+      await make(code + '-C', code + ' late'),
+      await make(code + '-D', code + ' stays'),
+    ];
+    assert.equal(
+      (await merge({ entityId, duplicateId: late, keepId: stays })).kind,
+      'merged',
+    );
+    await assert.rejects(
+      write(late, order),
+      /names a record that was merged into another one/u,
+    );
+  });
 
 test('an ordinary archive keeps its own rule', async () => {
   // The fixture's item has posted stock movements: only a merge may leave
