@@ -1,4 +1,4 @@
-// postgres-suite: postgres-179 (estimate 300 s)
+// postgres-suite: postgres-189 (estimate 300 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -43,7 +43,8 @@ const queues = async (page: Page) =>
 // it on Decisions and approves. The list and its Today queue are gone from
 // the sidebar; its address still opens it for the owner and still refuses a
 // person with no role, with the same answers as before. The owner shows it
-// again the same way and both return. The storage the company holds is
+// again the same way and both return, although the company had published an
+// earlier change of its own. The storage the company holds is
 // untouched by all of it.
 test('the owner hides a list from the menu by clicks, still opens it by its address, and shows it again', async (t) => {
   const clock = phaseClock();
@@ -76,6 +77,44 @@ test('the owner hides a list from the menu by clicks, still opens it by its addr
             )
           ).rows[0]!.n;
         const generationsBefore = await generations();
+
+        /** One menu change, from the form to live. */
+        const publish = async (
+          labels: readonly string[],
+          title: string,
+          says: RegExp,
+        ) => {
+          await openBuilder(o);
+          await o.reveal('Menu');
+          assert.match(await o.text(), /It does not restrict access/u);
+          for (const label of labels)
+            await o.tick(label, o.form('Preview menu'));
+          await o.press('Preview menu');
+          const shown = await o.text();
+          await saveAndSend(o, 'Menu', title, new RegExp(`^${title}$`, 'u'));
+          await openDecisionsFromCustomize(o, title);
+          await page
+            .getByRole('button', { name: 'Find pending decisions' })
+            .click();
+          await page
+            .getByRole('button')
+            .filter({ hasText: 'customize · ' + title })
+            .click();
+          await page.getByRole('button', { name: 'Review terms' }).click();
+          await page.locator('#terms').getByText(says).first().waitFor();
+          await approveOnDecisions(page, title, true);
+          await waitUntilLive(o, title, null);
+          return shown;
+        };
+
+        // An earlier published change of the company's own, so that showing the
+        // list again below returns the application to a version it already had.
+        await publish(
+          ['Stock counts (Stock)', 'Bills (Purchasing)'],
+          'Menu: 2 lists hidden',
+          /Hides “Stock counts” from the menu for everyone/u,
+        );
+        clock.mark('two other lists hidden and live');
 
         // Before: the list is in the menu, its queue on Today; the owner
         // keeps its address. A person with no role is refused it.
@@ -112,32 +151,8 @@ test('the owner hides a list from the menu by clicks, still opens it by its addr
         const refusedBefore = await outsider();
         assert.notEqual(refusedBefore.status, 200);
 
-        /** One menu change, from the form to live. */
-        const publish = async (label: string, title: string, says: RegExp) => {
-          await openBuilder(o);
-          await o.reveal('Menu');
-          assert.match(await o.text(), /It does not restrict access/u);
-          await o.tick(label, o.form('Preview menu'));
-          await o.press('Preview menu');
-          const shown = await o.text();
-          await saveAndSend(o, 'Menu', title, new RegExp(`^${title}$`, 'u'));
-          await openDecisionsFromCustomize(o, title);
-          await page
-            .getByRole('button', { name: 'Find pending decisions' })
-            .click();
-          await page
-            .getByRole('button')
-            .filter({ hasText: 'customize · ' + title })
-            .click();
-          await page.getByRole('button', { name: 'Review terms' }).click();
-          await page.locator('#terms').getByText(says).first().waitFor();
-          await approveOnDecisions(page, title, true);
-          await waitUntilLive(o, title, null);
-          return shown;
-        };
-
         const hidden = await publish(
-          'Sales orders (Sales)',
+          ['Sales orders (Sales)'],
           'Menu: 1 list hidden',
           /Hides “Sales orders” from the menu for everyone, in every company/u,
         );
@@ -158,6 +173,7 @@ test('the owner hides a list from the menu by clicks, still opens it by its addr
           'a queue on the hidden list is drawn',
         );
         assert.ok(await o.hasSidebarEntry('Invoices'));
+        assert.equal(await o.hasSidebarEntry('Stock counts'), false);
         // Placement only: the kept address opens it, for whom it did before.
         await o.bookmark(address);
         assert.equal(
@@ -173,7 +189,7 @@ test('the owner hides a list from the menu by clicks, still opens it by its addr
         clock.mark('hidden and live');
 
         await publish(
-          'Sales orders (Sales)',
+          ['Sales orders (Sales)'],
           'Menu: 1 list shown again',
           /Shows “Sales orders” in the menu again for everyone, in every company/u,
         );
@@ -184,7 +200,7 @@ test('the owner hides a list from the menu by clicks, still opens it by its addr
         assert.deepEqual(await queues(page), before);
         clock.mark('shown again and live');
 
-        // Nothing but the two approved menu changes was published.
+        // Nothing but the three approved menu changes was published.
         const { rows } = await pool.query<{ patch_kind: string }>(
           `SELECT patch_kind FROM platform.customization_patches
             WHERE tenant_id=$1 AND environment_id=$2`,
@@ -192,7 +208,7 @@ test('the owner hides a list from the menu by clicks, still opens it by its addr
         );
         assert.deepEqual(
           rows.map((row) => row.patch_kind),
-          ['saveMenuVisibility', 'saveMenuVisibility'],
+          Array.from({ length: 3 }, () => 'saveMenuVisibility'),
         );
         assert.equal(
           await generations(),
@@ -201,40 +217,18 @@ test('the owner hides a list from the menu by clicks, still opens it by its addr
         );
         const approvals = await pool.query<{ own: string | null }>(
           `SELECT staff_own_approval->>'reason' AS own FROM platform.release_approvals
-            WHERE tenant_id=$1 AND environment_id=$2`,
+            WHERE tenant_id=$1 AND environment_id=$2
+              AND staff_own_approval IS NOT NULL`,
           [realm.tenantId, realm.environmentId],
         );
-        assert.deepEqual(approvals.rows, [
-          { own: 'sole-owner' },
-          { own: 'sole-owner' },
-        ]);
-
-        // Known limit (record): once any change has been published, showing a
-        // list again right after hiding it gives exactly the application of
-        // the version before, which cannot be published a second time yet
-        // (`ensurePersistedRelease`). The page says so and what works, and
-        // nothing is saved. When that is lifted, this ends in a live change.
-        await publish(
-          'Invoices (Sales)',
-          'Menu: 1 list hidden',
-          /Hides “Invoices” from the menu for everyone/u,
+        assert.deepEqual(
+          approvals.rows,
+          Array.from({ length: 3 }, () => ({ own: 'sole-owner' })),
         );
-        clock.mark('second list hidden and live');
-        await openBuilder(o);
-        await o.reveal('Menu');
-        await o.tick('Invoices (Sales)', o.form('Preview menu'));
-        await o.press('Preview menu');
+
         o.assertClean('for the owner');
         assertBrowserOnly(requests, o.takeRequests(), o.aborted());
         o.stop();
-        await page.getByRole('button', { name: 'Save draft' }).click();
-        await page.getByRole('heading', { name: 'Not saved' }).waitFor({
-          timeout: 60_000,
-        });
-        assert.match(
-          await page.locator('main').innerText(),
-          /an earlier version cannot be published again yet/u,
-        );
       },
       {
         drafts: true,

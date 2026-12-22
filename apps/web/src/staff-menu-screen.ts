@@ -58,7 +58,6 @@ export type StaffMenuResult =
               readonly reviewToken: string;
             }
           | { readonly status: 'saved' | 'reused'; readonly withheld: string }
-          | { readonly status: 'notSent'; readonly message: string }
         >;
         submit?(
           token: string,

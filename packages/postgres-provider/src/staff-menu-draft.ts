@@ -70,22 +70,12 @@ export type StaffMenuDraftResult =
               readonly reviewToken: string;
             }
           | { readonly status: 'saved' | 'reused'; readonly withheld: string }
-          | StaffReviewNotSent
         >;
         submit?(
           token: string,
         ): Promise<'submitted' | 'stale' | 'refused' | StaffReviewNotSent>;
       };
     };
-
-/**
- * A release is recorded once under one parent, so a change whose result is
- * exactly an earlier version of this company's application is refused when it
- * is saved (`ensurePersistedRelease`). Until that is lifted, the person reads
- * why and what works.
- */
-export const MENU_SEEN_BEFORE =
-  'With this choice the application would be exactly as it was at an earlier time, and an earlier version cannot be published again yet. Choose a different set of lists, or publish another change first and then make this choice.';
 
 const isIds = (value: unknown): value is readonly string[] =>
   Array.isArray(value) && value.every((id) => typeof id === 'string');
@@ -234,11 +224,6 @@ export function staffMenuDraft(
             context,
             generation,
           );
-          if (
-            outcome.status === 'refused' &&
-            outcome.code === 'CUSTOMIZE_RELEASE_REVISION_CONFLICT'
-          )
-            return { status: 'notSent' as const, message: MENU_SEEN_BEFORE };
           if (outcome.status !== 'drafted')
             return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
               ? ('stale' as const)

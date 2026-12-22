@@ -1,0 +1,48 @@
+# MENU-VISIBILITY-1 — hide a list from the menu with a Customize change
+
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Lane 2026-12-22, `packet/MENU-VISIBILITY-1` from `origin/packet/BATCH-251L` `cacd284d7`. Tier: Critical (`db/migrations/**`): one read is owed.
+Migration `0223_staff_review_menu_change` and reader rung 120 are provisional (BATCH-252 also has a 0223). No permission, role, grant or table added or widened. Slice 5 (starter) is not built.
+
+## Start (what exists, what is missing, the slice)
+- Exists: the menu is compiled from `workspace.membership` (`projections.ts`); the same rule was written four times. `contextual` is refused for a list that owns pages, `setup` only moves it to Settings, `retired` breaks links. Nothing hides a list (no `menuHidden`, no such kind on the base).
+- Exists: staff review showed a change without storage only for `saveStaffRole` (0195, 0217).
+- Missing: a stored choice, one menu rule, a change kind, its review path, a form.
+- Slice: one kind any list or launcher can use, owner-built ones included.
+- Follow-ups: slice 5 (the starter's filled-in choice); queues for the starter's lists; two menu changes of the same size have the same title ("Menu: 1 list hidden": the payload holds IDs; the review names the lists); Today with every queue hidden still says "Pick a queue to start".
+
+## Claims
+1. `saveMenuVisibility {hide, show}` writes `workspace.menuHidden: true` and nothing else; showing removes the key and the bytes are as before. Never `false`, never defaulted (ADR-0047 §7, no language version). Showing goes live also when the company had published an earlier change of its own (journey): APPROVAL-ADMIT-1's finding B, an earlier version refused under another parent, does not occur here, because each release root on the chain differs (measured over hide, show, hide, show, hide).
+2. Refused in plain words: nothing chosen, a list named twice, an unknown list, no change, the page the application opens on, the last list.
+3. One rule, `isMenuSurface` (`canonical-model/src/menu-visibility.ts`), replaces the four copies: compiler, manifest check, shell, conformance. An empty group goes.
+4. With five or fewer entries the compiled tree is null; the menu still omits hidden lists and the application opens on Today.
+5. A queue is neither drawn nor read while its list is hidden (`launcherQueues`, at every read of `launcher.tiles`), and returns with it. Its declaration is not edited. Metric cards stay.
+6. Placement only: a hidden list opens by its address with the same answer as before, for the owner and for a person with no role. The form, the preview, the review and the assistant's guidance all say hiding does not restrict access.
+7. An older runtime refuses a release that hides a list (rung 120, also checked at release admission).
+8. A platform update replays the choice; a hidden list it removed needs nothing; a list it adds is shown.
+9. Staff review admits the kind by name and exact shape (`staff_reviewable_without_storage`, the named list of APPROVAL-ADMIT-1; ADR-0081 amended). A set, any other kind or key stays refused. It works with `STAFF_ERP_DRAFTING=no-storage`.
+10. The preview names each list, its queues and its records in the company being viewed (archived left out, other companies not counted); a count that cannot be read says "unavailable", never zero.
+11. The Menu panel, the declarative form and the assistant propose the same change; a scored assistant case (MV01), no exception. No model was called.
+
+## Decisions, one line each
+- A choice names only real changes: a list already hidden, or already shown, is refused rather than ignored.
+- "Today" is found by the landing rule, not by name; hiding so many lists that another launcher would open first is refused by the same check.
+- The landing page of a release with a null tree is now its first launcher or first menu entry, not its first surface of any kind.
+- Turning a list contextual (`apply/line-stock.ts`) also drops the key.
+- `staff_release_terms` is restated from 0217 with the one clause changed; whoever restates it next starts from 0223. APPROVAL-FORM-2 adds its kind to the same helper.
+
+## Controls (`test/evidence/MENU-VISIBILITY-1.expected-red.json`), all 10 run red and restored in the sandbox
+menu-change-widens-a-role · menu-hidden-list-unreachable · menu-last-list-hidden · menu-today-hidden · menu-older-reader-serves-hidden-list · menu-few-lists-open-elsewhere · menu-queue-of-hidden-list-drawn · menu-update-blocked-by-removed-list · menu-review-any-shape · menu-panel-without-customize-grant.
+Older controls re-pointed to 0223, same mutation, NOT run here (orchestrator): BUILDER-REVIEW-1 `builder-review-direct-alias`, `builder-review-upgrade`; LABOUR-COST-1 `lcr3-unmark-terms-author-holds`; OWNER-SEAT-2 `second-approver-replayed-patch-authored`; ROLE-PUBLISH-SIGNED-1 `staff-review-without-storage-any-kind` (new text), `role-reviewable-after-author-lost-permission`, `role-without-storage-not-reviewable` (new text), `storage-change-prepared-without-storage` (new text, in the service); STAFF-APPROVAL-MERGE-1 `lapsed-review-leaves-decisions`; STAFF-DRAFTS-1 `withdrawn-review-offered`.
+
+## Gates
+@@GATES@@
+
+## Test it yourself
+1. Sign in as the owner. Open Sales orders and copy its address. Open a location, More, Customize, then Menu.
+2. Tick "Sales orders (Sales)", Preview menu: it names the list, "To ship (Today)" and the number of orders, and says hiding does not restrict access.
+3. Save draft, Send for review, approve on Decisions. Sales orders leaves the menu and To ship leaves Today. The copied address still opens the list.
+4. Customize, Menu, tick it under "Hidden now", send and approve: both return.
+5. Tick every list: "At least one list stays in the menu."
+
+@@CLAIM@@
