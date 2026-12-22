@@ -134,6 +134,8 @@ test('the page says what is known, offers only what is allowed, and escapes name
   const sent = panel({ sends: [SEND] });
   assert.match(sent, /by hand, to &lt;b&gt;Ann&lt;\/b&gt;\./u);
   assert.ok(!sent.includes('>Mark as sent</button>'));
+  const print = { href: '/?print=document', label: 'Print' };
+  assert.match(panel({ print }), /href="\/\?print=document">Print<\/a>/u);
   const after = panel({ state: 'void', sends: [SEND] });
   assert.match(after, /voided after it was sent/u);
   assert.match(after, /Sent on 2026-06-03/u);
