@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "COST-OBJECT-SOURCES-2",
+  "entries": [
+    {
+      "name": "cos2-put-back-not-counted",
+      "claim": "A take that was put back is not counted as a part left out of the record's figures: the panel never reports parts missing that are back in stock.",
+      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "original": "        AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts r\n          WHERE (r.tenant_id,r.environment_id,r.company_id,r.reversal_of_movement_id)=(t,e,company,m.movement_id))\n",
+      "replacement": "        AND true\n",
+      "test": {
+        "files": ["test/postgres/stock-issue-cost-object.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "without stock accounting a take posts nothing and the panel says its part cost is not included",
+          "expected": "a put back counted as a part taken"
+        }
+      ]
+    },
+    {
+      "name": "cos2-edit-only-link",
+      "claim": "Adding the cost link to existing lines that take stock changes nothing else: a member that also changes a recorded choice is refused, never applied with that choice silently dropped.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "    (patch.noun === undefined ||\n",
+      "replacement": "    (true ||\n",
+      "test": {
+        "files": ["test/unit/cost-object-sources-followups.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cost-object-sources-followups.test.ts",
+          "name": "the edit refuses anything but adding the link",
+          "expected": "an edit changed more than the link"
+        }
+      ]
+    }
+  ]
+}

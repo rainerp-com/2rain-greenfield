@@ -2,6 +2,8 @@ import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediat
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import test from 'node:test';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import {
   ASSISTANT_AFFIRMATIVE,
@@ -830,6 +832,13 @@ test('X15: the suggested customize command quotes the request as one shell word;
       "export const checkTerminalRelease=()=>({kind:'match'}), compiledReleaseRoot=()=>'';",
     './composition-root.js':
       'export const COMPOSED_APPLICATION_INVENTORY_SCOPE={},openComposedApplicationRuntime=()=>({close(){}}),readCompiledApplication=()=>({});',
+    // TIME-ZONE-DATA-1: the real Node zone-data check; the database half is
+    // stubbed with the runtime it guards (no database in this test).
+    '@north-star/postgres-provider/zone-data-guard': `export { refuseStaleNodeZoneData } from ${JSON.stringify(
+      pathToFileURL(
+        resolve('packages/postgres-provider/src/zone-data-guard.ts'),
+      ).href,
+    )}; export const refuseStaleZoneDataAt=async()=>{};`,
   };
   const hooks = `import {registerHooks} from 'node:module'; const modules=${JSON.stringify(modules)}; registerHooks({resolve(id,ctx,next){if(ctx.parentURL?.endsWith('/agent-cli.ts') && Object.hasOwn(modules,id))return {url:'data:text/javascript,'+encodeURIComponent(modules[id]),shortCircuit:true};return next(id,ctx);}});`;
   const output = execFileSync(

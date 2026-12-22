@@ -1,0 +1,352 @@
+{
+  "version": 1,
+  "packet": "LABOUR-COST-1",
+  "entries": [
+    {
+      "name": "lc0-link-edit-refuses-hold",
+      "claim": "COST-OBJECT-SOURCES-2 review C2: adding the cost link to lines that take stock never accepts a member that also asks for a hold with the hold silently ignored; it is refused.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "    patch.hold === undefined &&\n",
+      "replacement": "    true &&\n",
+      "test": {
+        "files": ["test/unit/cost-object-sources-followups.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cost-object-sources-followups.test.ts",
+          "name": "review C2 and L2: the edit refuses a member that also asks for anything else, one field at a time",
+          "expected": "an edit asking for a hold was applied with it ignored"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-sql-all-excludes-by-name",
+      "claim": "Wider grant: a permission declared given by name only is never part of a published role's \"all\" selection in SQL (staff_selected_grants, 0216); without it the shipped Admin receives the permission.",
+      "file": "db/migrations/0216_permission_by_name_only.sql",
+      "original": "    UNION\n    SELECT north_star_internal.permission_by_name_only(definition)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/permission-by-name.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/permission-by-name.test.ts",
+          "name": "staff_selected_grants keeps a by-name permission out of \"all\" and matches its TypeScript mirror",
+          "expected": "an \"all\" role received a by-name permission"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-mirror-guide",
+      "claim": "Wider grant in a mirror: the role guide and capability-engine-grants leave a by-name permission out of \"all\" exactly as SQL does.",
+      "file": "packages/canonical-model/src/capability-engine-grants.ts",
+      "original": "  for (const permission of byNameOnlyPermissions(definition))\n",
+      "replacement": "  for (const permission of byNameOnlyPermissions({}))\n",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "every TypeScript mirror of \"all\" leaves a marked permission out; a naming role keeps it",
+          "expected": "capability-engine-grants mirror"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-mirror-demo",
+      "claim": "Wider grant in a mirror: the local demo's full role is never granted a by-name permission.",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "original": "    ...byNameOnlyPermissions({ permissions: definition.permissions }),\n",
+      "replacement": "    ...byNameOnlyPermissions({}),\n",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "every TypeScript mirror of \"all\" leaves a marked permission out; a naming role keeps it",
+          "expected": "local demo full role received it"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-mirror-line-totals",
+      "claim": "Wider read in a mirror: line-totals no longer assumes \"all\" holds a header read given by name only, so a stored copy that would show it to an \"all\" role is refused.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    const byName = byNameOnlyPermissions(v6);\n",
+      "replacement": "    const byName = byNameOnlyPermissions({});\n",
+      "test": {
+        "files": ["test/unit/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "LABOUR-COST-1: an \"all\" role does not read a header whose read is given by name only, so the stored copy is refused",
+          "expected": "line-totals assumed"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-mark-kept-in-compile",
+      "claim": "The mark is never dropped in compile: normalization carries byNameOnly into the compiled definition the resolver reads.",
+      "file": "packages/canonical-model/src/normalize.ts",
+      "original": "    permissions: authored.permissions.map((entry) => ({\n      ...entry,\n",
+      "replacement": "    permissions: authored.permissions.map(({ byNameOnly: _dropped, ...entry }) => ({\n      ...entry,\n",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "the mark survives compile and raises the operation reader floor",
+          "expected": "the mark was dropped by normalization"
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "the compiled release keeps the mark (sandbox compile)",
+          "expected": "the mark was dropped in compile"
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "every TypeScript mirror of \"all\" leaves a marked permission out; a naming role keeps it",
+          "expected": "capability-engine-grants mirror"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-reader-floor",
+      "claim": "A release that should be refused is refused: a release declaring a by-name permission requires reader rung 141, so a runtime that would let \"all\" give it cannot activate it.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresPermissionByName(revision))\n    declared.push(PERMISSION_BY_NAME_OPERATION_READER);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "the mark survives compile and raises the operation reader floor",
+          "expected": "the reader floor was not raised"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-card-names-losers",
+      "claim": "The review card is never silent about people who lose access: marking a record type names every role with all permissions whose holders lose it at go-live.",
+      "file": "packages/customization/src/render.ts",
+      "original": "        full.length\n          ? `Everyone who holds a role with all permissions",
+      "replacement": "        false\n          ? `Everyone who holds a role with all permissions",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "the review card lists what the mark covers, names the roles that lose it, and says an unmark gives nobody anything at go-live",
+          "expected": "nobody loses them"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-card-names-regainers",
+      "claim": "The review card is never silent about what an unmark opens and to whom: it names every role with all permissions as an access change.",
+      "file": "packages/customization/src/render.ts",
+      "original": "This opens them to every role with all permissions${\n        full.length\n",
+      "replacement": "This opens them to every role with all permissions${\n        false\n",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "the review card lists what the mark covers, names the roles that lose it, and says an unmark gives nobody anything at go-live",
+          "expected": "no published role has all permissions"
+        }
+      ]
+    },
+    {
+      "name": "lcr1-full-role-holders-narrowed",
+      "claim": "Review H1, owner ruling 1 (wider grant): when a release that marks a record type given by name only goes live, a person who already holds a role with all permissions (a sealed version) loses what it takes out of all, in the same transaction, with an audit row; without 0217's narrowing of all roles they keep reading.",
+      "file": "db/migrations/0217_by_name_narrows_full_roles.sql",
+      "original": "          OR role.value->'applicationPermissions'='\"all\"'::jsonb),",
+      "replacement": "          OR false),",
+      "test": {
+        "files": ["test/postgres/by-name-narrows-holders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/by-name-narrows-holders.test.ts",
+          "name": "marking a record type given by name only takes it from people who already hold Admin, at go-live, on every way in",
+          "expected": "no audit row for the Admin holder"
+        }
+      ]
+    },
+    {
+      "name": "lcr3-unmark-author-holds",
+      "claim": "Review M3, owner ruling 3 (wider grant): a person who does not hold the permissions an unmark opens cannot author it; the draft is refused with a sentence saying so.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "          if (opened.length) {",
+      "replacement": "          if (false) {",
+      "test": {
+        "files": ["test/postgres/by-name-narrows-holders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/by-name-narrows-holders.test.ts",
+          "name": "marking a record type given by name only takes it from people who already hold Admin, at go-live, on every way in",
+          "expected": "a person without the permission authored the unmark"
+        }
+      ]
+    },
+    {
+      "name": "lcr3-unmark-terms-author-holds",
+      "claim": "Owner ruling 3 in the signed terms (wider grant): the review of an unmark is not offered once its author no longer holds every permission it opens.",
+      "file": "db/migrations/0217_by_name_narrows_full_roles.sql",
+      "original": "         WHERE member->>'kind'='declarePermissionByName' AND member->>'mark'='all')",
+      "replacement": "         WHERE member->>'kind'='declarePermissionByName' AND member->>'mark'='all' AND false)",
+      "test": {
+        "files": ["test/postgres/by-name-narrows-holders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/by-name-narrows-holders.test.ts",
+          "name": "marking a record type given by name only takes it from people who already hold Admin, at go-live, on every way in",
+          "expected": "the signed terms offered an unmark whose author does not hold the permission"
+        }
+      ]
+    },
+    {
+      "name": "lcr4-mark-covers-type",
+      "claim": "Review H2/M1/M2, owner ruling 4 (wider grant): the mark covers every permission of the record type and of its lines (create, update, archive, restore, moves, lines, bookings view), so a full role keeps none of them.",
+      "file": "packages/customization/src/apply/declare-permission-by-name.ts",
+      "original": "      entities.has(target(permission.resource)),",
+      "replacement": "      permission === anchor,",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "owner ruling 4: the mark covers every permission of the record type and its lines, nothing else; removing it restores the bytes",
+          "expected": "the mark left a permission of the record type held by \"all\""
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "owner ruling 4: a permission minted later for a marked record type is born marked",
+          "expected": "a permission minted after the mark was born held by \"all\""
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "the review card lists what the mark covers, names the roles that lose it, and says an unmark gives nobody anything at go-live",
+          "expected": "the card does not list Example create"
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "review N1: the mark takes in the stock slip and return types of the marked record type",
+          "expected": "a stock slip or return permission of the marked record type stays held by \"all\""
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "review N1-a: a retired stock link keeps its slip types in the family",
+          "expected": "the card no longer lists the slip permissions of a retired stock link"
+        }
+      ]
+    },
+    {
+      "name": "lcr4-unmark-covers-type",
+      "claim": "Owner ruling 4: the unmark removes the mark from the whole record type, so no permission of it is left given by name only (and nothing else changes).",
+      "file": "packages/customization/src/apply/declare-permission-by-name.ts",
+      "original": "    else delete member.byNameOnly;",
+      "replacement": "    else if (member === permission) delete member.byNameOnly;",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "owner ruling 4: the mark covers every permission of the record type and its lines, nothing else; removing it restores the bytes",
+          "expected": "the unmark left a permission of the record type given by name only"
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "owner ruling 4: a permission minted later for a marked record type is born marked",
+          "expected": "the unmark left a permission of the record type given by name only"
+        }
+      ]
+    },
+    {
+      "name": "lcr4-born-marked",
+      "claim": "Owner ruling 4 (wider grant): a permission minted later for a marked record type (a lines table, a move) is born given by name only.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "      keepByNameFamilies(authored);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "owner ruling 4: a permission minted later for a marked record type is born marked",
+          "expected": "a permission minted after the mark was born held by \"all\""
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "review N1: the mark takes in the stock slip and return types of the marked record type",
+          "expected": "a stock link added after the mark left its slips with \"all\""
+        }
+      ]
+    },
+    {
+      "name": "lcr4-write-needs-read",
+      "claim": "Owner ruling 4 (no operation returns a marked record to someone who may not read it): an operation on an owner-built record type also requires its read-back's read permission; a role naming the update but not the view is refused.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "          !isOwnerBuiltId(recordEffectEntityId) ||",
+      "replacement": "          true ||",
+      "test": {
+        "files": ["test/postgres/by-name-narrows-holders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/by-name-narrows-holders.test.ts",
+          "name": "marking a record type given by name only takes it from people who already hold Admin, at go-live, on every way in",
+          "expected": "an update without the view returned the record"
+        }
+      ]
+    },
+    {
+      "name": "lcr5-approvals-hide-unread-values",
+      "claim": "Review H3, owner ruling 5: the approvals list and page never carry the staged values of a record to an approver who may not read that record.",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "        state === 'read'\n          ? unchecked\n",
+      "replacement": "        state === state\n          ? unchecked\n",
+      "test": {
+        "files": ["test/postgres/by-name-narrows-holders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/by-name-narrows-holders.test.ts",
+          "name": "marking a record type given by name only takes it from people who already hold Admin, at go-live, on every way in",
+          "expected": "an approver who may not read the record received its staged values"
+        }
+      ]
+    },
+    {
+      "name": "lcr6-rung-unique",
+      "claim": "Review M4, owner ruling 6 (release passed that should be refused): a reader rung family refuses two entries with the same rung.",
+      "file": "packages/canonical-model/src/reader-rungs.ts",
+      "original": "    if (other !== undefined)\n",
+      "replacement": "    if (false)\n",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "owner ruling 6: a reader rung family refuses two entries with the same rung",
+          "expected": "Missing expected exception"
+        }
+      ]
+    }
+  ]
+}

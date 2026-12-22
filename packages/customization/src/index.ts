@@ -25,6 +25,7 @@ export {
 } from './staff-role-selection.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
+export * from './label-key.js';
 export * from './record-type-reuse.js';
 export * from './record-type-reuse-schema.js';
 export * from './signature-slot-draft.js';
@@ -119,6 +120,10 @@ export * from './line-stock.js';
 export * from './line-fill.js';
 export * from './structure.js';
 export { STRUCTURE_APPLY_SENTENCES } from './apply/structure.js';
+export {
+  draftedRoleMissingRead,
+  rolesMissingRead,
+} from './apply/staff-role.js';
 export * from './item-flow.js';
 export { ITEM_FLOW_SENTENCES } from './apply/item-flow.js';
 export * from './time-clock.js';

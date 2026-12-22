@@ -11,7 +11,7 @@ const execFileAsync = promisify(execFile);
 const postgresGuardianPath = join(__dirname, 'postgres-container-guardian.mjs');
 
 export const postgresTestImage =
-  'postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777';
+  'postgres@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139';
 
 export interface EphemeralPostgres {
   containerName: string;

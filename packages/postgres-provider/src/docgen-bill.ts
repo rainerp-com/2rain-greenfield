@@ -216,6 +216,25 @@ export async function executeBill(
   if (!isOpenItemIssue(issue) || !issue.item.lines) throw unbound();
   const item = issue.item;
   entityOf(item.entityId);
+  // Required fields of the drafted line, by field ID, with a name for the
+  // refusal sentence (the field ID's last part when no label is stored).
+  const requiredLineFields = new Map(
+    storage.entities.flatMap((entity) =>
+      entity.columns
+        .filter(
+          (c) =>
+            c.fieldContract.required &&
+            (bill.lines.copy ?? []).some((m) => m.to === c.canonicalFieldId),
+        )
+        .map(
+          (c) =>
+            [
+              c.canonicalFieldId,
+              c.canonicalFieldId.split(':field.').pop()!.replaceAll('_', ' '),
+            ] as const,
+        ),
+    ),
+  );
   const stateFieldId = sourceStateFieldId(
     r.view.projections.operation.payload,
     source.entityId,
@@ -573,6 +592,20 @@ export async function executeBill(
               : blank(earnedOnHeader ? head.cells.earned : line.cells.earned);
           if (bill.earned.kind === 'field' && earned === null) {
             refusals.push(`${nameOf(line)} has no date it was earned.`);
+            continue;
+          }
+          // STORAGE-RETIRE-2 (review M3): the application refuses a blank
+          // copied into a required invoice-line field itself; the column's
+          // NOT NULL may be deferred or relaxed and is only a second guard.
+          const blankRequired = (bill.lines.copy ?? []).find(
+            (m, k) =>
+              requiredLineFields.has(m.to) &&
+              blank(line.cells[`copy${String(k)}`]) === null,
+          );
+          if (blankRequired) {
+            refusals.push(
+              `${nameOf(line)} has no value for ${requiredLineFields.get(blankRequired.to)!}, which the invoice line requires.`,
+            );
             continue;
           }
           drafts.push({

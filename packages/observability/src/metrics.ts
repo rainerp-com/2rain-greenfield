@@ -36,7 +36,9 @@ export class ObservabilityMetrics {
   readonly #requests = new Map<string, number>();
   readonly #readiness = new Map<string, number>();
 
-  recordError(code: 'readiness.postgres_unavailable'): void {
+  recordError(
+    code: 'readiness.postgres_unavailable' | 'readiness.zone_data_out_of_date',
+  ): void {
     increment(this.#errors, code);
   }
 

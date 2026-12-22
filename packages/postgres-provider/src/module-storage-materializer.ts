@@ -414,8 +414,34 @@ export class PostgresModuleStorageMaterializer {
       for (const element of transition.elements) {
         await registerElement(client, command, element);
       }
+      // Read before any DDL: what a refused change left behind decides how
+      // this one is applied (STORAGE-RETIRE-2). The live roots are read
+      // unmerged here; their merge (and its conflicts) runs where it did.
+      const accountedBeforeTarget = await loadAccountedLiveTargets(
+        client,
+        command.context,
+        [source.target],
+      );
+      const retired = await loadRetiredStorage(
+        client,
+        command.context,
+        new Set([pointer.release_id, command.targetReleaseId]),
+      );
+      const inertPreparation = await planInertPreparation(
+        client,
+        target.target,
+        prepared,
+        accountedBeforeTarget,
+        retired,
+      );
       for (const element of prepared) {
-        await applyDdlElement(client, target.target, element);
+        await applyDdlElement(
+          client,
+          target.target,
+          element,
+          undefined,
+          inertPreparation,
+        );
         await appendApplication(client, command, element, 'APPLIED', null);
       }
       await ensurePostedStockBalanceProjection(
@@ -425,22 +451,13 @@ export class PostgresModuleStorageMaterializer {
       );
       // A pending key rebuild leaves the column as the live set built it: the
       // union over every live root before this target joins (design 3.6).
-      const liveBeforeTarget = mergeExpectedTables(
-        await loadAccountedLiveTargets(client, command.context, [
-          source.target,
-        ]),
-      );
+      const liveBeforeTarget = mergeExpectedTables(accountedBeforeTarget);
       await persistRootMembership(
         client,
         command,
         pointer.release_id,
         target,
         transition,
-      );
-      const retired = await loadRetiredStorage(
-        client,
-        command.context,
-        new Set([pointer.release_id, command.targetReleaseId]),
       );
       const verification = await verifyCatalogOnClient(
         client,
@@ -471,6 +488,15 @@ export class PostgresModuleStorageMaterializer {
         throw failure(
           'INERT_STORAGE_CONFLICT',
           `a change that never went live already stored this name with another shape; give the new field or record type another label (${collisions.join('; ')})`,
+        );
+      }
+      const stuck = [...inertPreparation.notConverged].filter(([table]) =>
+        verification.drift.some((entry) => entry.includes(table)),
+      );
+      if (stuck.length > 0) {
+        throw failure(
+          'INERT_STORAGE_CONFLICT',
+          `a change that never went live already stored this record type and it cannot be brought up to date (${stuck.map(([, reason]) => reason).join('; ')}); give the record type, or the field whose kind changed, another label (${verification.drift.join('; ')})`,
         );
       }
       if (verification.drift.length > 0) {
@@ -520,7 +546,7 @@ export class PostgresModuleStorageMaterializer {
       });
     } catch (error) {
       await rollbackQuietly(client);
-      throw error;
+      throw withPlainNextStep(error);
     } finally {
       client.release();
     }
@@ -1405,6 +1431,7 @@ async function applyDdlElement(
   target: StorageTargetPayloadV1,
   element: StorageTransitionElement,
   dateTimeWindowRowCeiling: number = DATE_TIME_WINDOW_ROW_CEILING,
+  inert: InertPreparation = NO_INERT_PREPARATION,
 ): Promise<void> {
   switch (element.kind) {
     case 'createTable': {
@@ -1412,7 +1439,7 @@ async function applyDdlElement(
         (item) => item.physicalTableName === element.physicalObjectName,
       );
       if (!entity) throw failure('ELEMENT_TARGET_MISSING', element.elementId);
-      await createManagedTable(client, target, entity);
+      await createManagedTable(client, target, entity, inert);
       return;
     }
     case 'createPartition': {
@@ -1670,7 +1697,14 @@ async function applyDdlElement(
     case 'widenEnumDomain':
       {
         const located = locateCheckConstraint(target, element);
-        await widenEnumDomainCheck(client, located.entity, located.check);
+        await widenEnumDomainCheck(
+          client,
+          located.entity,
+          located.check,
+          inert.abandonedEnumOptions.get(
+            `${located.entity.physicalTableName}.${located.check.physicalName}`,
+          ),
+        );
       }
       return;
     case 'duplicateScan':
@@ -1696,10 +1730,291 @@ function confirmedFactTriggers(tableName: string) {
   ];
 }
 
+/**
+ * STORAGE-RETIRE-2. What a refused change left behind that decides how the
+ * next change is applied at preparation:
+ *
+ * - `abandonedEnumOptions`: per enum-domain check, the options only retired
+ *   plans name. A widening keeps them (the union), never drops them.
+ * - `convergeTables`: tables this target creates that already exist because a
+ *   refused change staged them. They are converged (missing columns and the
+ *   target's search key added, requiredness aligned, leftovers made optional)
+ *   only while provably never live and empty: no accounted root claims the
+ *   table, a retired plan explains it with the same table class, no column
+ *   changed its type, and the heap has never held a row (`pg_relation_size`
+ *   is zero, which row-level security cannot hide). Otherwise the table is
+ *   left as it is and the catalog check refuses with `notConverged`'s reason.
+ */
+interface InertPreparation {
+  readonly abandonedEnumOptions: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly convergeTables: ReadonlySet<string>;
+  readonly notConverged: ReadonlyMap<string, string>;
+}
+
+const NO_INERT_PREPARATION: InertPreparation = Object.freeze({
+  abandonedEnumOptions: new Map<string, ReadonlySet<string>>(),
+  convergeTables: new Set<string>(),
+  notConverged: new Map<string, string>(),
+});
+
+async function planInertPreparation(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  prepared: readonly StorageTransitionElement[],
+  accountedRoots: readonly StorageTargetPayloadV1[],
+  retiredStorage: Pick<RetiredStorage, 'settled' | 'targets'>,
+): Promise<InertPreparation> {
+  const retired = retiredStorage.targets;
+  if (retired.length === 0) return NO_INERT_PREPARATION;
+  // Review F1: only a plan every generation of which is EXPIRED is acted on.
+  // A PREPARED one may be another company's design between staging and its
+  // preparation row; it is accepted as it is, never converged over, and its
+  // options are not abandoned.
+  const settledPlans = new Set(retiredStorage.settled);
+  const unsettled = retired.filter((plan) => !settledPlans.has(plan));
+  const liveBeforeTarget = new Set(
+    accountedRoots.flatMap((root) =>
+      root.entities.map((entity) => entity.physicalTableName),
+    ),
+  );
+  // Abandoned means named only by settled retired plans: an option any
+  // accounted root or any unsettled retired plan admits is kept out, and a
+  // target without it narrows (refused).
+  const abandonedEnumOptions = abandonedEnumOptionsOf(retiredStorage.settled);
+  for (const [key, options] of abandonedEnumOptionsOf([
+    ...accountedRoots,
+    ...unsettled,
+  ])) {
+    for (const option of options) abandonedEnumOptions.get(key)?.delete(option);
+  }
+  const unsettledTables = new Set(
+    unsettled.flatMap((plan) =>
+      plan.entities.map((entity) => entity.physicalTableName),
+    ),
+  );
+  const retiredEntities = new Map<string, StorageEntityTarget[]>();
+  for (const plan of retired) {
+    for (const entity of plan.entities) {
+      retiredEntities.set(entity.physicalTableName, [
+        ...(retiredEntities.get(entity.physicalTableName) ?? []),
+        entity,
+      ]);
+    }
+  }
+  const convergeTables = new Set<string>();
+  const notConverged = new Map<string, string>();
+  for (const element of prepared) {
+    if (element.kind !== 'createTable') continue;
+    const entity = target.entities.find(
+      (item) => item.physicalTableName === element.physicalObjectName,
+    );
+    if (!entity) continue;
+    const table = entity.physicalTableName;
+    const existing = await client.query<{
+      kind: string;
+    }>(
+      `SELECT relation.relkind AS kind
+         FROM pg_class AS relation
+         JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+        WHERE namespace.nspname = 'north_star_module' AND relation.relname = $1`,
+      [table],
+    );
+    const found = existing.rows[0];
+    if (!found) continue;
+    const plans = retiredEntities.get(table) ?? [];
+    const reason = liveBeforeTarget.has(table)
+      ? 'a live release already stores this record type with another layout'
+      : plans.length === 0
+        ? 'no refused change explains the stored table'
+        : unsettledTables.has(table)
+          ? 'another change to this record type is still being prepared for review'
+          : plans.some(
+                (plan) =>
+                  canonicalize(nonAdditiveEntityShape(plan)) !==
+                  canonicalize(nonAdditiveEntityShape(entity)),
+              )
+            ? 'a refused change stored this record type as another kind of record'
+            : found.kind !== 'r'
+              ? 'the stored table is partitioned or not a plain table'
+              : !(await heapNeverHeldRow(client, table))
+                ? 'the stored table is not empty'
+                : await changedColumnType(client, entity);
+    if (reason === null) convergeTables.add(table);
+    else notConverged.set(table, reason);
+  }
+  return { abandonedEnumOptions, convergeTables, notConverged };
+}
+
+/** The heap of a managed table has never held a tuple since its last
+ *  truncate: deleted-but-unvacuumed and rolled-back rows still count, and
+ *  row-level security cannot hide it. */
+async function heapNeverHeldRow(
+  client: PoolClient,
+  table: string,
+): Promise<boolean> {
+  const result = await client.query<{ empty: boolean }>(
+    `SELECT pg_relation_size($1::regclass) = 0 AS empty`,
+    [`north_star_module.${quoted(table)}`],
+  );
+  return result.rows[0]?.empty === true;
+}
+
+/** Per enum-domain check (`table.check`), every option a retired plan names. */
+function abandonedEnumOptionsOf(
+  retired: readonly StorageTargetPayloadV1[],
+): Map<string, Set<string>> {
+  const result = new Map<string, Set<string>>();
+  for (const plan of retired) {
+    for (const entity of plan.entities) {
+      for (const check of entity.checkConstraints ?? []) {
+        if (check.checkKind !== 'enumDomain') continue;
+        const key = `${entity.physicalTableName}.${check.physicalName}`;
+        const options = result.get(key) ?? new Set<string>();
+        for (const option of check.enumOptionIds) options.add(option);
+        result.set(key, options);
+      }
+    }
+  }
+  return result;
+}
+
+/** A column of the target whose stored type differs (the same field with
+ *  another kind): convergence never retypes, so it is left to the check. */
+async function changedColumnType(
+  client: PoolClient,
+  entity: StorageEntityTarget,
+): Promise<string | null> {
+  const stored = await managedColumnShapes(client, entity.physicalTableName);
+  for (const column of entity.columns) {
+    const actual = stored.get(column.physicalName);
+    if (actual && actual.type !== catalogType(column.postgresqlType)) {
+      return `the field ${column.canonicalFieldId} was stored with another type by a refused change`;
+    }
+  }
+  return null;
+}
+
+async function managedColumnShapes(
+  client: PoolClient,
+  table: string,
+): Promise<Map<string, { notNull: boolean; type: string }>> {
+  const result = await client.query<{
+    name: string;
+    not_null: boolean;
+    type: string;
+  }>(
+    `SELECT attribute.attname AS name,
+            format_type(attribute.atttypid, attribute.atttypmod) AS type,
+            attribute.attnotnull AS not_null
+       FROM pg_attribute AS attribute
+      WHERE attribute.attrelid = $1::regclass
+        AND attribute.attnum > 0 AND NOT attribute.attisdropped`,
+    [`north_star_module.${quoted(table)}`],
+  );
+  return new Map(
+    result.rows.map((row) => [
+      row.name,
+      { notNull: row.not_null, type: row.type },
+    ]),
+  );
+}
+
+/**
+ * Converge a never-live, empty table a refused change staged to this target's
+ * layout, additively: missing columns are added (required ones NOT NULL, which
+ * an empty table admits), a column's requiredness follows the target, and a
+ * leftover column the target does not name is made optional so the
+ * application's writes, which never name it, are not refused. Checks,
+ * indexes, policies, triggers and grants are then ensured by the caller and
+ * by their own elements, all idempotent. Nothing is dropped or retyped.
+ */
+async function convergeInertTable(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  entity: StorageEntityTarget,
+): Promise<void> {
+  const table = `north_star_module.${quoted(entity.physicalTableName)}`;
+  // Review F1: emptiness is read again under a table lock that no writer can
+  // pass, before any ALTER. The transaction's lock timeout applies.
+  await client.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
+  if (!(await heapNeverHeldRow(client, entity.physicalTableName))) {
+    throw failure(
+      'INERT_STORAGE_CONFLICT',
+      `a change that never went live already stored this record type and it cannot be brought up to date (the stored table is not empty); give the record type another label`,
+    );
+  }
+  const stored = await managedColumnShapes(client, entity.physicalTableName);
+  const relationColumns = target.relations
+    .filter(
+      (relation) =>
+        relation.sourceEntityId === entity.entityId &&
+        relation.relationColumn.origin !== 'field',
+    )
+    .map((relation) => relation.relationColumn);
+  const wanted = new Map<string, { definition: string; nullable: boolean }>();
+  for (const column of entity.columns) {
+    wanted.set(column.physicalName, {
+      definition: `${safeType(column.postgresqlType)}${column.nullable ? '' : ' NOT NULL'}${defaultSql(column.defaultSemantics, column.defaultValue, column.postgresqlType)}`,
+      nullable: column.nullable,
+    });
+  }
+  for (const column of relationColumns) {
+    wanted.set(column.physicalName, {
+      definition: `${safeType(column.postgresqlType)}${column.nullable ? '' : ' NOT NULL'}`,
+      nullable: column.nullable,
+    });
+  }
+  for (const column of entity.derivedStateFields) {
+    wanted.set(column.physicalName, { definition: 'text', nullable: true });
+  }
+  for (const [name, column] of wanted) {
+    const actual = stored.get(name);
+    if (!actual) {
+      await client.query(
+        `ALTER TABLE ${table} ADD COLUMN ${quoted(name)} ${column.definition}`,
+      );
+    } else if (actual.notNull === column.nullable) {
+      await client.query(
+        `ALTER TABLE ${table} ALTER COLUMN ${quoted(name)} ${column.nullable ? 'DROP' : 'SET'} NOT NULL`,
+      );
+    }
+  }
+  for (const column of entity.foldedColumns ?? []) {
+    await client.query(
+      `ALTER TABLE ${table}
+         ADD COLUMN IF NOT EXISTS ${quoted(column.physicalName)} text COLLATE "C"
+         GENERATED ALWAYS AS (${unicodeCaseFoldSql(quoted(column.sourceColumn))}) STORED`,
+    );
+  }
+  const base = new Set([
+    'tenant_id',
+    'environment_id',
+    entity.recordIdentity.column,
+    entity.optimisticRevision.column,
+    entity.archive.archivedAtColumn,
+    ...(entity.legalEntity ? [entity.legalEntity.column] : []),
+    ...(entity.factStorage ? [entity.factStorage.businessPeriod.column] : []),
+    ...(entity.searchKey ? [entity.searchKey.physicalName] : []),
+    ...(entity.foldedColumns ?? []).map((column) => column.physicalName),
+  ]);
+  for (const [name, actual] of stored) {
+    if (base.has(name) || wanted.has(name) || !actual.notNull) continue;
+    await client.query(
+      `ALTER TABLE ${table} ALTER COLUMN ${quoted(name)} DROP NOT NULL`,
+    );
+  }
+  if (entity.searchKey) {
+    // The key over this target's columns; on an empty table the rebuild
+    // rewrites nothing.
+    await rebuildSearchKey(client, entity, entity.searchKey);
+  }
+}
+
 async function createManagedTable(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   entity: StorageEntityTarget,
+  inert: InertPreparation = NO_INERT_PREPARATION,
 ): Promise<void> {
   const postedStockProjection = isPostedStockBalanceEntity(entity);
   const receivedProjection = entity.entityId.endsWith(
@@ -1800,6 +2115,9 @@ async function createManagedTable(
          FROM north_star_module_materializer`,
     );
   }
+  if (inert.convergeTables.has(entity.physicalTableName)) {
+    await convergeInertTable(client, target, entity);
+  }
   // A table a release before compiler profile v4 created (and a rollback left
   // behind) has no key column; the keyed release that re-introduces it builds
   // it, under the rebuild's lock, timeout and row ceiling.
@@ -1819,6 +2137,18 @@ async function createManagedTable(
   }
   for (const check of entity.checkConstraints ?? []) {
     await ensureEnumCheckConstraint(client, entity, check);
+    if (inert.convergeTables.has(entity.physicalTableName)) {
+      // A refused change's check on this inert table: the union, as on a
+      // live table (widenEnumDomainCheck refuses an option it cannot explain).
+      await widenEnumDomainCheck(
+        client,
+        entity,
+        check,
+        inert.abandonedEnumOptions.get(
+          `${entity.physicalTableName}.${check.physicalName}`,
+        ),
+      );
+    }
   }
   for (const check of entity.dateTimeCaptureChecks ?? []) {
     await ensureDateTimeCaptureCheck(client, entity, check);
@@ -2946,6 +3276,7 @@ async function widenEnumDomainCheck(
   client: PoolClient,
   entity: StorageEntityTarget,
   check: StorageEntityTarget['checkConstraints'][number],
+  abandoned: ReadonlySet<string> = new Set(),
 ): Promise<void> {
   // The live definition is read UNDER a lock that excludes concurrent DDL on
   // the table (SHARE UPDATE EXCLUSIVE conflicts with every ALTER TABLE and
@@ -3005,8 +3336,14 @@ async function widenEnumDomainCheck(
     liveSet.has(optionId),
   );
   if (targetWithinLive) return;
-  const liveWithinTarget = [...liveSet].every((optionId) =>
-    targetSet.has(optionId),
+  // STORAGE-RETIRE-2: an option only a refused change's plan names (a
+  // retired generation, never live) stays in the database check, so the
+  // replacement is the union of the live check and the target. Nothing the
+  // live check admits is ever dropped; the released application alone decides
+  // which options a person may choose. An option no retired plan explains is
+  // still a divergence and is refused below.
+  const liveWithinTarget = [...liveSet].every(
+    (optionId) => targetSet.has(optionId) || abandoned.has(optionId),
   );
   if (!liveWithinTarget) {
     throw failure(
@@ -3014,6 +3351,14 @@ async function widenEnumDomainCheck(
       `${entity.physicalTableName}.${check.physicalName} admits options the target does not; this element only widens`,
     );
   }
+  // The compiler's option order (code point), so the union renders exactly
+  // as a compiled check with the same options would.
+  check = {
+    ...check,
+    enumOptionIds: [...new Set([...liveSet, ...targetSet])].toSorted(
+      (left, right) => (left < right ? -1 : left > right ? 1 : 0),
+    ),
+  };
   await client.query(
     `ALTER TABLE north_star_module.${quoted(entity.physicalTableName)}
        DROP CONSTRAINT ${quoted(check.physicalName)},
@@ -3192,7 +3537,7 @@ async function verifyCatalogOnClient(
     columns: new Set(),
     indexes: new Set(),
   },
-  retired: RetiredStorage = { drift: [], targets: [] },
+  retired: RetiredStorage = { drift: [], settled: [], targets: [] },
 ): Promise<CatalogVerification> {
   const expectedTables = mergeExpectedTables(targets);
   const expectedRelations = mergeExpectedRelations(targets);
@@ -3203,6 +3548,7 @@ async function verifyCatalogOnClient(
     expectedRelations,
     retired.targets,
     drift,
+    retired.settled,
   );
 
   const registry = await loadObjectOwnershipRegistry(client);
@@ -3546,6 +3892,65 @@ async function verifyCatalogOnClient(
     updateAction: constraint.update_action,
     validated: constraint.validated,
   }));
+  // STORAGE-RETIRE-2: an enum-domain check may hold the union of what the
+  // accounted roots admit and options only retired plans name (a refused
+  // change's widening is never undone). Accepted only when every expected
+  // option is present, every extra one is named by a retired plan, and the
+  // definition is exactly the one this materializer renders for that union.
+  const abandonedOptions = abandonedEnumOptionsOf(retired.targets);
+  const expectedConstraintByKey = new Map(
+    expectedConstraints.map((value) => [
+      `${value.tableName}.${value.name}`,
+      value,
+    ]),
+  );
+  const rawConstraintDefinition = new Map(
+    constraints.rows.map((row) => [
+      `${row.table_name}.${row.name}`,
+      row.definition,
+    ]),
+  );
+  const acceptsAbandonedOptions = (
+    key: string,
+    actual: (typeof actualConstraints)[number],
+  ): boolean => {
+    const abandoned = abandonedOptions.get(key);
+    const expected = expectedConstraintByKey.get(key);
+    const entity = expectedTables.get(actual.tableName);
+    const check = entity?.checkConstraints?.find(
+      (candidate) =>
+        candidate.physicalName === actual.name &&
+        candidate.checkKind === 'enumDomain',
+    );
+    const raw = rawConstraintDefinition.get(key);
+    if (!abandoned || !expected || !entity || !check || !raw) return false;
+    const options = new Set(
+      [...raw.matchAll(/'((?:[^']|'')*)'::text/gu)].map((match) =>
+        match[1]!.replaceAll("''", "'"),
+      ),
+    );
+    if (!check.enumOptionIds.every((option) => options.has(option)))
+      return false;
+    if (
+      ![...options].every(
+        (option) =>
+          check.enumOptionIds.includes(option) || abandoned.has(option),
+      )
+    )
+      return false;
+    const union = {
+      ...expected,
+      definition: normalizeSqlExpressionRequired(
+        enumCheckExpression(entity, {
+          ...check,
+          enumOptionIds: [...options].toSorted((left, right) =>
+            left < right ? -1 : left > right ? 1 : 0,
+          ),
+        }),
+      ),
+    };
+    return canonicalize(union) === canonicalize(actual);
+  };
   compareCatalogCollection(
     drift,
     'managed constraint',
@@ -3553,7 +3958,7 @@ async function verifyCatalogOnClient(
     actualConstraints,
     (value) => `${value.tableName}.${value.name}`,
     undefined,
-    undefined,
+    acceptsAbandonedOptions,
     inert.get('managed constraint'),
   );
   for (const constraint of actualConstraints) {
@@ -4007,6 +4412,19 @@ async function verifyCatalogOnClient(
       )
       .digest(),
   );
+  const left = retired.unreadableObjects;
+  if (left) {
+    for (let index = drift.length - 1; index >= 0; index -= 1)
+      if (leftByUnreadablePlan(drift[index]!, left)) drift.splice(index, 1);
+  }
+  if (
+    (retired.unreadable?.length ?? 0) > 0 &&
+    drift.some((entry) => entry.startsWith('surplus '))
+  ) {
+    drift.push(
+      `surplus objects may be left by ${retired.unreadable!.join('; ')}`,
+    );
+  }
   return Object.freeze({ digest, drift: Object.freeze(drift.toSorted()) });
 }
 
@@ -4037,6 +4455,28 @@ async function verifyCatalogOnClient(
 interface RetiredStorage {
   readonly drift: readonly string[];
   readonly targets: readonly StorageTargetPayloadV1[];
+  /**
+   * Review F1: the retired plans every generation of which is EXPIRED. Only
+   * these are acted on (converged over, options treated as abandoned): an
+   * EXPIRED generation can never enter an attempt (`loadGeneration`), while a
+   * PREPARED one may be another company's design between staging and its
+   * preparation row, which is still on its way to an approver. The others are
+   * accepted as they are, never acted on.
+   */
+  readonly settled: readonly StorageTargetPayloadV1[];
+  /** retired plans that could not be read; named only when something they
+   *  may have left is unaccounted */
+  readonly unreadable?: readonly string[];
+  /**
+   * Review F5: what the unreadable plans' own generations recorded as
+   * APPLIED, by exact physical name: tables they created and the other
+   * objects they added. A surplus object so named is theirs; it refuses
+   * nothing but a change that names it (it is then expected and compared).
+   */
+  readonly unreadableObjects?: {
+    readonly names: ReadonlySet<string>;
+    readonly tables: ReadonlySet<string>;
+  };
 }
 
 interface InertCatalogCollection {
@@ -4059,13 +4499,22 @@ async function loadRetiredStorage(
   const generations = await client.query<{
     environment_id: string;
     generation_id: string;
+    settled: boolean;
     target_manifest_root: Buffer;
     target_release_id: string;
     tenant_id: string;
   }>(
     `SELECT generation.tenant_id, generation.environment_id,
             generation.generation_id, generation.target_release_id,
-            generation.target_manifest_root
+            generation.target_manifest_root,
+            NOT EXISTS (
+              SELECT 1
+                FROM north_star_internal.module_storage_generations AS other
+               WHERE other.tenant_id = generation.tenant_id
+                 AND other.environment_id = generation.environment_id
+                 AND other.target_release_id = generation.target_release_id
+                 AND other.state <> 'EXPIRED'
+            ) AS settled
        FROM north_star_internal.module_storage_generations AS generation
       WHERE generation.state = ANY($1::text[])
         AND EXISTS (
@@ -4089,7 +4538,11 @@ async function loadRetiredStorage(
     [[...RETIRED_GENERATION_STATES]],
   );
   const drift: string[] = [];
+  const unreadable: string[] = [];
+  const unreadableTables = new Set<string>();
+  const unreadableNames = new Set<string>();
   const targets: StorageTargetPayloadV1[] = [];
+  const settled: StorageTargetPayloadV1[] = [];
   const byScope = new Map<string, typeof generations.rows>();
   for (const row of generations.rows) {
     if (accountedReleaseIds.has(row.target_release_id)) continue;
@@ -4113,34 +4566,235 @@ async function loadRetiredStorage(
           )
         ).rows.map((root) => root.release_id),
       );
+      // Review L6: a target the activation history shows was ever swapped in
+      // (or may have been) was live, whatever its generation's state says.
+      const everActive = new Set(
+        (
+          await client.query<{ release_id: string }>(
+            `SELECT release_id
+               FROM north_star_internal.module_storage_read_ever_active_releases($1, $2)`,
+            [tenantId, environmentId],
+          )
+        ).rows.map((release) => release.release_id),
+      );
       const loaded = new Map<string, string>();
+      // Review F8: another company's generation is never named.
+      const own =
+        tenantId === restoreContext.tenantId &&
+        environmentId === restoreContext.environmentId;
       for (const row of rows) {
+        const named = own
+          ? `retired generation ${row.generation_id}`
+          : 'a retired generation of another company';
         if (roots.has(row.target_release_id)) continue;
+        if (everActive.has(row.target_release_id)) continue;
         const recordedRoot = Buffer.from(row.target_manifest_root).toString(
           'hex',
         );
         const seen = loaded.get(row.target_release_id);
         if (seen === recordedRoot) continue;
-        const storage = await loadVerifiedReleaseStorage(
-          client,
-          tenantId,
-          environmentId,
-          row.target_release_id,
-        );
-        if (storage.manifestRoot !== recordedRoot) {
-          drift.push(
-            `retired generation ${row.generation_id} does not match its stored plan`,
+        let storage: VerifiedReleaseStorage;
+        try {
+          storage = await loadRetiredReleaseStorage(
+            client,
+            tenantId,
+            environmentId,
+            row.target_release_id,
+            recordedRoot,
           );
+        } catch (error) {
+          // Review L2: a retired plan this code can no longer read (a renderer
+          // or payload version bump, damaged bytes) explains nothing, so its
+          // leftovers stay unaccounted and are reported as surplus, but it no
+          // longer aborts every other scope's check.
+          if (!(error instanceof ModuleStorageMaterializationError))
+            throw error;
+          unreadable.push(
+            `${named}, whose plan cannot be read (${error.code}; an operator restores a reader for it or, before the first tenant, re-baselines the lineage)`,
+          );
+          const applied = await client.query<{
+            kind: string;
+            name: string;
+          }>(
+            `SELECT element.element_kind AS kind,
+                    element.physical_object_name AS name
+               FROM north_star_internal.module_storage_element_applications AS application
+               JOIN north_star_internal.module_storage_elements AS element
+                 ON element.element_id = application.element_id
+              WHERE application.tenant_id = $1
+                AND application.environment_id = $2
+                AND application.generation_id = $3
+                AND application.application_state = 'APPLIED'`,
+            [tenantId, environmentId, row.generation_id],
+          );
+          for (const object of applied.rows) {
+            if (object.kind === 'createTable')
+              unreadableTables.add(object.name);
+            else unreadableNames.add(object.name);
+          }
+          loaded.set(row.target_release_id, recordedRoot);
           continue;
         }
-        if (seen === undefined) targets.push(storage.target);
+        if (storage.manifestRoot !== recordedRoot) {
+          drift.push(`${named} does not match its stored plan`);
+          continue;
+        }
+        if (seen === undefined) {
+          targets.push(storage.target);
+          if (row.settled) settled.push(storage.target);
+        }
         loaded.set(row.target_release_id, recordedRoot);
       }
     }
   } finally {
+    retiredStorageCache.trim();
     await setMaterializerScope(client, restoreContext);
   }
-  return { drift, targets };
+  // Review M1 item 4: a generation that entered an attempt and then failed
+  // may have applied in-attempt DDL (tightenings among it) to live tables, and
+  // the materializer cannot read the attempt outcome that would prove it was
+  // never live. Its leftovers stay unaccounted; they are named so the refusal
+  // says what to do.
+  const failed = await client.query<{ generation_id: string }>(
+    `SELECT generation.generation_id
+       FROM north_star_internal.module_storage_generations AS generation
+      WHERE generation.state IN ('IN_ATTEMPT', 'RECONCILING')
+        AND generation.tenant_id = $1 AND generation.environment_id = $2
+        AND NOT (generation.target_release_id = ANY($3::uuid[]))
+      ORDER BY generation.generation_number`,
+    [
+      restoreContext.tenantId,
+      restoreContext.environmentId,
+      [...accountedReleaseIds],
+    ],
+  );
+  for (const row of failed.rows) {
+    unreadable.push(
+      `generation ${row.generation_id}, which entered go-live and did not finish (an operator retries that change's go-live or, before the first tenant, re-baselines the lineage)`,
+    );
+  }
+  return {
+    drift,
+    settled,
+    targets,
+    unreadable,
+    unreadableObjects: { names: unreadableNames, tables: unreadableTables },
+  };
+}
+
+/** Review F5: a surplus entry for an object an unreadable plan's own
+ *  generation recorded, by exact physical name. */
+function leftByUnreadablePlan(
+  entry: string,
+  left: NonNullable<RetiredStorage['unreadableObjects']>,
+): boolean {
+  if (!entry.startsWith('surplus ')) return false;
+  for (const table of left.tables)
+    if (entry.endsWith(` ${table}`) || entry.includes(` ${table}.`))
+      return true;
+  for (const name of left.names)
+    if (entry.endsWith(`.${name}`) || entry.endsWith(` ${name}`)) return true;
+  return false;
+}
+
+/**
+ * STORAGE-RETIRE-2 (review M2): a retired plan is read once per process. The
+ * key is the scope, the release and the manifest root the generation
+ * recorded; an entry is stored only after the reader verified every artifact
+ * and found exactly that root. The release tree is content-addressed under
+ * that root, so the cached plan is the plan the root names: a generation whose
+ * recorded root changes misses the cache and is read (and refused) again.
+ */
+const RETIRED_STORAGE_CACHE_LIMIT = 512;
+
+/**
+ * Review F4: least recently used, with a bound on its entries. A hit moves
+ * its entry to the newest end; nothing is evicted while one check walks the
+ * retired plans (they are walked in one stable order, so evicting mid-walk
+ * would miss on every lookup once there are more plans than the bound); the
+ * check trims the oldest entries back to the bound when it ends.
+ */
+export class RetiredPlanCache<V> {
+  readonly #entries = new Map<string, V>();
+  constructor(readonly limit: number) {}
+  get size(): number {
+    return this.#entries.size;
+  }
+  get(key: string): V | undefined {
+    const value = this.#entries.get(key);
+    if (value !== undefined) {
+      this.#entries.delete(key);
+      this.#entries.set(key, value);
+    }
+    return value;
+  }
+  set(key: string, value: V): void {
+    this.#entries.delete(key);
+    this.#entries.set(key, value);
+  }
+  trim(): void {
+    for (const key of this.#entries.keys()) {
+      if (this.#entries.size <= this.limit) return;
+      this.#entries.delete(key);
+    }
+  }
+  clear(): void {
+    this.#entries.clear();
+  }
+}
+
+const retiredStorageCache = new RetiredPlanCache<VerifiedReleaseStorage>(
+  RETIRED_STORAGE_CACHE_LIMIT,
+);
+
+/** The retired-plan cache as a restarted process has it (empty). The cost
+ *  test measures the first, uncached check with it. */
+export function clearRetiredStorageCache(): void {
+  retiredStorageCache.clear();
+}
+
+/** Entries held and the bound (review F4). */
+export function retiredStorageCacheSize(): {
+  readonly entries: number;
+  readonly limit: number;
+} {
+  return {
+    entries: retiredStorageCache.size,
+    limit: retiredStorageCache.limit,
+  };
+}
+
+async function loadRetiredReleaseStorage(
+  client: PoolClient,
+  tenantId: string,
+  environmentId: string,
+  releaseId: string,
+  recordedRoot: string,
+): Promise<VerifiedReleaseStorage> {
+  const key = `${tenantId}/${environmentId}/${releaseId}/${recordedRoot}`;
+  const cached = retiredStorageCache.get(key);
+  if (cached) return cached;
+  const storage = await loadVerifiedReleaseStorage(
+    client,
+    tenantId,
+    environmentId,
+    releaseId,
+  );
+  if (storage.manifestRoot === recordedRoot)
+    retiredStorageCache.set(key, storage);
+  return storage;
+}
+
+/** Canonical form of an entity, computed once per object (retired plans are
+ *  cached objects, so across checks too). */
+const canonicalEntities = new WeakMap<StorageEntityTarget, string>();
+function canonicalEntity(entity: StorageEntityTarget): string {
+  let value = canonicalEntities.get(entity);
+  if (value === undefined) {
+    value = canonicalize(entity);
+    canonicalEntities.set(entity, value);
+  }
+  return value;
 }
 
 function isLiveSetShapeConflict(error: unknown): boolean {
@@ -4226,6 +4880,7 @@ function buildInertCatalog(
   accountedRelations: ReadonlyMap<string, StorageRelationTarget>,
   retired: readonly StorageTargetPayloadV1[],
   drift: string[],
+  settled: readonly StorageTargetPayloadV1[] = [],
 ): Map<string, InertCatalogCollection> {
   const accepted = new Map<string, Map<string, Set<string>>>();
   const conflicting = new Map<string, Map<string, Set<string>>>();
@@ -4254,6 +4909,8 @@ function buildInertCatalog(
         tables.set(entity.physicalTableName, entity);
         continue;
       }
+      // The plan's unchanged tables merge to the accounted entity itself.
+      if (canonicalEntity(prior) === canonicalEntity(entity)) continue;
       try {
         tables.set(
           entity.physicalTableName,
@@ -4272,7 +4929,9 @@ function buildInertCatalog(
       relations = new Map(accountedRelations);
     }
     try {
-      for (const [label, items] of expectedCatalogCollections(
+      for (const [label, items] of retiredPlanAdditions(
+        accountedTables,
+        accountedRelations,
         tables,
         relations,
       )) {
@@ -4305,6 +4964,24 @@ function buildInertCatalog(
       }
     }
   }
+  // A column only retired plans name (no accounted root claims it) is
+  // read and written by nothing live; convergence makes a required one
+  // optional so the application's writes are not refused. That relaxed shape
+  // is the plan's shape with the NOT NULL dropped, and nothing else. Review
+  // F1/F7: only on a table convergence may touch, one that settled plans
+  // (every generation EXPIRED) name and no other retired plan names.
+  const convergible = settledOnlyTables(retired, settled);
+  const claimedColumns = live.get('managed column') ?? new Map();
+  const acceptedColumns = accepted.get('managed column');
+  for (const [key, shapes] of acceptedColumns ?? []) {
+    if (claimedColumns.has(key)) continue;
+    if (!convergible.has(key.slice(0, key.indexOf('.')))) continue;
+    for (const shape of [...shapes]) {
+      const column = JSON.parse(shape) as { nullable: boolean };
+      if (!column.nullable)
+        shapes.add(canonicalize({ ...column, nullable: true }));
+    }
+  }
   const labels = new Set([...accepted.keys(), ...conflicting.keys()]);
   return new Map(
     [...labels].map((label) => [
@@ -4318,6 +4995,143 @@ function buildInertCatalog(
 }
 
 type StorageRelationTarget = StorageTargetPayloadV1['relations'][number];
+
+/** Review F1: tables some settled retired plan names and no unsettled one
+ *  does; only these may be converged or have a leftover column relaxed. */
+function settledOnlyTables(
+  retired: readonly StorageTargetPayloadV1[],
+  settled: readonly StorageTargetPayloadV1[],
+): Set<string> {
+  const settledPlans = new Set(settled);
+  const result = new Set<string>();
+  for (const plan of settled)
+    for (const entity of plan.entities) result.add(entity.physicalTableName);
+  for (const plan of retired) {
+    if (settledPlans.has(plan)) continue;
+    for (const entity of plan.entities) result.delete(entity.physicalTableName);
+  }
+  return result;
+}
+
+/**
+ * STORAGE-RETIRE-2 (review M2): what one retired plan adds to the accepted
+ * catalog, computed only over the tables it changes. The full computation
+ * (every expected object of the whole merged schema, once per retired plan)
+ * made each check cost (abandoned changes) x (all managed objects).
+ *
+ * A table's expected objects depend only on its own entity, the relations
+ * that start or end at it, and the engine tables a few builders look up (the
+ * legal-entity master and the posted-stock pair).
+ * So the plan's additions are the objects of the merged subset (changed
+ * tables, their relation neighbours and those engine tables) that the same
+ * subset without the plan does not already expect with the same shape. That
+ * is exactly the difference the full computation contributed: an unchanged
+ * table yields the same objects either way. Any doubt (a builder refusing the
+ * subset) falls back to the full computation, so nothing is accepted that the
+ * full computation would not accept.
+ */
+function retiredPlanAdditions(
+  accountedTables: ReadonlyMap<string, StorageEntityTarget>,
+  accountedRelations: ReadonlyMap<string, StorageRelationTarget>,
+  mergedTables: ReadonlyMap<string, StorageEntityTarget>,
+  mergedRelations: ReadonlyMap<string, StorageRelationTarget>,
+): Map<string, Map<string, string>> {
+  const entityTable = new Map(
+    [...mergedTables.values()].map((entity) => [
+      entity.entityId,
+      entity.physicalTableName,
+    ]),
+  );
+  const touched = new Set<string>();
+  for (const [name, entity] of mergedTables) {
+    const prior = accountedTables.get(name);
+    if (!prior || canonicalEntity(prior) !== canonicalEntity(entity))
+      touched.add(name);
+  }
+  for (const [key, relation] of mergedRelations) {
+    const prior = accountedRelations.get(key);
+    if (prior && canonicalize(prior) === canonicalize(relation)) continue;
+    for (const id of [relation.sourceEntityId, relation.targetEntityId]) {
+      const table = entityTable.get(id);
+      if (table) touched.add(table);
+    }
+  }
+  if (touched.size === 0) return new Map();
+  const subset = new Set(touched);
+  for (const relation of mergedRelations.values()) {
+    const ends = [relation.sourceEntityId, relation.targetEntityId].map((id) =>
+      entityTable.get(id),
+    );
+    if (ends.some((table) => table !== undefined && touched.has(table))) {
+      for (const table of ends) if (table) subset.add(table);
+    }
+  }
+  // The engine tables a builder looks up for a table in the subset: the
+  // legal-entity master (company-owned and period-lock tables) and the
+  // posted-stock pair (either member). A builder missing one refuses, and the
+  // full computation runs instead.
+  const inSubset = () =>
+    [...subset].flatMap((name) => mergedTables.get(name) ?? []);
+  const stockPair = (entity: StorageEntityTarget) =>
+    isPostedStockBalanceEntity(entity) ||
+    entity.entityId.endsWith(':entity.inventory_movement');
+  if (inSubset().some(stockPair)) {
+    for (const entity of mergedTables.values())
+      if (stockPair(entity)) subset.add(entity.physicalTableName);
+  }
+  if (
+    inSubset().some(
+      (entity) =>
+        entity.legalEntity || entity.periodLock || entity.legalEntityMaster,
+    )
+  ) {
+    for (const entity of mergedTables.values())
+      if (entity.legalEntityMaster) subset.add(entity.physicalTableName);
+  }
+  const pick = (
+    tables: ReadonlyMap<string, StorageEntityTarget>,
+    relations: ReadonlyMap<string, StorageRelationTarget>,
+  ): {
+    relations: Map<string, StorageRelationTarget>;
+    tables: Map<string, StorageEntityTarget>;
+  } => {
+    const ids = new Set(
+      [...subset]
+        .map((name) => tables.get(name)?.entityId)
+        .filter((id): id is string => id !== undefined),
+    );
+    return {
+      relations: new Map(
+        [...relations].filter(
+          ([, relation]) =>
+            ids.has(relation.sourceEntityId) &&
+            ids.has(relation.targetEntityId),
+        ),
+      ),
+      tables: new Map([...tables].filter(([name]) => subset.has(name))),
+    };
+  };
+  let plan: Map<string, Map<string, string>>;
+  let without: Map<string, Map<string, string>>;
+  try {
+    const merged = pick(mergedTables, mergedRelations);
+    const prior = pick(accountedTables, accountedRelations);
+    plan = expectedCatalogCollections(merged.tables, merged.relations);
+    without = expectedCatalogCollections(prior.tables, prior.relations);
+  } catch (error) {
+    if (isLiveSetShapeConflict(error)) throw error;
+    return expectedCatalogCollections(mergedTables, mergedRelations);
+  }
+  const result = new Map<string, Map<string, string>>();
+  for (const [label, items] of plan) {
+    const known = without.get(label);
+    const added = new Map(
+      [...items].filter(([key, shape]) => known?.get(key) !== shape),
+    );
+    if (added.size > 0) result.set(label, added);
+  }
+  return result;
+}
 
 interface ExpectedColumnShape {
   collation: string | null;
@@ -6006,7 +6820,10 @@ function managedMaterializerProjectionPolicyName(
     .slice(0, 32)}`;
 }
 
-function catalogType(postgresqlType: string): string {
+/** The compiled plan's type in PostgreSQL's catalog spelling (`format_type`).
+ * FIELD-ID-CHOICE-1 (review F1): the one normaliser; the label-key rule
+ * compares with it too. */
+export function catalogType(postgresqlType: string): string {
   return postgresqlType.replace(/^varchar\(/, 'character varying(');
 }
 
@@ -6160,38 +6977,42 @@ function mergeSearchKey(
   return { searchKey: { ...base, segments } };
 }
 
+/** An entity's shape without the members two roots may add to (columns,
+ *  checks, indexes, ...): two plans for one table must agree on this. */
+function nonAdditiveEntityShape(entity: StorageEntityTarget) {
+  const {
+    abiFunctionChecks: _abiFunctionChecks,
+    columns: _columns,
+    checkConstraints: _checkConstraints,
+    dateTimeCaptureChecks: _dateTimeCaptureChecks,
+    consumerWriterRoots: _consumerWriterRoots,
+    derivedStateFields: _derivedStateFields,
+    foldedColumns: _foldedColumns,
+    searchKey: _searchKey,
+    indexes: _indexes,
+    uniqueKeys: _uniqueKeys,
+    ...base
+  } = entity;
+  void _abiFunctionChecks;
+  void _columns;
+  void _checkConstraints;
+  void _dateTimeCaptureChecks;
+  void _consumerWriterRoots;
+  void _derivedStateFields;
+  void _foldedColumns;
+  void _searchKey;
+  void _indexes;
+  void _uniqueKeys;
+  return base.factStorage
+    ? { ...base, factStorage: withoutQuantityDeltaName(base.factStorage) }
+    : base;
+}
+
 function mergeCompatibleEntity(
   prior: StorageEntityTarget,
   next: StorageEntityTarget,
 ): StorageEntityTarget {
-  const withoutAdditive = (entity: StorageEntityTarget) => {
-    const {
-      abiFunctionChecks: _abiFunctionChecks,
-      columns: _columns,
-      checkConstraints: _checkConstraints,
-      dateTimeCaptureChecks: _dateTimeCaptureChecks,
-      consumerWriterRoots: _consumerWriterRoots,
-      derivedStateFields: _derivedStateFields,
-      foldedColumns: _foldedColumns,
-      searchKey: _searchKey,
-      indexes: _indexes,
-      uniqueKeys: _uniqueKeys,
-      ...base
-    } = entity;
-    void _abiFunctionChecks;
-    void _columns;
-    void _checkConstraints;
-    void _dateTimeCaptureChecks;
-    void _consumerWriterRoots;
-    void _derivedStateFields;
-    void _foldedColumns;
-    void _searchKey;
-    void _indexes;
-    void _uniqueKeys;
-    return base.factStorage
-      ? { ...base, factStorage: withoutQuantityDeltaName(base.factStorage) }
-      : base;
-  };
+  const withoutAdditive = nonAdditiveEntityShape;
   // PARTS-FROM-STOCK: a release that declares its first stock document names
   // the movement's existing quantity column for the document posting
   // (`factStorage.fieldColumns.quantityDelta`). Naming a column that is
@@ -7602,6 +8423,33 @@ export function isAmbiguousModuleStorageDatabaseError(error: unknown): boolean {
   }
   return /(?:connection terminated due to connection timeout|timeout exceeded when trying to connect|(?:connection|socket) (?:ended|closed|lost|terminated|was terminated) unexpectedly)/i.test(
     error.message,
+  );
+}
+
+/**
+ * STORAGE-RETIRE-2: every preparation refusal ends with a plain sentence that
+ * says what to do next. The code and the original text are kept (callers and
+ * controls match them); the sentence is appended.
+ */
+const PLAIN_NEXT_STEP: Readonly<Record<string, string>> = Object.freeze({
+  CATALOG_DRIFT:
+    'Nothing was changed. The stored tables differ from every released and refused design; an operator compares them with the design, or, before the first tenant, re-baselines the lineage (ADR-0066).',
+  ENUM_DOMAIN_NARROWING_REJECTED:
+    "Nothing was changed. A choice field already admits an option that no released or refused design names; an operator compares the stored check with the design before this field's options change.",
+  MIGRATION_LOCK_TIMEOUT:
+    'Nothing was changed. Another storage change was being prepared at the same moment; send the change again.',
+  SEARCH_KEY_REBUILD_CEILING_EXCEEDED:
+    'Nothing was changed. The search for this record type is rebuilt only in a maintenance window; ask an operator to schedule one.',
+});
+
+function withPlainNextStep(error: unknown): unknown {
+  if (!(error instanceof ModuleStorageMaterializationError)) return error;
+  const sentence = PLAIN_NEXT_STEP[error.code];
+  if (!sentence || error.message.endsWith(sentence)) return error;
+  return new ModuleStorageMaterializationError(
+    error.code,
+    `${error.message}. ${sentence}`,
+    error.reportIndex,
   );
 }
 
