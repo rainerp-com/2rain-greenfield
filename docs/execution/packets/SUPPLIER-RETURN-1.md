@@ -14,7 +14,7 @@ Base `packet/BATCH-253` `3fe4ec9f6` with `claude/older-controls-254` `a970f63e3`
 
 ## Claims
 
-- Parts sent back add up to the cent: a part takes the cents due for everything back so far, less the cents already back.
+- Parts sent back add up to the cent (true of the receipt; goods of it that are also sold can leave the stock a cent short, and the page then says "Unstated"): a part takes the cents due for everything back so far, less the cents already back.
 - A return's line is stored as a minus, as a correction's is, so every list, report, total and assistant sum counts it as goods out.
 - A return that would leave a product without a value says so before it is confirmed, with both figures. It is not refused.
 - At most what the receipt line still holds, and never more than is on hand, goes back.
@@ -33,7 +33,7 @@ Base `packet/BATCH-253` `3fe4ec9f6` with `claude/older-controls-254` `a970f63e3`
 ## Decisions
 
 - Right: `goods_receipt_return`, on its own explicit-only capability `northstar.returns:capability.supplier_return` (a neutral name, so no migration names a module). Marking it "given by name only" would have raised the oldest server able to read the shipped release to rung 141.
-- Migration `0234_supplier_return_grant.sql` (number given by round 254): one row that keeps the right out of "all" roles. The runner accepts only consecutive numbers, so THIS BRANCH ALONE DOES NOT INSTALL until 0231 to 0235 are joined; in the lane five empty, uncommitted placeholder files stood in for them. No reader rung.
+- Migration `0234_supplier_return_grant.sql` (number of BATCH-254): one row that keeps the right out of "all" roles. No reader rung.
 - After a return the order line is open to receive again.
 - Moved pins, each only because the release gained one operation: operation and permission counts, two booking chain digests, the stock issue root, page goldens. One plain-edit count fell by one (a receipt's kind now guards an operation), which is stricter.
 - Outside the topic: one line each in five lists of capability factories; shards 203 and 204 for the two test files (provisional).
