@@ -208,10 +208,6 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         assert.equal(await o.heading(), 'Job 1');
         const job = o.record();
         const jobAddress = o.address();
-        assert.ok(
-          !(await o.offers('Take work lines from stock')),
-          'parts were offered before the job was approved',
-        );
 
         // The owner invites the technician, who enrols and signs in at their
         // own computer, is linked to their contact and given the role.
@@ -246,16 +242,6 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         // their own request is not theirs to decide.
         await w.visit(jobAddress);
         assert.equal(await w.heading(), 'Job 1');
-        for (const absent of ['Bill lines', 'Close', 'Cancel'])
-          assert.ok(
-            !(await w.offers(absent)),
-            'the technician was offered ' + absent,
-          );
-        assert.doesNotMatch(
-          await w.text(),
-          /Profit and loss/u,
-          'the technician was shown the job’s profit',
-        );
         await w.press('Open');
         assert.equal(await w.heading(), 'Open needs an approval');
         await w.press('Ask for approval');
@@ -265,7 +251,21 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.press('Open');
         assert.equal(await w.heading(), 'Open is waiting for approval');
         await w.press('Back to record');
-        assert.ok(!(await w.offers('Take work lines from stock')));
+        // Nothing leaves stock before the approval: Take is pressed on the
+        // draft job and refused, with no slip prepared.
+        await w.press('Take work lines from stock');
+        await w.press('Review Take work lines from stock');
+        await w.press('Confirm Take work lines from stock');
+        assert.match(
+          await w.text(),
+          /Nothing was taken from stock No slip was prepared/u,
+          'parts were taken for a job nobody had approved',
+        );
+        await w.press('Back to order');
+        assert.ok(
+          !(await w.offers('Open work lines slip')),
+          'a slip was prepared for a job nobody had approved',
+        );
         await w.account('Record approvals');
         assert.match(
           await w.text(),
@@ -287,6 +287,16 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         assert.equal((await w.preview()).title, 'Confirm Open');
         await w.press('Confirm Open');
         assert.match(await w.text(), /Job 1 Open Open complete\./u);
+        for (const absent of ['Bill lines', 'Close', 'Cancel'])
+          assert.ok(
+            !(await w.offers(absent)),
+            'the technician was offered ' + absent,
+          );
+        assert.doesNotMatch(
+          await w.text(),
+          /Profit and loss/u,
+          'the technician was shown the job’s profit',
+        );
         clock.mark('approval');
 
         // Clock in, and out with the short story of what was done.
