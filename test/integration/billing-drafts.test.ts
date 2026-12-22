@@ -12,8 +12,10 @@ import {
   chargeSetOf,
   coverageEvidence,
   EMPTY_BILLING_COVERAGE,
+  liveCoverage,
   reusableDraft,
   sameFence,
+  unaccountedLines,
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../packages/canonical-model/src/billing-charge-set.js';
@@ -473,4 +475,41 @@ test('s3b: a return before the first week ends re-drafts the days used (the Post
   s.void('D1');
   assert.deepEqual(s.generate(3), [['D2', 0, 2, '6000']]);
   assert.equal(s.generate(3), 'nothingDue');
+});
+
+test('BATCH-251L B1: a plan version without a billed component cannot account for its live lines, though its own review finds nothing due', () => {
+  const p = plan({ timing: 'arrears' });
+  const s = new Service(p, [table(p, 't1', '30')]);
+  assert.deepEqual(s.generate(8), [['D1', 0, 7, '21000']]);
+  const missing = (ids: readonly string[]) =>
+    unaccountedLines(liveCoverage(s.coverage, s.fence).live, {
+      components: ids.map((id) => ({ id })),
+    }).map((l) => l.componentId);
+  // The same ID bound again for a fee: the billed week is not its own, drafted
+  // or issued, whatever schedule or timing the fee has.
+  assert.deepEqual(missing(['cleaning']), ['time']);
+  s.issue('D1');
+  assert.deepEqual(missing(['cleaning']), ['time']);
+  // A newer version that keeps the component, alone or with more, has none.
+  assert.deepEqual(missing(['time']), []);
+  assert.deepEqual(missing(['cleaning', 'time']), []);
+  // Voided, nothing is left to account for.
+  s.void('D1');
+  assert.deepEqual(missing(['cleaning']), []);
+  // A stale draft line is withdrawn by the next Generate, never refused: it
+  // could be neither issued nor voided.
+  assert.deepEqual(s.generate(8), [['D2', 0, 7, '21000']]);
+  s.revision = 2;
+  assert.deepEqual(missing(['cleaning']), []);
+});
+
+test('BATCH-251L B1: a newer version of a weekly plan never bills an issued week again: its new prices disagree with the pinned ones, aloud', () => {
+  const p = plan({ timing: 'arrears' });
+  const s = new Service(p, [table(p, 't1', '30')]);
+  assert.deepEqual(s.generate(8), [['D1', 0, 7, '21000']]);
+  s.issue('D1');
+  const newer = { ...p, version: '2' };
+  const after = new Service(newer, [table(newer, 't1', '30')]);
+  after.coverage = s.coverage;
+  assert.throws(() => after.generate(8), /Pinned billing terms disagree/u);
 });
