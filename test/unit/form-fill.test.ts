@@ -70,7 +70,7 @@ const FILE: FileReadInput = {
   fileName: 'job.pdf',
   contentType: 'application/pdf',
   bytes: new Uint8Array([1, 2]),
-  pages: 2,
+  pages: 1,
   tables: null,
 };
 const said = (o: Record<string, unknown>) => ({
@@ -140,7 +140,7 @@ const marked = (over: Partial<FillField>, value: string, snippet: string) => {
     ? ['Check this', ...(proposal.readings ?? [])]
     : 'From file';
 };
-const DATE = { kind: 'dateFieldType' } as const;
+const DATE = { kind: 'dateFieldType', label: 'Visit date' } as const;
 
 test('a date that can be read two ways is never shown as certain', () => {
   for (const value of ['2026-03-04', '2026-04-03'])
@@ -161,18 +161,22 @@ test('a date that can be read two ways is never shown as certain', () => {
   );
   // One reading only: the date is the file's own.
   for (const quote of [
-    'Visit 2026-04-03',
+    '2026-04-03',
     '3 April 2026',
     'Apr. 3rd, 2026',
     '3-Apr-2026',
     '3. April 2026',
     '3 avril 2026',
-    '3 апреля 2026 г.',
+    '3 апреля 2026',
     '03/04/2026 (3 April 2026)',
-  ])
-    assert.equal(marked(DATE, '2026-04-03', quote), 'From file', quote);
-  assert.equal(marked(DATE, '2026-12-31', '31/12/2026'), 'From file');
-  assert.equal(marked(DATE, '2026-12-31', '12/31/2026'), 'From file');
+  ]) {
+    const named = `Visit date: ${quote}`;
+    assert.equal(marked(DATE, '2026-04-03', named), 'From file', named);
+    // Without its heading nothing says which date it is.
+    assert.deepEqual(marked(DATE, '2026-04-03', quote), ['Check this'], quote);
+  }
+  for (const quote of ['Date 31/12/2026', 'Date 12/31/2026'])
+    assert.equal(marked(DATE, '2026-12-31', quote), 'From file', quote);
 });
 
 test('a date, time, choice or yes/no its quote does not carry stays empty', () => {
@@ -211,14 +215,15 @@ test('a date, time, choice or yes/no its quote does not carry stays empty', () =
 test('a choice, yes/no or time is certain only in the file\u2019s own words', () => {
   const kind = {
     kind: 'enumFieldType',
+    label: 'Kind',
     options: [
       { id: 'survey', label: 'Survey' },
       { id: 'repair', label: 'Repair' },
       { id: 'repair_visit', label: 'Repair visit' },
     ],
   } as const;
-  const yes = { kind: 'booleanFieldType' } as const;
-  const time = { kind: 'timeFieldType' } as const;
+  const yes = { kind: 'booleanFieldType', label: 'Paid' } as const;
+  const time = { kind: 'timeFieldType', label: 'Start' } as const;
   const guess = 'a guessed choice was shown as certain';
   assert.deepEqual(
     marked(kind, 'survey', 'Look at the roof'),
@@ -231,14 +236,14 @@ test('a choice, yes/no or time is certain only in the file\u2019s own words', ()
     guess,
   );
   assert.equal(marked(kind, 'survey', 'Kind: survey'), 'From file');
-  assert.equal(marked(kind, 'repair_visit', 'Repair visit'), 'From file');
+  assert.equal(marked(kind, 'repair_visit', 'Kind: Repair visit'), 'From file');
   assert.equal(marked(kind, 'repair', 'Repair visit'), 'notInSnippet');
   assert.deepEqual(marked(yes, 'true', 'Settled in full'), ['Check this']);
   assert.deepEqual(marked(yes, 'false', 'Order No. 204'), ['Check this']);
   assert.equal(marked(yes, 'true', 'Paid: yes'), 'From file');
-  assert.equal(marked(yes, 'false', 'No'), 'From file');
-  assert.equal(marked(time, '14:30', 'at 14:30'), 'From file');
-  assert.equal(marked(time, '14:30', 'at 2.30 pm'), 'From file');
+  assert.equal(marked(yes, 'false', 'Paid: No'), 'From file');
+  assert.equal(marked(time, '14:30', 'Start 14:30'), 'From file');
+  assert.equal(marked(time, '14:30', 'Start: 2.30 pm'), 'From file');
   assert.deepEqual(marked(time, '14:30', 'at 2:30'), [
     'Check this',
     '02:30',
@@ -257,6 +262,7 @@ test('a choice, yes/no or time is certain only in the file\u2019s own words', ()
 test('two printed words, a denial or an empty box prove nothing', () => {
   const kind = {
     kind: 'enumFieldType',
+    label: 'Kind',
     options: [
       { id: 'urgent', label: 'Urgent' },
       { id: 'repair', label: 'Repair' },
@@ -264,7 +270,7 @@ test('two printed words, a denial or an empty box prove nothing', () => {
       { id: 'none', label: 'No repair' },
     ],
   } as const;
-  const yes = { kind: 'booleanFieldType' } as const;
+  const yes = { kind: 'booleanFieldType', label: 'Paid' } as const;
   const guess = 'a denied or unanswered choice was shown as certain';
   for (const [over, value, quote] of [
     [yes, 'false', 'Paid: Yes | No'],
@@ -277,12 +283,13 @@ test('two printed words, a denial or an empty box prove nothing', () => {
     [kind, 'survey', 'Survey isn\u2019t needed'],
   ] as const)
     assert.deepEqual(marked(over, value, quote), ['Check this'], guess);
-  assert.equal(marked(kind, 'none', 'No repair'), 'From file');
-  assert.equal(marked(kind, 'survey', '[x] Survey'), 'From file');
+  assert.equal(marked(kind, 'none', 'Kind: No repair'), 'From file');
+  // The box says which one, but its quote does not name the field.
+  assert.deepEqual(marked(kind, 'survey', '[x] Survey'), ['Check this']);
 });
 
 test('part of a word or number is not certain text', () => {
-  const text = { kind: 'textFieldType' } as const;
+  const text = { kind: 'textFieldType', label: 'Contact address' } as const;
   for (const [value, quote] of [
     ['Ann', 'Annette Smith'],
     ['Room 1', 'Room 12'],
@@ -296,11 +303,14 @@ test('part of a word or number is not certain text', () => {
     );
   for (const [value, quote] of [
     ['Ann', 'Contact: Ann.'],
-    ['Room 1', 'Room 1, Room 12'],
-    ['5 Main St York', '5 Main St, York'],
-    ['O\u2019Brien', "Mr O'Brien"],
+    ['Room 1', 'Address: Room 1'],
+    ['5 Main St York', 'Address 5 Main St, York'],
+    ['O\u2019Brien', "Contact: O'Brien"],
   ] as const)
     assert.equal(marked(text, value, quote), 'From file', quote);
+  assert.deepEqual(marked(text, 'Room 1', 'Address: Room 1, Room 12'), [
+    'Check this',
+  ]);
   assert.equal(marked(text, 'Ann', 'Bob'), 'notInSnippet');
   assert.deepEqual(marked(DATE, '2026-04-04', '3 to 4 April 2026'), [
     'Check this',
@@ -380,9 +390,15 @@ test('two files that disagree leave the field empty', () => {
 });
 
 test('money, numbers and identifiers read by eye are marked for checking', () => {
-  const got = answer(
-    said({ key: 'f2', value: '1200.00', snippet: 'Total 1,200.00' }),
-    said({ key: 'f1', value: 'Roof', page: 2 }),
+  const got = admitReply(
+    FIELDS,
+    [FILE],
+    JSON.stringify({
+      fields: [
+        said({ key: 'f2', value: '1200.00', snippet: 'Total 1,200.00' }),
+        said({ key: 'f1', value: 'Roof', snippet: 'Title: Roof', page: 2 }),
+      ],
+    }),
   );
   assert.deepEqual(
     got.fields.map((entry) => [entry.value, entry.check, entry.source.page]),

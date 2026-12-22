@@ -119,6 +119,7 @@ export function currenciesNamed(text) {
   );
   const small = /\p{Ll}/u.test(kept);
   const whole = kept.trim();
+  const end = kept.trimEnd().length;
   // A word ends where a small letter meets a capital ("feeUSD").
   for (const match of kept.matchAll(/\p{Lu}+(?!\p{Ll})|\p{Lu}?\p{Ll}+/gu)) {
     const word = match[0].toUpperCase();
@@ -128,16 +129,18 @@ export function currenciesNamed(text) {
       add(word);
       continue;
     }
-    const before = kept.slice(0, match.index);
-    const after = kept.slice(match.index + match[0].length);
+    // Only the characters beside the word: a cell of such words stays cheap.
+    const next = match.index + match[0].length;
+    const before = kept.slice(Math.max(0, match.index - 2), match.index);
+    const after = kept.slice(next, next + 3);
     const loudHere = match[0] === word;
     if (
       (match[0] === whole && (loudHere || !/\p{Lu}/u.test(whole))) ||
-      (loudHere && (small || after.trim() === '')) ||
+      (loudHere && (small || next >= end)) ||
       (/[([{]\s?$/u.test(before) && /^\s?[)\]}]/u.test(after)) ||
       /\d\s?$/u.test(before) ||
       /^\s?[-+]?\d/u.test(after) ||
-      (before.endsWith('_') && after === '')
+      (before.endsWith('_') && next === kept.length)
     )
       add(word);
   }
@@ -146,7 +149,9 @@ export function currenciesNamed(text) {
 
 /** No number anybody writes is longer; past this a text is not one. */
 const MAX_NUMBER = 64;
-const DOT = /^(?:[1-9]\d{0,2}(?:,\d{3})+|\d+)(?:\.\d+)?$/u;
+// "1,00,000" is grouped the Indian way: it has one reading.
+const DOT =
+  /^(?:[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})+,\d{3}|\d+)(?:\.\d+)?$/u;
 const COMMA = /^(?:[1-9]\d{0,2}(?:\.\d{3})+|\d+)(?:,\d+)?$/u;
 
 /** The digits and marks of one number, read under both styles. */

@@ -229,7 +229,7 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
         'a spreadsheet’s figures are compared with the currency and unit of the form',
         async () => {
           reply = (request) => [
-            value(request, 'Name', '', { cell: '1!A2' }),
+            value(request, 'Name', 'Roof', { cell: '1!A2' }),
             value(request, 'Deposit', '100.00', { cell: '1!B2' }),
             value(request, 'Weight', '5.5', { cell: '1!C2' }),
           ];
@@ -247,8 +247,20 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             marks(await sheet('Name,Deposit (USD),Weight (lb)')),
             [
               ['Roof', null],
-              ['100.00', ['the file says USD, this field is in CAD']],
-              ['5.5', ['the file says lb, this field is in kg']],
+              [
+                '100.00',
+                [
+                  'the file says USD, this field is in CAD',
+                  'its heading is “Deposit (USD)”',
+                ],
+              ],
+              [
+                '5.5',
+                [
+                  'the file says lb, this field is in kg',
+                  'its heading is “Weight (lb)”',
+                ],
+              ],
             ],
             'another currency or unit than the form’s was not named',
           );
@@ -402,10 +414,14 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
               tab.locator(`[name="value:${visitField(name)}"]`);
             await box('notes').fill('My own words');
             reply = (request) => [
-              value(request, 'Name', 'Roof check'),
+              value(request, 'Name', 'Roof check', {
+                snippet: 'Name: Roof check',
+              }),
               value(request, 'Fee', '1200.50', { snippet: 'Fee 1,200.50' }),
               value(request, 'Kind', 'Survey', { snippet: 'Roof job' }),
-              value(request, 'Notes', 'Words of the file'),
+              value(request, 'Notes', 'Words of the file', {
+                snippet: 'Notes: Words of the file',
+              }),
               value(request, 'Visit date', '2027-01-04', {
                 confidence: 'unsure',
               }),
@@ -612,7 +628,9 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             const dialog = tab.locator('dialog[data-composition-task]');
             await dialog.locator('[data-fill-pick]').waitFor();
             reply = (request) => [
-              value(request, 'Notes', 'Gutter leaks'),
+              value(request, 'Notes', 'Gutter leaks', {
+                snippet: 'Notes: Gutter leaks',
+              }),
               value(request, 'Bank account', '999'),
               value(request, 'Name', 'Another name'),
             ];

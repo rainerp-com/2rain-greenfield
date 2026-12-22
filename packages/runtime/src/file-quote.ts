@@ -6,14 +6,17 @@
  * value is one of several readings (named for the person), or the quote says
  * it in words code cannot verify. `absent`: the quote does not carry it.
  */
+import { numberReadings } from '@north-star/runtime/file-words';
 import type { FillField } from './file-read.js';
 
 export type QuoteProof =
-  | { readonly kind: 'absent' | 'proven' }
+  | { readonly kind: 'absent' }
+  /** `heading`: what the quote says besides the value itself. */
+  | { readonly kind: 'proven'; readonly heading: string }
   | { readonly kind: 'check'; readonly readings: readonly string[] };
 
 const ABSENT: QuoteProof = { kind: 'absent' };
-const PROVEN: QuoteProof = { kind: 'proven' };
+const proven = (heading: string): QuoteProof => ({ kind: 'proven', heading });
 const check = (readings: readonly string[] = []): QuoteProof => ({
   kind: 'check',
   // One reading is the value itself: there is nothing to choose between.
@@ -26,15 +29,30 @@ interface Stated {
   readonly readings: readonly string[];
   /** False when even a single reading rests on a guess (a two-digit year). */
   readonly sure: boolean;
+  /** Where it stands in the quote. */
+  readonly from: number;
+  readonly to: number;
 }
 
+/** The quote without these: what is left says what they are. */
+const without = (quote: string, stated: readonly Stated[]) =>
+  stated.reduce(
+    (left, { from, to }) =>
+      left.slice(0, from) + ' '.repeat(to - from) + left.slice(to),
+    quote,
+  );
+
 /** `value` against everything of its kind the quote states. */
-function prove(stated: readonly Stated[], value: string): QuoteProof {
+function prove(
+  quote: string,
+  stated: readonly Stated[],
+  value: string,
+): QuoteProof {
   const holding = stated.filter((one) => one.readings.includes(value));
   if (holding.length === 0) return ABSENT;
   return holding.some((one) => one.sure && one.readings.length === 1) &&
     holding.length === stated.length
-    ? PROVEN
+    ? proven(without(quote, stated))
     : check(distinct(stated.flatMap((one) => one.readings)));
 }
 
@@ -90,10 +108,11 @@ const RANGE =
 function datesIn(quote: string, value: string): Stated[] {
   const found: Stated[] = [];
   const add = (
+    match: RegExpExecArray,
     year: string,
     days: readonly (readonly [month: string | number, day: string])[],
-    at = 0,
   ) => {
+    const at = match.index;
     // Two digits do not state a century: the value's own, and never certain.
     const full =
       year.length === 4
@@ -107,27 +126,31 @@ function datesIn(quote: string, value: string): Stated[] {
     // "3 to 4 April 2026" states two days, and only one of them in full.
     const range = RANGE.test(quote.slice(Math.max(0, at - 12), at));
     if (readings.length > 0)
-      found.push({ readings, sure: year.length === 4 && !range });
+      found.push({
+        readings,
+        sure: year.length === 4 && !range,
+        from: at,
+        to: at + match[0].length,
+      });
   };
-  for (const [, year, , month, day] of quote.matchAll(ISO_DATE))
-    add(year!, [[month!, day!]]);
-  for (const [, first, , second, year] of quote.matchAll(NUMERIC_DATE))
-    add(year!, [
-      [second!, first!],
-      [first!, second!],
+  for (const match of quote.matchAll(ISO_DATE))
+    add(match, match[1]!, [[match[3]!, match[4]!]]);
+  for (const match of quote.matchAll(NUMERIC_DATE))
+    add(match, match[4]!, [
+      [match[3]!, match[1]!],
+      [match[1]!, match[3]!],
     ]);
-  for (const { index, 1: day, 2: word, 3: year } of quote.matchAll(
-    DAY_MONTH_YEAR,
-  ))
+  for (const match of quote.matchAll(DAY_MONTH_YEAR))
     add(
-      year!,
-      monthsNamed(word!).map((month) => [month, day!]),
-      index,
+      match,
+      match[3]!,
+      monthsNamed(match[2]!).map((month) => [month, match[1]!]),
     );
-  for (const [, word, day, year] of quote.matchAll(MONTH_DAY_YEAR))
+  for (const match of quote.matchAll(MONTH_DAY_YEAR))
     add(
-      year!,
-      monthsNamed(word!).map((month) => [month, day!]),
+      match,
+      match[3]!,
+      monthsNamed(match[1]!).map((month) => [month, match[2]!]),
     );
   return found;
 }
@@ -136,33 +159,36 @@ const TIME =
   /(?<![\d:.])(\d{1,2})(?:([:h.])(\d{2}))?(?::(\d{2}))?\s?([ap]\.?m\b)?(?![\d:])/giu;
 
 function timesIn(quote: string): Stated[] {
-  return [...quote.matchAll(TIME)].flatMap(
-    ([, hours, mark, minutes = '00', seconds = '00', half]) => {
-      // "14" and "3.50" are not times; "2 pm" and "2.30 pm" are.
-      if (!half && (mark === undefined || mark === '.')) return [];
-      const hour = Number(hours);
-      if (hour > (half ? 12 : 23) || Number(minutes) > 59) return [];
-      const read = (h: number) => `${pad(h)}:${minutes}:${seconds}`;
-      const morning = hour % 12;
-      if (half)
-        return [
-          {
-            readings: [read(/^p/iu.test(half) ? morning + 12 : morning)],
-            sure: true,
-          },
-        ];
-      // Without am or pm, "2:30" may be the night or the afternoon.
+  return [...quote.matchAll(TIME)].flatMap((match) => {
+    const [all, hours, mark, minutes = '00', seconds = '00', half] = match;
+    const place = { from: match.index, to: match.index + all.length };
+
+    // "14" and "3.50" are not times; "2 pm" and "2.30 pm" are.
+    if (!half && (mark === undefined || mark === '.')) return [];
+    const hour = Number(hours);
+    if (hour > (half ? 12 : 23) || Number(minutes) > 59) return [];
+    const read = (h: number) => `${pad(h)}:${minutes}:${seconds}`;
+    const morning = hour % 12;
+    if (half)
       return [
         {
-          readings:
-            hour === 0 || hour > 12
-              ? [read(hour)]
-              : [read(morning), read(morning + 12)],
+          readings: [read(/^p/iu.test(half) ? morning + 12 : morning)],
           sure: true,
+          ...place,
         },
       ];
-    },
-  );
+    // Without am or pm, "2:30" may be the night or the afternoon.
+    return [
+      {
+        readings:
+          hour === 0 || hour > 12
+            ? [read(hour)]
+            : [read(morning), read(morning + 12)],
+        sure: true,
+        ...place,
+      },
+    ];
+  });
 }
 
 const wordedDate = (iso: string) =>
@@ -176,9 +202,9 @@ const wordedTime = (time: string) => time.replace(/:00$/u, '');
 const withSeconds = (time: string) => (time.length === 5 ? `${time}:00` : time);
 
 const proveDate = (quote: string, value: string) =>
-  prove(datesIn(quote, value), value);
+  prove(quote, datesIn(quote, value), value);
 const proveTime = (quote: string, value: string) =>
-  prove(timesIn(quote), withSeconds(value));
+  prove(quote, timesIn(quote), withSeconds(value));
 
 function worded(
   proof: QuoteProof,
@@ -192,7 +218,8 @@ function proveMoment(quote: string, value: string): QuoteProof {
   const date = worded(proveDate(quote, day), wordedDate);
   const time = worded(proveTime(quote, clock), wordedTime);
   if (date.kind === 'absent' || time.kind === 'absent') return ABSENT;
-  if (date.kind === 'proven' && time.kind === 'proven') return PROVEN;
+  if (date.kind === 'proven' && time.kind === 'proven')
+    return proven(without(quote, [...datesIn(quote, day), ...timesIn(quote)]));
   const days =
     date.kind === 'check' && date.readings.length > 0
       ? date.readings
@@ -213,13 +240,6 @@ export const plainNumber = (number: string) => {
   return number.startsWith('-') && text !== '0' ? `-${text}` : text;
 };
 
-// One number written with decimal points, and one with decimal commas. The
-// last group of a grouped number has three digits, whatever groups it.
-const POINTS =
-  /^(?:\d+|[1-9]\d{0,2}(?:[,'’\s]\d{2,3})*[,'’\s]\d{3})(?:\.\d+)?$/u;
-const COMMAS =
-  /^(?:\d+|[1-9]\d{0,2}(?:[.'’\s]\d{2,3})*[.'’\s]\d{3})(?:,\d+)?$/u;
-
 /** Every whole number of the quote; "1.200" may be 1.2 or twelve hundred. */
 function numbersIn(quote: string): Stated[] {
   return [
@@ -234,20 +254,21 @@ function numbersIn(quote: string): Stated[] {
     // "3 250.00" may be one number or two: each is a number of the quote.
     const pieces = distinct([token, ...token.split(/\s/u)]);
     return pieces.flatMap((piece, index) => {
-      const sizes = distinct([
-        ...(POINTS.test(piece)
-          ? [plainNumber(piece.replace(/[,'’\s]/gu, ''))]
-          : []),
-        ...(COMMAS.test(piece)
-          ? [plainNumber(piece.replace(/[.'’\s]/gu, '').replace(',', '.'))]
-          : []),
-      ]);
+      const read = numberReadings(piece);
+      const sizes = distinct(
+        [read?.dot, read?.comma].flatMap((one) =>
+          one ? [plainNumber(one)] : [],
+        ),
+      );
       const signed = index <= 1 && negative;
       const readings = distinct([
         ...sizes.map((size) => (signed ? plainNumber(`-${size}`) : size)),
         ...(bracketed ? sizes.map((size) => plainNumber(`-${size}`)) : []),
       ]);
-      return readings.length > 0 ? [{ readings, sure: true }] : [];
+      const from = match.index;
+      return readings.length > 0
+        ? [{ readings, sure: true, from, to: from + match[0].length }]
+        : [];
     });
   });
 }
@@ -295,9 +316,9 @@ function proveChoice(
       'giu',
     );
     // "Repair visit" does not also state "Repair".
-    const without = rest.replace(words, '\u0000');
-    if (without === rest) continue;
-    rest = without;
+    const left = rest.replace(words, '\u0000');
+    if (left === rest) continue;
+    rest = left;
     named.push(option.id);
   }
   if (named.length === 0) return check();
@@ -305,7 +326,7 @@ function proveChoice(
   // What stands around the label: an option called "No repair" denies nothing.
   if (named.length === 1 && DENIED.test(rest)) return check();
   return named.length === 1
-    ? PROVEN
+    ? proven(rest.replaceAll('\u0000', ' '))
     : check(
         field.options.flatMap((o) => (named.includes(o.id) ? [o.label] : [])),
       );
@@ -319,7 +340,7 @@ function proveYesNo(quote: string, value: string): QuoteProof {
   const answer = /(?:^|[:=?]\s*)(yes|true|no|false)$/iu.exec(quote);
   if (!answer?.[1] || DENIED.test(quote.slice(0, answer.index))) return check();
   return /^(?:yes|true)$/iu.test(answer[1]) === (value === 'true')
-    ? PROVEN
+    ? proven(quote.slice(0, answer.index))
     : ABSENT;
 }
 
@@ -345,7 +366,7 @@ function proveText(quote: string, value: string): QuoteProof {
       !(/\d$/u.test(wanted) && /^[.,:/-]\d/u.test(words.slice(end, end + 2))) &&
       !(/^\d/u.test(wanted) && /\d[.,:/-]$/u.test(words.slice(0, at).slice(-2)))
     )
-      return PROVEN;
+      return proven(`${words.slice(0, at)} ${words.slice(end)}`);
     at = words.indexOf(wanted, at + 1);
   }
   return words.replaceAll(' ', '').includes(wanted.replaceAll(' ', ''))

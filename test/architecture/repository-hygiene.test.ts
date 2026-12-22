@@ -152,6 +152,7 @@ const suiteDefinitions = [
       'test/unit/fixed-asset-review.test.ts',
       'test/unit/fixture-process.test.ts',
       'test/unit/form-fill-customize.test.ts',
+      'test/unit/form-fill-proof.test.ts',
       'test/unit/form-fill-sheet.test.ts',
       'test/unit/form-fill.test.ts',
       'test/unit/formula-validation.test.ts',

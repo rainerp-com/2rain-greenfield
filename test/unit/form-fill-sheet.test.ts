@@ -1063,16 +1063,33 @@ const file = (bytes: Buffer, format: 'csv' | 'xlsx', fileName = 'visit') => ({
   tables: readFileTables(bytes, format),
 });
 type Said = readonly [over: Partial<FillField>, cell: string, value?: string];
-/** The page's words for each value: its mark, or why the field stays empty. */
+/** Other fields of the form, so the columns beside the value are its own. */
+const BESIDE =
+  'Site Town Note Item Artikel Preis Bin Field Currency Devise'.split(' ');
+/**
+ * The page's words for each value: its mark, or why the field stays empty. A
+ * reader that says nothing else repeats the cell.
+ */
 const shownFor = (source: FileReadInput, ...said: readonly Said[]) => {
-  const fields = said.map(([over], index) =>
+  const asked = said.map(([over], index) =>
     field({ ...over, fieldId: `${over.fieldId ?? 'f'}_${String(index)}` }),
   );
+  const fields = [
+    ...asked,
+    ...BESIDE.filter((label) => !asked.some((one) => one.label === label)).map(
+      (label) =>
+        field({ label, fieldId: label, kind: 'textFieldType', scale: null }),
+    ),
+  ];
+  const repeated = (at: string) => {
+    const read = cell(source.tables!, 1, at);
+    return 'text' in read ? read.text : '';
+  };
   const got = admitReply(
     fields,
     [source],
     JSON.stringify({
-      fields: said.map(([, at, value = ''], index) => ({
+      fields: said.map(([, at, value = repeated(at)], index) => ({
         key: `f${String(index + 1)}`,
         value,
         confidence: 'sure',
@@ -1081,7 +1098,7 @@ const shownFor = (source: FileReadInput, ...said: readonly Said[]) => {
       })),
     }),
   );
-  return fields.map(({ fieldId }) => {
+  return asked.map(({ fieldId }) => {
     const filled = got.fields.find((one) => one.fieldId === fieldId);
     if (!filled)
       return (
@@ -1104,9 +1121,10 @@ test('an amount in another currency than the field’s is never shown as certain
     'Site,Fee,Devise\nA,100.00,usd\n',
     'All amounts in US dollars,\nSite,Fee\nA,100.00\n',
   ])
-    assert.equal(
-      table(text, [FEE, text.startsWith('All') ? 'B3' : 'B2'])[0],
-      `100.00: Check this: ${other}`,
+    assert.ok(
+      table(text, [FEE, text.startsWith('All') ? 'B3' : 'B2'])[0]!.startsWith(
+        `100.00: Check this: ${other}`,
+      ),
       'an amount in another currency was shown as certain',
     );
   assert.match(
@@ -1116,7 +1134,7 @@ test('an amount in another currency than the field’s is never shown as certain
   // A field with no currency of its own cannot be compared either.
   assert.equal(
     table('Site,Fee (CAD)\nA,100.00\n', [{ ...FEE, currency: null }, 'B2'])[0],
-    '100.00: Check this: the file says CAD',
+    '100.00: Check this: the file says CAD; its heading is “Fee (CAD)”',
   );
   // The proof: one heading, one row, the field's own currency.
   for (const text of [
@@ -1184,7 +1202,7 @@ test('another unit or a scale is never shown as certain', () => {
   ])
     assert.match(
       table(`Site,${heading}\nA,100.5\n`, [WEIGHT, 'B2'])[0]!,
-      /^100\.5: Check this: the file says (?:lbs?|pounds), this field is in kg$/u,
+      /^100\.5: Check this: the file says (?:lbs?|pounds), this field is in kg(?:; its heading is .*)?$/u,
       'a figure in another unit was shown as certain',
     );
   assert.match(
@@ -1224,38 +1242,36 @@ test('a number that could come from another row names its row', () => {
     /^300: Check this: row 4 is a total; row 4 \(Total\)/u,
     'a total was shown as a record',
   );
-  assert.equal(
-    table('100.00,200.00\n', [FEE, 'A1'])[0],
-    '100.00: Check this: no heading says what it is',
+  assert.match(
+    table('100.00,200.00\n', [FEE, 'A1'])[0]!,
+    /^100\.00: Check this: no heading says what it is/u,
   );
 });
 
 test('a value from another row than the rest of the form is named, whatever its kind', () => {
-  const text = {
-    kind: 'textFieldType',
-    maximumLength: 80,
-    label: 'Site',
-  } as const;
+  const text = { kind: 'textFieldType', maximumLength: 80 } as const;
+  const [site, town, note] = ['Site', 'Town', 'Note'].map((label) => ({
+    ...text,
+    label,
+  })) as [Partial<FillField>, Partial<FillField>, Partial<FillField>];
   const rows = 'Site,Town,Note\nA,York,x\nB,Hull,y\n';
   const apart = 'a value from another row was shown as certain';
+  // Two rows: nobody chose one, so nothing is certain, the odd one least.
   assert.deepEqual(
-    table(rows, [text, 'A2'], [text, 'B2'], [text, 'C3']),
+    table(rows, [site, 'A2'], [town, 'B2'], [note, 'C3']),
     [
-      'A: From file',
-      'York: From file',
-      'y: Check this: row 3 (B), other fields came from row 2 (A)',
+      'A: Check this: row 2 (A), one of 2 rows with values',
+      'York: Check this: row 2 (A), one of 2 rows with values',
+      'y: Check this: row 3 (B), other fields came from row 2 (A); row 3 (B), one of 2 rows with values',
     ],
     apart,
   );
-  // No row holds more than another: neither is proved.
-  assert.deepEqual(
-    table(rows, [text, 'A2'], [text, 'B3']).map((one) => one.includes('Check')),
-    [true, true],
-    apart,
-  );
+  // No row holds more than another: each says so.
+  for (const shown of table(rows, [site, 'A2'], [town, 'B3']))
+    assert.match(shown, /other fields came from row/u, apart);
   // Names on the left and values beside them: one thing on many rows.
   assert.deepEqual(
-    table('Field,Value\nSite,A\nTown,York\n', [text, 'B2'], [text, 'B3']),
+    table('Field,Value\nSite,A\nTown,York\n', [site, 'B2'], [town, 'B3']),
     ['A: From file', 'York: From file'],
   );
 });
@@ -1281,7 +1297,7 @@ test('a dotted thousand names both readings unless its own column proves one', (
   assert.equal(table(german, [WEIGHT, 'B2', '12'])[0], 'unsure');
   // A field that can take one of them still says how it was written.
   assert.match(
-    table(german, [{ ...WEIGHT, kind: 'integerFieldType' }, 'B2'])[0]!,
+    table(german, [{ ...WEIGHT, kind: 'integerFieldType' }, 'B2', '1200'])[0]!,
     /^1200: Check this: written 1\.200 in the file/u,
   );
   // A number with one reading is read, even beside decimal commas.
@@ -1297,11 +1313,21 @@ test('a dotted thousand names both readings unless its own column proves one', (
 });
 
 test('a text field takes a number as the file writes it', () => {
+  const article = {
+    kind: 'textFieldType',
+    maximumLength: 80,
+    label: 'Artikel',
+  } as const;
   assert.equal(
     table('Artikel;Preis\n12.345;3,50\n12.346;4,50\n1,5;2,50\n', [
-      { kind: 'textFieldType', maximumLength: 80, label: 'Article' },
+      article,
       'A2',
+      '12.345',
     ])[0],
+    '12.345: Check this: row 2, one of 3 rows with values',
+  );
+  assert.equal(
+    table('Artikel;Preis\n12.345;3,50\n', [article, 'A2'])[0],
     '12.345: From file',
   );
 });

@@ -12,6 +12,7 @@
  * Nothing here reads a database, calls a provider, keeps a file or writes.
  */
 import {
+  clip,
   numberNotes,
   openReadings,
   otherRowNotes,
@@ -20,7 +21,9 @@ import {
   writtenAs,
   type CellPlace,
 } from './file-cell.js';
+import { cellNotes, headingNotes, placeNotes } from './file-proof.js';
 import { isCalendarDate, plainNumber, quoteProof } from './file-quote.js';
+import { numberReadings } from '@north-star/runtime/file-words';
 import type { FileTable, FileTableCell, FileTables } from './file-table.mjs';
 
 /** What one fill takes. The request, the intake and the page read these. */
@@ -191,7 +194,7 @@ export function fillSystemPrompt(
     'Fill a field only when a file states its value. Leave a field out when the files do not say; never guess.',
     'Mark a value "unsure" when the file is hard to read or the value could belong to another field.',
     'When files state different values for a field, give each of them.',
-    'snippet: copy the words of the file the value comes from (at most 200 characters).',
+    'snippet: copy the words of the file the value comes from, its printed heading included (at most 200 characters).',
     'file: the 1-based number of the file; page: the 1-based page of a PDF, 0 for a photo.',
     ...(options.cells === true
       ? [
@@ -363,7 +366,10 @@ const worded = (field: FillField, value: string) =>
  */
 export function admitProposal(
   fields: readonly FillField[],
-  files: readonly Pick<FileReadInput, 'fileName' | 'contentType' | 'tables'>[],
+  files: readonly Pick<
+    FileReadInput,
+    'fileName' | 'contentType' | 'tables' | 'pages'
+  >[],
   object: unknown,
 ): ProposalOutcome {
   if (typeof object !== 'object' || object === null) return { kind: 'dropped' };
@@ -379,7 +385,7 @@ export function admitProposal(
       ? files[o.file - 1]
       : undefined;
   if (!file) return { kind: 'dropped' };
-  if (file.tables) return admitCell(field, file, o);
+  if (file.tables) return admitCell(fields, field, files, file, o);
   if (typeof o.value !== 'string' || !o.value.trim())
     return { kind: 'dropped' };
   const unsure = (reason: UnsureReason): ProposalOutcome => ({
@@ -399,7 +405,6 @@ export function admitProposal(
     (reading) => admitValue(field, reading) !== null,
   );
   if (proof.kind === 'absent') return unsure('notInSnippet');
-  const notes = isNumberKind(field) ? quoteNotes(field, snippet) : [];
   const page =
     file.contentType === 'application/pdf' &&
     typeof o.page === 'number' &&
@@ -407,6 +412,14 @@ export function admitProposal(
     o.page > 0
       ? o.page
       : null;
+  // A number read by eye is never certain, so its heading proves nothing more.
+  const notes = [
+    ...(isNumberKind(field) ? quoteNotes(field, snippet) : []),
+    ...(proof.kind === 'proven'
+      ? headingNotes(fields, field, proof.heading)
+      : []),
+    ...placeNotes(files, file, { page }),
+  ];
   return {
     kind: 'proposal',
     proposal: {
@@ -416,7 +429,7 @@ export function admitProposal(
       shown: worded(field, value),
       snippet,
       source: { fileName: file.fileName, page },
-      ...(proof.kind === 'check' || isCheckedKind(field)
+      ...(proof.kind === 'check' || isCheckedKind(field) || notes.length > 0
         ? { check: 'readByAi' as const }
         : {}),
       ...(proof.kind === 'check' && proof.readings.length > 0
@@ -532,10 +545,50 @@ function cellDisplay(cell: FileTableCell): string | null {
   }
 }
 
+/** Why the reader's own answer, or the field, does not match the cell. */
+function answerNotes(
+  field: FillField,
+  cell: FileTableCell,
+  value: string,
+  answer: string,
+): string[] {
+  const number = isNumberKind(field) ? numberReadings(answer) : null;
+  const same =
+    answer === cellDisplay(cell) ||
+    (isNumberKind(field)
+      ? number !== null &&
+        plainNumber(number.dot ?? number.comma!) === plainNumber(value)
+      : admitValue(
+          field,
+          field.kind === 'booleanFieldType' ? answer.toLowerCase() : answer,
+        ) === value);
+  return [
+    ...(same
+      ? []
+      : [
+          answer
+            ? `the assistant read “${clip(answer)}”`
+            : 'the assistant did not repeat this value',
+        ]),
+    ...(field.kind === 'dateTimeFieldType' &&
+    cell.kind === 'date' &&
+    !cell.iso.includes('T')
+      ? ['the file gives no time']
+      : []),
+    ...(field.options.filter((one) =>
+      sameWords(one.label, worded(field, value)),
+    ).length > 1
+      ? ['more than one choice has this name']
+      : []),
+  ];
+}
+
 /** A spreadsheet value is the named cell's own, never the model's text. */
 function admitCell(
+  fields: readonly FillField[],
   field: FillField,
-  file: Pick<FileReadInput, 'fileName' | 'tables'>,
+  files: readonly Pick<FileReadInput, 'tables' | 'pages'>[],
+  file: Pick<FileReadInput, 'fileName' | 'tables' | 'pages'>,
   o: Record<string, unknown>,
 ): ProposalOutcome {
   const located = locateCell(file.tables!, o.cell);
@@ -566,13 +619,17 @@ function admitCell(
     return { kind: 'unsure', fieldId: field.fieldId, reason: taken.reason };
   if (o.confidence !== 'sure')
     return { kind: 'unsure', fieldId: field.fieldId, reason: 'unsure' };
+  const counts = isNumberKind(field);
   const notes = [
+    ...answerNotes(field, cell, taken.value, String(o.value ?? '').trim()),
     ...(open && readings.length === 1
       ? [`written ${writtenAs(cell).slice(0, 30)} in the file`]
       : []),
-    ...(isNumberKind(field)
+    ...(counts
       ? numberNotes(field, file.fileName, located)
       : totalNotes(located)),
+    ...cellNotes(fields, field, located, counts),
+    ...placeNotes(files, file, { table }),
   ];
   const percent = cell.kind === 'number' && cell.percent === true;
   const header =
@@ -742,7 +799,7 @@ export function admitReply(
       filled.set(proposal.fieldId, {
         ...proposal,
         check: proposal.check ?? 'cell',
-        notes: [...notes, ...(proposal.notes ?? [])],
+        notes: [...notes, ...(proposal.notes ?? [])].slice(0, 6),
       });
   });
   return {

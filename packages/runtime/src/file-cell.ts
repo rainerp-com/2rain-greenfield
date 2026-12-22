@@ -2,16 +2,17 @@
  * FILL-FROM-FILE-2: what a spreadsheet proves about one of its values.
  *
  * The parser copies a cell exactly, but WHICH cell, and what its number counts,
- * is still the reader's claim. A number is certain only with positive proof:
- * one heading above it, one row it can come from, one way to read it, and no
- * other currency, unit or scale named for it anywhere. Everything else is a
- * note, in words, and a note means "Check this".
+ * is still the reader's claim. file-proof.ts holds the rule for "From file";
+ * here is what only a number needs: one way to read it, and no other currency,
+ * unit or scale named for it anywhere. The words listed below make a note say
+ * WHAT differs; a word they do not know is still no proof.
  */
 import {
   currenciesNamed,
   numberReadings,
   numberStyle,
 } from '@north-star/runtime/file-words';
+import { rowName } from './file-proof.js';
 import { plainNumber } from './file-quote.js';
 import type { FillField } from './file-read.js';
 import type { FileTable, FileTableCell, FileTableRow } from './file-table.mjs';
@@ -23,13 +24,13 @@ export interface CellPlace {
   readonly column: number;
 }
 
-const clip = (text: string) => {
+export const clip = (text: string) => {
   const line = text.replace(/\s+/gu, ' ').trim();
   return line.length > 30 ? `${line.slice(0, 29)}…` : line;
 };
-const textOf = (cell: FileTableCell | undefined) =>
+export const textOf = (cell: FileTableCell | undefined) =>
   cell?.kind === 'text' ? cell.text : '';
-const valued = (row: FileTableRow) =>
+export const valued = (row: FileTableRow) =>
   row.cells.filter((cell) => cell.kind !== 'empty');
 const isFigure = (cell: FileTableCell) =>
   cell.kind === 'text'
@@ -40,8 +41,6 @@ const isFigure = (cell: FileTableCell) =>
 interface TableShape {
   /** Rows above the first figure: titles and headings. */
   readonly headings: readonly FileTableRow[];
-  /** Every row from the first figure on. */
-  readonly records: readonly FileTableRow[];
   /** The words of rows that hold one text only: a title, a note below. */
   readonly remarks: readonly string[];
   /** Names on the left, values beside them: rows are fields, not records. */
@@ -60,7 +59,6 @@ function shapeOf(table: FileTable): TableShape {
   if (known) return known;
   const rows = table.rows.filter((row) => valued(row).length > 0);
   const first = rows.findIndex((row) => row.cells.some(isFigure));
-  const records = first < 0 ? rows : rows.slice(first);
   const columns = new Set(
     rows.flatMap((row) =>
       row.cells.flatMap((cell, index) => (cell.kind === 'empty' ? [] : index)),
@@ -70,15 +68,14 @@ function shapeOf(table: FileTable): TableShape {
   const heard = new Map<string, Heard>();
   const shape: TableShape = {
     headings: first < 0 ? [] : rows.slice(0, first),
-    records,
     remarks: rows.flatMap((row) => {
       const [only, ...more] = valued(row);
       return more.length === 0 ? textOf(only) || [] : [];
     }),
     list:
       columns.size === 2 &&
-      records.length > 1 &&
-      records.every((row) => row.cells[left!]?.kind === 'text'),
+      rows.length > 1 &&
+      rows.every((row) => row.cells[left!]?.kind === 'text'),
     hear: (text) => {
       const found = heard.get(text) ?? listen(text);
       heard.set(text, found);
@@ -190,14 +187,6 @@ const headingQualifiers = (heading: string) =>
 const CURRENCY_HEADING =
   /(?<!\p{L})(?:currency|ccy|curr?|währung|devise|moneda|valuta|munt|waluta)(?!\p{L})/iu;
 
-const rowName = ({ table, row }: Pick<CellPlace, 'table' | 'row'>) => {
-  const found = table.rows.find((one) => one.row === row);
-  const label = clip(
-    found?.cells.map(textOf).find((text) => text.trim()) ?? '',
-  );
-  return `row ${String(row)}${label ? ` (${label})` : ''}`;
-};
-
 /** A row that adds others up is not one of them, whatever the value's kind. */
 export function totalNotes(place: CellPlace): string[] {
   const row = place.table.rows.find((one) => one.row === place.row);
@@ -207,8 +196,8 @@ export function totalNotes(place: CellPlace): string[] {
 }
 
 /**
- * Why a number of this cell is not certain. Empty is the proof: one heading,
- * one row, nothing hidden, and no other currency, unit or scale named.
+ * What the file says about how this number counts: another currency, unit or
+ * scale, wherever it is named.
  */
 export function numberNotes(
   field: FillField,
@@ -255,7 +244,7 @@ export function numberNotes(
       ...spoken.flatMap((heard) => currencyNotes(field, heard.currencies)),
       ...(unstated ? ['its currency is not stated'] : []),
       ...spoken.flatMap(scaleNotes),
-      ...qualifierNotes(field, format.split(' '), shape.hear),
+      ...qualifierNotes(field, [format], shape.hear),
       ...labels.flatMap((text) => [
         ...qualifierNotes(field, headingQualifiers(text), shape.hear),
         ...otherUnits(field, text).map((unit) => says(unit, field.unit)),
@@ -271,17 +260,8 @@ export function numberNotes(
         otherUnits(field, text).map((unit) => says(unit, field.unit)),
       ),
       ...totalNotes(place),
-      ...(shape.records.length > 1
-        ? [
-            `${rowName(place)}, one of ${String(shape.records.length)} rows with values`,
-          ]
-        : []),
-      ...(headings.length === 0 ? ['no heading says what it is'] : []),
       ...(shape.headings.filter((one) => valued(one).length > 1).length > 1
         ? ['more than one row looks like a heading']
-        : []),
-      ...(table.skippedRows.length + table.skippedColumns.length > 0
-        ? ['hidden rows or columns were not read']
         : []),
     ]),
   ].slice(0, 6);
@@ -346,9 +326,6 @@ export function otherRowNotes(
     const columns = own.some((other) => other.column !== place.column);
     // Values of one column only, on several rows: a list of names and values.
     if (rows && !columns) return [];
-    const elsewhere = own.length < places.length;
-    if (!rows && !(elsewhere && shapeOf(place.table).records.length > 1))
-      return [];
     const other = tied ? places.find((one) => !same(one, place))! : main!;
     return [
       `${rowName(place)}, other fields came from ${rowName(other)}${other.table === place.table ? '' : ` of ${clip(other.table.sheet)}`}`,

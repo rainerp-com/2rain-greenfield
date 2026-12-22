@@ -546,9 +546,9 @@
     {
       "name": "fill-one-of-several-rows",
       "claim": "A number that could be another row’s says \"Check this\" and names its row.",
-      "file": "packages/runtime/src/file-cell.ts",
-      "original": "      ...(shape.records.length > 1\n",
-      "replacement": "      ...(shape.records.length > 1_000\n",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "    ...(records > 1\n",
+      "replacement": "    ...(records > 1_000\n",
       "test": {
         "files": ["test/unit/form-fill-sheet.test.ts"],
         "namePattern": "^(a number that could come from another row names its row)$"
@@ -756,6 +756,139 @@
           "file": "test/postgres/form-fill.test.ts",
           "name": "an edit that was saved carries no marks and is not called unsaved",
           "expected": "a saved edit was called unsaved"
+        }
+      ]
+    },
+    {
+      "name": "fill-heading-unknown-word",
+      "claim": "One word of the heading that is not of the field’s label, currency or unit says \"Check this\" (a).",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "  if (!fitting.includes(field)) return [`its heading is “${clip(heading)}”`];",
+      "replacement": "  if (!fitting.includes(field)) return [];",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(a heading with one word the field does not have proves nothing|dates, choices and text follow the same rule as numbers|a yes or no is certain only under the whole question, and as answered|a PDF’s words follow the same rule: the quote names the field)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a heading with one word the field does not have proves nothing",
+          "expected": "a heading the field does not know was shown as certain"
+        },
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "dates, choices and text follow the same rule as numbers",
+          "expected": "a heading the field does not know was shown as certain"
+        },
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a yes or no is certain only under the whole question, and as answered",
+          "expected": "TRUE under Unpaid was shown as Paid"
+        },
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a PDF’s words follow the same rule: the quote names the field",
+          "expected": "a quote about something else was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-list-row-name",
+      "claim": "In a file of names and values the row’s own name is judged as the heading (a).",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "    if (!fits(name))\n",
+      "replacement": "    if (!fits(name)) return said;\n    if (!fits(name))\n",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(in a file of names and values the row’s own name is the heading)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "in a file of names and values the row’s own name is the heading",
+          "expected": "a row whose name says another unit was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-answer-is-the-cell",
+      "claim": "An answer of the reader that differs from its cell says \"Check this\" (b).",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "    ...answerNotes(field, cell, taken.value, String(o.value ?? '').trim()),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(the reader’s own answer must be the cell, for every kind|a yes or no is certain only under the whole question, and as answered|a day without a time never states midnight)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "the reader’s own answer must be the cell, for every kind",
+          "expected": "an answer that differs from its cell was shown as certain"
+        },
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a yes or no is certain only under the whole question, and as answered",
+          "expected": "an answer that differs from its cell was shown as certain"
+        },
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a day without a time never states midnight",
+          "expected": "midnight was made up"
+        }
+      ]
+    },
+    {
+      "name": "fill-unit-beside-named",
+      "claim": "What a neighbour column says a figure counts is named, whatever its words (c).",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "    ...beside.slice(0, 2),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(what stands beside or above a figure and is not of this form is named)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "what stands beside or above a figure and is not of this form is named",
+          "expected": "a unit beside the number was not named"
+        }
+      ]
+    },
+    {
+      "name": "fill-one-place-only",
+      "claim": "With more than one file, sheet or page nothing is certain (d).",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "    ...placeNotes(files, file, { table }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(a value from another sheet or file than the form is never certain)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a value from another sheet or file than the form is never certain",
+          "expected": "the fee of another site was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-currency-reader-bounded",
+      "claim": "The currency reader looks at a bounded part of a cell, however long it is.",
+      "file": "packages/runtime/src/file-words.mjs",
+      "original": "  let rest = String(text).slice(0, 2000);",
+      "replacement": "  let rest = String(text);",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(a hostile cell of currency words costs no more than a short one)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a hostile cell of currency words costs no more than a short one",
+          "expected": "a longer cell of currency words took longer"
         }
       ]
     }
