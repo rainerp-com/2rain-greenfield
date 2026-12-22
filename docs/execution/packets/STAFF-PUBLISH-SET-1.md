@@ -32,13 +32,18 @@ Branch `packet/STAFF-PUBLISH-SET-1` from `origin/packet/BATCH-251L` `cacd284d7`.
 The same two designs. One each: ready after 66.7 and 67.9 s, live 11.4 and 6.7 s after that: **152.7 s**, and the second can be drawn only once the first is live. Together: ready after 71.4 s, live about 9 s later: **about 80 s**. *Review together* adds one compile (about 18 s) before sending. One run each, so read it as "about half", not as a precise figure.
 
 ## Controls (`STAFF-PUBLISH-SET-1.expected-red.json`)
-@CONTROLS@
+All seven run red and restored in the sandbox: `design-set-member-not-sendable-alone`, `design-set-half-in-the-release`, `design-set-somebody-elses-design`, `design-set-earlier-version`, `design-set-reads-not-asked-again` (unit); `design-set-changed-design-still-approvable`, `design-set-worker-does-not-ask` (PostgreSQL). Re-pointed `builder-save-reviewed-field`: red and restored.
 
 ## Gates
-@GATES@
+PostgreSQL 16, Chromium, Node 22.22.2, each file run by itself:
+- New, on the final code: `owner-clicks-set` 1/1, `staff-design-set` 1/1, `staff-design-set-live` 1/1.
+- Regression, 1 run each, all green: `owner-clicks-purchase`, `owner-clicks-second-approver`, `staff-field-preview`, `staff-review-requests`, `staff-review-recovery`, `staff-refund-draft`, `staff-sole-owner-approval`, `staff-signin`, `staff-supplier-confirm-negatives`, `publish-set`. The first ones ran before a type-only move between two web files (`StaffDesignSetResult`).
+- `design-set` 9/9 (unit). Unit core: 2946 of 2946 (967, 896, 1083). Integration 466 of 468, 0 failed, 2 skipped. Contract file 87/87.
+- Architecture (hygiene, live targets, reachability, boundaries, first-party) 87/91: the four reds need a real docker.
+- `tsc` and the build config 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; `check:boundaries`, `check:app-release` OK; expected-red validate OK (4882 entries). `check:language-coverage` needs a full CI run's evidence and was not run.
 
 ## Not verified
-Full CI, hosted times, database peak size of the three new files, the pages at a narrow width, a set of more than two designs through PostgreSQL (unit only), a second person approving a set (the SQL is unchanged; the live test uses a separate approver).
+Full CI, hosted times, database peak size (the new files use the staff fixture's volume), the sale journey, the pages at a narrow width, a set of more than two designs through PostgreSQL (unit only), a second person approving a set (the SQL is unchanged; the live test uses a separate approver).
 
 ## Gaps and follow-ups
 - **Decisions has no "refuse"** for any design (`staff_decision_kinds`: customize allows approve only): a set is approved whole, withdrawn by its author, or lapses. The brief's "refuses it whole" needs a migration and an owner decision.
@@ -59,4 +64,6 @@ Full CI, hosted times, database peak size of the three new files, the pages at a
 - The AI drafter needs nothing new: a set holds saved designs and adds no kind of change; it cannot write `designs`.
 - Other lanes' files, small edits: `customization-service.ts`, `staff-field-preview.ts`, `component-registry.ts`, `surface-runtime.ts`, `app-server.ts`, `staff-identity*.ts`. `BUILDER-SAVE-1` control re-pointed, same mutation. Shards 189-191 are provisional.
 
-@CLAIM@
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "STAFF-PUBLISH-SET-1", "base": "cacd284d75e0714d6a2b90c84a9d6dff62f288b3", "head": "1c00434317a5c72e49be3a329e672215365f9be3", "changedPaths": [".github/workflows/ci.yml", "apps/api/src/pilot-composition-root.ts", "apps/api/src/staff-identity-http.ts", "apps/api/src/staff-identity.ts", "apps/web/src/app-server.ts", "apps/web/src/component-registry.ts", "apps/web/src/customize-screen.ts", "apps/web/src/staff-design-set-screen.ts", "apps/web/src/surface-runtime.ts", "docs/execution/packets/STAFF-PUBLISH-SET-1.md", "package.json", "packages/customization/src/design-set.ts", "packages/customization/src/index.ts", "packages/customization/src/patch.ts", "packages/postgres-provider/src/change-title.ts", "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/staff-design-set.ts", "packages/postgres-provider/src/staff-field-preview.ts", "packages/postgres-provider/src/staff-refund-draft.ts", "scripts/run-matrix.sh", "test/architecture/repository-hygiene.test.ts", "test/evidence/BUILDER-SAVE-1.expected-red.json", "test/evidence/STAFF-PUBLISH-SET-1.expected-red.json", "test/helpers/owner-clicks-designs.ts", "test/helpers/reachability-producers.ts", "test/helpers/staff-design-set.ts", "test/postgres/owner-clicks-set.test.ts", "test/postgres/staff-design-set-live.test.ts", "test/postgres/staff-design-set.test.ts", "test/unit/design-set.test.ts"], "symbols": [{"path": "packages/customization/src/design-set.ts", "name": "designSetProblem"}, {"path": "packages/customization/src/design-set.ts", "name": "matchesStaffDesign"}, {"path": "packages/customization/src/design-set.ts", "name": "composeDesignSet"}, {"path": "packages/postgres-provider/src/staff-design-set.ts", "name": "designSetRefusal"}, {"path": "packages/postgres-provider/src/staff-design-set.ts", "name": "withdrawStaleSets"}, {"path": "packages/postgres-provider/src/staff-design-set.ts", "name": "staffDesignSet"}]}
+```
