@@ -209,18 +209,18 @@
     },
     {
       "name": "bf1-withdrawn-line-forgotten",
-      "claim": "Time drafted beside a weekly fee goes on after the fee rule is rolled back and the record changed (round 2 B2, harm: the record cannot be billed, and its draft can be neither issued nor voided). The mutation forgets that the line now withdrawn stood beside the fee.",
+      "claim": "Time that stood beside a weekly fee goes on after the fee rule is rolled back and the record changed, also when different presses drafted the two (round 2 B2, harm: the record cannot be billed, and its draft can be neither issued nor voided). The mutation forgets that the line now withdrawn stood beside the fee.",
       "file": "packages/canonical-model/src/billing-charge-set.ts",
       "original": "(meet(charge, l) && stoodBeside(l, charge))),",
       "replacement": "(meet(charge, l) && stoodBeside(l, charge) && !withdrawn(l))),",
       "test": {
-        "files": ["test/postgres/billing-weekly-fee-rolled-back.test.ts"]
+        "files": ["test/unit/billing-followups.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/billing-weekly-fee-rolled-back.test.ts",
-          "name": "BILLING-FOLLOWUPS-1 B2: time drafted beside a weekly fee goes on after the fee rule is rolled back",
-          "expected": "must go on after the fee is gone"
+          "file": "test/unit/billing-followups.test.ts",
+          "name": "a line withdrawn now is never the earlier charge, but it stood beside one",
+          "expected": "time withdrawn to be drafted again still stood beside the fee"
         }
       ]
     },
