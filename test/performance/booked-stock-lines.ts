@@ -3,7 +3,7 @@
  * of which takes stock away. In a throwaway database, in no suite. The timing is
  * half a minute; making the database and its release takes a minute and a half:
  *
- *   node --import tsx scripts/perf/booked-stock-lines.ts
+ *   node --import tsx test/performance/booked-stock-lines.ts
  *
  * The slip is a stock transfer of 100 items. Every booking is a unit that is out
  * with somebody (the costliest kind: each has a stored hand-over to read), of
@@ -16,12 +16,12 @@ import { performance } from 'node:perf_hooks';
 import process from 'node:process';
 import pg from 'pg';
 
-import { NS, withAgentWorlds } from '../../test/agent/agent-world.js';
-import { costedUnitStock } from '../../test/helpers/unit-stock-fixture.js';
+import { NS, withAgentWorlds } from '../agent/agent-world.js';
+import { costedUnitStock } from '../helpers/unit-stock-fixture.js';
 import {
   unitStockWorld,
   writableColumns,
-} from '../../test/helpers/unit-stock-world.js';
+} from '../helpers/unit-stock-world.js';
 
 const LINES = 100;
 const BOOKINGS = [1, 10, 200, 1000];
