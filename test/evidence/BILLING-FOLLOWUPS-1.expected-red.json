@@ -138,8 +138,8 @@
       "name": "bf1-other-kind-of-price-billed-twice",
       "claim": "Days billed under a price plan that is gone are never billed again by a plan of another kind: a flat weekly price after a daily one, and the reverse (silent harm, review B1: 180.00 drafted for a week already invoiced at 210.00). The mutation removes the comparison of periods.",
       "file": "packages/canonical-model/src/billing-charge-set.ts",
-      "original": "  return before\n    ? { kind: 'days',",
-      "replacement": "  return before && !stored\n    ? { kind: 'days',",
+      "original": "  return before\n    ? {\n",
+      "replacement": "  return before && !stored\n    ? {\n",
       "test": {
         "files": ["test/postgres/billing-price-kind-replaced.test.ts"]
       },
@@ -211,8 +211,8 @@
       "name": "bf1-withdrawn-line-forgotten",
       "claim": "Time drafted beside a weekly fee goes on after the fee rule is rolled back and the record changed (round 2 B2, harm: the record cannot be billed, and its draft can be neither issued nor voided). The mutation forgets that the line now withdrawn stood beside the fee.",
       "file": "packages/canonical-model/src/billing-charge-set.ts",
-      "original": "            stoodBeside(l, charge),\n",
-      "replacement": "            stoodBeside(l, charge) &&\n            !withdrawn(l),\n",
+      "original": "(meet(charge, l) && stoodBeside(l, charge))),",
+      "replacement": "(meet(charge, l) && stoodBeside(l, charge) && !withdrawn(l))),",
       "test": {
         "files": ["test/postgres/billing-weekly-fee-rolled-back.test.ts"]
       },
@@ -272,6 +272,96 @@
           "file": "test/unit/billing-followups.test.ts",
           "name": "the days compared are those a charge is for, never the dates it prints",
           "expected": "days that cannot be read must never be billed again"
+        }
+      ]
+    },
+    {
+      "name": "bf1-moved-start-billed-again",
+      "claim": "A standing charge of a rule that is gone, for days the record no longer runs on, counts for every day until it is voided (silent harm, round 3 B1: 210.00 for a week by the day, the start moved a week, then 180.00 for the same week). The mutation compares only the days kept with that charge.",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "|| !ran(charge) ||",
+      "replacement": "||",
+      "test": {
+        "files": ["test/postgres/billing-start-moved.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-start-moved.test.ts",
+          "name": "BILLING-FOLLOWUPS-1 B1: a week a daily invoice paid for is never billed again at a flat price after the start was corrected",
+          "expected": "must never be billed again after the start moved"
+        }
+      ]
+    },
+    {
+      "name": "bf1-corrected-hand-over-billed-again",
+      "claim": "The days a record runs on are those its unit was in use, not only those between its start and end (silent harm, round 3 B1: only the hand-over is corrected, and the paid week is billed again at a flat price). The mutation forgets the use.",
+      "file": "packages/canonical-model/src/billing-cover.ts",
+      "original": "    ...(used.length ? uncovered(from, to, used) : []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/billing-hand-over-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-hand-over-corrected.test.ts",
+          "name": "BILLING-FOLLOWUPS-1 B1: a week a daily invoice paid for is never billed again at a flat price after the hand-over was corrected",
+          "expected": "must never be billed again after the hand-over was corrected"
+        }
+      ]
+    },
+    {
+      "name": "bf1-own-moved-total-forgotten",
+      "claim": "A drafted rule's own charge for a day the record no longer runs on is set against another day by its total, so it is compared with the charges of rules that are gone also when nothing is left to draft (silent harm: a week stands paid under both rules and the page says nothing is due). The mutation compares only new lines.",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "|| (!due && !ran(line)))",
+      "replacement": ")",
+      "test": {
+        "files": ["test/unit/billing-dates-orders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-dates-orders.test.ts",
+          "name": "every order of four steps, billed by its agreed dates: a day paid for once is never charged again, whatever date was corrected",
+          "expected": "every finished day must be billed once, or refused by name"
+        },
+        {
+          "file": "test/unit/billing-dates-orders.test.ts",
+          "name": "every order of four steps, billed by hand-over to return: a day paid for once is never charged again, whatever date was corrected",
+          "expected": "every finished day must be billed once, or refused by name"
+        }
+      ]
+    },
+    {
+      "name": "bf1-other-quantity-forgotten",
+      "claim": "A charge worked out for another quantity than the record has now may pay for other days too (silent harm: after a lowered quantity and a moved start, a week the old total paid is billed again). The mutation forgets the quantity.",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "sameQuantity(line.quantity, quantity);",
+      "replacement": "(line.quantity === quantity || true);",
+      "test": {
+        "files": ["test/unit/billing-dates-orders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-dates-orders.test.ts",
+          "name": "every order of four steps, billed by its agreed dates: a day paid for once is never charged again, whatever date was corrected",
+          "expected": "days are charged for, and the record ran for"
+        }
+      ]
+    },
+    {
+      "name": "bf1-press-beside-forgotten",
+      "claim": "Time goes on beside a weekly fee whose rule is gone when one press drafted both rules, also when that press found no time to add (harm, round 3 N1: the time of the record can never be billed). The mutation forgets the presses of the plan.",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "!(charge.pressId !== undefined && presses?.has(charge.pressId)) &&",
+      "replacement": "presses !== null &&",
+      "test": {
+        "files": ["test/unit/billing-cover-orders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-cover-orders.test.ts",
+          "name": "every order of five steps: a weekly fee beside time, bound, rolled back or retired, never stops the time and is never charged twice",
+          "expected": "time beside a fee must go on"
         }
       ]
     }

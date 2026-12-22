@@ -112,7 +112,8 @@ test(
       try {
         await client.query('SET session_replication_role = replica');
         const corrected = await client.query(
-          `UPDATE platform.booking_use_revisions SET effective_start = $2
+          `UPDATE platform.booking_use_revisions SET effective_start = $2,
+                  recorded_at = greatest(recorded_at, $2)
             WHERE booking_id = $1 AND evidence_kind IN ('use','assignment')`,
           [out.bookingId, new Date(await midnight(-9)).toISOString()],
         );
