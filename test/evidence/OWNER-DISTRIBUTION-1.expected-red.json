@@ -3,11 +3,11 @@
   "packet": "OWNER-DISTRIBUTION-1",
   "entries": [
     {
-      "name": "returned-slip-at-average",
+      "name": "returned-slip-wrong-cost",
       "file": "packages/postgres-provider/src/document-stock-cost.ts",
-      "claim": "A returned slip comes back at the cost it left at, never at the average of the day it returns (wrong amount): were the return valued like any other movement, 7 units that left at CAD 19.75 would come back at CAD 21.70.",
-      "original": "    if (m.reversal) {\n      const original",
-      "replacement": "    if (m.reversal && m.role === 'none') {\n      const original",
+      "claim": "A returned slip comes back at exactly the cost it left at (a return at the wrong cost): were its mirrored cost one dollar short, 7 units that left at CAD 19.75 would come back at CAD 18.75 and the page would show it.",
+      "original": "      minorDelta: String(-BigInt(c.minorDelta)),",
+      "replacement": "      minorDelta: String(-BigInt(c.minorDelta) - 100n),",
       "test": {
         "files": ["test/unit/inventory-valuation.test.ts"],
         "namePattern": "OWNER-DISTRIBUTION-1: the value page reads the posted costs"
