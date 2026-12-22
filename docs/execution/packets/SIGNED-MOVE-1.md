@@ -27,6 +27,10 @@ Migration: this packet's number is **0237**. The loader refuses a gap, so on thi
 - N2: the sentence says what asks for a new signature: a change to the record itself, to lines the document prints, or another action on the record.
 - Missing slot-key control added. The guard and its SQL are unchanged.
 
+## Review round 2: what changed
+- B1, fixed by the orchestrator: a move that waits for a signature is refused when its approval asks for values, as it already was for its own values. Before, the customer could sign 1,000 and an approved Accept could store 1,200. An approval without values stays allowed. Test in `signed-move.test.ts` (14/14), control `signed-move-approval-values` red and restored; tsc, eslint and regen-shared clean. Nothing in SQL changed.
+- Listed: the sentence "a person can press it with no signature" is untrue when a second slot also holds the action; the retire form's line about where editing returns is missing for types with lines or a customer decision.
+
 ## For CONTRACT-DRAFT-1 and BOOKED-STAGES-1 (merge this tip again)
 Member: `{ kind: 'guardMove', entity, action, requires: { kind: 'signed', field }, message? }`, inside a change set after the slot. "Can be edited only in the first stage" is no longer true for a type without lines. `retireSignatureSlot` has a new optional `retireRules`. `signedMoveLockSentence` and `firstState` are gone; use `signedTerms` of the listed move.
 

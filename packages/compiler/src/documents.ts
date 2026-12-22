@@ -724,7 +724,8 @@ function signedMoveRefusal(
         : undefined;
     if (!move)
       return `A rule waits for the signature “${slot.label}” on a move this record type does not have.`;
-    if (move.argumentFields)
+    // Values asked for with an approval are written by the same press.
+    if (move.argumentFields ?? move.approval?.argumentFields)
       return `“${move.label}” waits for the signature “${slot.label}”, so it cannot also change fields of the record.`;
     if (editable === 'every' || editable.has(move.toState.targetId))
       return `“${move.label}” waits for the signature “${slot.label}”, so it must lead to a state where the record can no longer be edited.`;
