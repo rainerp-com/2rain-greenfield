@@ -87,6 +87,12 @@ import {
   ratedSources,
   ratedTypes,
 } from '../helpers/rated-fixture.js';
+import {
+  BEFORE_BUTTONS,
+  timeBillingAuthored,
+} from '../helpers/time-billing-fixture.js';
+import { timeBillingSubmission } from '../../apps/web/src/customize-time-billing-form.js';
+import { draftTimeBilling } from '../../packages/customization/src/time-billing-draft.js';
 import { draftCollect } from '../../packages/customization/src/collect-draft.js';
 
 type Row = Record<string, unknown>;
@@ -140,6 +146,7 @@ const SCREEN_SPLITS: Readonly<
     create: 'documentGenerationSubmission(',
     bill: 'submission.billMapping',
     collect: 'submission.collectInvoice',
+    time: 'submission.timeMapping',
   },
   addBookingSlotTasks: {
     tasks: 'draftBookingSlotTasksChoice(',
@@ -1127,6 +1134,43 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
           kind: 'declareDocumentGeneration',
           label: 'Collect billable',
           collect,
+        }),
+      };
+    }),
+  },
+  // HOURS-TO-BILL-1: the clocked-time form and the drafter's time choice.
+  'screen declareDocumentGeneration · time': {
+    kind: 'declareDocumentGeneration',
+    status: measured(async () => {
+      const { authored } = timeBillingAuthored(BEFORE_BUTTONS);
+      const targets = targetsOf(authored);
+      const target = targets.timeBilling?.find((t) => t.states.length > 3);
+      assert.ok(target);
+      const form = {
+        timeMapping: target.mapping,
+        timeRate: target.rates[0]!.id,
+        timeRounding: 'quarterHourUp',
+        timeDetail: 'person',
+        timeDescribe: target.describe[0]!.id,
+        timeApproved3: target.states[3]!.id,
+      };
+      return {
+        builder: draftTimeBilling(
+          targets.timeBilling ?? [],
+          'Bill time',
+          timeBillingSubmission(form),
+        ),
+        ai: await aiPatch(targets, 'declareDocumentGeneration', {
+          kind: 'declareDocumentGeneration',
+          label: 'Bill time',
+          time: {
+            mapping: target.mapping,
+            rate: target.rates[0]!.id,
+            rounding: 'quarterHourUp',
+            detail: 'person',
+            describe: target.describe[0]!.id,
+            approvedStates: [target.states[3]!.id],
+          },
         }),
       };
     }),

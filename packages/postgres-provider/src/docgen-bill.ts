@@ -10,6 +10,7 @@ import {
   docgenLineNumberFieldId,
   type DocumentGenerationBillTarget,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationRelationLines,
 } from '../../canonical-model/src/document-generation.js';
 import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
@@ -43,6 +44,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
+import { openDraftsOf } from './docgen-open-drafts.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -95,7 +97,9 @@ import { holdBusinessWriteFence } from './write-fence.js';
  * bills an issued line again. X5 never posts: issue does (M83).
  */
 type Entity = StorageTargetPayloadV1['entities'][number];
-type Bill = DocumentGenerationBillTarget;
+type Bill = DocumentGenerationBillTarget & {
+  readonly lines: DocumentGenerationRelationLines;
+};
 
 function refused(reason: string): never {
   throw Object.assign(new Error(reason), {
@@ -178,9 +182,11 @@ export function sourceStateFieldId(
 /** The supply key prefix of one source record (W2c). */
 export function billKeyPrefix(
   decl: DocumentGenerationDeclaration,
-  bill: Bill,
+  bill: DocumentGenerationBillTarget,
   sourceId: string,
 ): string {
+  if (bill.lines.kind !== 'relation')
+    throw new Error('Clocked time has its own supply key.');
   return (
     JSON.stringify([
       decl.sourceEntityId,
@@ -981,7 +987,7 @@ export async function executeBill(
       // 4. Which draft: a live draft holding this source's rows, same
       // customer, currency and company (slice 2 has no gathering).
       const documentId = lines.length
-        ? [...candidates.entries()]
+        ? ([...candidates.entries()]
             .filter(
               ([, d]) =>
                 d.counterpartyId === party &&
@@ -989,7 +995,18 @@ export async function executeBill(
                 d.company === company,
             )
             .map(([id]) => id)
-            .sort()[0]
+            .sort()[0] ??
+          // HOURS-TO-BILL-1: the draft this record's clocked time is on.
+          (await openDraftsOf(client, {
+            storage,
+            issue,
+            ...tenantScope,
+            company,
+            prefix: ['$time', generation.sourceEntityId],
+            recordId: sourceId,
+            counterpartyId: party ?? '',
+            currency: currency ?? '',
+          })))
         : undefined;
       const written = await writeSuppliedDraft(client, {
         storage,

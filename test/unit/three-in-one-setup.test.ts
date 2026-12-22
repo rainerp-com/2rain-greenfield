@@ -46,7 +46,7 @@ test('the shipped record types keep their fields and moves; the company works on
   const own = list(authored, 'entities').filter(
     (e) => !shipped.has(e.entityId),
   );
-  assert.equal(own.length, 28);
+  assert.equal(own.length, 29);
   assert.ok(own.every((e) => String(e.entityId).includes(':entity.custom_')));
   // No order, invoice or bill of the platform is linked to.
   const builtIn = new Set(
@@ -69,7 +69,11 @@ test('sales, jobs and rentals bill onto one customer invoice type', () => {
     patches: changes.flatMap(({ patch }) => members(patch)),
   } as CustomizationPatch) as unknown as Row[];
   const buttons = billing.filter((m) => m.kind === 'declareDocumentGeneration');
-  assert.equal(buttons.length, 2);
+  assert.deepEqual(
+    buttons.map((button) => button.label),
+    ['Bill lines', 'Bill lines', 'Bill time'],
+    'orders bill their lines, jobs their lines and their clocked time',
+  );
   for (const button of buttons)
     assert.ok(JSON.stringify(button).includes(invoice));
   const rules = billing.filter((m) => m.kind === 'bindRatePlan');

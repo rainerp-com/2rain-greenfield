@@ -1,5 +1,9 @@
 import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
+import {
+  timeBillingTargets,
+  type TimeBillingTarget,
+} from './time-billing-draft.js';
 import { POSTING_RULE_ROLES } from '@north-star/canonical-model';
 import {
   bookingStatesTargets,
@@ -204,6 +208,8 @@ export interface CustomizationTargets {
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
   readonly lineBilling?: readonly LineBillingTarget[];
+  /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
+  readonly timeBilling?: readonly TimeBillingTarget[];
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
   readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
@@ -1872,6 +1878,7 @@ function formOffers(definition: unknown): {
   lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
+  timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
@@ -1922,6 +1929,11 @@ function formOffers(definition: unknown): {
     () => lineBillingTargets(definition),
     [],
   );
+  const timeBilling = safe(
+    'clocked time billing',
+    () => timeBillingTargets(definition),
+    [],
+  );
   const collect = safe('collect', () => collectTargets(definition), []);
   const documentGenerations = safe(
     'document generation',
@@ -1940,6 +1952,7 @@ function formOffers(definition: unknown): {
   );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
+    ...(timeBilling.length ? { timeBilling } : {}),
     ...(collect.length ? { collect } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),

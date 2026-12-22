@@ -31,7 +31,7 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 | D7 Bank the money received | works since MONEY-TO-BANK-1 (BATCH-255) | a person picks the waiting payments and banks them (`three-in-one-money-in`); in `-together` nobody does, so Bank still ends at -115 there | |
 | R1 Parts to the job at cost | workaround | technician sees item and customer "not shown to you" and cannot prepare the slip; the owner does. Their role must also read purchase orders, receipts and supplier bills | as A1 |
 | R2 Clocked time at a pay rate | works | labour cost and margin on the job, owner only; not posted | |
-| R3 Bill the time | workaround | the charge is typed | HOURS-TO-BILL-1 |
+| R3 Bill the time | works (HOURS-TO-BILL-1) | "Bill time" on the job drafts each clocked entry at the person's selling rate, up to the next quarter hour; the invoice says who, how long, the rate and the day | correcting a time entry (TIME-CLOCK slice 2) |
 | R4 Profit of a job | partly | margin stays -7.50 after CAD 165 is invoiced | billed lines keep their job link |
 | R5 Cost of a rental or of a unit | blocked | one record type per company can collect cost, and Jobs has it | COST-MANY-1 |
 | N1 Quote approved by a named role | works | the approver reads price and dates, the customer is "not shown to you" | as A1 |
