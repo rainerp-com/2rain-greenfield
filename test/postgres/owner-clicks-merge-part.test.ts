@@ -88,12 +88,15 @@ test('a duplicate part is merged with its stock and the books keep every cent', 
       value: 'CAD 18.71',
     });
     assert.deepEqual(
-      (await stockMovements(f)).map((one) => [one.quantity, one.value]),
+      // The two sides of the merge share one instant.
+      (await stockMovements(f))
+        .map((one) => [one.quantity, one.value])
+        .sort(([a], [b]) => Number(a) - Number(b)),
       [
-        ['7', '14.7'],
-        ['3', '4.01'],
         ['-3', '-4.01'],
         ['3', '4.01'],
+        ['3', '4.01'],
+        ['7', '14.7'],
       ],
     );
     // The old number finds the part that stayed.

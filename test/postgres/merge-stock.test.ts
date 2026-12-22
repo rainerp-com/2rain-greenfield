@@ -14,6 +14,7 @@ import type {
   RecordMergeAnswer,
 } from '../../packages/postgres-provider/src/record-merge.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { readFrozenCostBook } from '../../packages/postgres-provider/src/frozen-cost-book.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { seedInventoryValuation } from '../helpers/inventory-valuation-fixture.js';
 
@@ -270,18 +271,30 @@ test('an unfinished count of either part refuses the merge by name', async () =>
     await w.world.create(
       'stock_count',
       {
-        number: 'MSC-' + String(index),
-        location_id: w.location,
-        effective_at: at,
+        kind: w.ns + 'option.stock_count_kind_initial',
         state: w.ns + 'option.stock_count_state_draft',
+        location_id: w.location,
+        counted_at: at,
+        reason_code: 'PHYSICAL_COUNT',
+        reason_narrative: 'Cycle count',
+        count_type: w.ns + 'option.stock_count_count_type_cycle',
+        counting_mode: w.ns + 'option.stock_count_counting_mode_open',
       },
       {},
       count,
     );
     await w.world.create(
       'stock_count_line',
-      { line_number: '1', item_id: item, unit_id: 'EA' },
-      { stock_count: count },
+      {
+        line_number: '1',
+        item_id: item,
+        unit_id: 'EA',
+        physical_quantity: '10',
+        expected_quantity: '0',
+        counted_quantity: '0',
+        variance_quantity: '0',
+      },
+      { session: count },
     );
     const answer = await guardsOf(pairOf(old, kept));
     assert.ok(
@@ -313,4 +326,147 @@ test('stock without the right to post it stays where it is', async () => {
     await grant('NULL');
   }
   assert.deepEqual([await onHand(old), await onHand(kept)], ['10', '0']);
+});
+
+/** Counted in at a location, with no cost. */
+const adjustIn = async (item: string, location: string, quantity: string) => {
+  const stock = randomUUID();
+  const at = new Date().toISOString();
+  await w.world.create(
+    'inventory_transaction',
+    {
+      actor_id: 'fixture',
+      effective_at: at,
+      recorded_at: at,
+      reason_code: 'SETUP',
+      reason_narrative: 'Opening balance',
+      source_id: stock,
+      source_type: 'inventoryTransaction',
+      state: w.ns + 'option.inventory_transaction_state_draft',
+      type: w.ns + 'option.inventory_transaction_type_adjustment',
+    },
+    {},
+    stock,
+  );
+  await w.world.create(
+    'inventory_transaction_line',
+    {
+      item_id: item,
+      to_location_id: location,
+      line_number: '1',
+      quantity,
+      unit_id: 'EA',
+    },
+    { transaction: stock },
+  );
+  const done = await w.world.invoke('inventory_transaction_post', {
+    recordId: stock,
+    expectedRevision: 1,
+  });
+  assert.equal(done.outcome, 'succeeded');
+};
+
+test('every location keeps its quantity, and stock without a cost arrives without one', async () => {
+  const [old, kept] = [await newItem('MS-8-OLD'), await newItem('MS-8')];
+  const second = randomUUID();
+  const made = await w.world.invoke('location_create', {
+    recordId: second,
+    values: {
+      [w.ns + 'field.location_code']: 'MS-LOC',
+      [w.ns + 'field.location_name']: 'Second shelf',
+      [w.ns + 'field.location_type']: w.ns + 'option.location_type_warehouse',
+      [w.ns + 'field.location_status']: w.ns + 'option.location_status_usable',
+    },
+    relations: {},
+  });
+  assert.equal(made.outcome, 'succeeded');
+  await receive(old, ['3']);
+  await adjustIn(old, second, '4');
+  const pair = pairOf(old, kept);
+  const seen = await ready(pair);
+  assert.deepEqual(seen.stock, {
+    quantity: '14',
+    unitId: 'EA',
+    locations: 2,
+    values: ['CAD 30.00'],
+    uncosted: '4',
+  });
+  assert.equal((await confirm(pair, seen)).kind, 'merged');
+  const { rows } = await w.pool.query<{
+    location: string;
+    quantity: string;
+    uncosted: string;
+    minor: string;
+  }>(
+    `SELECT m.location_id::text AS location,trim_scale(m.quantity_delta)::text AS quantity,k.minor_delta::text AS minor,
+            round((m.unvalued_quantity_delta->>'n')::numeric/(m.unvalued_quantity_delta->>'d')::numeric,6)::text AS uncosted
+       FROM platform.inventory_movement_facts m
+       JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+      WHERE m.item_id=$1 AND m.effect='mergeIn' ORDER BY m.quantity_delta`,
+    [kept],
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.location, r.quantity, r.minor, r.uncosted]),
+    [
+      [second, '4', '857', '1.142857'],
+      [w.location, '10', '2143', '2.857143'],
+    ],
+  );
+});
+
+test('what a merge moved is valued only for a person who may read every cost behind it', async () => {
+  const [old, kept] = [await newItem('MS-9-OLD'), await newItem('MS-9')];
+  await receive(old, ['3']);
+  await receive(w.item, ['3']);
+  const issue = await w.draft('1');
+  assert.equal((await w.post(await w.review(issue.id))).outcome, 'succeeded');
+  const back = await w.createReturn(issue.id);
+  const putBack = w.f.fullReturn!.operation.operationId;
+  const reviewed = await w.review(back, putBack);
+  await w.post(reviewed, randomUUID(), reviewed.grant, putBack);
+  const pair = pairOf(old, kept);
+  assert.equal((await confirm(pair, await ready(pair))).kind, 'merged');
+  const { rows } = await w.pool.query<{ id: string }>(
+    "SELECT movement_id::text AS id FROM platform.inventory_movement_facts WHERE item_id=$1 AND effect='mergeIn'",
+    [kept],
+  );
+  const moved = rows[0]!.id;
+  const costOf = () =>
+    w.runtime.entry.run(w.manager, async (view) => {
+      const book = await readFrozenCostBook(w.pool, view, COMPANY, [
+        {
+          id: moved,
+          item: kept,
+          unit: 'EA',
+          quantity: '10',
+          effectiveAt: '',
+          recordedAt: '',
+          sourceType: 'documentStock',
+          sourceId: '',
+          sourceLine: '',
+          role: 'adjustment',
+          reversal: null,
+        },
+      ]);
+      return (
+        book && {
+          stored: book.stored.has(moved),
+          hidden: book.withheldItems?.has(kept),
+        }
+      );
+    });
+  assert.deepEqual(await costOf(), { stored: true, hidden: false });
+  // Put back is one of the actions its cost may come from.
+  const read = `${w.ns}permission.${w.f.fullReturn!.name}_read`;
+  const set = (sql: string) =>
+    w.pool.query(
+      `UPDATE platform.current_policy_permission_grants SET revoked_at=${sql} WHERE permission_id=$1 RETURNING 1`,
+      [read],
+    );
+  assert.ok((await set('transaction_timestamp()')).rowCount);
+  try {
+    assert.deepEqual(await costOf(), { stored: false, hidden: true });
+  } finally {
+    await set('NULL');
+  }
 });
