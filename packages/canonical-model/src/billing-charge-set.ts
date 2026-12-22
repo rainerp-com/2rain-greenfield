@@ -549,6 +549,10 @@ export function unaccountedLines(
 export interface PlanPeriodCharge extends PlanCharge {
   readonly periodEnd: string;
   readonly covers: BillingCover | null;
+  /** When a stored line was drafted and, once it is withdrawn or voided, when
+   * it was released: whether two lines ever stood at the same time. */
+  readonly suppliedAt?: string | undefined;
+  readonly releasedAt?: string | null | undefined;
 }
 
 /**
@@ -558,13 +562,15 @@ export interface PlanPeriodCharge extends PlanCharge {
  * price that replaced a daily one shares no work with it by `billsAgain`, yet
  * would bill the week twice. A charge is gone when its plan is not drafted, or
  * when its component is now of another kind; a component its plan no longer
- * has is `unaccountedLines`' to refuse. A component that already holds a live
- * charge for days of the gone one stood beside it, so both are owed and it may
- * go on. A line this Generate withdraws bills nothing any more, so it is never
- * the gone charge, but it stood beside one all the same (round 2, B2).
+ * has is `unaccountedLines`' to refuse. A component whose own charge for days
+ * of the gone one stood while that one stood was billed beside it, so both are
+ * owed and it may go on: also when its line was withdrawn or voided since
+ * (round 2, B2), but never when it was released before the gone charge came
+ * (it was then replaced by it). A line this Generate withdraws bills nothing
+ * any more, so it is never the gone charge.
  */
 export function periodBilledBefore<Charge extends PlanPeriodCharge>(
-  live: readonly Charge[],
+  stored: readonly Charge[],
   drafted: readonly PlanWork[],
   next: readonly PlanPeriodCharge[],
   withdrawn: (charge: Charge) => boolean = () => false,
@@ -573,7 +579,8 @@ export function periodBilledBefore<Charge extends PlanPeriodCharge>(
     spansMeet(coverSpans(a), coverSpans(b));
   const gone = (charge: Charge) => {
     const kind = periodKind(charge.occurrence);
-    if (kind === 'other' || withdrawn(charge)) return false;
+    if (kind === 'other' || charge.releasedAt || withdrawn(charge))
+      return false;
     const plan = drafted.find((p) => p.id === charge.planId);
     if (!plan) return true;
     const own = plan.components.find((c) => c.id === charge.componentId);
@@ -584,9 +591,12 @@ export function periodBilledBefore<Charge extends PlanPeriodCharge>(
         ? kind !== 'fee' || own.occurrence.kind !== 'recurring'
         : own.kind !== kind;
   };
+  const stoodBeside = (line: Charge, charge: Charge) =>
+    !line.releasedAt ||
+    Date.parse(line.releasedAt) > Date.parse(charge.suppliedAt ?? '');
   const charges: Charge[] = [];
   let by: string | undefined;
-  for (const charge of live.filter(gone))
+  for (const charge of stored.filter(gone))
     for (const line of next) {
       const kind = periodKind(line.occurrence);
       if (
@@ -594,12 +604,13 @@ export function periodBilledBefore<Charge extends PlanPeriodCharge>(
         // A percentage follows its base, which is held to this itself.
         !line.occurrence.startsWith('["pct"') &&
         meet(charge, line) &&
-        !live.some(
+        !stored.some(
           (l) =>
             l.planId === line.planId &&
             l.componentId === line.componentId &&
             periodKind(l.occurrence) === kind &&
-            meet(charge, l),
+            meet(charge, l) &&
+            stoodBeside(l, charge),
         )
       ) {
         charges.push(charge);
@@ -610,21 +621,23 @@ export function periodBilledBefore<Charge extends PlanPeriodCharge>(
   return by === undefined ? null : { charges, by };
 }
 
-/** A live charge line of the record, under the plan that drafted it. */
+/** A stored charge line of the record, under the plan that drafted it. */
 export interface RecordCharge extends PlanPeriodCharge {
   readonly lineId: string;
   readonly documentId: string;
+  readonly suppliedAt: string;
+  readonly releasedAt: string | null;
 }
 
 /**
  * BILLING-FOLLOWUPS-1 round 2: the ONE answer to "is any of this billed
- * already?", asked by Generate, its preview and the charge so far. `live` is
- * every charge of the record that is not released, under whatever plan;
+ * already?", asked by Generate, its preview and the charge so far. `stored` is
+ * every charge the record ever had, released ones too, under whatever plan;
  * `drafted` the plans one Generate drafts together. Before they are reviewed
  * it compares the work; with what they would draft (`due`) also the days.
  */
 export function chargedBefore<Charge extends RecordCharge>(
-  live: readonly Charge[],
+  stored: readonly Charge[],
   drafted: readonly PlanWork[],
   due?: {
     readonly lines: readonly PlanPeriodCharge[];
@@ -642,7 +655,10 @@ export function chargedBefore<Charge extends RecordCharge>(
       readonly by: readonly string[];
     }
   | null {
-  const again = chargesBilledAgain(live, drafted);
+  const again = chargesBilledAgain(
+    stored.filter((charge) => !charge.releasedAt),
+    drafted,
+  );
   if (again)
     return {
       kind: 'work',
@@ -651,7 +667,7 @@ export function chargedBefore<Charge extends RecordCharge>(
     };
   const before =
     due &&
-    periodBilledBefore(live, drafted, due.lines, (charge) =>
+    periodBilledBefore(stored, drafted, due.lines, (charge) =>
       due.withdrawn.has(charge.lineId),
     );
   return before

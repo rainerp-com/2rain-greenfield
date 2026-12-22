@@ -8,7 +8,9 @@
 -- covering every day up to its end: such a day is refused, never billed again.
 --
 -- The two functions are 0082's, word for word, with the new column written and
--- read (and the line's currency read, for the refusal that names a charge).
+-- read. Also read: the line's currency, for the refusal that names a charge, and
+-- when the line was drafted and released, which says whether two charges ever
+-- stood at the same time.
 -- No grant changes: CREATE OR REPLACE keeps theirs.
 ALTER TABLE platform.billing_charge_lines ADD COLUMN covers jsonb
   CHECK (covers IS NULL OR (jsonb_typeof(covers) = 'array' AND jsonb_array_length(covers) >= 1));
@@ -31,7 +33,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
           'documentId', s.item_id, 'lineRevision', s.line_revision, 'counterpartyId', s.counterparty_id,
           'componentId', l.component_id, 'occurrence', l.occurrence, 'periodStart', l.period_start,
           'periodEnd', l.period_end, 'covers', l.covers, 'cents', l.cents::text, 'currency', l.currency, 'fence', l.fence,
-          'issued', s.issued_at IS NOT NULL, 'released', s.released_at IS NOT NULL) ORDER BY l.line_id)
+          'issued', s.issued_at IS NOT NULL, 'released', s.released_at IS NOT NULL,
+          'suppliedAt', s.supplied_at, 'releasedAt', s.released_at) ORDER BY l.line_id)
         FROM platform.billing_charge_lines l
         JOIN platform.billing_charge_sets cs USING (tenant_id, environment_id, charge_set_id)
         JOIN platform.open_item_supplied_lines s USING (tenant_id, environment_id, line_id)

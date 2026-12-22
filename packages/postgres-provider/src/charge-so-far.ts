@@ -31,7 +31,7 @@ import {
   bindingRefusal,
   chargeGroup,
   coverageAfter,
-  liveCharges,
+  storedCharges,
   quoteBindings,
   receivableIssue,
   refuseChargedBefore,
@@ -367,11 +367,11 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
     const coverageOf = new Map(
       covered.map((row) => [`${row.record} ${row.plan}`, row]),
     );
-    const liveOf = new Map<string, StoredCharge[]>();
+    const storedOf = new Map<string, StoredCharge[]>();
     for (const row of covered)
-      liveOf.set(row.record, [
-        ...(liveOf.get(row.record) ?? []),
-        ...liveCharges(row.state, row.plan),
+      storedOf.set(row.record, [
+        ...(storedOf.get(row.record) ?? []),
+        ...storedCharges(row.state, row.plan),
       ]);
     const work = pageWork();
     const readRow = async (recordId: string): Promise<ChargeSoFar> => {
@@ -397,8 +397,8 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
         // Every rule's first review comes before any row takes its turn: the
         // terms are read once for the page, when all its rows have asked.
         const firsts = [];
-        const live = liveOf.get(recordId) ?? [];
-        await refuseChargedBefore(reads, live, drafted);
+        const charges = storedOf.get(recordId) ?? [];
+        await refuseChargedBefore(reads, charges, drafted);
         for (const binding of quoteBindings(view, group, recordId, company)) {
           rule = group.length > 1 ? binding.plan.id : null;
           const held = coverageOf.get(`${recordId} ${binding.plan.id}`);
@@ -430,7 +430,7 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
           throw new Error('billing.sourceChanged');
         // The same answer Generate gives, over every period it would draft.
         rule = null;
-        await refuseChargedBefore(reads, live, drafted, {
+        await refuseChargedBefore(reads, charges, drafted, {
           reviews: reviews.map(({ plan, set, drafting }) => ({
             plan,
             lines: drafting,

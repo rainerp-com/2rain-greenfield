@@ -54,7 +54,7 @@ test(
           );
           assert.match(
             pressed,
-            /billing\.coverageUnknown: Nothing was drafted\. This record was already billed 210\.00 for \d{4}-\d\d-\d\d to \d{4}-\d\d-\d\d under rate plan “daily-price”.*“flat-price”.*Void the invoice.*put the earlier billing rules back/u,
+            /billing\.coverageUnknown: Nothing was drafted\. This record was already billed CAD 210\.00 for \d{4}-\d\d-\d\d to \d{4}-\d\d-\d\d under rate plan “daily-price”.*“flat-price”.*Void the invoice.*put the earlier billing rules back/u,
           );
           assert.equal(await w.voidInvoice(invoice), 'succeeded');
           assert.equal(await w.generate(daily.recordId), 'succeeded');
@@ -88,7 +88,7 @@ test(
           );
           assert.match(
             pressed,
-            /billing\.coverageUnknown: .*already billed 180\.00 for .*“flat-price”.*“daily-price-2”/u,
+            /billing\.coverageUnknown: .*already billed CAD 180\.00 for .*“flat-price”.*“daily-price-2”/u,
           );
           const fresh = await w.order('Mole Clinic', { ends: null });
           assert.equal(await w.generate(fresh.recordId), 'succeeded');

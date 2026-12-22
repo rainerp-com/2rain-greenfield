@@ -73,6 +73,10 @@ credit for a negative difference (refused by name, s4a); no credit hold on Gener
    With no uncovered period it corrects covered ones: a supplement of the issued documents among them
    (ADR-0083), on the open draft or a new one; an issued document is never reopened. A next-period line is not
    supplemental even when its cumulative amount absorbs a correction (disclosed).
+   Time is searched for open periods from the service start, so a voided first week keeps its own label
+   (BILLING-FOLLOWUPS-1). Beside the label each line stores the days its amount is for (`covers`, 0241;
+   `runningCover`): the open days its total is split into, or every day of the total when it also corrects
+   billed ones. Checks between plans read those days, never the label.
 
 ## 5. The issue fence (open-item core, engine-neutral)
 A line with no supplied row is issued as it stands (section 2). A supplied line refuses
