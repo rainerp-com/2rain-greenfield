@@ -1,114 +1,111 @@
 Verdict: REVISE
-c2a751aa078e7d2be068293ddc3946f110fe7bf7
+99d6c6b26a596f416edb9ba953a7ba495e126b3e
 
-BILLING-FOLLOWUPS-1, round 1. Read: the three commits `cacd284d7..c2a751aa0`, the review of BATCH-251L, and the parallel
-fix `claude/wip-BATCH-251L-fix` at `b242149d0`. N2, N3 and the reused plan ID (N5, the same defect as B1 of BATCH-251L)
-are fixed at the cause. But the refusal was relaxed further than N2 asked, and that opens a new silent double charge.
+BILLING-FOLLOWUPS-1, round 2. Read: the lane's own commits after `c2a751aa0` (what the merges of BATCH-251L brought in is
+left out), BATCH-251L `12b491d25`, RUNNING-CHARGE-2 `4c6dc0069`, BATCH-253 `6c350416c`. By reading only.
+
+Round-1 B1 is closed for the orders the review named: daily then flat, flat then daily, void and bill again, ID used again.
+Round-1 B2 is closed: the record now states its controls and gates. But the new check compares the days PRINTED on a new
+line, not the days its amount is for. For time those can differ, and one more order of steps still bills a week twice.
 
 ## Blocking defects
 
-**B1 (money, silent, NEW with this diff). A price plan replaced by one of another KIND bills the same days again.**
-Where: `packages/canonical-model/src/billing-charge-set.ts:440-453` (`billsAgain`), used at `billing-generate.ts:549-560`.
+**B1 (money, silent). A voided FIRST week, billed at a flat price, is billed again by the day when the earlier rules return.**
+Where: `periodBilledBefore` (`packages/canonical-model/src/billing-charge-set.ts:555-606`) trusts the period `chargeSetOf`
+gives the line (`:275-311`), called at `packages/postgres-provider/src/billing-generate.ts:826`.
 
-On the base, any live charge under a plan Generate does not draft refused. Now an old `time` charge stops only a new
-`time` component, and an old fee only a fee with the same component ID. A flat price per week or month replacing a
-daily price (or the reverse) is seen as different work, so nothing is refused.
+Time is rated as one running total from the service start, but its line is labelled from the review's cycle start
+(`quote.ts`, the `occurrenceId('time', band.id), periodStart` call). `chargeSetOf` reaches further back only as far as the
+earliest LIVE line. When the first week is released and a later one is live, the money for week 1 is labelled as a later week.
 
-Failing scenario (CAD), no plan ID reused:
-1. Plan A: time, 30.00 a day, billed every 7 days. An order starts 1 December, no end. Generate and issue: 210.00.
-2. The owner goes over to a flat price: rolls A back, then binds plan B: one recurring fixed fee `weekly-hire`, 180.00
-   every 7 days, in arrears. Publishes the price.
-3. 11 December, Generate. A's charge is `["time",..]`, B has no time component: no clash. B's coverage is empty, its
-   cycle 1 to 8 December is due: 180.00 is drafted for the week already invoiced at 210.00.
-The base refuses here, names A and says to void. The other way round is the same: 180.00 issued, then daily time drafts
-210.00 for that week. I ran the packet's own `chargesBilledAgain` on both: it answers `null`. The rest I traced by reading.
+Failing scenario (CAD), reached by using both ways out that the new refusal itself offers:
+1. Plan T: time, 30.00 a day, every 7 days, in arrears. The order starts 1 December, open. Two Generates, both issued:
+   I1 = 210.00 for 1 to 8 Dec, I2 = 210.00 for 8 to 15 Dec.
+2. T is rolled back; plan F, flat 180.00 a week, is bound. Generate refuses. When it names I1's charge, the person voids I1.
+3. Generate drafts F for 1 to 8 Dec, 180.00: right, since I2 does not touch those days. It is issued. The next Generate
+   refuses, for I2, and says: void it, "or put the earlier billing rules back".
+4. The person puts them back: F rolled back, T bound again with the same terms. 17 December, Generate:
+   - `chargesBilledAgain`: a flat fee and a time plan share no work: null. `unaccountedLines`: none.
+   - checkpoint 15 Dec (I2). The last closed cycle is reviewed again: start 8, end 15 Dec. Owed 14 x 30 = 420.00, live
+     210.00, difference 210.00. The only live line starts 8 Dec and there is no gap after it, so the line is labelled
+     8 to 15 Dec, as a "supplement" of I2.
+   - `periodBilledBefore`: F's 1 to 8 Dec and the new 8 to 15 Dec do not overlap: null.
+   - 210.00 is drafted. Week 1 is now billed at 180.00 AND 210.00, and the answer is "succeeded".
+A week later it is the same: one line of 420.00 labelled 15 to 22 Dec that holds week 1.
+BATCH-251L alone refuses here (any live charge of a plan it does not draft), so this packet opens it. The wrong label is
+older (s3b tests a voided SECOND week, never the first), but until now only words hung on it; now the guard does.
 
-Nobody is told. The go-live preview warns that a new binding also bills earlier dates only when another binding is live
-beside it (`render.ts:2483-2493`); after a rollback there is none. The record states the rule, but not this result.
+Fix expected, no migration: judge a time line by the days its amount is for. Best at the cause: `chargeSetOf` receives the
+service start (`first.evidence.anchor`) and, for a time line, looks for uncovered days from there. That also corrects the
+invoice period and the false "supplement". A test with a zero-priced first week must say what the label then is.
+Fee lines carry their own exact period and need nothing.
+Tests: (a) in `billing-drafts` beside "finding 8": issue three weeks, void D1, expect `[['D4', 0, 7, '21000']]` and no
+supplement; (b) through PostgreSQL the four steps above: `billing.coverageUnknown`, live amounts still 180.00 and 210.00.
+A control that restores the old start of the search and kills (b).
 
-Why "the rule at binding" does not carry over: two plans bound together are the owner's statement that both are owed.
-A plan that is gone and one that came after it never stood side by side; more likely one replaces the other.
-
-Fix expected, no migration needed: keep N2 (a fee and a time plan that billed the record side by side), refuse the rest.
-For example: a live charge for a PERIOD (time, recurring fee) of a plan that is gone also clashes with any time or
-recurring-fee component of a drafted plan that has never charged this record (its `stored.sets` is empty). One-off fees
-keep the present rule. In every N2 test the time plan has charge sets, so those stay green. If the orchestrator prefers
-the present rule, that is a ruling to write down, with a sentence at go-live; the lane should not decide it silently.
-
-Test that catches it: in `billing-fee-rolled-back` or beside it: bill and issue a week by time, roll back, bind a weekly
-flat fee under a new plan ID, Generate; expect `billing.coverageUnknown` and amounts still `['210.00']`; then the reverse.
-`billing-followups.test.ts:194` now asserts that an old `weekly` fee never stops time: limit it to plans that billed
-side by side. Add a control that removes the new condition.
-
-**B2 (evidence). The record says "gates green in lane" and holds no gate.** `docs/execution/packets/BILLING-FOLLOWUPS-1.md`
-lines 24 and 27 are the unfilled marks `@@CONTROLS@@` and `@@GATES@@`; the last commit calls it a "draft record". No test
-count and no red control is stated anywhere, so nothing shows that the six controls went red. Fill both before the join.
-
-## The two fixes for the reused plan ID (this packet and BATCH-251L's)
-They AGREE on the case the 251L review reported (time plan ID reused for a fee not yet due, another time plan beside
-it): both refuse `billing.coverageUnknown`, nothing drafted. They OVERLAP there and do not contradict each other in
-behaviour. Neither covers the other, so a joiner must keep BOTH:
-
-| Case | This packet (`chargesBilledAgain`) | 251L (`unaccountedLines`) |
-|---|---|---|
-| Reused ID, component gone, another plan bills the work | refuses | refuses |
-| Reused ID, SAME component ID now another kind (251L lists it as open) | refuses | misses |
-| Same plan ID alone, component renamed, new one billed in advance (`arrears.ts:211-216` drops the old lines) | misses | refuses |
-| B1 above (another plan ID, another kind) | misses | misses; its base refusal would catch it |
-
-In the third row this packet alone is normally still loud, because the pinned prices disagree. If the record's start time
-was moved so that no price window opens at a pinned instant, it is silent. So 251L's check is needed, not a duplicate.
-
-What the joiner must do (trial merge: real conflicts in `billing-charge-set.ts` and `billing-generate.ts`):
-1. Keep `chargesBilledAgain` before the reviews, and `unaccountedLines` with `versionUnknown` inside `review`, after
-   `coverage` is built and before `coverageEvidence`.
-2. Do NOT bring back the old check at the head of `review` (`if (unknown.length) throw coverageUnknown(unknown)`): it is
-   the N2 fault. `coverageUnknown` now takes two arguments.
-3. Write one comment above `draftedPlans` that says both; both present versions are half true after the join.
-4. 251L's PostgreSQL case will fail on its sentence: this packet's check answers first ("under rate plan ... before the
-   billing rules changed"), not "under an earlier version of rate plan". Turn the sentence, keep the amounts.
-5. **Two controls stop proving anything after the join**, because the other check still refuses:
-   `b251l-dropped-component-refused` and `bf1-reused-plan-id-billed-twice`. Give each a case only its own check catches:
-   for this packet, the reused plan's fee under the SAME component ID as the old time; for 251L, one plan ID alone with
-   the component renamed. Run both red again on the joined tree.
-6. Correct "not recognised until coverage returns the stored plan version" in design note 5.3, BATCH-251L.md,
-   BILLING-MANY-1.md and the comment on `unaccountedLines`: this packet recognises it when another plan bills the work.
-   Design note 5.3 merges without a conflict and then contradicts itself.
-7. Way out: 251L's sentence says void only. This packet's record says rightly that voiding does not release the pinned
-   prices of the same plan ID. Add "or put the earlier billing rules back" to that sentence too.
+**B2 (loud, not silent, but new since round 1 and it is the packet's own N2). Time beside a rolled-back WEEKLY fee stops
+again, and the way out in the sentence does not work.**
+Where: `billing-generate.ts:825-832`. `withdrawn` lines are taken out of the list that is searched for charges that are gone
+AND out of the list that proves a component already stood beside the gone charge.
+Scenario: time 210.00 and a weekly fee 25.00 for 1 to 8 Dec, on one DRAFT. The fee rule is rolled back. Anything on the
+order is edited. Generate: the 210.00 is stale, so it is withdrawn and drafted again, but its old line no longer vouches for
+it. Refused: "already billed 25.00 ... would bill some of those days again. Void the invoice ... (issue it first if it is
+still a draft)". That draft cannot be issued (`openItem.lineSourceChanged`; the packet's own N2 test shows it), so it cannot
+be voided. Only putting the fee rule back helps. At `c2a751aa0` this case billed. The tests have a one-off fee only.
+Fix: remove the withdrawn lines only when looking for GONE charges, and let them count as having stood beside one; they
+were themselves admitted beside it. Test: the N2 "only drafted" case with a weekly fee. It needs its own control.
 
 ## Checked and found right
-- N2: the fee issued, only drafted, on an unchanged record, and bound again: nothing charged twice. A draft that still
-  holds the old fee takes no new line; the time taken off it goes to a new draft in one transaction, and the database
-  refuses to withdraw an issued line.
-- Old charges are read after the locks, in the same transaction, through the existing company-scoped function. No
-  migration, grant, permission or AI exception. No industry word in runtime code. No owner ruling on tax or currency.
-- An unknown occurrence counts as a clash. All six kinds the engine writes are recognised.
-- Quotes-only bindings (N4 of BILLING-MANY-1) are still compared, as plans that are not drafted.
-- N3: only listed messages without an error code are worded; a lost connection stays a system error.
-- Controls: 63 entries in all manifests that mutate a file changed here: each `original` occurs exactly once. The
-  re-pointed `bm1-coverage-read-before-lock` keeps its mutation. The six new ones each remove the protection they name.
+- Daily to flat and back, replaced, bound as quotes only, one plan ID used again (component dropped, or the same component
+  of another kind): each is refused by one of the three checks. All other live charges are read after the locks in the same
+  transaction. Two presses: the second waits on the coverage rows and finds the first's lines. Void then Generate bills once.
+- BATCH-251L's guard is intact: `unaccountedLines` stands before every "nothing due", after `coverage`, before
+  `coverageEvidence`; the old refusal at the head of `review` is not back. Both sentences offer the earlier rules.
+- The new vouching rule cannot be earned by the replacing plan with a line whose label is right: its first overlapping
+  line is always refused.
+- One-off fees stay allowed, meters are compared with meters only, both as ruled; the record says so.
+- No migration, grant, permission or AI exception. No industry word in runtime code. No owner ruling taken.
+- 65 control entries that mutate the files changed here: each `original` occurs exactly once. The new and re-pointed ones
+  (`bf1-other-kind-of-price-billed-twice`, `bf1-reused-plan-id-billed-twice`, `b251l-dropped-component-refused`) each have a
+  case that only their own check catches.
 
 ## Non-blocking notes
-1. A blank quantity (or blank end) with ONE binding is still a raw system error ("identity, currency or interval
-   disagrees"); the record's list of raw errors leaves it out. It is likelier than a zero.
-2. A one-off fee drafted again under another plan with a different component ID is charged again, by the component rule of
-   ADR-0083. An owner or the AI drafter who retypes a fee will hit this; the go-live preview should say it.
-3. Reused plan ID, same meter component, other stream, beside a plan that reads the old stream: `own.streamId` is the NEW
-   stream, so no clash. Customize cannot bind meters today, so nobody can reach it. List it with the stored-stream follow-up.
-4. After N2 on a changed record, Generate says "succeeded" while the old fee sits on a draft that cannot be issued. The
-   record says so; the person learns it only when pressing Issue.
+1. "Issue it first if it is still a draft" is untrue in all three sentences once the record has changed: that draft can be
+   neither issued nor voided. Say then only: put the earlier rules back.
+2. Approver's text (`packages/customization/src/render.ts:2492`): the next Generate "also drafts these charges for its earlier
+   dates, even when its other charges are already invoiced". Where a plan that is gone billed those days, NOTHING is drafted,
+   also not the other plans' charges. A plan bound after a rollback, with none beside it, gets no sentence at all. Add one:
+   records already billed for those days under a plan that is no longer bound are refused until that invoice is voided.
+3. Voiding releases every charge on that invoice. One whose rule is also gone (a cleaning fee) is never drafted again and
+   nobody says so. Add to the sentence: charges on it whose rule is gone are not billed again.
+4. The sentence names one charge, in line-ID order and without a currency. With three old weeks the person voids and presses
+   three times. Name the earliest, say how many there are, add the currency.
+5. A stale draft line of a component the plan no longer has is withdrawn without a word (BATCH-251L's rule); in BATCH-253
+   the preview names it.
 
 ## Controls that are not genuine
-None on this branch. Two after the join, see point 5.
+None.
 
-## Join notes
-- Shards: 185 gets 230 s here while 251L raises `billing-binding-rollback` in 185 from 135 to 290 s; 179 gets 240 s. Repack.
-- BATCH-252 and RENTAL-FORMS-1: conflicts in `ci.yml`, `package.json` and `reachability-producers.ts`; `billing-generate.ts`
-  merges by itself. RENTAL-FORMS-1's charge preview runs the same Generate, so its preview must show the new refusals:
-  run one of its preview tests on a rolled-back fee after the join.
+## Join notes for packet/BATCH-253 (trial merge: 8 files conflict)
+`billing-generate.ts`, `billing-quote.ts`, `billing-many-possession.test.ts`, `owner-clicks-second-approver.test.ts`, `ci.yml`,
+`package.json`, `run-matrix.sh`, `reachability-producers.ts`. BATCH-253 has moved the review into `reviewChargeBinding`, so:
+1. NEITHER side of the big conflict is right. This packet's side brings the old inline `review` back; BATCH-253's side drops
+   `others`, `left`, `allLines`, `chargesBilledAgain` and `heldBack`. Keep `reviewChargeBinding` and put those before its loop.
+2. Outside the conflict marks, `reviewChargeBinding` still opens with `if (unknown.length) throw coverageUnknown(unknown)`.
+   Delete it (it is the N2 fault) and `draftedPlans` with it if unused. Keep `unaccountedLines` where it stands.
+3. `if (previews.has(r)) throw new ChargesPreviewed(charges)` lands BEFORE `periodBilledBefore`. Move the preview below it,
+   or the preview shows 180.00 and the press then refuses. Test one preview on the flat-after-daily case.
+4. "Charge so far" (`charge-so-far.ts`) calls `reviewChargeBinding` alone. Once 2 is done it has only `unaccountedLines`
+   left and would show 180.00 unbilled for a week already invoiced. It needs all three checks: `chargesBilledAgain` over the
+   record's whole live set, and `periodBilledBefore` over the lines of EVERY period `untilNothingIsDue` followed. Put them in
+   one shared function that Generate, the preview and the panel all call. `billing_charges_page` is asked for the drafted
+   plans only: ask also for the IDs in `livePlans` (at most 16 a call). No migration is needed. RUNNING-CHARGE-2 today
+   carries only BATCH-251L's two checks. Add a panel test and a control that drops the shared function from the panel.
+5. `billing-quote.ts`: keep BATCH-253's `rowRead` reuse and wrap both of its paths in `billingAnswer`.
+6. The control `b251l-dropped-component-refused` merges to the right text by itself. If the checks move to a shared function,
+   the `original` texts of the bf1 and bm1 controls on `billing-generate.ts` move too: re-point them and run them red.
+7. Shards 179, 185 and 189 carry new times (240, 350, 290 s); repack.
 
 ## Not verified
-- No test, control or typecheck was run by me; the record gives no results either. B1 through PostgreSQL is by reading;
-  only the pure function was run (Node 22.22.2, a copy outside the repository).
-- The third row of the table with a moved start time: by reading only.
+- Nothing was run: no test, control or typecheck. Both defects are traced by hand through the code named above.
+- The gate and control counts in the record are the lane's own.
