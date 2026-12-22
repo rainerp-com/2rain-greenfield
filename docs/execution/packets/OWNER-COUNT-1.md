@@ -2,7 +2,7 @@
 
 Status: STOP (posting a counted difference in a company that keeps stock in its books needs an account the owner has not ratified; everything else is built)
 CI tier: pending full
-Base `packet/OWNER-DISTRIBUTION-1` `6eb7d0592`, merged once at `d522dc22f` (its review round 1). No migration of its own, no permission or grant, no workflow dispatched. One new entry in the built-in release. Shards 181 and 182 are provisional.
+Base `packet/OWNER-DISTRIBUTION-1` `6eb7d0592`, merged once at `d522dc22f` (its review round 1; its two later commits change only its record). No migration of its own, no permission or grant, no workflow dispatched. One new entry in the built-in release. Shards 181 and 182 are provisional.
 
 **Exists (each step tried by clicking first).** Stock counts are a built-in document on main: Start, Review, Post, Return to counting, Cancel, Correct, Reverse, blind mode (`stock-count-route.ts`, `inventory-count-read-model.ts`, STOCK-COUNTS-2). They count owner-built stock as they are, because owner-built receipts and shipments write the same movements. `packet/STOCK-COUNTS` is the older design; nothing was taken from it.
 **Missing.** (a) Stock that moved after it was counted was absorbed at Review: count 6 of 7, ship 1, and Review read "expected 6, counted 6", so the missing one vanished. (b) A difference had no value. (c) Every refusal in the count's dialog gave a code, not a reason. (d) A company with stock accounting cannot post any count.
@@ -40,7 +40,15 @@ Once answered, the block needed is a valued count effect in the stock books (a m
 
 ## Gates
 
-GATES_PLACEHOLDER
+Sandbox PostgreSQL 16, Chromium, Node 22.22.2, on the merged tree.
+- PostgreSQL: `owner-clicks-count` 1/1 (504 s), `owner-clicks-count-posted` 1/1 (516 s), `inventory-stock-counts` 13/13, `inventory-stock-count` 15/15, and the three journeys that share the changed helpers: sale 1/1, purchase 1/1, distribution 1/1.
+- Browser spec `inventory-stock-counts` 1/1, updated for the new column (run with the machine's own Chromium; the wrapper marks any filtered run as failed).
+- Unit, whole suite in five parts: two reds. The change-history guard was this lane's, is fixed and green (29/29). `record-import-task` only wanted a committed tree and is green on one (5/5).
+- Integration `surface-data-binding` 169/169. Contract `surface-runtime-contract` green. Agent 109/109. Compiler 242/242: the two compile-time budgets need an idle machine and passed once it was.
+- Architecture 395 of 401: the same six reds OWNER-DISTRIBUTION-1 lists on untouched main (real docker, or a lease unwritable for root).
+- Controls: all five run red and restored, before the last test-only commits; the lines they change have not moved since.
+- `tsc --noEmit` 0 errors; eslint and prettier clean on touched files; `check:app-release` and `regen-shared --check` current.
+- Not run: full CI, hosted runners, other PostgreSQL files (among them the composed application), other browser specs, the database volume peak in CI (the fixture uses `LINEAGE_INSTALL_VOLUME`).
 
 ## Test it yourself
 
@@ -55,4 +63,5 @@ GATES_PLACEHOLDER
 - Found stock shows no value, because Inventory value states it as unvalued.
 - In the shared task dialog (`surface-composition.ts`), a refusal with a plain sentence at the first step shows that sentence and no longer offers "Retry same request": nothing was done.
 - Pins moved by the new release entry: two booking chain digests, the X9 release root, and the section-blocks golden (only the release hash differs).
+- `g16-linked-reads-s2` lists every reader of the change history. The count's reader is added to it, held to one field ID and a transaction id: no recorded value.
 - Edits outside the topic: `clickSupply` takes a product and a place, and `choose` the text a list shows.
