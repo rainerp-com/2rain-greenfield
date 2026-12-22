@@ -15,8 +15,10 @@ import {
   chargeSetOf,
   chargeDigest,
   coverageEvidence,
+  liveCoverage,
   reusableDraft,
   sameFence,
+  unaccountedLines,
   unknownCoveragePlans,
   type BillingCoverage,
   type BillingSourceFence,
@@ -96,6 +98,14 @@ const coverageUnknown = (planIds: readonly string[]) =>
     'billing.coverageUnknown',
     'Live coverage under a plan not bound to the record type',
     `Nothing was drafted. This record was already billed under rate plan ${planIds.map((id) => `“${id}”`).join(' and ')}, which no longer bills this kind of record, so billing it again could charge the same thing twice. Void the invoice that carries those charges (issue it first if it is still a draft), then generate charges again.`,
+  );
+
+/** Live charges of a component the plan's present version does not have. */
+const versionUnknown = (planId: string) =>
+  new BillingReviewRefusal(
+    'billing.coverageUnknown',
+    'Live coverage under a component the bound plan version does not have',
+    `Nothing was drafted. This record was already billed under an earlier version of rate plan “${planId}”, for a charge its present version does not have, so billing it again could charge the same thing twice. Void the invoice that carries those charges (issue it first if it is still a draft), then generate charges again.`,
   );
 
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
@@ -432,11 +442,13 @@ function generateExecutor(
         !item.lines
       )
         throw unbound();
-      // Fix round 2 (B1) and its review's N4: known coverage is that of a
-      // plan THIS Generate drafts, whose charges are quoted against it below.
-      // Never one merely declared (a binding rolled back leaves its plan
-      // declared and its charges issued), nor one bound for quotes only (its
-      // old charges are compared with nothing here).
+      // Fix round 2 (B1) and its review's N4: known coverage is at most that
+      // of a plan THIS Generate drafts. Never one merely declared (a binding
+      // rolled back leaves its plan declared and its charges issued), nor one
+      // bound for quotes only. Drafting the plan ID is not enough by itself:
+      // a review that finds nothing due compares no old charge, so each
+      // binding also refuses live lines its version cannot account for
+      // (`unaccountedLines` below, BATCH-251L B1).
       const draftedPlans = new Set(group.map((g) => g.plan.id));
       const quoteRequest = {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -676,6 +688,12 @@ function generateExecutor(
                 };
               }),
             };
+            // Before any "nothing due": BATCH-251L B1.
+            if (
+              unaccountedLines(liveCoverage(coverage, current).live, plan)
+                .length
+            )
+              throw versionUnknown(plan.id);
             const customerId = first.evidence.customerId;
             const prior = coverageEvidence(
               coverage,

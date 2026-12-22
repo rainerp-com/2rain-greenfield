@@ -1,4 +1,4 @@
-// postgres-suite: postgres-185 (estimate 135 s)
+// postgres-suite: postgres-185 (estimate 290 s)
 /**
  * BILLING-MANY-1 fix round 2 (B1), on PostgreSQL, through the Customize
  * service a person uses: one release adds a rate plan, the next binds it, a
@@ -6,6 +6,10 @@
  * "Roll back the latest change". The plan stays declared but bills nothing.
  * Another time plan, bound instead, must never bill the same week again:
  * coverage is kept per plan, so only this refusal stops it.
+ *
+ * BATCH-251L (review B1), the second test: the plan ID itself is used again,
+ * WITH the invoice, for a fee that is not due yet. Its old days must not be
+ * hidden by a review that finds nothing due.
  *
  * Service orders and invoices are a test case only (rule 17).
  */
@@ -29,6 +33,7 @@ import { civil, outcome } from '../helpers/billing-drafts-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
+  type EphemeralPostgres,
 } from '../helpers/postgres.js';
 
 type Json = Record<string, unknown>;
@@ -54,7 +59,11 @@ const THIRD = 'service-day-3';
  * change below that binds a time plan carries one, so each has the same
  * stored fields: a new one is refused after a rollback (filed in BATCH-251).
  */
-const cleaning = (id: string, version: string): Json[] => [
+const cleaning = (
+  id: string,
+  version: string,
+  bind: Json = bindOnly,
+): Json[] => [
   {
     ...addFirst,
     ratePlan: {
@@ -75,7 +84,26 @@ const cleaning = (id: string, version: string): Json[] => [
       ],
     },
   },
-  { ...bindOnly, binding: 'cleaning', plan: { id, version } },
+  { ...bind, binding: 'cleaning', plan: { id, version } },
+];
+const WEEK = 'service-week';
+const OTHER_WEEK = 'service-week-2';
+/** A time plan billed every seven days, drafting onto the invoice. */
+const weekly = (
+  id: string,
+  version: string,
+  schedule: Json = { kind: 'fixedDays', days: 7 },
+): Json[] => [
+  {
+    ...addFirst,
+    ratePlan: {
+      ...(addFirst.ratePlan as Json),
+      id,
+      version,
+      schedule,
+    },
+  },
+  { ...bindFirst, plan: { id, version } },
 ];
 /** The owner's other terms: a second time plan, bound like the first. */
 const second = [
@@ -93,56 +121,53 @@ const changeSet = (patches: readonly Json[]) => ({
   patches,
 });
 
-test(
-  'BILLING-MANY-1 B1: a binding rolled back, another time plan bound: the days already billed are never drafted again',
-  { timeout: 1_200_000 },
-  async (t) => {
-    await withEphemeralPostgres(
-      'billing-binding-rollback',
-      async ({ connection, pool }) => {
-        const options = {
-          databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
-          tenantSlug: 'billing-binding-rollback',
-        };
-        const app = await startComposedApplication({ ...options, port: 0 });
-        const opened = await openCustomizeService(options);
-        try {
-          const ship = async (change: unknown) => {
-            const drafted = await opened.service.draft(change, 'visualBuilder');
-            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
-            await opened.service.approve(drafted.patchId);
-            const activated = await opened.service.activate(drafted.patchId);
-            assert.equal(activated.status, 'activated');
-          };
-          // Release 1 lists the plan; release 2 binds it.
-          await ship(changeSet(example.patches.slice(0, -1)));
-          await ship(
-            changeSet([bindFirst, ...cleaning('service-cleaning', '1')]),
-          );
+/** The application, the Customize service and what the cases below press. */
+async function openRollbackWorld({ connection, pool }: EphemeralPostgres) {
+  const options = {
+    databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+    tenantSlug: 'billing-binding-rollback',
+  };
+  const app = await startComposedApplication({ ...options, port: 0 });
+  const opened = await openCustomizeService(options);
+  const close = async () => {
+    await opened.close();
+    await app.close();
+  };
+  try {
+    const ship = async (change: unknown) => {
+      const drafted = await opened.service.draft(change, 'visualBuilder');
+      assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+      await opened.service.approve(drafted.patchId);
+      const activated = await opened.service.activate(drafted.patchId);
+      assert.equal(activated.status, 'activated');
+    };
+    // Release 1 lists the plan; release 2 binds it.
+    await ship(changeSet(example.patches.slice(0, -1)));
+    await ship(changeSet([bindFirst, ...cleaning('service-cleaning', '1')]));
 
-          const world = worldOver(app.runtime, String(connection.database));
-          const succeeded = (result: {
-            outcome: string;
-            readBack?: { recordId: string; revision: number } | null;
-          }) => {
-            assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
-            return result.readBack!;
-          };
-          const storage = (
-            await pool.query<{
-              plan: {
-                entities: {
-                  entityId: string;
-                  physicalTableName: string;
-                  columns: { canonicalFieldId: string; physicalName: string }[];
-                }[];
-                relations: {
-                  relationId: string;
-                  relationColumn: { physicalName: string };
-                }[];
-              };
-            }>(
-              `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
+    const world = worldOver(app.runtime, String(connection.database));
+    const succeeded = (result: {
+      outcome: string;
+      readBack?: { recordId: string; revision: number } | null;
+    }) => {
+      assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+      return result.readBack!;
+    };
+    const storage = (
+      await pool.query<{
+        plan: {
+          entities: {
+            entityId: string;
+            physicalTableName: string;
+            columns: { canonicalFieldId: string; physicalName: string }[];
+          }[];
+          relations: {
+            relationId: string;
+            relationColumn: { physicalName: string };
+          }[];
+        };
+      }>(
+        `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
                  FROM platform.active_release_pointers p
                  JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
                  JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
@@ -150,42 +175,42 @@ test(
                   AND blob.artifact_kind = 'projectionChunk'
                 WHERE p.tenant_id = $1
                   AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
-              [app.runtime.identity.tenantId],
-            )
-          ).rows[0]!.plan;
-          const entity = (entityId: string) =>
-            storage.entities.find((e) => e.entityId === entityId)!;
-          const table = (entityId: string) =>
-            `north_star_module.${escapeIdentifier(entity(entityId).physicalTableName)}`;
-          const relation = (relationId: string) =>
-            escapeIdentifier(
-              storage.relations.find((r) => r.relationId === relationId)!
-                .relationColumn.physicalName,
-            );
-          const amount = escapeIdentifier(
-            entity(LINES).columns.find(
-              (c) => c.canonicalFieldId === field('invoice_lines_amount'),
-            )!.physicalName,
-          );
-          const revisionOf = async (entityId: string, recordId: string) =>
-            Number(
-              (
-                await pool.query<{ revision: string }>(
-                  `SELECT revision::text FROM ${table(entityId)} WHERE (tenant_id, record_id) = ($1,$2)`,
-                  [app.runtime.identity.tenantId, recordId],
-                )
-              ).rows[0]!.revision,
-            );
-          /** Every live invoice line addressed to a client. */
-          const linesOf = async (client: string) =>
-            (
-              await pool.query<{
-                recordId: string;
-                revision: number;
-                invoice: string;
-                amount: string;
-              }>(
-                `SELECT l.record_id::text AS "recordId", l.revision::int AS revision,
+        [app.runtime.identity.tenantId],
+      )
+    ).rows[0]!.plan;
+    const entity = (entityId: string) =>
+      storage.entities.find((e) => e.entityId === entityId)!;
+    const table = (entityId: string) =>
+      `north_star_module.${escapeIdentifier(entity(entityId).physicalTableName)}`;
+    const relation = (relationId: string) =>
+      escapeIdentifier(
+        storage.relations.find((r) => r.relationId === relationId)!
+          .relationColumn.physicalName,
+      );
+    const amount = escapeIdentifier(
+      entity(LINES).columns.find(
+        (c) => c.canonicalFieldId === field('invoice_lines_amount'),
+      )!.physicalName,
+    );
+    const revisionOf = async (entityId: string, recordId: string) =>
+      Number(
+        (
+          await pool.query<{ revision: string }>(
+            `SELECT revision::text FROM ${table(entityId)} WHERE (tenant_id, record_id) = ($1,$2)`,
+            [app.runtime.identity.tenantId, recordId],
+          )
+        ).rows[0]!.revision,
+      );
+    /** Every live invoice line addressed to a client. */
+    const linesOf = async (client: string) =>
+      (
+        await pool.query<{
+          recordId: string;
+          revision: number;
+          invoice: string;
+          amount: string;
+        }>(
+          `SELECT l.record_id::text AS "recordId", l.revision::int AS revision,
                         n.record_id::text AS invoice, l.${amount}::text AS amount
                    FROM ${table(LINES)} l JOIN ${table(INVOICE)} n
                      ON (n.tenant_id, n.environment_id, n.record_id)
@@ -193,139 +218,176 @@ test(
                   WHERE l.tenant_id = $1 AND l.archived_at IS NULL
                     AND n.${relation(`${NS}relation.custom_invoice_client`)} = $2
                   ORDER BY l.record_id`,
-                [app.runtime.identity.tenantId, client],
-              )
-            ).rows;
-          /** A client's service order over an agreed week, 210.00 at 30 a day. */
-          const order = async (name: string, more: Json = {}) => {
-            const client = succeeded(
-              await world.invoke('custom_client_create', {
-                recordId: randomUUID(),
-                relations: {},
-                values: { [field('client_name')]: name },
-              }),
-            ).recordId;
-            const { recordId } = succeeded(
-              await world.invoke('custom_service_order_create', {
-                recordId: randomUUID(),
-                legalEntityId: COMPANY,
-                values: {
-                  [field('service_order_name')]: 'Call-out',
-                  [field('service_order_currency')]: 'CAD',
-                  [field('service_order_starts_at')]: civil(-10, true),
-                  [field('service_order_ends_at')]: civil(-3, true),
-                  ...more,
-                } as never,
-                relations: {
-                  [`${NS}relation.custom_service_order_client`]: client,
-                },
-              }),
-            );
-            return { client, recordId };
-          };
-          const generate = async (recordId: string) =>
-            outcome(
-              world.invoke('custom_service_order_billing_generate', {
-                recordId,
-                expectedRevision: await revisionOf(ORDER, recordId),
-              }),
-            );
-          /** Publish CAD 30 a day for the plan the live release binds. */
-          const publish = async (patches: readonly Json[], planId: string) => {
-            const applied = customization.applyCustomizationPatches(
-              JSON.parse(
-                readFileSync('apps/web/release/app.authored.json', 'utf8'),
-              ) as Json,
-              [
-                customization.preparePatchForRecording(
-                  customization.CustomizationPatchSchema.parse(
-                    changeSet(patches),
-                  ),
-                ),
-              ],
-            );
-            assert.ok(applied.status === 'applied', JSON.stringify(applied));
-            const plan = BillingPlanSchema.parse(
-              (applied.authored.billingPlans as { id: string }[]).find(
-                (p) => p.id === planId,
+          [app.runtime.identity.tenantId, client],
+        )
+      ).rows;
+    /** A client's service order over an agreed week, 210.00 at 30 a day. */
+    const order = async (name: string, more: Json = {}) => {
+      const client = succeeded(
+        await world.invoke('custom_client_create', {
+          recordId: randomUUID(),
+          relations: {},
+          values: { [field('client_name')]: name },
+        }),
+      ).recordId;
+      const { recordId } = succeeded(
+        await world.invoke('custom_service_order_create', {
+          recordId: randomUUID(),
+          legalEntityId: COMPANY,
+          values: {
+            [field('service_order_name')]: 'Call-out',
+            [field('service_order_currency')]: 'CAD',
+            [field('service_order_starts_at')]: civil(-10, true),
+            [field('service_order_ends_at')]: civil(-3, true),
+            ...more,
+          } as never,
+          relations: {
+            [`${NS}relation.custom_service_order_client`]: client,
+          },
+        }),
+      );
+      return { client, recordId };
+    };
+    const generate = async (recordId: string) =>
+      outcome(
+        world.invoke('custom_service_order_billing_generate', {
+          recordId,
+          expectedRevision: await revisionOf(ORDER, recordId),
+        }),
+      );
+    /** Publish CAD 30 a day for the plan the live release binds. */
+    const publish = async (
+      patches: readonly Json[],
+      planId: string,
+      binding = '',
+      values: Json = { daily: '30' },
+    ) => {
+      const applied = customization.applyCustomizationPatches(
+        JSON.parse(
+          readFileSync('apps/web/release/app.authored.json', 'utf8'),
+        ) as Json,
+        [
+          customization.preparePatchForRecording(
+            customization.CustomizationPatchSchema.parse(changeSet(patches)),
+          ),
+        ],
+      );
+      assert.ok(applied.status === 'applied', JSON.stringify(applied));
+      const plan = BillingPlanSchema.parse(
+        (applied.authored.billingPlans as { id: string }[]).find(
+          (p) => p.id === planId,
+        ),
+      );
+      const publisher = await order('Price holder', {
+        [field(`service_order${binding}_billing_proposal`)]: JSON.stringify({
+          schemaVersion: 'northstar.billing-rate-table/v1',
+          version: 'a',
+          currency: 'CAD',
+          selector: { kind: 'base' },
+          planDigest: compileRatePlan(plan).digest,
+          effectiveFrom: '2020-01-01T00:00:00.000Z',
+          values,
+        }),
+      });
+      succeeded(
+        await world.invoke(`custom_service_order${binding}_billing_publish`, {
+          recordId: publisher.recordId,
+          expectedRevision: await revisionOf(ORDER, publisher.recordId),
+        }),
+      );
+    };
+    /** Issue the client's one invoice at 210.00, dated yesterday. */
+    const issue = async (client: string) => {
+      const lines = await linesOf(client);
+      const invoice = lines[0]!.invoice;
+      succeeded(
+        await world.invoke('custom_invoice_update', {
+          recordId: invoice,
+          expectedRevision: await revisionOf(INVOICE, invoice),
+          patch: {
+            [field('invoice_document_date')]: new Date(Date.now() - 86_400_000)
+              .toISOString()
+              .slice(0, 10),
+          },
+        }),
+      );
+      assert.equal(
+        await outcome(
+          world.invoke('custom_invoice_action_issue', {
+            recordId: invoice,
+            expectedRevision: await revisionOf(INVOICE, invoice),
+            arguments: {
+              total: '210.00',
+              lineSetDigest: openItemLineSetDigest(
+                lines.map(({ recordId, revision }) => ({
+                  recordId,
+                  revision,
+                })),
               ),
-            );
-            const publisher = await order('Price holder', {
-              [field('service_order_billing_proposal')]: JSON.stringify({
-                schemaVersion: 'northstar.billing-rate-table/v1',
-                version: 'a',
-                currency: 'CAD',
-                selector: { kind: 'base' },
-                planDigest: compileRatePlan(plan).digest,
-                effectiveFrom: '2020-01-01T00:00:00.000Z',
-                values: { daily: '30' },
-              }),
-            });
-            succeeded(
-              await world.invoke('custom_service_order_billing_publish', {
-                recordId: publisher.recordId,
-                expectedRevision: await revisionOf(ORDER, publisher.recordId),
-              }),
-            );
-          };
-          /** Issue the client's one invoice at 210.00, dated yesterday. */
-          const issue = async (client: string) => {
-            const lines = await linesOf(client);
-            const invoice = lines[0]!.invoice;
-            succeeded(
-              await world.invoke('custom_invoice_update', {
-                recordId: invoice,
-                expectedRevision: await revisionOf(INVOICE, invoice),
-                patch: {
-                  [field('invoice_document_date')]: new Date(
-                    Date.now() - 86_400_000,
-                  )
-                    .toISOString()
-                    .slice(0, 10),
-                },
-              }),
-            );
-            assert.equal(
-              await outcome(
-                world.invoke('custom_invoice_action_issue', {
-                  recordId: invoice,
-                  expectedRevision: await revisionOf(INVOICE, invoice),
-                  arguments: {
-                    total: '210.00',
-                    lineSetDigest: openItemLineSetDigest(
-                      lines.map(({ recordId, revision }) => ({
-                        recordId,
-                        revision,
-                      })),
-                    ),
-                  },
-                }),
-              ),
-              'succeeded',
-            );
-            return invoice;
-          };
-          /** Void it, press Generate twice: what the client is billed anew. */
-          const voidAndBillAgain = async (
-            { client, recordId }: { client: string; recordId: string },
-            invoice: string,
-          ) => {
-            assert.equal(
-              await outcome(
-                world.invoke('custom_invoice_action_void', {
-                  recordId: invoice,
-                  expectedRevision: await revisionOf(INVOICE, invoice),
-                  arguments: {},
-                }),
-              ),
-              'succeeded',
-            );
-            assert.equal(await generate(recordId), 'succeeded');
-            assert.equal(await generate(recordId), 'succeeded');
-            return (await linesOf(client))
-              .filter((l) => l.invoice !== invoice)
-              .map((l) => l.amount);
-          };
+            },
+          }),
+        ),
+        'succeeded',
+      );
+      return invoice;
+    };
+    /** Void it, press Generate twice: what the client is billed anew. */
+    const voidAndBillAgain = async (
+      { client, recordId }: { client: string; recordId: string },
+      invoice: string,
+    ) => {
+      assert.equal(
+        await outcome(
+          world.invoke('custom_invoice_action_void', {
+            recordId: invoice,
+            expectedRevision: await revisionOf(INVOICE, invoice),
+            arguments: {},
+          }),
+        ),
+        'succeeded',
+      );
+      assert.equal(await generate(recordId), 'succeeded');
+      assert.equal(await generate(recordId), 'succeeded');
+      return (await linesOf(client))
+        .filter((l) => l.invoice !== invoice)
+        .map((l) => l.amount);
+    };
+    return {
+      opened,
+      close,
+      ship,
+      order,
+      linesOf,
+      generate,
+      publish,
+      issue,
+      voidAndBillAgain,
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+test(
+  'BILLING-MANY-1 B1: a binding rolled back, another time plan bound: the days already billed are never drafted again',
+  { timeout: 1_200_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'billing-binding-rollback',
+      async (postgres) => {
+        const {
+          opened,
+          close,
+          ship,
+          order,
+          linesOf,
+          generate,
+          publish,
+          issue,
+          voidAndBillAgain,
+        } = await openRollbackWorld(postgres);
+        try {
           await publish(example.patches, FIRST);
 
           // Billed and issued under the first plan, and one only drafted.
@@ -450,8 +512,119 @@ test(
             },
           );
         } finally {
-          await opened.close();
-          await app.close();
+          await close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+test(
+  'BATCH-251L B1: a plan ID billed for time is used again for another charge: the days already billed are never drafted again',
+  { timeout: 1_200_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'billing-plan-id-reused',
+      async (postgres) => {
+        const {
+          opened,
+          close,
+          ship,
+          order,
+          linesOf,
+          generate,
+          publish,
+          issue,
+          voidAndBillAgain,
+        } = await openRollbackWorld(postgres);
+        try {
+          // BATCH-251L (review B1): the re-used plan ID DOES draft, for a
+          // one-off fee that is not due while the order runs. Its review ends
+          // at "not due" before it compares the old days with anything.
+          const running = { [field('service_order_ends_at')]: null };
+          assert.equal((await opened.service.rollback()).status, 'rolledBack');
+          const week = [
+            ...weekly(WEEK, '1'),
+            ...cleaning('service-cleaning', '1'),
+          ];
+          await ship(changeSet(week));
+          await publish([...example.patches.slice(0, -1), ...week], WEEK);
+          const open = await order('Tide Clinic', running);
+          const kept = await order('Reef Clinic', running);
+          for (const { client, recordId } of [open, kept]) {
+            assert.equal(await generate(recordId), 'succeeded');
+            assert.deepEqual(
+              (await linesOf(client)).map((l) => l.amount),
+              ['210.00'],
+              'one finished week of a running order',
+            );
+          }
+          const openInvoice = await issue(open.client);
+          await issue(kept.client);
+          assert.equal((await opened.service.rollback()).status, 'rolledBack');
+          const fee = [
+            ...weekly(OTHER_WEEK, '1'),
+            ...cleaning(WEEK, '2', bindFirst),
+          ];
+          await ship(changeSet(fee));
+          const withFee = [...example.patches.slice(0, -1), ...fee];
+          await publish(withFee, OTHER_WEEK);
+          await publish(withFee, WEEK, '_cleaning', { cleaning: '25' });
+
+          await t.test(
+            'a plan ID billed for time, rolled back and bound again WITH the invoice for a fee not due yet: another time plan never drafts those days again',
+            async () => {
+              const pressed = await generate(open.recordId);
+              assert.deepEqual(
+                (await linesOf(open.client)).map((l) => l.amount),
+                ['210.00'],
+                'days billed under a component the plan no longer has must never be drafted again under another plan',
+              );
+              assert.match(
+                pressed,
+                /billing\.coverageUnknown: Nothing was drafted\. This record was already billed under an earlier version of rate plan “service-week”/u,
+              );
+              // The way out the refusal names, and a record nobody billed.
+              assert.deepEqual(await voidAndBillAgain(open, openInvoice), [
+                '210.00',
+              ]);
+              const unbilled = await order('Weir Clinic', running);
+              assert.equal(await generate(unbilled.recordId), 'succeeded');
+              assert.deepEqual(
+                (await linesOf(unbilled.client)).map((l) => l.amount),
+                ['210.00'],
+              );
+            },
+          );
+
+          assert.equal((await opened.service.rollback()).status, 'rolledBack');
+          const newer = [
+            ...weekly(WEEK, '3', { kind: 'onServiceEnd' }),
+            ...cleaning('service-cleaning', '1'),
+          ];
+          await ship(changeSet(newer));
+          await publish([...example.patches.slice(0, -1), ...newer], WEEK);
+
+          await t.test(
+            'an ordinary newer version of a plan that keeps its components accounts for the days its earlier version billed',
+            async () => {
+              assert.equal(await generate(kept.recordId), 'succeeded');
+              assert.deepEqual(
+                (await linesOf(kept.client)).map((l) => l.amount),
+                ['210.00'],
+                'the newer version bills no day twice and refuses nothing',
+              );
+              const unbilled = await order('Ford Clinic');
+              assert.equal(await generate(unbilled.recordId), 'succeeded');
+              assert.deepEqual(
+                (await linesOf(unbilled.client)).map((l) => l.amount),
+                ['210.00'],
+              );
+            },
+          );
+        } finally {
+          await close();
         }
       },
       LINEAGE_INSTALL_VOLUME,
