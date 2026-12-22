@@ -7,8 +7,6 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-
-import type { BillingQuoteEvidence } from '../../packages/canonical-model/src/billing-evidence.js';
 import {
   BILLING_SERVICE_TERM_SURFACE_READER,
   billingReleaseTerms,
@@ -16,296 +14,31 @@ import {
 import {
   pricePlan,
   timeChargeWords,
-  type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
-import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
 import {
   quoteBillingService,
   replayBillingQuote,
 } from '../../packages/domain/src/billing/quote.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
-
-const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
-const ZONE = 'America/Edmonton';
-type Prices = Readonly<Partial<Record<TimePriceUnit, number>>>;
-const FOUR: Prices = { hour: 25, day: 100, week: 400, month: 1000 };
-const SETS: readonly Prices[] = [
-  { hour: 25, day: 100, week: 400 },
-  { day: 100, week: 400 },
-  { hour: 25, week: 400 },
+import {
+  at,
+  atOnce,
+  cheapest,
+  DAY,
   FOUR,
-];
-type Window = 'serviceTerm' | 'fourWeek' | undefined;
-type Schedule = 'end' | 'days7' | 'days28' | 'month';
-
-const compiled = new Map<string, ReturnType<typeof compileRatePlan>>();
-function planFor(prices: Prices, schedule: Schedule, eachPeriod = false) {
-  const key = JSON.stringify([prices, schedule, eachPeriod]);
-  let plan = compiled.get(key);
-  if (!plan) {
-    const [unit, ...also] = Object.keys(prices) as TimePriceUnit[];
-    plan = compileRatePlan(
-      pricePlan({
-        name: 'Time rates',
-        unit: unit!,
-        also,
-        eachPeriod,
-        schedule,
-        currency: 'CAD',
-      }),
-    );
-    compiled.set(key, plan);
-  }
-  return plan;
-}
-const slotOf = (prices: Prices, unit: string) =>
-  Object.keys(prices).length === 1 ? 'price' : unit;
-
-interface Use {
-  readonly prices: Prices;
-  readonly agreed: number;
-  readonly out: number;
-  readonly back: number;
-  readonly schedule?: Schedule;
-  readonly eachPeriod?: boolean;
-  /** New prices from this moment on. */
-  readonly repriced?: { readonly at: number; readonly prices: Prices };
-}
-type Review = Extract<
-  ReturnType<typeof reviewArrearsCharges>,
-  { status: 'due' }
->;
-interface Prior {
-  readonly cents: bigint;
-  readonly occurrence: string;
-  readonly periodStart: string;
-  readonly pins: Review['quote']['terms'];
-}
-/** One review of the actual time, as Generate makes it. */
-function review(use: Use, asOf: number, prior?: Prior) {
-  const { plan, digest } = planFor(
-    use.prices,
-    use.schedule ?? 'end',
-    use.eachPeriod,
-  );
-  const iso = (at: number) => new Date(at).toISOString();
-  const table = (version: string, from: string, prices: Prices) => ({
-    schemaVersion: 'northstar.billing-rate-table/v1' as const,
-    version,
-    planDigest: digest,
-    currency: 'CAD' as const,
-    effectiveFrom: from,
-    selector: { kind: 'base' as const },
-    values: Object.fromEntries(
-      Object.entries(prices).map(([unit, price]) => [
-        slotOf(prices, unit),
-        String(price),
-      ]),
-    ),
-    publishedAt: '2023-01-02T00:00:00.000Z',
-  });
-  const open = use.back > asOf;
-  const evidence = {
-    schemaVersion: 'northstar.billing-quote-evidence/v1',
-    tenantId: '00000000-0000-4000-8000-000000000001',
-    environmentId: '00000000-0000-4000-8000-000000000002',
-    companyId: '00000000-0000-4000-8000-000000000003',
-    serviceId: '00000000-0000-4000-8000-000000000004',
-    sourceQueryId: 'source',
-    sourceRevision: '1',
-    cursor: '1',
-    release: 'r',
-    customerId: 'c',
-    currency: 'CAD',
-    serviceUnit: 'each',
-    zone: ZONE,
-    anchor: iso(use.agreed),
-    periodStart: prior?.periodStart ?? iso(use.agreed),
-    serviceEnd: open ? null : iso(use.back),
-    asOf: iso(asOf),
-    basis: 'actual',
-    bands: [
-      {
-        id: 'b',
-        quantity: '1',
-        intervals: [
-          {
-            id: 'leg',
-            revision: '1',
-            start: iso(use.out),
-            end: open ? null : iso(use.back),
-          },
-        ],
-      },
-    ],
-    pauses: [],
-    usage: [],
-    tables: [
-      table('v1', '2023-01-01T00:00:00.000Z', use.prices),
-      ...(use.repriced
-        ? [table('v2', iso(use.repriced.at), use.repriced.prices)]
-        : []),
-    ],
-    assignments: [],
-    allocations: prior
-      ? [
-          {
-            componentId: 'time_rates',
-            occurrence: prior.occurrence,
-            allocatedCents: String(prior.cents),
-            reservedCents: '0',
-          },
-        ]
-      : [],
-    ...(prior && { termPins: prior.pins }),
-  } satisfies BillingQuoteEvidence;
-  return reviewArrearsCharges(plan, evidence, undefined, {
-    checkpoint: prior !== undefined,
-  });
-}
-/** The whole time billed once, after it ended. */
-function atOnce(use: Use) {
-  const result = review(use, Math.max(use.back, use.agreed) + DAY);
-  assert.ok(result.status === 'due');
-  return result.quote;
-}
-const total = (use: Use) => Number(atOnce(use).lines[0]!.entitlementCents);
-/** Every bill of the schedule, each against what the ones before billed. */
-function inPieces(use: Use) {
-  const bills: bigint[] = [];
-  let prior: Prior | undefined;
-  for (let k = 0; k < 60; k++) {
-    const result = review(use, use.back + DAY, prior);
-    if (result.status !== 'due') break;
-    const line = result.quote.lines[0]!;
-    const cents = BigInt(line.differenceCents);
-    if (k && !cents && Date.parse(result.cycle!.end) >= use.back) break;
-    assert.ok(cents >= 0n, 'a bill took back what an earlier one charged');
-    bills.push(cents);
-    prior = {
-      cents: (prior?.cents ?? 0n) + cents,
-      occurrence: line.occurrence,
-      periodStart: result.cycle!.end,
-      pins: result.quote.terms,
-    };
-  }
-  return bills;
-}
-const sum = (bills: readonly bigint[]) =>
-  Number(bills.reduce((all, cents) => all + cents, 0n));
-
-// ---------------------------------------------- a search of the test's own
-
-const wall = new Intl.DateTimeFormat('en-CA', {
-  timeZone: ZONE,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hourCycle: 'h23',
-});
-/** The zone's wall clock of an instant, as if it were UTC. */
-const wallOf = (at: number) => {
-  const p = Object.fromEntries(
-    wall.formatToParts(at).map((x) => [x.type, Number(x.value)]),
-  );
-  return Date.UTC(p.year!, p.month! - 1, p.day, p.hour, p.minute, p.second);
-};
-/** The first instant whose wall clock reads `local`, or the next valid one. */
-const instantOf = (local: number) => {
-  for (const offset of [6, 7]) {
-    const at = local + offset * HOUR;
-    if (wallOf(at) === local) return at;
-  }
-  return local + 7 * HOUR;
-};
-const at = (civil: string) => instantOf(Date.parse(civil + ':00.000Z'));
-/** Days from a local day to the same date of the next month, clamped. */
-const monthDays = (local: number) => {
-  const from = new Date(local);
-  const next = new Date(
-    Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 2, 0),
-  );
-  const date = Math.min(from.getUTCDate(), next.getUTCDate());
-  next.setUTCDate(date);
-  return Math.round((next.valueOf() - Math.floor(local / DAY) * DAY) / DAY);
-};
-/**
- * The least cost in cents to cover `length` from a start, for lengths of
- * whole and started hours. A place is a local day and how far into it, as a
- * fraction; a block of days keeps the fraction, an hour is real time. The
- * places are visited in order of time and keep their least cost; no place is
- * dropped for being dominated, so it shares no shortcut with the engine.
- */
-function cheapest(prices: Prices, start: number, ends: readonly number[]) {
-  const local = wallOf(start);
-  const dayStarts: number[] = [];
-  const last = Math.max(...ends);
-  for (let k = 0; !k || dayStarts[k - 1]! < last + 40 * DAY; k++)
-    dayStarts.push(instantOf(local + k * DAY));
-  dayStarts[0] = start;
-  const whole = [
-    ...(prices.day === undefined ? [] : [[1, prices.day] as const]),
-    ...(prices.week === undefined ? [] : [[7, prices.week] as const]),
-  ];
-  // Places by day; within a day by instant (rounded to a millisecond).
-  const places = new Map<number, Map<number, number>>();
-  const reach = (day: number, instant: number, cents: number) => {
-    const row = places.get(day) ?? new Map<number, number>();
-    places.set(day, row);
-    row.set(instant, Math.min(row.get(instant) ?? Infinity, cents));
-  };
-  const least = ends.map(() => Infinity);
-  reach(0, start, 0);
-  for (let day = 0; day < dayStarts.length - 1; day++) {
-    const row = places.get(day);
-    if (!row) continue;
-    if (dayStarts[day]! >= last) break;
-    const from = dayStarts[day]!;
-    const size = dayStarts[day + 1]! - from;
-    const queue = [...row.keys()].sort((a, b) => a - b);
-    for (let k = 0; k < queue.length; k++) {
-      const place = queue[k]!;
-      const cost = row.get(place)!;
-      const take = (to: number, cents: number, toDay: number) => {
-        ends.forEach((end, e) => {
-          if (place < end && to >= end)
-            least[e] = Math.min(least[e]!, cost + cents);
-        });
-        if (to >= last) return;
-        if (toDay === day && !row.has(to)) {
-          queue.push(to);
-          queue.sort((a, b) => a - b);
-        }
-        reach(toDay, to, cost + cents);
-      };
-      for (const [days, price] of [
-        ...whole,
-        ...(prices.month === undefined
-          ? []
-          : [[monthDays(local + day * DAY), prices.month] as const]),
-      ]) {
-        const target = day + days;
-        const next = dayStarts[target]!;
-        const length = (dayStarts[target + 1] ?? next + DAY) - next;
-        take(
-          Math.round(next + ((place - from) / size) * length),
-          price * 100,
-          target,
-        );
-      }
-      if (prices.hour !== undefined) {
-        const to = place + HOUR;
-        take(to, prices.hour * 100, to >= dayStarts[day + 1]! ? day + 1 : day);
-      }
-    }
-    places.delete(day);
-  }
-  return least;
-}
+  HOUR,
+  inPieces,
+  instantOf,
+  planFor,
+  review,
+  SETS,
+  sum,
+  total,
+  wallOf,
+  ZONE,
+  type Prior,
+  type Use,
+} from '../helpers/rate-start.js';
 
 test('the owner’s examples: a late hand-over costs what the same time costs on time', () => {
   const agreed = at('2026-05-04T09:00');
@@ -332,4 +65,395 @@ test('the owner’s examples: a late hand-over costs what the same time costs on
     // Month by month stays what it was: a choice, and every rule approved.
     assert.equal(total({ ...use, eachPeriod: true }) > cents, true);
   }
+});
+
+test('three weekly bills and a monthly one add up to the whole', () => {
+  const agreed = at('2026-05-04T09:00');
+  for (const late of [0, 3 * DAY]) {
+    const use = {
+      prices: FOUR,
+      agreed,
+      out: agreed + late,
+      back: agreed + late + 31 * DAY,
+    };
+    for (const schedule of ['days7', 'month'] as const)
+      assert.equal(
+        sum(inPieces({ ...use, schedule })),
+        total(use),
+        'the pieces do not add up to the whole',
+      );
+  }
+});
+
+test('a later return and a corrected hand-over are rated again as a whole', () => {
+  const agreed = at('2026-05-04T09:00');
+  for (const prices of SETS)
+    for (const late of [HOUR, 3 * DAY, 19 * DAY]) {
+      const first = {
+        prices,
+        agreed,
+        out: agreed + late,
+        back: agreed + late + 20 * DAY,
+      };
+      const quote = atOnce(first);
+      const line = quote.lines[0]!;
+      const prior: Prior = {
+        cents: BigInt(line.entitlementCents),
+        occurrence: line.occurrence,
+        periodStart: line.servicePeriodEnd,
+        pins: quote.terms,
+      };
+      for (const corrected of [
+        { ...first, back: first.back + 11 * DAY },
+        { ...first, out: first.out - HOUR },
+        { ...first, out: first.out - HOUR, back: first.back + 2 * DAY },
+      ]) {
+        const again = review(corrected, corrected.back + DAY, prior);
+        assert.ok(again.status === 'due');
+        const now = again.quote.lines[0]!;
+        assert.equal(Number(now.entitlementCents), total(corrected));
+        assert.equal(
+          BigInt(now.differenceCents),
+          BigInt(total(corrected)) - prior.cents,
+          'the correction is not the difference to what was billed',
+        );
+      }
+    }
+});
+
+test('the evidence names the start that was used, and a replay from it gives the same bytes', () => {
+  for (const agreed of ['2026-05-04T09:00', '2026-10-31T01:30']) {
+    const start = at(agreed);
+    // The second half past one of the autumn clock change.
+    const out = agreed.includes('10-31') ? start + 25 * HOUR : start + HOUR;
+    const use = { prices: FOUR, agreed: start, out, back: out + 40 * DAY };
+    const quote = atOnce(use);
+    const [window, ...more] = quote.lines[0]!.derivation as {
+      start: string;
+    }[];
+    assert.equal(more.length, 0);
+    assert.equal(window!.start, new Date(out).toISOString());
+    assert.equal(quote.terms[0]!.opening, window!.start);
+    const stored = JSON.parse(JSON.stringify(quote)) as typeof quote;
+    assert.equal(replayBillingQuote(stored).resultDigest, quote.resultDigest);
+    assert.throws(() =>
+      replayBillingQuote({
+        ...stored,
+        calendar: { ...stored.calendar, pricing: [] },
+      } as never),
+    );
+  }
+});
+
+test('the prices of the day the time begins stay to its end; month by month a new price arrives', () => {
+  const agreed = at('2026-05-04T09:00');
+  const use = {
+    prices: FOUR,
+    agreed,
+    out: agreed + DAY,
+    back: agreed + 71 * DAY,
+    repriced: {
+      at: agreed + 5 * DAY,
+      prices: { hour: 50, day: 200, week: 800, month: 2000 },
+    },
+  };
+  assert.equal(total(use), total({ ...use, repriced: undefined! }));
+  assert.ok(total({ ...use, eachPeriod: true }) > total(use));
+  // Prices that start between the agreed start and the hand-over count.
+  const early = { ...use.repriced, at: agreed + HOUR };
+  assert.equal(total({ ...use, repriced: early }), 2 * total(use));
+});
+
+test('one price keeps its plan and its months, and older plans their reader', () => {
+  const agreed = at('2026-05-04T09:00');
+  const one = { week: 400 };
+  assert.equal(
+    'pricingWindow' in
+      pricePlan({
+        name: 'x',
+        unit: 'week',
+        schedule: 'end',
+        currency: 'CAD',
+      }),
+    false,
+    'a rule with one price was moved too',
+  );
+  // Five weeks at one week price keep the month edge (2,400.00).
+  assert.equal(
+    total({ prices: one, agreed, out: agreed, back: agreed + 35 * DAY }),
+    240000,
+    'a rule with one price was moved too',
+  );
+  const floor = (eachPeriod: boolean) =>
+    billingReleaseTerms([planFor(FOUR, 'end', eachPeriod).plan]).floor;
+  assert.equal(floor(false), BILLING_SERVICE_TERM_SURFACE_READER);
+  assert.ok(floor(true) < BILLING_SERVICE_TERM_SURFACE_READER);
+});
+
+test('the words say which start was used', () => {
+  const agreed = at('2026-05-04T09:00');
+  const say = (use: Use) => {
+    const { plan } = planFor(use.prices, 'end', use.eachPeriod);
+    const quote = atOnce(use);
+    return timeChargeWords(
+      { ...plan, bindings: { agreedInterval: { zone: ZONE } } } as never,
+      quote.timeWindows!,
+      { before: '0', now: quote.lines[0]!.entitlementCents },
+    );
+  };
+  const use = {
+    prices: FOUR,
+    agreed,
+    out: agreed + HOUR,
+    back: agreed + 21 * DAY + HOUR,
+  };
+  assert.equal(
+    say(use),
+    '3 weeks, counted from the hand-over on 4 May, 10:00: monthly rate 1,000.00, cheaper than 3 x 400.00.',
+  );
+  assert.equal(
+    say({ ...use, eachPeriod: true }),
+    '3 weeks: monthly rate 1,000.00, cheaper than 3 x 400.00.',
+  );
+  // Two years, every price used: still told on one line.
+  const long = say({ ...use, back: use.out + 710 * DAY + 5 * HOUR });
+  assert.match(
+    long!,
+    /^\d+ days 5 hours, counted from the hand-over on 4 May, 10:00: /u,
+  );
+});
+
+test('two years with four prices, billed weekly, stay far inside the step limit', (t) => {
+  const agreed = at('2026-05-04T09:00');
+  for (const years of [1, 2]) {
+    const use = {
+      prices: { hour: 7.13, day: 99.37, week: 401.11, month: 1003.3 },
+      schedule: 'days7',
+      agreed,
+      out: agreed + 3 * DAY + 5 * HOUR + 17 * 60_000,
+      back: agreed + years * 366 * DAY,
+    } as const;
+    // The last weekly bill rates all of the time again: the longest search.
+    const first = review(use, agreed + 8 * DAY);
+    assert.ok(first.status === 'due');
+    const cents = BigInt(first.quote.lines[0]!.entitlementCents);
+    const began = performance.now();
+    const result = review(use, use.back + DAY, {
+      cents,
+      occurrence: first.quote.lines[0]!.occurrence,
+      periodStart: new Date(use.back - DAY).toISOString(),
+      pins: first.quote.terms,
+    });
+    assert.ok(result.status === 'due');
+    t.diagnostic(
+      `${String(years)} year(s): ${String(Math.round(performance.now() - began))} ms for the last bill`,
+    );
+  }
+});
+
+/** A plan with other terms beside several rates, for its agreed time. */
+function termed(
+  time: Record<string, unknown>,
+  over: {
+    readonly days: number;
+    readonly values?: Readonly<Record<string, string>>;
+    readonly quantities?: Readonly<Record<string, string>>;
+    readonly pauses?: readonly (readonly [number, number])[];
+    readonly components?: readonly Record<string, unknown>[];
+    readonly usage?: string;
+  },
+) {
+  const money = { day: '100', week: '400', month: '1000', ...over.values };
+  const start = at('2026-02-25T09:00');
+  const on = (days: number) =>
+    new Date(instantOf(wallOf(start) + days * DAY)).toISOString();
+  const { plan, digest } = compileRatePlan({
+    schemaVersion: 'v6',
+    id: 'Terms',
+    version: '1',
+    currency: 'CAD',
+    serviceUnit: 'each',
+    pricingWindow: 'serviceTerm',
+    schedule: { kind: 'onServiceEnd' },
+    slots: [
+      ...Object.keys(money).map((id) => ({
+        id,
+        kind: 'money',
+        currency: 'CAD',
+        scale: 2,
+      })),
+      ...Object.keys(over.quantities ?? {}).map((id) => ({
+        id,
+        kind: 'quantity',
+        unit: 'h',
+        scale: 0,
+      })),
+    ],
+    components: [
+      {
+        id: 'time',
+        kind: 'time',
+        base: 'serviceInterval',
+        stage: 'beforeMinimum',
+        taxClassification: 'standard',
+        rates: { day: 'day', week: 'week', month: 'month' },
+        ...time,
+      },
+      ...(over.components ?? []),
+    ],
+  });
+  const quote = quoteBillingService(plan, {
+    schemaVersion: 'northstar.billing-quote-evidence/v1',
+    tenantId: '00000000-0000-4000-8000-000000000001',
+    environmentId: '00000000-0000-4000-8000-000000000002',
+    companyId: '00000000-0000-4000-8000-000000000003',
+    serviceId: '00000000-0000-4000-8000-000000000004',
+    sourceQueryId: 'source',
+    sourceRevision: '1',
+    cursor: '1',
+    release: 'r',
+    customerId: 'c',
+    currency: 'CAD',
+    serviceUnit: 'each',
+    zone: ZONE,
+    anchor: on(0),
+    periodStart: on(0),
+    serviceEnd: on(over.days),
+    asOf: on(over.days),
+    basis: 'agreed',
+    bands: [
+      {
+        id: 'b',
+        quantity: '1',
+        intervals: [
+          { id: 'b', revision: '1', start: on(0), end: on(over.days) },
+        ],
+      },
+    ],
+    pauses: (over.pauses ?? []).map(([from, to], k) => ({
+      id: `p${String(k)}`,
+      revision: '1',
+      start: on(from),
+      end: on(to),
+    })),
+    usage: over.usage
+      ? [
+          {
+            id: 'u',
+            revision: '1',
+            streamId: 'meter',
+            unit: 'h',
+            at: on(1),
+            quantity: over.usage,
+          },
+        ]
+      : [],
+    tables: [
+      {
+        schemaVersion: 'northstar.billing-rate-table/v1',
+        version: 'v1',
+        planDigest: digest,
+        currency: 'CAD',
+        effectiveFrom: '2026-01-01T00:00:00.000Z',
+        selector: { kind: 'base' },
+        values: { ...money, ...over.quantities },
+        publishedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    assignments: [],
+    allocations: [],
+  });
+  assert.equal(
+    replayBillingQuote(JSON.parse(JSON.stringify(quote)) as typeof quote)
+      .resultDigest,
+    quote.resultDigest,
+  );
+  return quote;
+}
+const cents = (quote: ReturnType<typeof termed>, id = 'time') =>
+  Number(quote.lines.find((l) => l.componentId === id)?.entitlementCents);
+
+test('the one stretch combines with minimums, a cap, pauses, other combinations and allowances', () => {
+  // A minimum is worked out on the same stretch; a cap is for all of it.
+  const week = { minimumDuration: { period: 'week', count: 1 } };
+  assert.equal(cents(termed(week, { days: 2 })), 40000);
+  const months = { minimumDuration: { period: 'month', count: 2 } };
+  assert.equal(cents(termed(months, { days: 2 })), 200000);
+  assert.equal(cents(termed(months, { days: 75 })), 280000);
+  const cap = { cap: 'cap' };
+  assert.equal(
+    cents(termed(cap, { days: 100, values: { cap: '1500' } })),
+    150000,
+  );
+  // A pause at the start is not charged: the stretch begins after it.
+  const paused = termed({}, { days: 23, pauses: [[0, 2]] });
+  assert.equal(cents(paused), 100000);
+  assert.deepEqual(paused.timeWindows![0]!.from, {
+    at: new Date(at('2026-02-27T09:00')).toISOString(),
+    kind: 'firstCharged',
+  });
+  // A pause in the middle: 40 days, 2 of them not charged.
+  assert.equal(cents(termed({}, { days: 40, pauses: [[10, 12]] })), 140000);
+  // Ladder: whole months from the day each begins (25 February to 25 March to
+  // 25 April), then weeks, then days.
+  const ladder = { combination: { rule: 'ladder', capAtNextTier: false } };
+  assert.equal(cents(termed(ladder, { days: 28 + 31 + 9 })), 260000);
+  // Pro rata: the month price for one month and 14 of the next 31 days.
+  assert.equal(
+    cents(termed({ combination: { rule: 'prorate' } }, { days: 42 })),
+    145161,
+  );
+  const meter = (allowanceBasis: Record<string, unknown>) => ({
+    components: [
+      {
+        id: 'hours',
+        kind: 'meter',
+        stage: 'afterCapBeforeTax',
+        taxClassification: 'standard',
+        streamId: 'meter',
+        unit: 'h',
+        overageRate: 'over',
+        allowanceBasis,
+      },
+    ],
+  });
+  // One allowance for the whole stretch.
+  assert.equal(
+    cents(
+      termed(
+        {},
+        {
+          days: 38,
+          usage: '100',
+          values: { over: '2' },
+          quantities: { included: '60' },
+          ...meter({ kind: 'perPricingWindow', quantity: 'included' }),
+        },
+      ),
+      'hours',
+    ),
+    8000,
+  );
+  // One for each charged block: 38 days are a week and a month, the
+  // blocks of 1,400.00: 160 + 40 included hours.
+  assert.equal(
+    cents(
+      termed(
+        {},
+        {
+          days: 38,
+          usage: '210',
+          values: { over: '2' },
+          quantities: { d: '8', w: '40', m: '160' },
+          ...meter({
+            kind: 'perBilledPeriod',
+            timeComponent: 'time',
+            quantities: { day: 'd', week: 'w', month: 'm' },
+          }),
+        },
+      ),
+      'hours',
+    ),
+    2000,
+  );
 });
