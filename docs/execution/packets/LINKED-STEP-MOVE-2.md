@@ -37,13 +37,18 @@ Lane 2026-12-22, `packet/LINKED-STEP-MOVE-2` from `origin/packet/BATCH-251L` `ca
 | `linked-review-keeps-approval` | the review's trial is kept → A1: approval gone at the second review |
 
 - Tried and *not* red as harm: committing the first record early, and swallowing the linked refusal. In both the confirm failed and neither record moved. A wholly missing approval is refused by two layers, so no single mutant shows that move.
-- "Without its permission" stays with `linked-move-permission` of LINKED-MOVE-REDO-1 (still names live text; not re-run here).
+- "Without its permission" stays with `linked-move-permission` of LINKED-MOVE-REDO-1 ; it and `linked-move-atomic` were re-run here, 2/2 red and restored (`linked-move-replay` was not).
 
 ## Gates
-@@GATES@@
+Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`.
+- On the head that includes the base's three later commits (`b242149d0`, billing only): typecheck, eslint, prettier, `regen-shared --check`, `expected-red validate` clean; PostgreSQL `linked-move-approval` 6/6 (new) and `linked-step-move` 13/13; unit and architecture files touched 136/136.
+- Before that merge: `test:unit:core` 2941/2941; PostgreSQL `linked-step-move-controls` 4/4, `linked-step` 14/14, `linked-step-return` 7/7, `x30-approval-block` 30/30, `named-approver` 6/6, `approval-composes` 11/11.
+- `test:architecture`: 395 pass, 6 fail. The same six fail on the untouched base in this sandbox (four say `docker ps failed`; two test that a lease cannot be recorded). They need a run on GitHub.
+- Full CI: not dispatched.
 
 ## Not verified
 - No click-through in a real browser: the forms are posted from the rendered page, not clicked in Chromium.
+- The six architecture tests above.
 - No live model call; the assistant was driven by a scripted model.
 - Two people confirming at the same time was not tested for the approval path (the approval row and the record are both locked).
 
