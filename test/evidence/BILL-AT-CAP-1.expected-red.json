@@ -1,0 +1,159 @@
+{
+  "version": 1,
+  "packet": "BILL-AT-CAP-1",
+  "entries": [
+    {
+      "name": "bc1-billed-before-reached",
+      "claim": "A period is billed early only once the time so far costs what the whole period can cost (silent harm: 1,000.00 billed on day 2, before anybody knows it is owed).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      reached: !less(asOf),",
+      "replacement": "      reached: asOf > anchor || !less(asOf),",
+      "test": {
+        "files": ["test/unit/bill-at-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bc2-billed-early-billed-again",
+      "claim": "A period billed at its reached price is billed once (silent harm: the same 1,000.00 again at the next press).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "    owed: 'priceReached',\n",
+      "replacement": "    owed: 'priceReached',\n    allocations: [],\n",
+      "test": {
+        "files": ["test/unit/bill-at-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bc3-return-gives-back",
+      "claim": "The setting is refused where more time can cost less, so coming back early never gives money back (silent harm: billed at a price the hire then falls below).",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "    (c.combination && c.combination.rule !== 'bestPrice') ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/bill-at-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bc4-open-pause-is-final",
+      "claim": "A pause that has not ended does not make a price final (silent harm: two weeks billed as the whole period while the unit may be used again).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      ...clipped(band.eligible, asOf, through),",
+      "replacement": "      ...clipped(band.active, asOf, through),",
+      "test": {
+        "files": ["test/unit/bill-at-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bc5-two-bills-one-period",
+      "claim": "After a corrected hand-over the bills of two periods are never compared with one period (silent harm: an early bill read as money owed back).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  if (reached?.billed) return",
+      "replacement": "  if (reached?.billed && !plan.id) return",
+      "test": {
+        "files": ["test/unit/bill-at-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bc6-old-reader-admits",
+      "claim": "A release with the setting needs a reader that knows it (silent harm: a program that bills only at the end serves a rule that promises the reached price).",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "      list.some(hasBillingPriceReached)\n",
+      "replacement": "      list.some((p) => !p && hasBillingPriceReached(p))\n",
+      "test": {
+        "files": ["test/unit/bill-at-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bc7-shown-amount-not-asked-again",
+      "claim": "A press bills the amount the person saw or nothing (silent harm: another amount billed, or one billed already called billed again).",
+      "file": "apps/web/src/ready-to-bill.ts",
+      "original": "  if (charge.unbilled !== shown)",
+      "replacement": "  if (!shown)",
+      "test": {
+        "files": ["test/unit/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-bill.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bc8-list-bills-voided-again",
+      "claim": "A voided invoice holds its record: the list never bills the same mistake a second time by itself.",
+      "file": "packages/postgres-provider/src/billing-page-facts.ts",
+      "original": "          hold: last\n",
+      "replacement": "          hold: last?.number === ''\n",
+      "test": {
+        "files": ["test/postgres/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bc9-list-writes-over-a-person",
+      "claim": "A draft a person changed is never refreshed, withdrawn or added to by the list's press (silent harm: a correction by hand replaced by the old amount).",
+      "file": "packages/postgres-provider/src/billing-page-facts.ts",
+      "original": "          touched: touched\n",
+      "replacement": "          touched: touched && removed\n",
+      "test": {
+        "files": ["test/postgres/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+# BILL-AT-CAP-1 — a whole 28-day period is billed at the moment its price is reached, and "Ready to bill" makes the invoices
+
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
+Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145. Money: Critical. No permission, role, Customize change kind, AI exception or dependency. One surface reader rung (148) and one read-only migration (0237), both provisional.
+
+## What exists, what was missing, what is built
+- Exists: a rule bills every 28 days when a period has ended; Generate, the charge so far and the list each work with one record.
+- Missing: billing once the price can no longer change; a list of what is due. **Found on the way:** posting refuses a line earned after the document's day (`openItemPost.unearnedSuppliedLine`), so an early bill could have been drafted but not issued before day 28.
+- Built: (1) `schedule.orWhen: 'priceReached'`; (2) the form's default for several prices with one per 4 weeks; (3) "Ready to bill" on every record type a price rule bills.
+
+## Design
+- **Owed** = ended, or the engine's price until now equals its price of the whole period in use to its end (`reachOf`, `quote.ts`). The evidence says `owed: 'priceReached'`; a replay proves it again.
+- **Why it cannot fall:** one stretch, prices fixed at its first moment, cheapest combination of whole started blocks: more time never costs less.
+- **Decided from the code.** Refused in words: another pricing window, ladder, pro rata, cap, meter, advance time, one price, a second component. A minimum and a discount would be true too, but the bill could not name the price that was reached: refused. A pause does not move a period's end: allowed, and an open one never makes a price final.
+- **28 days + x:** the line is one running total less what is billed, so nothing is billed twice or left out for any set, a month price included; there is nothing to refuse.
+- **Earned day** of an early line: the review, because the time until then costs the whole amount by itself.
+- **The list** reads 25 records a page through the charge so far; a press is the record's own Generate, under its coverage lock, for all periods due or none.
+
+## Claims
+1. PostgreSQL, through the page's Generate: 15 days 3 hours nothing, 15 days 4 hours one line of 1,000.00 for 4 May to 1 June; back on day 20 nothing more, on day 30 200.00; two units; an extension; two people at once; issued on day 15, voided, billed once more.
+2. 400 hires of 1 hour to 120 days, eight price sets, late hand-overs, both clock changes, pressed at random moments: the bills add up to the price of the whole hire. The moment is that of the test's own search.
+3. The form, preview, approver, drafter, "charged so far", Generate review, list and invoice line use the same words.
+4. The list: two picked and one refused by name; pressed twice, once billed; two periods on one invoice; a voided invoice or removed draft held until "Bill this again"; a changed draft untouched; no press without the right to generate.
+
+## For the owner ("Owner may change")
+1. **An early invoice counts as income on the day it is made**, not spread over the 28 days. Without this it could not be issued early.
+2. When the 28-day price never wins (28 days at 5,000), your example said day 28. By your rule the price is final once three weeks and four started days cost 1,600.00, so it is billed on day 25. The amount is the same.
+3. Rules already live keep their billing. To move one, publish a new rule.
+
+## Limits, listed
+- An early bill, then a hand-over corrected to later: nothing until the period ends, then the difference. If it also came back too early to owe the bill, the existing "needs a credit" refusal stands.
+- A rule with this setting and no price for the day asks for the price at once, not only at the period's end.
+- The list follows the record list's own order and looks at 25 at a time; it cannot sort by what is due.
+
+## Join notes
+- **BILLING-FOLLOWUPS-1:** its stored days (`covers`) of an early line reach to the period's end; its `refuseChargedBefore` belongs in `against` too. Its migration also adds to charge lines; mine only reads them.
+- **BILL-TAKEN-1:** also edits `charge-so-far.ts` (one line) and the open-item executor; keep both sides. **HOURS-TO-BILL-1, BOOKED-STAGES-1:** their charges are not time prices, so they are on the list through Generate only. **CREDIT-PART-1:** a credit frees no charge and holds nothing.
+- **Daily run:** use `billingPageFacts` and `pressedOnList`.
+
+## Controls (`test/evidence/BILL-AT-CAP-1.expected-red.json`)
+CONTROLS_HERE
+
+## Gates
+GATES_HERE
+
+## Decisions
+- `untilNothingIsDue` moved to `billing-generate.ts`; three older controls follow it (BILLING-MANY-1, RUNNING-CHARGE-2).
+- Outside my topic, kept small: `staff-design-screen.ts`, `component-registry.ts`, `surface-runtime.ts`, `open-item-capability-executor.ts` (one read).
+
+## Test it yourself
+1. Customize, "Price rule for ...": "per hour", tick day, week and "per 4 weeks (28 days)", leave "When it is billed". The preview says when. Send, approve, wait for Live, enter 25, 100, 400, 1000.
+2. Hand something over 16 days ago, leave it out, open the list, "Ready to bill": 1,000.00, "the 28-day price was reached on ...". Press; the draft invoice can be issued today.
+3. Or run it (5 minutes), after `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`: `node --import tsx --test test/postgres/bill-at-cap.test.ts test/postgres/ready-to-bill.test.ts`.

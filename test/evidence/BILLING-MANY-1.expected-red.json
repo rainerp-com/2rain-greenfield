@@ -114,8 +114,8 @@
       "name": "bm1-other-binding-not-drafted",
       "claim": "One press of the record's Generate drafts every binding that has a charge due (silent harm: staff issue the invoice believing it carries all the record's charges, and the other binding's charge is missed).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "          const drafting = charges.flatMap((c) =>",
-      "replacement": "          const drafting = charges.slice(0, 1).flatMap((c) =>",
+      "original": "            for (const c of charges)\n              if (c.set.status === 'draft')",
+      "replacement": "            for (const c of charges.slice(0, 1))\n              if (c.set.status === 'draft')",
       "test": {
         "files": ["test/postgres/billing-many-bindings.test.ts"]
       },
