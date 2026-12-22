@@ -163,3 +163,15 @@ test('single changes keep their words; nothing reads "Linked change"', () => {
     ('A ' + 'b'.repeat(100)).slice(0, 80) + ': new record type',
   );
 });
+
+// MENU-VISIBILITY-1: the payload names lists by ID, so the title counts them.
+test('a menu change says how many lists it hides and shows again', () => {
+  const menu = (hide: string[], show: string[]) =>
+    customizeChangeTitle({ kind: 'saveMenuVisibility', hide, show });
+  assert.equal(menu(['a'], []), 'Menu: 1 list hidden');
+  assert.equal(menu([], ['a', 'b']), 'Menu: 2 lists shown again');
+  assert.equal(
+    menu(['a', 'b'], ['c']),
+    'Menu: 2 lists hidden, 1 list shown again',
+  );
+});

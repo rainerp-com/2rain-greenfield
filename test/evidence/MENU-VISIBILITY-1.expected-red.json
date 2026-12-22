@@ -123,6 +123,11 @@
           "file": "test/unit/menu-visibility.test.ts",
           "name": "a launcher neither draws nor reads a queue whose list is hidden, and does both once it is shown",
           "expected": "a queue on a hidden list is drawn"
+        },
+        {
+          "file": "test/unit/menu-visibility.test.ts",
+          "name": "with five or fewer destinations left the menu still omits hidden lists and the application opens on Today",
+          "expected": "a queue on a hidden list is drawn"
         }
       ]
     },

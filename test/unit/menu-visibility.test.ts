@@ -16,7 +16,11 @@ import {
   type CompiledSurfaceDefinition,
 } from '../../apps/web/src/surface-contract.js';
 import type { launcherQueues } from '../../apps/web/src/surface-launcher.js';
-import { launcherTiles } from '../../apps/web/src/surface-launcher.js';
+import {
+  launcherTiles,
+  listRecordCount,
+} from '../../apps/web/src/surface-launcher.js';
+import { menuTerms } from '../../apps/web/src/component-registry.js';
 import { renderSurfaceRuntime } from '../../apps/web/src/surface-runtime.js';
 import {
   MENU_VISIBILITY_SURFACE_READER,
@@ -306,7 +310,11 @@ test('with five or fewer destinations left the menu still omits hidden lists and
       [...kept].sort(),
       'the flat menu lists something else',
     );
-    assert.deepEqual(queueIds(home.html), ['today_reorder']);
+    assert.deepEqual(
+      queueIds(home.html),
+      ['today_reorder'],
+      'a queue on a hidden list is drawn',
+    );
     // The conformance reading of the menu agrees with the runtime's.
     assertConforms(manifest);
   });
@@ -454,4 +462,45 @@ test('the form, the Menu panel and the AI drafter propose the same change', asyn
     JSON.stringify(result).slice(0, 400),
   );
   assert.deepEqual(result.patch, input);
+});
+
+test('the preview says how many records a list holds, and an unread count is unavailable, never zero', async () => {
+  const counted = (
+    eligibility: string,
+    company: string | null,
+    invoke: () => Promise<unknown>,
+  ) =>
+    withView(tip.compiled, (view) =>
+      listRecordCount(
+        view,
+        readCompiledSurfaceManifest(view).surfaces.find(
+          (entry) => entry.surfaceId === ORDERS,
+        ),
+        company,
+        { previewEligibility: async () => eligibility, invoke } as never,
+      ),
+    );
+  const company = '74000000-0000-4000-8000-000000000001';
+  const three = async () => ({ listCoverage: { totalCount: 3 } });
+  const never = async () => assert.fail('an ineligible count was read');
+  assert.equal(await counted('eligible', company, three), 3);
+  assert.equal(await counted('ineligible', company, never), null);
+  assert.equal(await counted('eligible', null, never), null);
+  assert.equal(
+    await counted('eligible', company, () => Promise.reject(new Error('x'))),
+    null,
+  );
+  const shown = (count: number | null) =>
+    menuTerms({
+      menu: { shown: [], hidden: [] },
+      terms: {
+        hide: [{ surfaceId: ORDERS, label: 'Sales orders', queues: [] }],
+        show: [],
+      },
+      counts: new Map([[ORDERS, count]]),
+    });
+  assert.match(shown(1), /Sales orders<\/strong>: 1 record</u);
+  assert.match(shown(0), /: 0 records</u);
+  assert.match(shown(null), /: the number of records is unavailable</u);
+  assert.match(shown(null), /It does not restrict access/u);
 });

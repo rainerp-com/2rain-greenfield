@@ -69,6 +69,13 @@ test('the owner hides a list from the menu by clicks, still opens it by its addr
         await o.watch();
         await clickFirstLocation(o);
         clock.mark('sign-in and warehouse');
+        const generations = async () =>
+          (
+            await pool.query<{ n: number }>(
+              'SELECT count(*)::int AS n FROM north_star_internal.module_storage_generations',
+            )
+          ).rows[0]!.n;
+        const generationsBefore = await generations();
 
         // Before: the list is in the menu, its queue on Today; the owner
         // keeps its address. A person with no role is refused it.
@@ -188,12 +195,8 @@ test('the owner hides a list from the menu by clicks, still opens it by its addr
           ['saveMenuVisibility', 'saveMenuVisibility'],
         );
         assert.equal(
-          (
-            await pool.query<{ n: number }>(
-              'SELECT count(*)::int AS n FROM north_star_internal.module_storage_generations',
-            )
-          ).rows[0]!.n,
-          0,
+          await generations(),
+          generationsBefore,
           'a menu change staged storage',
         );
         const approvals = await pool.query<{ own: string | null }>(
@@ -206,12 +209,20 @@ test('the owner hides a list from the menu by clicks, still opens it by its addr
           { own: 'sole-owner' },
         ]);
 
-        // Known limit (record): the same menu a second time is an earlier
-        // version of the application, which cannot be published again yet.
-        // The page says so and what works; nothing is saved.
+        // Known limit (record): once any change has been published, showing a
+        // list again right after hiding it gives exactly the application of
+        // the version before, which cannot be published a second time yet
+        // (`ensurePersistedRelease`). The page says so and what works, and
+        // nothing is saved. When that is lifted, this ends in a live change.
+        await publish(
+          'Invoices (Sales)',
+          'Menu: 1 list hidden',
+          /Hides “Invoices” from the menu for everyone/u,
+        );
+        clock.mark('second list hidden and live');
         await openBuilder(o);
         await o.reveal('Menu');
-        await o.tick('Sales orders (Sales)', o.form('Preview menu'));
+        await o.tick('Invoices (Sales)', o.form('Preview menu'));
         await o.press('Preview menu');
         o.assertClean('for the owner');
         assertBrowserOnly(requests, o.takeRequests(), o.aborted());

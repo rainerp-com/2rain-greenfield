@@ -510,3 +510,14 @@ in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held o
   storage login is fully checked before staging; a worker whose release was recorded before the
   live base never stages the downgrade. Staging also runs under `STAFF_WORKER_UPGRADES=hold`
   (owner ruling: hold means "do not go live", not "do not prepare"; it prepares inert storage).
+
+## Amendment 2026-12-22 — a menu change may be reviewed without storage (packet MENU-VISIBILITY-1)
+
+**Status: proposed with the packet; Critical read owed.** 0195 shows a reviewer a change without
+prepared storage only for a composed staff role. Following the decision of APPROVAL-ADMIT-1 the
+kinds admitted that way are a **named list, each with its exact shape**
+(`north_star_internal.staff_reviewable_without_storage`): `saveStaffRole`, and now
+`saveMenuVisibility` with `kind`, `hide` and `show` only, two lists of IDs. A change set, any other
+kind and any other key stay refused. The author, two-person, sole-owner, base, replay and 23-hour
+rules are unchanged. The change hides lists from the menu or shows them again; nothing that decides
+access reads it. There is still no general rule for changes without storage.
