@@ -94,6 +94,8 @@ import {
   timeClockSentence,
   wallDay,
   wallTime,
+  type MyTimeRowView,
+  type MyTimeView,
   type TimeClockMineView,
   type PayRateRowView,
   type TimeClockPageGateway,
@@ -5946,6 +5948,52 @@ export function renderPayRates(rows: readonly PayRateRowView[] | null): string {
   return `${open}<h2>Pay rates</h2><details><summary>Show ${rows.length === 1 ? '1 pay rate' : `${String(rows.length)} pay rates`} in this company</summary><table><thead><tr><th scope="col">Person</th><th scope="col">From</th><th scope="col">Rate per hour</th><th scope="col">Currency</th><th scope="col">Added by</th><th scope="col">Today</th></tr></thead><tbody>${body}</tbody></table></details></section>`;
 }
 
+const TIME_ENTRY_HEADS =
+  '<th scope="col">Day</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Hours</th><th scope="col">Status</th><th scope="col">Marks</th><th scope="col">Note</th>';
+/** An entry's cells after its first column: when, how long, marks and its note. */
+function timeEntryCells(row: TimeEntryRowView): string {
+  const from = wallTime(row.startedAt, row.zone);
+  const to = row.endedAt
+    ? `${wallTime(row.endedAt, row.zone)}${wallDay(row.endedAt, row.zone) !== wallDay(row.startedAt, row.zone) ? ' +1 day' : ''}`
+    : '';
+  const status = row.state === 'open' ? `Open since ${from}` : 'Closed';
+  return `<td>${h(row.workDay)}</td><td>${h(from)}</td><td>${h(to)}</td><td>${row.seconds === null ? '' : h(hours(row.seconds))}</td><td>${h(status)}</td><td>${h(row.marks.join(' · '))}</td><td>${row.note ? `<span class="work-log-body">${h(row.note)}</span>` : ''}</td>`;
+}
+
+/**
+ * TIME-NOTES-1: My time, the viewer's own latest entries across records.
+ * What is left out is said, so missing hours never look unrecorded.
+ */
+export function renderMyTimeEntries(
+  mine: MyTimeView | null,
+  hrefOf: (row: MyTimeRowView) => string | null,
+): string {
+  const open = '<section class="panel time-entries" data-my-time>';
+  if (mine === null)
+    return `${open}<p>Your time could not be read. Try again.</p></section>`;
+  const body = mine.rows
+    .map((row) => {
+      const words = h(row.title ?? entityWords(row.entityId));
+      const href = hrefOf(row);
+      return `<tr data-time-entry="${h(row.entryId)}"><td>${href ? `<a href="${h(href)}">${words}</a>` : words}</td>${timeEntryCells(row)}</tr>`;
+    })
+    .join('');
+  const hidden =
+    mine.hidden === 0
+      ? ''
+      : `<p>${mine.hidden === 1 ? '1 of your entries is' : `${String(mine.hidden)} of your entries are`} not listed, because you may not see time on ${mine.hidden === 1 ? 'its record' : 'those records'}.</p>`;
+  const older = mine.more
+    ? '<p>Only your latest entries are looked at here. Open a record to see its older time.</p>'
+    : '';
+  const table =
+    mine.rows.length > 0
+      ? `<table><thead><tr><th scope="col">Record</th>${TIME_ENTRY_HEADS}</tr></thead><tbody>${body}</tbody></table>`
+      : mine.hidden === 0
+        ? '<p>You have not recorded any time yet.</p>'
+        : '';
+  return `${open}${table}${hidden}${older}</section>`;
+}
+
 /** The record page's Time list (§6.3), rendered from the read's rows. */
 export function renderTimeEntries(
   label: string,
@@ -5954,19 +6002,15 @@ export function renderTimeEntries(
   if (rows === null)
     return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2><p>Time could not be read. Try again.</p></section>`;
   const body = rows
-    .map((row) => {
-      const from = wallTime(row.startedAt, row.zone);
-      const to = row.endedAt
-        ? `${wallTime(row.endedAt, row.zone)}${wallDay(row.endedAt, row.zone) !== wallDay(row.startedAt, row.zone) ? ' +1 day' : ''}`
-        : '';
-      const status = row.state === 'open' ? `Open since ${from}` : 'Closed';
-      return `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td><td>${h(row.workDay)}</td><td>${h(from)}</td><td>${h(to)}</td><td>${row.seconds === null ? '' : h(hours(row.seconds))}</td><td>${h(status)}</td><td>${h(row.marks.join(' · '))}</td><td>${row.note ? `<span class="work-log-body">${h(row.note)}</span>` : ''}</td></tr>`;
-    })
+    .map(
+      (row) =>
+        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}</tr>`,
+    )
     .join('');
   return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2>${
     rows.length === 0
       ? '<p>No time recorded yet.</p>'
-      : `<table><thead><tr><th scope="col">Who</th><th scope="col">Day</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Hours</th><th scope="col">Status</th><th scope="col">Marks</th><th scope="col">Note</th></tr></thead><tbody>${body}</tbody></table>`
+      : `<table><thead><tr><th scope="col">Who</th>${TIME_ENTRY_HEADS}</tr></thead><tbody>${body}</tbody></table>`
   }</section>`;
 }
 

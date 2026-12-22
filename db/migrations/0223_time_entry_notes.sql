@@ -28,3 +28,34 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     LEFT JOIN platform.business_calendar_versions c ON (c.calendar_id,c.version)=(v.calendar_id,v.calendar_version)
     WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(t,e,entity,record)
       AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb); END $$;
+
+-- "My time": where the viewer's own latest entries are (41: forty and "there
+-- are more"). Keys only, never a time or a note: each record's entries are
+-- then read through its own Time list read, with every check that read makes.
+-- 0133's body with one key more, 'recent'. It takes no new function, so no
+-- new EXECUTE; the index keeps this every-page read at 41 index rows.
+CREATE INDEX time_entry_heads_person_latest ON platform.time_entry_heads
+  (tenant_id,environment_id,principal_id,started_at DESC,entry_id);
+CREATE OR REPLACE FUNCTION platform.time_my_open_entries(r uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; rules jsonb; at_now timestamptz; BEGIN
+  IF p IS NULL THEN RETURN NULL; END IF;
+  rules := north_star_internal.booking_projection(t,e,r,'storageTargetPayload')->'timeClockRules';
+  at_now := north_star_internal.time_now();
+  RETURN jsonb_build_object(
+    'name',(SELECT display_name FROM platform.staff_accounts WHERE (tenant_id,environment_id,principal_id)=(t,e,p)),
+    'flagOpenAfterHours',(rules->>'flagOpenAfterHours')::integer,
+    'entries',coalesce((SELECT jsonb_agg(jsonb_build_object('entryId',h.entry_id,'revision',h.revision,'entityId',h.entity_id,
+        'recordId',h.record_id,'blockId',h.block_id,'companyId',h.company_id,'startedAt',h.started_at,'zone',c.time_zone,
+        'stale',rules IS NOT NULL AND at_now-h.started_at > make_interval(hours=>(rules->>'flagOpenAfterHours')::integer))
+        ORDER BY h.started_at,h.entry_id)
+      FROM platform.time_entry_heads h
+      JOIN platform.time_entry_revisions v ON (v.tenant_id,v.environment_id,v.entry_id,v.revision)=(h.tenant_id,h.environment_id,h.entry_id,h.revision)
+      LEFT JOIN platform.business_calendar_versions c ON (c.calendar_id,c.version)=(v.calendar_id,v.calendar_version)
+      WHERE (h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')),'[]'::jsonb),
+    'recent',coalesce((SELECT jsonb_agg(jsonb_build_object('entryId',m.entry_id,'entityId',m.entity_id,
+        'recordId',m.record_id,'companyId',m.company_id) ORDER BY m.started_at DESC,m.entry_id)
+      FROM (SELECT o.entry_id,o.entity_id,o.record_id,o.company_id,o.started_at FROM platform.time_entry_heads o
+        WHERE (o.tenant_id,o.environment_id,o.principal_id)=(t,e,p)
+        ORDER BY o.started_at DESC,o.entry_id LIMIT 41) m),'[]'::jsonb)); END $$;
