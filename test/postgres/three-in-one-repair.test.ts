@@ -39,12 +39,6 @@ test('the same company runs a repair job with parts, technician time, invoice an
       const { f, o, mark } = shop;
       const company = await setUpCompany(shop, ['job']);
       await newItem(o, { sku: 'PART-AX19', name: 'Seal kit' });
-      await newItem(o, {
-        sku: 'LABOUR',
-        name: 'Bench work',
-        unit: 'HR',
-        policy: 'Non-stocked',
-      });
       for (const [number, name] of [
         ['S-01', 'Supplier A'],
         ['C-01', 'Customer A'],
@@ -68,7 +62,6 @@ test('the same company runs a repair job with parts, technician time, invoice an
         customer: 'Customer A',
         parts: '3',
         charge: '45',
-        labour: '120',
       });
       // CAD 36.00 an hour is one cent a second, so the cost can be checked.
       await task(o, 'Add a pay rate', {
@@ -77,6 +70,13 @@ test('the same company runs a repair job with parts, technician time, invoice an
         'Rate per hour': '36',
         'Currency (for example CAD)': 'CAD',
       });
+      // Sold at CAD 480.00 an hour, so a started quarter hour is CAD 120.00.
+      await o.sidebar('Billing rates');
+      await o.press('New');
+      await o.fill('Name', 'Terry Tech, bench');
+      await o.fill('Rate per hour', '480');
+      await o.fill('Person', 'Terry Tech');
+      await o.press('Save');
       const technician = await invitePerson(shop, {
         name: 'Terry Tech',
         role: TECHNICIAN_ROLE.name,
@@ -123,8 +123,10 @@ test('the same company runs a repair job with parts, technician time, invoice an
         ['CAD', (cents / 100).toFixed(2), (-(750 + cents) / 100).toFixed(2)],
       ]);
 
-      // Bill both lines (labour is a typed amount: gap R3), collect, close.
+      // Bill the parts and the clocked time, nobody typing the charge.
       await task(o, 'Bill lines');
+      await o.visit(job.address);
+      await task(o, 'Bill time');
       const invoice = await issueDraftInvoice(o, 'Customer A');
       assert.deepEqual(
         invoice.rows.map((row) => [row[0], row.at(-2), row.at(-1)]),
@@ -132,6 +134,19 @@ test('the same company runs a repair job with parts, technician time, invoice an
           ['1100 Accounts receivable', '165.00', ''],
           ['4000 Revenue', '', '165.00'],
         ],
+      );
+      const sent = await o.text();
+      assert.match(
+        sent,
+        /Terry Tech, 15 min at CAD 480\.00 an hour, \d{1,2} \w{3} \d{4}/u,
+        'the invoice does not say whose time, how much and at which rate',
+      );
+      assert.doesNotMatch(sent, /36\.00/u, 'the invoice shows the pay rate');
+      await o.visit(job.address);
+      assert.match(
+        await o.text(),
+        new RegExp(`${invoice.number} · CAD 165\\.00`, 'u'),
+        'the job does not count the time it was billed for',
       );
       await money(o, 'Customer payments', {
         name: 'Transfer 1',

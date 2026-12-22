@@ -32,6 +32,7 @@ import {
   draftResourceBlock,
   draftSettlement,
   draftSlotStock,
+  draftTimeBilling,
   lineBillingKey,
   lineBillingTargets,
   linkedStepTargets,
@@ -42,6 +43,7 @@ import {
   staffRoleChoices,
   starterChoices,
   starterNames,
+  timeBillingTargets,
   type ChainApplier,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
@@ -70,6 +72,7 @@ export const TYPES = {
   job: 'custom_jobs',
   unit: 'custom_fleet_units',
   rental: 'custom_rental_orders',
+  billingRate: 'custom_billing_rates',
 } as const;
 
 /** The people's roles, by the words the role screen shows. */
@@ -264,6 +267,37 @@ const repairSteps: Step[] = [
       entity: entity(TYPES.job),
       worker: entity('party'),
     }),
+  },
+  {
+    // What an hour of each person is sold at; the pay rate stays apart.
+    name: 'Billing rates per person',
+    draft: () =>
+      set([
+        recordType('Billing rates', [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Rate per hour', type: 'decimal', scale: 2, required: true },
+        ]),
+        link(entity(TYPES.billingRate), 'Person', entity('party')),
+      ]),
+  },
+  {
+    name: 'Jobs bill their clocked time',
+    draft: (authored) => {
+      const offers = timeBillingTargets(authored);
+      assert.equal(offers.length, 1, 'one way to bill the time of a job');
+      const rate = offers[0]!.rates.filter(
+        ({ id }) =>
+          (JSON.parse(id) as Row).person ===
+          relation(`${TYPES.billingRate}_person`),
+      );
+      assert.equal(rate.length, 1);
+      return draftTimeBilling(offers, 'Bill time', {
+        mapping: offers[0]!.mapping,
+        rate: rate[0]!.id,
+        rounding: 'quarterHourUp',
+        detail: 'entry',
+      });
+    },
   },
   {
     // A job on one of our own units: two more moves beside Open and Close,

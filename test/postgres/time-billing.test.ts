@@ -307,6 +307,8 @@ test('only approved time is billed, per person, at the selling rate, each entry 
   );
   await s.move(JOB, job, 'approve_time');
 
+  // Company B's row for Ben never prices this company's time.
+  await s.rateRow(ben, '5', s.w.companyB);
   const unpriced = await s.refusedPress(JOB, job);
   assert.match(
     unpriced,
@@ -314,8 +316,6 @@ test('only approved time is billed, per person, at the selling rate, each entry 
     'time without a selling rate was billed',
   );
   assert.doesNotMatch(unpriced, /36/u, 'the refusal shows the pay rate');
-  // Company B's row for Ben never prices this company's time.
-  await s.rateRow(ben, '5', s.w.companyB);
   await s.rateRow(ben, '80');
   await s.rateRow(ana, '100.01');
 
@@ -374,9 +374,11 @@ test('time is billed once until its invoice is voided; a correction afterwards i
   const { documentId } = await s.press(VISIT, visit);
   assert.ok(documentId);
   // 65 min exactly: 86.67, not a rounded quarter hour and not 1.08 h.
-  assert.deepEqual(await s.lines(documentId), [
-    ['1 h 5 min at CAD 80.00 an hour, 3 Mar 2025', '86.67'],
-  ]);
+  assert.deepEqual(
+    await s.lines(documentId),
+    [['1 h 5 min at CAD 80.00 an hour, 3 Mar 2025', '86.67']],
+    'time billed exactly was rounded, or rounded twice',
+  );
 
   // More time, then another rate: the draft follows, as one line.
   await s.clocked(w.ana, VISIT, visit, '2025-03-05T16:00:00Z', 20);

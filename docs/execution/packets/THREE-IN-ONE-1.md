@@ -28,7 +28,7 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 | D6 Money for a return | workaround | release, void, refund, issue: four steps | a credit note for part of an invoice |
 | R1 Parts to the job at cost | works, owner helps | technician sees item and customer "not shown to you" and cannot prepare the slip; the owner does, the technician confirms. The slip page also says "Section unavailable" | a company role reading shared items and contacts: a permission ruling, yours |
 | R2 Clocked time at a pay rate | works | labour cost and margin on the job, owner only; not posted | |
-| R3 Bill the time | workaround | the charge is typed; hours are not turned into an invoice line | price clocked hours at a billing rate onto a line |
+| R3 Bill the time | works (HOURS-TO-BILL-1) | "Bill time" on the job drafts each clocked entry at the person's selling rate, up to the next quarter hour; the invoice says who, how long, the rate and the day | correcting a time entry (TIME-CLOCK slice 2) |
 | R4 Profit of a job | partly | margin stays -7.50 after CAD 165 is invoiced | billed lines keep their job link |
 | R5 Cost of a rental or of a unit | blocked | no cost panel: one record type per company can collect cost, and Jobs has it | cost objects of more than one type |
 | N1 Quote approved by a named role | works | the approver reads price and dates, but the customer is "not shown to you" | as R1 |
