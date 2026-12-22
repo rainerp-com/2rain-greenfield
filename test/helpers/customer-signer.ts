@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import {
   chromium,
   type Browser,
@@ -26,6 +28,41 @@ export function launchCustomerBrowser(signing: CustomerSigning) {
     ],
   });
 }
+
+/** A passkey's answer, as the page sends it. */
+interface AuthenticationResponseJSON {
+  id: string;
+  rawId: string;
+  type: 'public-key';
+  response: {
+    authenticatorData: string;
+    clientDataJSON: string;
+    signature: string;
+    userHandle?: string;
+  };
+  clientExtensionResults: Record<string, never>;
+}
+
+/** The identity service's own passkey library, resolved as it resolves it. */
+export const { verifyAuthenticationResponse } = createRequire(
+  resolve('apps/api/src/contact-identity.ts'),
+)('@simplewebauthn/server') as {
+  verifyAuthenticationResponse: (input: {
+    expectedRPID: string;
+    expectedOrigin: string;
+    expectedChallenge: string;
+    requireUserVerification: boolean;
+    response: AuthenticationResponseJSON;
+    credential: {
+      id: string;
+      publicKey: Uint8Array;
+      counter: number;
+    };
+  }) => Promise<{
+    verified: boolean;
+    authenticationInfo: { credentialDeviceType: string };
+  }>;
+};
 
 const sha256 = (bytes: Uint8Array) =>
   createHash('sha256').update(bytes).digest('hex');
@@ -64,6 +101,18 @@ export async function customerSigner(
       );
   });
   page.on('pageerror', (error) => problems.push(error.message));
+  /** What the passkey answered at sign-in: held here, never printed. */
+  let signInAnswer: AuthenticationResponseJSON | undefined;
+  /** Opens a one-time link; a failure names the page, never the link. */
+  const follow = async (link: string) => {
+    const { origin, pathname } = new URL(link);
+    assert.equal(origin, signing.origin);
+    const opened = await page.goto(link).then(
+      () => true,
+      () => false,
+    );
+    assert.ok(opened, 'the customer page did not open: ' + pathname);
+  };
 
   const status = page.getByRole('status');
   const signed = page.locator('#signed');
@@ -85,17 +134,21 @@ export async function customerSigner(
     takeRefusals: () => refused.splice(0),
     /** Open the attended enrollment link and make the passkey. */
     async enroll(link: string) {
-      assert.equal(new URL(link).origin, signing.origin);
-      await page.goto(link);
+      await follow(link);
       await press('Create passkey');
       await status.filter({ hasText: 'Passkey enrolled.' }).waitFor();
     },
     /** Open the invitation and sign in with that passkey. */
     async open(link: string, heading: string) {
-      assert.equal(new URL(link).origin, signing.origin);
-      await page.goto(link);
-      await press('Continue with passkey');
+      await follow(link);
+      const [finish] = await Promise.all([
+        page.waitForRequest((r) => new URL(r.url()).pathname === '/finish'),
+        press('Continue with passkey'),
+      ]);
       await page.getByRole('heading', { name: heading, level: 1 }).waitFor();
+      signInAnswer = (
+        finish.postDataJSON() as { credential: AuthenticationResponseJSON }
+      ).credential;
     },
     /** Read the agreement; the page then shows the consent words. */
     async read() {
@@ -136,63 +189,72 @@ export async function customerSigner(
     /**
      * The next passkey prompt never reaches the passkey: the page is handed
      * an answer made up from what the prompt itself says (the credential's ID
-     * and the challenge), with a signature nobody made.
+     * and the challenge) and from the customer's own sign-in: the right user
+     * handle, and a well-formed signature by the right key, over the sign-in
+     * and not over this. Only the signature is wrong. Returns the user handle.
      */
-    forgeNextAnswer: () =>
-      page.evaluate(() => {
-        const get = navigator.credentials.get.bind(navigator.credentials);
-        // Methods, not named functions: for those the test's own compiler
-        // adds a helper call the page does not have.
-        const as = {
-          text(bytes: Uint8Array) {
-            return btoa(String.fromCharCode(...bytes))
-              .replaceAll('+', '-')
-              .replaceAll('/', '_')
-              .replaceAll('=', '');
-          },
-          bytes(source: BufferSource) {
-            return new Uint8Array(source as ArrayBuffer);
-          },
-        };
-        navigator.credentials.get = async (options) => {
-          navigator.credentials.get = get;
-          const asked = options!.publicKey!;
-          const id = as.text(as.bytes(asked.allowCredentials![0]!.id));
-          const site = new Uint8Array(
-            await crypto.subtle.digest(
-              'SHA-256',
-              new TextEncoder().encode(asked.rpId),
-            ),
-          );
-          const made = {
-            id,
-            rawId: id,
-            type: 'public-key',
-            response: {
-              authenticatorData: as.text(
-                new Uint8Array([...site, 0x05, 0, 0, 0, 9]),
-              ),
-              clientDataJSON: as.text(
-                new TextEncoder().encode(
-                  JSON.stringify({
-                    type: 'webauthn.get',
-                    challenge: as.text(as.bytes(asked.challenge)),
-                    origin: location.origin,
-                    crossOrigin: false,
-                  }),
-                ),
-              ),
-              signature: as.text(new Uint8Array(70).fill(7)),
+    async forgeNextAnswer() {
+      const { userHandle, signature } = signInAnswer!.response;
+      assert.ok(userHandle, 'the sign-in answer carried no user handle');
+      await page.evaluate(
+        (lifted) => {
+          const get = navigator.credentials.get.bind(navigator.credentials);
+          // Methods, not named functions: for those the test's own compiler
+          // adds a helper call the page does not have.
+          const as = {
+            text(bytes: Uint8Array) {
+              return btoa(String.fromCharCode(...bytes))
+                .replaceAll('+', '-')
+                .replaceAll('/', '_')
+                .replaceAll('=', '');
             },
-            clientExtensionResults: {},
+            bytes(source: BufferSource) {
+              return new Uint8Array(source as ArrayBuffer);
+            },
           };
-          return {
-            toJSON() {
-              return made;
-            },
-          } as unknown as Credential;
-        };
-      }),
+          navigator.credentials.get = async (options) => {
+            navigator.credentials.get = get;
+            const asked = options!.publicKey!;
+            const id = as.text(as.bytes(asked.allowCredentials![0]!.id));
+            const site = new Uint8Array(
+              await crypto.subtle.digest(
+                'SHA-256',
+                new TextEncoder().encode(asked.rpId),
+              ),
+            );
+            const made = {
+              id,
+              rawId: id,
+              type: 'public-key',
+              response: {
+                authenticatorData: as.text(
+                  new Uint8Array([...site, 0x05, 0, 0, 0, 9]),
+                ),
+                clientDataJSON: as.text(
+                  new TextEncoder().encode(
+                    JSON.stringify({
+                      type: 'webauthn.get',
+                      challenge: as.text(as.bytes(asked.challenge)),
+                      origin: location.origin,
+                      crossOrigin: false,
+                    }),
+                  ),
+                ),
+                ...lifted,
+              },
+              clientExtensionResults: {},
+            };
+            return {
+              toJSON() {
+                return made;
+              },
+            } as unknown as Credential;
+          };
+        },
+        { userHandle, signature },
+      );
+      return userHandle;
+    },
     /** Save the signed receipt the page offers. */
     bundle: () => saved('Download signed receipt'),
   };

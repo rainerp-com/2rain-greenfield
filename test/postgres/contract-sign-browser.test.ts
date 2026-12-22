@@ -4,7 +4,11 @@ import { execFile } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import test from 'node:test';
 import { sha256Hex } from '../../packages/postgres-provider/src/signature-receipt.js';
-import { readReceiptBundle } from '../../packages/postgres-provider/src/stored-zip.js';
+import {
+  readReceiptBundle,
+  readStoredZip,
+  writeStoredZip,
+} from '../../packages/postgres-provider/src/stored-zip.js';
 import {
   CONTRACT,
   CONTRACT_PERMISSIONS,
@@ -14,6 +18,7 @@ import {
   confirmCustomerAccess,
   customerSigner,
   launchCustomerBrowser,
+  verifyAuthenticationResponse,
   type CustomerSigner,
 } from '../helpers/customer-signer.js';
 import type { CustomerSigning } from '../helpers/customer-signing-services.js';
@@ -161,7 +166,7 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
         await customer.sign('Morgan Ellison');
         assert.deepEqual(customer.takeRefusals(), []);
         // An answer the passkey never gave is refused, and stores nothing.
-        await customer.forgeNextAnswer();
+        const handle = await customer.forgeNextAnswer();
         const forged = await customer.sign('Morgan Ellison');
         assert.deepEqual(
           await outcomes(),
@@ -171,6 +176,73 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
         assert.match(forged.status, /^Your signature was not recorded\./u);
         assert.equal(forged.signed, '');
         assert.deepEqual(customer.takeRefusals(), ['403 /sign', '403 /signed']);
+        // The reason: of all the identity service checks, only the signature
+        // is wrong. Its library, given the answer as the service stored it,
+        // throws for any other fault and here returns "not verified".
+        const { rows: answers } = await pool.query<{
+          challenge: string;
+          credential: string;
+          public_key: Buffer;
+          sign_count: string;
+          backup_eligible: boolean;
+          user_handle: Buffer;
+          authenticator: Buffer;
+          client: Buffer;
+          signature: Buffer;
+          verified: boolean;
+        }>(
+          `SELECT c.challenge, c.credential_id AS credential, k.public_key, k.sign_count,
+                  k.backup_eligible, a.user_handle, c.authenticator_data AS authenticator,
+                  c.client_data_json AS client, c.assertion_signature AS signature,
+                  c.verified_at IS NOT NULL AS verified
+             FROM platform.contact_ceremonies c
+             JOIN platform.contact_credentials k USING (credential_id)
+             JOIN platform.contact_accounts a ON a.account_id=k.account_id
+            WHERE c.tenant_id=$1 AND c.environment_id=$2
+              AND c.purpose='sign' AND c.answered_at IS NOT NULL`,
+          [realm.tenantId, realm.environmentId],
+        );
+        // No assertion below prints a stored value: only yes or no.
+        assert.equal(answers.length, 1, 'one signing answer was sent');
+        const sent = answers[0]!;
+        assert.equal(sent.verified, false, 'the made-up answer was verified');
+        assert.ok(
+          sent.user_handle.toString('base64url') === handle,
+          'the made-up answer names another user',
+        );
+        const reason = await verifyAuthenticationResponse({
+          expectedRPID: 'customer.test',
+          expectedOrigin: hosted.origin,
+          expectedChallenge: sent.challenge,
+          requireUserVerification: true,
+          response: {
+            id: sent.credential,
+            rawId: sent.credential,
+            type: 'public-key',
+            response: {
+              authenticatorData: sent.authenticator.toString('base64url'),
+              clientDataJSON: sent.client.toString('base64url'),
+              signature: sent.signature.toString('base64url'),
+              userHandle: handle,
+            },
+            clientExtensionResults: {},
+          },
+          credential: {
+            id: sent.credential,
+            publicKey: new Uint8Array(sent.public_key),
+            counter: Number(sent.sign_count),
+          },
+        }).then(
+          (proof) =>
+            sent.backup_eligible !==
+            (proof.authenticationInfo.credentialDeviceType === 'multiDevice')
+              ? 'another kind of passkey'
+              : proof.verified
+                ? 'none'
+                : 'the signature',
+          () => 'something before the signature',
+        );
+        assert.equal(reason, 'the signature', 'why the answer was refused');
         clock.mark('signing with no passkey answer refused');
 
         const done = await customer.sign('Morgan Ellison');
@@ -203,13 +275,18 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
           ],
           [read.sha256, record, 'Morgan Ellison', 'Morgan Ellison'],
         );
-        // One changed character of the terms the receipt covers.
-        const changed = Buffer.from(bytes);
-        const where = changed.indexOf('"displayName":"Morgan Ellison"');
-        assert.ok(where > 0);
-        changed[where + '"displayName":"'.length] = 'N'.charCodeAt(0);
+        // One changed letter of the signer's name in a well-formed bundle, so
+        // that only the seal can tell.
+        const entries = readStoredZip(bytes).map((entry) => {
+          if (entry.name !== 'receipt.json') return entry;
+          const data = Buffer.from(entry.data);
+          const where = data.indexOf('"displayName":"Morgan Ellison"');
+          assert.ok(where > 0);
+          data[where + '"displayName":"'.length] = 'N'.charCodeAt(0);
+          return { ...entry, data };
+        });
         const changedPath = saved.path + '-changed.zip';
-        await writeFile(changedPath, changed);
+        await writeFile(changedPath, writeStoredZip(entries));
         const [valid, otherRoot, altered] = await Promise.all([
           verifier(saved.path, '--root', hosted.rootKid),
           verifier(saved.path, '--root', '0'.repeat(64)),
@@ -218,7 +295,15 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
         assert.equal(valid.code, 0, valid.words);
         assert.match(valid.words, /^valid — .*\nkind: signed\n$/u);
         assert.equal(otherRoot.code, 1, 'another root key was accepted');
+        assert.equal(
+          otherRoot.words,
+          'invalid: the sealing kid does not chain from a trusted root\nkind: signed\n',
+        );
         assert.equal(altered.code, 1, 'an altered receipt was accepted');
+        assert.equal(
+          altered.words,
+          'invalid: the seal signature does not verify\nkind: signed\n',
+        );
         clock.mark('receipt verified offline');
 
         // The owner's record says so, and names the root key to check it by.
@@ -234,7 +319,12 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
         assert.deepEqual(customer.problems, []);
         assert.deepEqual(customer.takeRefusals(), []);
         // Every request the customer origin got came from the customer's page.
-        assertBrowserOnly(hosted.requests, customer.takeRequests());
+        assertBrowserOnly(
+          hosted.requests,
+          customer.takeRequests(),
+          [],
+          'customer origin',
+        );
       },
       {
         drafts: true,
@@ -248,7 +338,11 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
     );
   } catch (error) {
     t.diagnostic('owner: ' + JSON.stringify(clicks?.trace(), null, 1));
-    t.diagnostic('customer at ' + String(customer?.page.url()));
+    // The kind of page only: an address can carry a one-time link.
+    t.diagnostic(
+      'customer at /' +
+        (customer ? new URL(customer.page.url()).pathname.split('/')[1]! : ''),
+    );
     t.diagnostic('services: ' + String(signing?.output()));
     throw error;
   } finally {

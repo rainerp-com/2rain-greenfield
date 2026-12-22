@@ -23,6 +23,7 @@ the root key ID in writing.
 ```bash
 export RECEIPT_SIGNER_DATABASE_URL=postgres://north_star_receipt_signer@.../...
 export RECEIPT_SEALER_DIR=/absolute/path/held/only/by/the/sealer   # 0600 key files
+export RECEIPT_SEALER_OPERATOR='hosting company'   # optional; who runs it, kept in the key history (default: the system user)
 pnpm sealer:init-root      # once; prints the root kid
 pnpm sealer                # seals new receipts; run continuously
 pnpm sealer:rotate         # routine rotation; old receipts still verify

@@ -36,8 +36,9 @@ import {
  *
  * Ruling O3 (the owner may still change it): the hosting company runs the
  * sealer as its own account and gives the business the root key ID. Here only
- * the sealer process is given the key directory and the signer login; every
- * other process gets the root key ID alone. Every key is made for this run in
+ * the sealer process is given the key directory and the signer login; the ERP
+ * and the customer origin get the root key ID, and no other process gets any
+ * of it. Every key is made for this run in
  * the fixture's temporary directory, which the fixture deletes.
  */
 export interface CustomerSigning {
