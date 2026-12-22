@@ -1925,6 +1925,7 @@ const lineControlNames = [
   'previewInvoiceApplication',
   'previewReceiptTarget',
   'previewReceiptPrefix',
+  'previewReceiptGoesTo',
   'previewApplication',
   'previewRefundCredit',
   'previewRefundPrefix',
@@ -2183,7 +2184,10 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
   const target = form.previewReceiptTarget;
   const applicationLabel = form.previewApplication;
   const prefix = form.previewReceiptPrefix;
+  // MONEY-TO-BANK-1: empty or absent waits in undeposited funds.
+  const goesTo = form.previewReceiptGoesTo;
   if (
+    goesTo === undefined &&
     target === undefined &&
     applicationLabel === undefined &&
     prefix === undefined
@@ -2196,10 +2200,16 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
     !applicationLabel?.trim() ||
     applicationLabel.length > 80 ||
     !prefix ||
-    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix)
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
+    (goesTo && goesTo !== 'bank')
   )
     return null;
-  return { target, applicationLabel: applicationLabel.trim(), prefix };
+  return {
+    target,
+    applicationLabel: applicationLabel.trim(),
+    prefix,
+    ...(goesTo ? { goesTo: 'bank' as const } : {}),
+  };
 }
 
 // BUILDER-REFUND-SCREEN-1: the customer credit and two refund controls.

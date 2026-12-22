@@ -91,7 +91,7 @@
     {
       "name": "acct-doc-core-stock-line-expense",
       "claim": "A stock line, in a company enrolled in stock accounting, refuses every expense counter by name, in both directions.",
-      "file": "db/migrations/0153_open_item_issue_apply.sql",
+      "file": "db/migrations/0231_money_to_bank.sql",
       "original": "    IF account_role IS NOT NULL THEN RAISE EXCEPTION 'openItemPost.stockLineExpense: %',account_role; END IF; END IF;",
       "replacement": "    IF account_role IS NOT NULL THEN PERFORM account_role; END IF; END IF;",
       "test": {

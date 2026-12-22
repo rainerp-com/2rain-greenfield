@@ -1367,6 +1367,8 @@ export function openDocument(
   prefix: string,
   side: 'debit' | 'credit' = 'debit',
   direction: 'receivable' | 'payable' = 'receivable',
+  /** MONEY-TO-BANK-1: received money posts to the bank account itself. */
+  straightToBank = false,
 ) {
   const id = (kind: string, local: string) =>
     entity.replace(':entity.', ':' + kind + '.') + '_' + local;
@@ -1380,7 +1382,9 @@ export function openDocument(
       : 'northstar.ledger:role.cash'
     : side === 'debit'
       ? 'northstar.ledger:role.revenue'
-      : 'northstar.ledger:role.undeposited_funds';
+      : straightToBank
+        ? 'northstar.ledger:role.cash'
+        : 'northstar.ledger:role.undeposited_funds';
   return [
     {
       kind: 'addRecordType',
@@ -1547,6 +1551,12 @@ interface SettlementChoice {
   readonly target: string;
   readonly applicationLabel: string;
   readonly prefix: string;
+  /**
+   * MONEY-TO-BANK-1: 'bank' for a way of paying that lands in the bank by
+   * itself (a transfer, a card settlement). Absent: the money waits in
+   * undeposited funds until a deposit takes it, as before.
+   */
+  readonly goesTo?: 'bank' | undefined;
 }
 
 // Keep the customer-only builder restricted to incoming funds.
@@ -1582,6 +1592,11 @@ export function draftSettlement(
   if (!target || (requiredDirection && target.direction !== requiredDirection))
     return null;
   const outgoing = target.direction === 'payable';
+  if (
+    receipt.goesTo !== undefined &&
+    (outgoing || (receipt.goesTo as string) !== 'bank')
+  )
+    return null;
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
   const application = recordTypeEntityId(
     base.package.namespace,
@@ -1598,6 +1613,7 @@ export function draftSettlement(
         receipt.prefix,
         'credit',
         target.direction,
+        receipt.goesTo === 'bank',
       ),
       ...applicationDocument(
         application,

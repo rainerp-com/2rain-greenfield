@@ -40,6 +40,23 @@ export interface BoundAction {
   }[];
 }
 
+/** MONEY-TO-BANK-1: the offers a Task's inputs are picked from. */
+export interface TaskOffers {
+  readonly note: string;
+  readonly inputs: Readonly<
+    Record<
+      string,
+      {
+        readonly many: boolean;
+        readonly options: readonly {
+          readonly value: string;
+          readonly label: string;
+        }[];
+      }
+    >
+  >;
+}
+
 interface Item {
   readonly entryNumber: number | string;
   readonly lineNumber: number;
@@ -85,7 +102,7 @@ export function bankDecimal(minor: number | string, minorUnit: number): string {
 }
 
 /** The decimal the person typed, as minor units, or null when malformed. */
-function typedMinor(text: string, minorUnit: number): bigint | null {
+export function typedMinor(text: string, minorUnit: number): bigint | null {
   const match = /^([+-]?)(\d{1,15})(?:\.(\d+))?$/u.exec(text.trim());
   if (!match || (match[3] ?? '').length > minorUnit) return null;
   const minor = BigInt(match[2]! + (match[3] ?? '').padEnd(minorUnit, '0'));
@@ -532,6 +549,12 @@ export function composedTaskInputReview(
       action: BoundAction,
       company: string,
     ): Promise<Readonly<Record<string, readonly string[]>> | null>;
+    /** MONEY-TO-BANK-1: what the action's inputs are picked from. */
+    offers?(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+    ): Promise<TaskOffers | null>;
     review(
       view: RequestRuntimeView,
       action: BoundAction,
@@ -541,6 +564,17 @@ export function composedTaskInputReview(
   }[]
 ) {
   return {
+    async offers(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+    ) {
+      for (const gateway of gateways) {
+        const found = await gateway.offers?.(view, action, company);
+        if (found) return found;
+      }
+      return null;
+    },
     async suggestions(
       view: RequestRuntimeView,
       action: BoundAction,

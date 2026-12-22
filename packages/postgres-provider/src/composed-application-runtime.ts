@@ -150,6 +150,7 @@ import {
   AI_EMPLOYEE_MANAGE_BINDING,
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
+import { bankDepositTaskInputReview } from './bank-deposit-review.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
@@ -612,6 +613,7 @@ export async function createComposedApplicationRuntime(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
         bankMatchTaskInputReview(runtimePool),
+        bankDepositTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),
       ),

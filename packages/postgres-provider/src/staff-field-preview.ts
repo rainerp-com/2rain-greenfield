@@ -599,6 +599,7 @@ export function staffFieldPreview(
         readonly target: string;
         readonly prefix: string;
         readonly applicationLabel: string;
+        readonly goesTo?: 'bank';
       };
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];

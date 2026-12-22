@@ -2578,7 +2578,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use exactly kind, target, label, prefix and applicationLabel with the number prefix in capitals.',
+        'selection: use exactly kind, target, label, prefix, applicationLabel and optionally goesTo, with the number prefix in capitals.',
       );
     // The same builder as the Customize receipt form (draftSettlement for a
     // receivable target), so the reviewed change is the form's change.

@@ -36,6 +36,8 @@ import {
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
   type RegisteredCapabilityOperationExecutionRequest as Execution,
   type RegisteredCapabilityOperationExecutor,
+  CashAccountChoiceNeeded,
+  type CashAccountChoice,
   ReceiptCostRefusal,
   type IssueReviewRequest,
   type OperationReview,
@@ -97,6 +99,11 @@ const DIGEST = /^[0-9a-f]{64}$/u;
 const AMOUNT = /^(?:0|[1-9]\d{0,19})(?:\.\d{1,18})?$/u;
 const MAXIMUM_APPLICATION_LINES = 100;
 const INVALID = 'openItem.invalidOperation';
+/** MONEY-TO-BANK-1: a posting to cash that several accounts could take. */
+const CASH_ACCOUNT_OPEN =
+  'ledger.ambiguousRole: northstar.ledger:role.cash' as const;
+const cashAccountAdmitted = (value: unknown) =>
+  value === undefined || (typeof value === 'string' && UUID.test(value));
 /** DEPOSIT-HOLD-1 (review B1): a sentence, so every page shows it as is. */
 const HOLD_NOT_VOIDED =
   'Money released from this credit is still booked as held, because its hold is not voided yet. Void that hold first, then use the credit.';
@@ -421,12 +428,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               'application',
               ...(lines ? ['lineSetDigest'] : []),
               ...(issue.bindingVersion === 'openItem.issue/v2'
-                ? ['postingDigest']
+                ? ['postingDigest', 'cashAccount']
                 : []),
             ].includes(key),
         ) ||
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
+        !cashAccountAdmitted(args.cashAccount) ||
         (lines &&
           (typeof args.lineSetDigest !== 'string' ||
             !DIGEST.test(args.lineSetDigest))) ||
@@ -464,11 +472,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               'total',
               'application',
               'postingDigest',
+              'cashAccount',
               ...(lines ? ['lineSetDigest'] : []),
             ].includes(key),
         ) ||
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
+        !cashAccountAdmitted(args.cashAccount) ||
         total === null ||
         total <= 0n ||
         decimal(total, issue.item.scale) !== args.total ||
@@ -513,12 +523,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               'total',
               ...(lines ? ['lineSetDigest'] : []),
               ...(binding.bindingVersion === 'openItem.issue/v2'
-                ? ['postingDigest']
+                ? ['postingDigest', 'cashAccount']
                 : []),
             ].includes(key),
         ) ||
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
+        !cashAccountAdmitted(args.cashAccount) ||
         (lines &&
           (typeof args.lineSetDigest !== 'string' ||
             !DIGEST.test(args.lineSetDigest)))
@@ -1431,6 +1442,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       (record) => record.recordId === recordId,
     );
     if (!authorized) return refused('openItem.unavailable');
+    if (!cashAccountAdmitted(request.cashAccount))
+      return refused('openItem.unavailable');
     const application = request.application;
     const reviewSource = async () => {
       if (!target) return undefined;
@@ -1540,8 +1553,18 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 }[];
               };
             }>(
-              'SELECT platform.open_item_issue_posting_review($1,$2,$3,$4) AS plan',
-              [view.release.releaseId, definition.operationId, recordId, owner],
+              request.cashAccount === undefined
+                ? 'SELECT platform.open_item_issue_posting_review($1,$2,$3,$4) AS plan'
+                : 'SELECT platform.open_item_issue_posting_review($1,$2,$3,$4,$5) AS plan',
+              [
+                view.release.releaseId,
+                definition.operationId,
+                recordId,
+                owner,
+                ...(request.cashAccount === undefined
+                  ? []
+                  : [request.cashAccount]),
+              ],
             )
           ).rows[0]!;
           total = decimal(units(plan.total, scale)!, scale);
@@ -1701,6 +1724,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 ? { lineSetDigest: draft.lineSetDigest }
                 : {}),
               ...(postingDigest ? { postingDigest } : {}),
+              ...(postingDigest && request.cashAccount !== undefined
+                ? { cashAccount: request.cashAccount }
+                : {}),
             },
           },
           summary: `Total ${currency} ${total}. ${detail}`.trim(),
@@ -1714,6 +1740,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     try {
       return await review;
     } catch (error) {
+      if (error instanceof Error && error.message === CASH_ACCOUNT_OPEN) {
+        const choices = await withTrustedRequestTransaction(
+          this.context.pool,
+          context,
+          async (client) =>
+            (
+              await client.query<{ choices: CashAccountChoice[] | null }>(
+                'SELECT platform.open_item_cash_choices($1,$2,$3) AS choices',
+                [view.release.releaseId, definition.operationId, company],
+              )
+            ).rows[0]?.choices ?? [],
+        );
+        if (choices.length > 0)
+          throw new CashAccountChoiceNeeded(error.message, choices);
+      }
       if (
         !isStaffRequest(context) ||
         !(error instanceof Error) ||
