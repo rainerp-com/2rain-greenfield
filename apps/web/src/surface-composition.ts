@@ -4780,14 +4780,20 @@ async function submitTaskStage(
             );
           }),
           reviewed: {
-            record: current.data.record,
-            selected: current.data.selected,
+            record: withoutLabour(current.data.record),
+            selected:
+              current.data.selected && withoutLabour(current.data.selected),
             selectedDatasetId: current.data.selectedDatasetId,
-            selections: current.data.selections,
+            selections: Object.fromEntries(
+              Object.entries(current.data.selections).map(([id, record]) => [
+                id,
+                withoutLabour(record),
+              ]),
+            ),
             rows: Object.fromEntries(
               current.rowIds.flatMap((rowId) => {
                 const row = frozenRow(rowId);
-                return row ? [[rowId, row.record]] : [];
+                return row ? [[rowId, withoutLabour(row.record)]] : [];
               }),
             ),
           },
@@ -5797,13 +5803,19 @@ export function reviewChangedRefusal(error: unknown): boolean {
 }
 
 /**
- * What a Task's journal stores of a step's read-back: the record without
- * labour (LABOUR-COST-2), so a labour figure is never written down.
+ * A record as a Task's journal stores it: without labour (LABOUR-COST-2), so
+ * a labour figure is never written down. Every record the journal takes goes
+ * through here: the reviewed ones its opening carries (BATCH-251, J1) and
+ * what each step produced.
  */
-export function journalReadBack(record: SemanticRecordDto): ImmutableJsonValue {
+function withoutLabour(record: SemanticRecordDto): SemanticRecordDto {
   const kept: { labourCost?: unknown } = { ...record };
   delete kept.labourCost;
-  return kept as unknown as ImmutableJsonValue;
+  return kept as unknown as SemanticRecordDto;
+}
+/** What a Task's journal stores of a step's read-back. */
+export function journalReadBack(record: SemanticRecordDto): ImmutableJsonValue {
+  return withoutLabour(record) as unknown as ImmutableJsonValue;
 }
 
 interface CompositionGateways {

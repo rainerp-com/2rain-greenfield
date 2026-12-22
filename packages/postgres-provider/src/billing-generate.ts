@@ -432,16 +432,12 @@ function generateExecutor(
         !item.lines
       )
         throw unbound();
-      // Fix round 2 (B1): known coverage is that of a plan BOUND to this
-      // record type (the same evidence query), never one merely declared: a
-      // binding rolled back leaves its plan declared and its charges issued.
-      const boundPlans = new Set(
-        plans
-          .filter(
-            (p) => p.bindings?.evidenceQueryId === group[0]!.b.evidenceQueryId,
-          )
-          .map((p) => p.id),
-      );
+      // Fix round 2 (B1) and its review's N4: known coverage is that of a
+      // plan THIS Generate drafts, whose charges are quoted against it below.
+      // Never one merely declared (a binding rolled back leaves its plan
+      // declared and its charges issued), nor one bound for quotes only (its
+      // old charges are compared with nothing here).
+      const draftedPlans = new Set(group.map((g) => g.plan.id));
       const quoteRequest = {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
         queryId: r.readBackDefinition.queryId,
@@ -548,9 +544,12 @@ function generateExecutor(
             held: CoverageRow,
             stored: StoredCoverage,
           ) => {
-            // Fix 6: coverage under a plan the active release does not bind
-            // to this record type would be billed again by its replacement.
-            const unknown = unknownCoveragePlans(stored.livePlans, boundPlans);
+            // Fix 6: coverage under a plan this Generate does not draft would
+            // be billed again by the plan that replaced it.
+            const unknown = unknownCoveragePlans(
+              stored.livePlans,
+              draftedPlans,
+            );
             if (unknown.length) throw coverageUnknown(unknown);
             const states = await suppliedLineStates(
               client,

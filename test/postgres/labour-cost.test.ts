@@ -19,7 +19,14 @@ import test from 'node:test';
 import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { withTrustedRequestRead } from '../../packages/postgres-provider/src/request-context.js';
-import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
+import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
+import {
+  COMPANY,
+  NS,
+  worldOver,
+  type DemoActor,
+} from '../agent/agent-world.js';
 import {
   labourCostRelease,
   RATE_ADD,
@@ -560,6 +567,119 @@ test('labour cost: an AI employee gets no more than the person it acts for', asy
     await employee.end();
     await takeByName(w, w.ben);
   }
+});
+
+/** The rates stored for a person from one date on: what a refusal must not add. */
+const linesFrom = async (w: TimeWorld, effectiveFrom: string) =>
+  (
+    await w.admin.query<{ rate: string }>(
+      `SELECT rate::text FROM platform.labour_rate_lines
+        WHERE tenant_id=$1 AND effective_from=$2 ORDER BY 1`,
+      [w.tenant, effectiveFrom],
+    )
+  ).rows.map((row) => row.rate);
+
+// BATCH-251 (LABOUR-COST-2 review r2, N2): a pay rate is a person's own act.
+test('pay rates: an AI employee cannot add one, though it and its person both hold the permissions', async () => {
+  const { w } = await world();
+  await takeByName(w, w.ben);
+  await giveByName(w, w.ben);
+  const job = await w.record(REPAIR, 'AI employee adds a rate');
+  const day = '2031-07-01';
+  const ai = w.world.runtime.aiEmployees;
+  const agent = await ai.create(headers('manager'), 'Rhea');
+  await ai.assignRole(headers('manager'), agent, 'local-demo-manager', null);
+  await giveByName(w, { ...w.ben, principal: agent });
+  const employee = await ai.open(headers('buyer'), agent, COMPANY);
+  try {
+    const asEmployee = worldOver(
+      { ...w.world.runtime, entry: employee.entry },
+      w.world.databaseName,
+      w.world.databaseUrl,
+      w.world.tenantSlug,
+    );
+    const said = await tried(
+      asEmployee.invoke(
+        SET_RATE,
+        {
+          recordId: job,
+          arguments: {
+            workerRecordId: w.ben.worker,
+            effectiveFrom: day,
+            rate: '61',
+            currency: 'CAD',
+          },
+        },
+        { actor: 'buyer', channel: 'AGENT' },
+      ),
+    );
+    assert.deepEqual(await linesFrom(w, day), [], 'an AI employee set pay');
+    assert.equal(said, 'timeClock.humanOnly');
+    // The same grants let the person themselves add it.
+    assert.equal(
+      (await addRate(w, w.ben, job, w.ben.worker, day, '62')).outcome,
+      'succeeded',
+    );
+    assert.deepEqual(await linesFrom(w, day), ['62.0000']);
+  } finally {
+    await employee.end();
+    await takeByName(w, w.ben);
+  }
+});
+
+test("pay rates: a person's own assistant cannot add one, even when the person says yes", async () => {
+  const { w } = await world();
+  const job = await w.record(REPAIR, 'Assistant adds a rate');
+  const day = '2031-07-02';
+  const assistant = new OperationsAgentSession({
+    runtime: w.world.runtime,
+    companyId: COMPANY,
+    personHeaders: headers('manager').headers,
+    immediateEdits: firstPartyImmediateEdits(),
+    approve: async () => true,
+  });
+  const looked = await assistant.call('erp_query', {
+    queryId: `${REPAIR}_get`,
+    arguments: { recordId: job },
+  });
+  assert.equal(looked.isError, false, JSON.stringify(looked.content));
+  const planned = await assistant.call('erp_plan', {
+    intents: [
+      {
+        operationId: SET_RATE,
+        target: job,
+        arguments: {
+          workerRecordId: w.ana.worker,
+          effectiveFrom: day,
+          rate: '63',
+          currency: 'CAD',
+        },
+      },
+    ],
+  });
+  const planId = (planned.content as { planId?: string }).planId;
+  const ended = planId
+    ? await assistant.call('erp_execute', {
+        planId,
+        executionIdempotencyKey: randomUUID(),
+      })
+    : planned;
+  assert.deepEqual(
+    await linesFrom(w, day),
+    [],
+    "a person's assistant set pay after a yes on a plan card",
+  );
+  assert.match(
+    JSON.stringify(ended.content),
+    /REFUSAL_PLACEHOLDER/u,
+    JSON.stringify(ended.content),
+  );
+  // Ana adds the same rate herself.
+  assert.equal(
+    (await addRate(w, w.ana, job, w.ana.worker, day, '63')).outcome,
+    'succeeded',
+  );
+  assert.deepEqual(await linesFrom(w, day), ['63.0000']);
 });
 
 test('reports, lists, exports and search run under roles that cannot read a pay rate', async () => {

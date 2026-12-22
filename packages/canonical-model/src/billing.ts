@@ -57,8 +57,8 @@ export const BILLING_DRAFT_LINES_READER = 69;
 /** BILLING-MANY-1 fix round 1: several plans of one record type share one
  * Generate operation, which drafts all of them. An older reader binds the
  * operation to the first plan alone and would leave the others' charges
- * undrafted without a word. Provisional 119 (top + 1): renumbered at merge. */
-export const BILLING_SHARED_GENERATE_READER = 119;
+ * undrafted without a word. The surface top + 1 (119). */
+export const BILLING_SHARED_GENERATE_SURFACE_READER = 119;
 /** The Generate charges operation's capability (s3b). */
 export const BILLING_GENERATE_CAPABILITY =
   'northstar.billing:capability.generate';
@@ -837,7 +837,9 @@ export function billingReleaseTerms(
       Array.isArray(roleBindings) && roleBindings.length > 0
         ? BILLING_ROLE_SOURCE_READER
         : 0,
-      hasSharedBillingGenerate(list) ? BILLING_SHARED_GENERATE_READER : 0,
+      hasSharedBillingGenerate(list)
+        ? BILLING_SHARED_GENERATE_SURFACE_READER
+        : 0,
       list.some(hasBillingDraftLines)
         ? BILLING_DRAFT_LINES_READER
         : list.some(hasBillingDrafts)
@@ -928,7 +930,7 @@ export function billingReleaseMismatch(
         BILLING_METER_READINGS_READER,
         BILLING_DRAFT_READER,
         BILLING_DRAFT_LINES_READER,
-        BILLING_SHARED_GENERATE_READER,
+        BILLING_SHARED_GENERATE_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

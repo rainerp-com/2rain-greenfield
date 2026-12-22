@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  BILLING_SHARED_GENERATE_READER,
+  BILLING_SHARED_GENERATE_SURFACE_READER,
   billingReleaseTerms,
 } from '../../packages/canonical-model/src/billing.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -544,17 +544,55 @@ test('another currency is refused: one Generate drafts onto one invoice (apply a
   );
 });
 
+test('a record type given by name only: every permission a second binding adds is given by name only too', () => {
+  const byName = (a: Authored) =>
+    new Map(
+      (a.permissions as Authored[]).map((p) => [
+        p.permissionId as string,
+        p.byNameOnly === true,
+      ]),
+    );
+  const marked = bindOver(withTimeBinding(), {
+    kind: 'declarePermissionByName',
+    permission: `${NS}:permission.custom_agreement_read`,
+    mark: 'byName',
+  });
+  assert.ok(marked.status === 'applied', JSON.stringify(marked).slice(0, 400));
+  const base = marked.authored as Authored;
+  const r = bindOver(base, bindFeesMember(OPTIONS));
+  assert.ok(r.status === 'applied', JSON.stringify(r).slice(0, 400));
+  const before = byName(base);
+  const after = byName(r.authored as Authored);
+  assert.deepEqual(
+    [...after].filter(([id]) => !before.has(id)),
+    [
+      [`${NS}:permission.custom_agreement_fees_billing_quote`, true],
+      [`${NS}:permission.custom_agreement_fees_billing_publish`, true],
+    ],
+    'a second binding opened a by-name-only record type to every role with all permissions',
+  );
+  // The first binding's grants, and every other permission, keep their mark.
+  // (Generate's grant is the invoice type's create, so it follows that type.)
+  for (const [id, mark] of before) assert.equal(after.get(id), mark, id);
+  for (const suffix of ['quote', 'publish'])
+    assert.equal(
+      after.get(`${NS}:permission.custom_agreement_billing_${suffix}`),
+      true,
+      suffix,
+    );
+});
+
 test('a shared Generate raises the reader floor; two plans of one record type may not have two Generates', () => {
   const authored = billingDraftsAuthored(OPTIONS).authored;
   const def = normalizeApplicationPackage(authored) as never as Authored;
   assert.equal(
     billingReleaseTerms(def.billingPlans).floor,
-    BILLING_SHARED_GENERATE_READER,
+    BILLING_SHARED_GENERATE_SURFACE_READER,
     'an older reader would draft the first plan only (a charge missed without a word)',
   );
   assert.ok(
     billingReleaseTerms([def.billingPlans[0]]).floor <
-      BILLING_SHARED_GENERATE_READER,
+      BILLING_SHARED_GENERATE_SURFACE_READER,
     'one binding keeps its reader',
   );
   assert.equal(billingBindingProblem(def as never), undefined);

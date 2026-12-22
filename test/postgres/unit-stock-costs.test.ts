@@ -550,6 +550,9 @@ test('a hand-over time that is no time is refused on a stock-linked role exactly
     '2026-02-30T10:00:00Z',
     '',
     'now',
+    // PostgreSQL reads these as times; the booking engine's pattern does not.
+    'infinity',
+    'epoch',
     Date.parse(at),
     true,
   ]) {

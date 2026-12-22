@@ -44,10 +44,45 @@ const bindFirst = example.patches.at(-1)!;
 const addFirst = example.patches.at(-2)!;
 const FIRST = 'service-day';
 const SECOND = 'service-day-2';
+const THIRD = 'service-day-3';
 /** The owner's other terms: a second time plan, bound like the first. */
 const second = [
   { ...addFirst, ratePlan: { ...(addFirst.ratePlan as Json), id: SECOND } },
   { ...bindFirst, plan: { id: SECOND, version: '1' } },
+];
+/** The second plan's ID again, without time, bound for quotes only. */
+const secondWithoutTime = [
+  {
+    ...addFirst,
+    ratePlan: {
+      ...(addFirst.ratePlan as Json),
+      id: SECOND,
+      version: '2',
+      slots: [{ kind: 'money', id: 'cleaning', currency: 'CAD', scale: 2 }],
+      components: [
+        {
+          id: 'cleaning',
+          kind: 'fixed',
+          base: 'enrollment',
+          stage: 'afterCapBeforeTax',
+          taxClassification: 'standard',
+          amount: 'cleaning',
+          occurrence: { kind: 'oneOff', at: 'serviceStart' },
+        },
+      ],
+    },
+  },
+  {
+    ...bindFirst,
+    binding: 'cleaning',
+    plan: { id: SECOND, version: '2' },
+    drafts: undefined,
+  },
+];
+/** A third time plan, drafting onto the invoice as the first two did. */
+const third = [
+  { ...addFirst, ratePlan: { ...(addFirst.ratePlan as Json), id: THIRD } },
+  { ...bindFirst, plan: { id: THIRD, version: '1' } },
 ];
 const changeSet = (patches: readonly Json[]) => ({
   kind: 'changeSet',
@@ -371,6 +406,40 @@ test(
               ]);
               assert.deepEqual(
                 await voidAndBillAgain(drafted, await issue(drafted.client)),
+                ['210.00'],
+              );
+            },
+          );
+
+          // BATCH-251 (review r3, N4): the ID of a plan that billed days and
+          // was rolled back is used again for work without time, bound for
+          // quotes only. It is bound, yet no Generate compares its old days.
+          const reused = await order('Pier Clinic');
+          assert.equal(await generate(reused.recordId), 'succeeded');
+          await issue(reused.client);
+          assert.equal((await opened.service.rollback()).status, 'rolledBack');
+          await ship(changeSet(secondWithoutTime));
+          await ship(changeSet(third));
+          await publish([...example.patches.slice(0, -1), ...third], THIRD);
+
+          await t.test(
+            'a plan ID billed for time, rolled back and bound again without time and without an invoice: another time plan never drafts those days again',
+            async () => {
+              const pressed = await generate(reused.recordId);
+              assert.deepEqual(
+                (await linesOf(reused.client)).map((l) => l.amount),
+                ['210.00'],
+                'days billed under a plan ID now bound without time must never be drafted again under another plan',
+              );
+              assert.match(
+                pressed,
+                /billing\.coverageUnknown: Nothing was drafted\. This record was already billed under rate plan “service-day-2”/u,
+              );
+              // The third plan does bill: a record nobody billed.
+              const unbilled = await order('Lock Clinic');
+              assert.equal(await generate(unbilled.recordId), 'succeeded');
+              assert.deepEqual(
+                (await linesOf(unbilled.client)).map((l) => l.amount),
                 ['210.00'],
               );
             },
