@@ -1,7 +1,7 @@
 import {
   billedPeriodWords,
   type BilledUse,
-} from '../../domain/src/billing/billed-period.js';
+} from '../../canonical-model/src/billed-period.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { randomUUID } from 'node:crypto';
 
