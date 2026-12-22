@@ -23,10 +23,13 @@ import {
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
+import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
   parsePinnedOperationCatalog,
+  type OperationReview,
   type RegisteredCapabilityOperationExecutor,
+  SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
   SEMANTIC_OPERATION_RESULT_VERSION,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -56,7 +59,10 @@ import {
   suppliedLineStates,
   writeSuppliedDraft,
 } from './open-item-capability-executor.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  withinHeldStaffSession,
+  withTrustedRequestTransaction,
+} from './request-context.js';
 import { serviceUseFence } from './service-use-fence.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -337,8 +343,67 @@ function generateExecutor(
     };
   };
   const replays = new WeakSet<object>();
-  return {
+  /** RENTAL-FORMS-1: requests that stop once their charges are worked out. */
+  const previews = new WeakSet<object>();
+  const executor: RegisteredCapabilityOperationExecutor = {
     capabilityId: BILLING_GENERATE_CAPABILITY,
+    /**
+     * What this Generate would draft now: the same request, run up to the
+     * line before its first business write and rolled back whole (its
+     * coverage rows and request key included), so the amounts a person reads
+     * are the engine's own, worked out against what is already charged.
+     */
+    async previewTaskStep(request) {
+      const { view, context, definition, readBackDefinition } = request;
+      const run = {
+        view,
+        context,
+        definition,
+        readBackDefinition,
+        idempotencyKey: randomUUID(),
+        input: {
+          recordId: request.recordId,
+          expectedRevision: request.expectedRevision,
+        },
+        inputDigest: chargeDigest([request.recordId, request.expectedRevision]),
+        mayPrepareInCompany: async () => true,
+      };
+      const authorization = await executor.prepareAuthorization(run);
+      if (authorization.legalEntityReadScopeIds[0] !== request.company)
+        throw unbound();
+      const previewed = {
+        ...run,
+        authorization,
+        channel: 'UI' as const,
+        policyVersion: '',
+        policyEvaluatorVersion: SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
+      };
+      previews.add(previewed);
+      try {
+        await executor.execute(previewed);
+      } catch (error) {
+        if (error instanceof ChargesPreviewed)
+          return { kind: 'preview', ...error.shown };
+        const planId = bind(
+          definition.operationId,
+          readBackDefinition.queryId,
+          readBackDefinition.sourceEntityId,
+        ).group[0]!.plan.id;
+        // One of several bindings is named already; a single one is named
+        // here, so the person reads a sentence and never a code.
+        const worded = Object.hasOwn(REASONS, (error as Error).message)
+          ? bindingRefused(error, planId)
+          : error;
+        if (
+          worded instanceof Error &&
+          (worded as { code?: unknown }).code ===
+            'SEMANTIC_OPERATION_INPUT_INVALID'
+        )
+          return { kind: 'refused', message: worded.message };
+        throw error;
+      }
+      throw unbound();
+    },
     async prepareAuthorization(r) {
       const i = r.input,
         q = r.readBackDefinition;
@@ -731,6 +796,7 @@ function generateExecutor(
             return {
               plan,
               coverage,
+              storedLines: stored.lines,
               states,
               current,
               classify,
@@ -748,7 +814,13 @@ function generateExecutor(
           const charges: Awaited<ReturnType<typeof review>>[] = [];
           for (const [k, binding] of bindings.entries())
             try {
-              charges.push(await review(binding, held[k]!, stored[k]!));
+              // The quote is read on its own connection while this one holds
+              // the signed-in person's session.
+              charges.push(
+                await withinHeldStaffSession(r.context, () =>
+                  review(binding, held[k]!, stored[k]!),
+                ),
+              );
             } catch (error) {
               throw named(error, binding.plan.id);
             }
@@ -761,6 +833,7 @@ function generateExecutor(
             )
           )
             refused('billing.sourceChanged');
+          if (previews.has(r)) throw new ChargesPreviewed(charges);
           const drafting = charges.flatMap((c) =>
             c.set.status === 'draft' ? [{ ...c, set: c.set }] : [],
           );
@@ -1081,7 +1154,119 @@ function generateExecutor(
       };
     },
   };
+  return executor;
 }
+
+/**
+ * RENTAL-FORMS-1: ends a preview before anything is written; the transaction
+ * it is thrown in rolls back. It carries the charges as a person reads them.
+ */
+class ChargesPreviewed extends Error {
+  readonly shown: Pick<OperationReview, 'summary' | 'columns' | 'rows'>;
+  constructor(
+    charges: readonly {
+      readonly plan: ReturnType<typeof billingPlansIn>[number];
+      readonly set:
+        | { readonly status: 'nothingDue' }
+        | {
+            readonly status: 'draft';
+            readonly lines: readonly {
+              readonly periodStart: string;
+              readonly periodEnd: string;
+              readonly cents: string;
+              readonly currency: string;
+            }[];
+            readonly withdraw: readonly string[];
+          };
+      readonly storedLines: StoredCoverage['lines'];
+      readonly states: Awaited<ReturnType<typeof suppliedLineStates>>;
+    }[],
+  ) {
+    super('charges previewed');
+    let total = 0n;
+    let taken = 0n;
+    let byHand = false;
+    // The draft lines confirming takes off: those it withdraws that are still
+    // on a live draft (a line archived by hand is off it already).
+    const withdrawn = charges.flatMap(({ plan, set, storedLines, states }) =>
+      set.status === 'draft'
+        ? storedLines.flatMap((line) => {
+            const now = states.get(line.lineId);
+            if (
+              !set.withdraw.includes(line.lineId) ||
+              !now ||
+              now.archived ||
+              now.documentArchived
+            )
+              return [];
+            taken += BigInt(line.cents);
+            byHand ||= now.revision !== line.lineRevision;
+            const zone = plan.bindings!.agreedInterval!.zone;
+            return [
+              [
+                plan.id,
+                wallTime(line.periodStart, zone),
+                wallTime(line.periodEnd, zone),
+                `${plan.currency} ${centsText(BigInt(line.cents))}`,
+                'Taken off',
+              ],
+            ];
+          })
+        : [],
+    );
+    const rows = charges.flatMap(({ plan, set }) =>
+      set.status === 'draft'
+        ? set.lines.map((line) => {
+            total += BigInt(line.cents);
+            const zone = plan.bindings!.agreedInterval!.zone;
+            return [
+              plan.id,
+              wallTime(line.periodStart, zone),
+              wallTime(line.periodEnd, zone),
+              `${line.currency} ${centsText(BigInt(line.cents))}`,
+              ...(withdrawn.length ? ['Added'] : []),
+            ];
+          })
+        : [],
+    );
+    const currency = charges[0]!.plan.currency;
+    const off = `${currency} ${centsText(taken)} already on a draft invoice`;
+    this.shown = {
+      summary:
+        (rows.length
+          ? `These charges are drafted onto one invoice. Total ${currency} ${centsText(total)}.${withdrawn.length ? ` They replace ${off}.` : ''}`
+          : withdrawn.length
+            ? `Nothing new to charge. ${off} is taken off it, because it is not due now.`
+            : 'Nothing new to charge. Everything due so far is already on an invoice, or nothing is due yet.') +
+        (byHand
+          ? ' A line taken off was changed by hand; the amount shown is the one first drafted.'
+          : ''),
+      columns:
+        rows.length || withdrawn.length
+          ? [
+              'Price rule',
+              'From',
+              'To',
+              'Amount',
+              ...(withdrawn.length ? ['On the draft'] : []),
+            ]
+          : [],
+      rows: [...rows, ...withdrawn],
+    };
+  }
+}
+const centsText = (cents: bigint) => {
+  const digits = (cents < 0n ? -cents : cents).toString().padStart(3, '0');
+  return `${cents < 0n ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}`;
+};
+/** An instant as the wall clock of the plan's zone reads it. */
+const wallTime = (instant: string, zone: string) => {
+  const at = Date.parse(instant);
+  return new Date(at + zoneOffsetSeconds(zone, at) * 1000)
+    .toISOString()
+    .slice(0, 16)
+    .replace('T', ' ');
+};
 
 /** R1: registered at product assembly (apps/api), never by import. */
 export const BILLING_GENERATE_FACTORY: PostgresCapabilityOperationExecutorFactory =

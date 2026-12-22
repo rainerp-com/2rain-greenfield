@@ -1147,7 +1147,7 @@ function documentModel(authored: unknown, change: CustomizationPatch) {
 
 // Both sides share a lifecycle and ledger-controlled figures. A debit
 // derives its amount from its lines. A credit has one entered amount.
-function openDocument(
+export function openDocument(
   entity: string,
   label: string,
   target: string,

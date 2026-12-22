@@ -750,6 +750,24 @@ export interface IssueReviewRequest {
   readonly company: string;
 }
 
+/**
+ * RENTAL-FORMS-1: what one confirmed step of a Task would do, worked out by
+ * its own executor and shown on the Task's review. It mints no grant and
+ * writes nothing; the step's own confirmation decides again.
+ */
+export interface TaskStepPreviewRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly definition: RegisteredCapabilityOperationDefinition;
+  readonly readBackDefinition: RegisteredQueryDefinition;
+  readonly recordId: string;
+  readonly expectedRevision: number;
+  readonly company: string;
+}
+export type TaskStepPreview =
+  | ({ readonly kind: 'preview' } & Omit<OperationReview, 'input'>)
+  | { readonly kind: 'refused'; readonly message: string };
+
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
@@ -757,6 +775,7 @@ export interface RegisteredCapabilityOperationExecutor {
    * join the importing host's writer context. */
   readonly joinsRecordWriterContext?: true;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
+  previewTaskStep?(request: TaskStepPreviewRequest): Promise<TaskStepPreview>;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
     view: IssuedRequestRuntimeView,
@@ -1767,6 +1786,47 @@ export class SemanticOperationGateway {
     assertRequestRuntimeView(view);
     if (operationIds.length === 0) return 'ineligible';
     return this.#previewEligibility(view, operationIds, legalEntityId, true);
+  }
+
+  /**
+   * RENTAL-FORMS-1: the review of a Task step whose executor can say what it
+   * would do; null when it cannot. Only a person who may start the operation
+   * in that company sees it, and it confers nothing.
+   */
+  async previewTaskStep(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    at: Pick<
+      TaskStepPreviewRequest,
+      'recordId' | 'expectedRevision' | 'company'
+    >,
+  ): Promise<TaskStepPreview | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (!definition || !isRegisteredCapabilityOperation(definition))
+      return null;
+    const executor = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    );
+    const readBackDefinition = registeredQueryFromPinnedView(
+      view,
+      definition.readBackQueryId,
+    );
+    if (!executor?.previewTaskStep || !readBackDefinition) return null;
+    if (
+      (await this.previewTaskEligibility(view, [operationId], at.company)) !==
+      'eligible'
+    )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
+    return executor.previewTaskStep({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      readBackDefinition,
+      ...at,
+    });
   }
 
   /**

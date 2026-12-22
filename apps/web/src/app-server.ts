@@ -62,6 +62,7 @@ import {
   withAssistantPanel,
   type AssistantMount,
 } from './assistant-panel.js';
+import { DESIGN_CONTROLS, staffDesignChoice } from './staff-design-screen.js';
 import { staticAsset, type StaticAsset } from './surface-assets.js';
 import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
 import { CSRF_REQUEST_HEADER, mountDocumentHttp } from './document-http.js';
@@ -487,6 +488,61 @@ async function handleRequest(
           code: 'OPERATION_PERMISSION_DENIED',
         }),
       );
+    writeHtml(response, result);
+    return;
+  }
+  // RENTAL-FORMS-1: the booked record and price rule forms carry their own
+  // closed set of controls; one that is not exactly theirs is refused.
+  if (form && Object.hasOwn(form, 'designKind')) {
+    const design = staffDesignChoice(form);
+    const { previewSave: save, previewReview: review } = form;
+    if (
+      !gateways?.fieldPreview ||
+      !gateways.designDraft ||
+      !readSnapshot ||
+      url.pathname !== '/' ||
+      request.headers[FRAGMENT_REQUEST_HEADER] !== undefined ||
+      !sameOriginRequest(request) ||
+      !design ||
+      !/^[a-f0-9]{64}$/u.test(form.previewBase ?? '') ||
+      (save !== undefined &&
+        (review !== undefined || !/^[a-f0-9]{64}$/u.test(save))) ||
+      (review !== undefined &&
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
+          review,
+        )) ||
+      !url.searchParams.get('surface') ||
+      [...url.searchParams.keys()].some(
+        (key) => url.searchParams.getAll(key).length !== 1,
+      )
+    ) {
+      writeHtml(
+        response,
+        renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        }),
+      );
+      return;
+    }
+    const preview = {
+      base: form.previewBase!,
+      label: form.previewLabel!,
+      design,
+      ...(save !== undefined && { save }),
+      ...(review !== undefined && { review }),
+    };
+    const result = await readSnapshot(
+      (finishReads) =>
+        entry.run({ headers: request.headers }, (view) =>
+          renderSurfaceRuntimeWithData(view, url.href, gateways, null, {
+            finishReads,
+            preview,
+          }),
+        ),
+      { retry: save === undefined && review === undefined },
+    ).catch(() =>
+      renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' }),
+    );
     writeHtml(response, result);
     return;
   }
@@ -1905,7 +1961,8 @@ async function readFormSubmission(
   }
   const values = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
   if (
-    (values.has('previewBase') ||
+    (DESIGN_CONTROLS.some((name) => values.has(name)) ||
+      values.has('previewBase') ||
       values.has('previewLabel') ||
       values.has('previewType') ||
       lineControlNames.some((name) => values.has(name)) ||
@@ -1921,6 +1978,7 @@ async function readFormSubmission(
           'previewLabel',
           'previewType',
           ...lineControlNames,
+          ...DESIGN_CONTROLS,
           'previewLines',
           'previewValue',
           'previewSave',

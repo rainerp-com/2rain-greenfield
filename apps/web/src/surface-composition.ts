@@ -4589,6 +4589,41 @@ async function submitTaskStage(
         );
       if (reviewed?.kind === 'reviewed' && reviewed.carried)
         current.inputs = { ...current.inputs, ...reviewed.carried };
+      // RENTAL-FORMS-1: a Task of one step on this record alone shows what
+      // the step's own executor says it would do, when it can say.
+      const [only, ...others] = current.action.steps;
+      const stepPreview =
+        only &&
+        !others.length &&
+        !current.action.inputs.length &&
+        current.data.scope
+          ? await gateways.operationGateway
+              .previewTaskStep(view, only.operation.targetId, {
+                recordId: current.data.record.recordId,
+                expectedRevision: current.data.record.revision,
+                company: current.data.scope,
+              })
+              .catch(() => ({
+                kind: 'refused' as const,
+                message: 'This could not be worked out. Try again.',
+              }))
+          : null;
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (stepPreview?.kind === 'refused')
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${back}`,
+        );
+      const stepHtml = stepPreview
+        ? `<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
+            stepPreview.rows.length
+              ? `<table><thead><tr>${stepPreview.columns.map((c) => `<th scope="col">${h(c)}</th>`).join('')}</tr></thead><tbody>${stepPreview.rows.map((row) => `<tr>${row.map((cell) => `<td>${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+              : ''
+          }</section>`
+        : '';
       const prepared = Object.freeze({
         id: randomUUID(),
         inputs:
@@ -4615,7 +4650,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
