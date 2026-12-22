@@ -57,8 +57,8 @@
       "name": "taken-back-send-still-counts",
       "claim": "A send that was taken back no longer counts, so the document is on Issued, not sent again.",
       "file": "db/migrations/0237_open_item_sends.sql",
-      "original": "      AND NOT EXISTS (SELECT FROM platform.open_item_send_withdrawals w\n        WHERE (w.tenant_id,w.environment_id,w.entity_id,w.record_id,w.send_no)\n             =(s.tenant_id,s.environment_id,s.entity_id,s.record_id,s.send_no)) $$;",
-      "replacement": " $$;",
+      "original": "      AND NOT EXISTS (SELECT FROM platform.open_item_send_withdrawals w\n",
+      "replacement": "      AND NOT EXISTS (SELECT FROM (SELECT * FROM platform.open_item_send_withdrawals LIMIT 0) w\n",
       "test": {
         "files": ["test/postgres/document-sends.test.ts"]
       },
