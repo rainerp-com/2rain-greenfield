@@ -104,12 +104,15 @@ export async function billRentals(
         await o.press('Generate charges');
         await o.press('Review Generate charges');
         const { rows } = await o.table();
+        // Gap N5: "From" names the agreed start, not the hand-over.
+        const from = rental.agreed[0].replace('T', ' ');
         assert.deepEqual(
-          rows.map((row) => [row[0], row[3], row[4]]),
+          rows.map((row) => [row[0], row[1], row[3], row[4]]),
           [
-            ['Delivery fee', 'CAD 25.00', ''],
+            ['Delivery fee', from, 'CAD 25.00', ''],
             [
               'Time rates',
+              from,
               `CAD ${(rental.cents / 100).toFixed(2)}`,
               rental.why,
             ],

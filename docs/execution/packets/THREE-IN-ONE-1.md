@@ -2,20 +2,20 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older-controls-254`; since round 1 also `packet/RATE-CARD-1` d4175e954 (merged for the rates). This packet itself is tests and test data only: no product code, migration, reader rung, permission kind, grant, dependency or limit changed. Shards 204 to 211 are provisional.
+Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older-controls-254`; since round 1 also `packet/RATE-CARD-1` d4175e954 (merged for the rates). This packet itself is tests and test data only: no product code, migration, reader rung, permission kind, grant, dependency or limit changed. Shards 204 to 212 are provisional.
 
 ## Start
 - **Exists:** each business alone, clicked from a blank company, and a combined one on the platform's own orders with twelve frozen gaps (COMBINED-BUSINESS-1). **Missing:** all three in ONE company on owner-built types, with books that agree.
 - **Slice:** `test/helpers/three-in-one-setup.ts` is the configuration: 26 changes. 21 are drafted by the function the Builder's form or the assistant calls (six are the shipped starter); five are change data written by hand (Fleet units, Pay rates, "A job may take a fleet unit", Rental orders, "the named role approves"). All pass the same parser and apply path.
 - **One of each:** one item list, one stock, one customer invoice type for sales, jobs and rentals, one payment type, one set of books. 28 owner-built types link only to Items, Locations and Parties. No platform order, invoice or bill is used.
-- **EACH OF THE EIGHT JOURNEYS INSTALLS ITS OWN FRESH COMPANY.** Same configuration, eight copies. Only claim 1 shows the three businesses in one company; claims 2 to 6 each show one part, alone.
+- **EACH OF THE NINE JOURNEYS INSTALLS ITS OWN FRESH COMPANY.** Same configuration, nine copies. Only claim 1 shows the three businesses in one company; claims 2 to 6 each show one part, alone.
 
 ## Claims (clicked on the staff pages; figures read on the pages, then in storage). The OWNER presses every step unless another person is named
 1. **One company finishes all three (`-together`).** Open at the same time: 4 kits sold, invoiced 40 and paid; a job with 3 kits (7.50), a technician's clocked time, invoiced 165; a loader out with a customer, deposit 300 held. The books then: inventory 5,007.50, receivable 165, deposit 300, revenue 205, cost 17.50. Then all is finished: the job paid; the unit back after two days and billed 225 (200 and a fee of 25), 225 of the deposit used and 75 given back; the 4 kits returned at 10.00 and 40 refunded. End: 7 kits and the loader, inventory 5,017.50, receivable 0, deposits 0, revenue 390, cost 7.50, the trial balance balances. Not in this company: a shipment in parts, a unit's repair, the other rates.
 2. **Distribution (`-distribution`):** 7 received at CAD 2.50, order for 10, 7 shipped, 5 more at 3.10, 3 shipped, two typed invoices (35, 15), one paid. End: 2 on hand, value 6.20, receivable 15.00, cost 26.80. Supplier bill and payment are not run, so CAD 33.00 stays accrued. **Goods back (`-goods-back`):** a paid shipment comes back whole at the 17.50 it left at although a dearer lot came in between; invoice voided, 35 refunded.
 3. **Repair (`-repair`):** 3 parts at CAD 7.50 on the job. The TECHNICIAN clocks in and out and confirms the slip the owner prepared. At CAD 36.00 an hour the job shows the labour of a few clocked seconds to the cent; this cost is on the job only, not in the books. Invoice 165.00, paid. The technician's menu names the invoices, but the list and the invoice both answer with a refusal.
 4. **Rental (`-rental`):** a quote cannot book before it is approved. The APPROVER (named role) approves. A CLERK with the very same permissions in another role is offered no Approve, and the same decision sent without the button is refused; the owner, who asked, is offered none either. Then unit booked, CAD 300 held as owed back, out, back within the hour: one started hour at 25 and the fee once (a second press adds nothing); 50 of the deposit used, 250 given back.
-5. **What a rental costs (`-rates`),** 25 an hour, 100 a day, 400 a week, 1,000 a month in one rule, fee of 25 apart: 3 hours 75; agreed from day 9 but collected on day 7 and back early on day 5: 200 (from the agreed start it would be 400); agreed two days, back after nine: 600; three weeks: 1,000 (not 1,200). The page says why each time.
+5. **What a rental costs (`-rates`, `-long-rates`),** 25 an hour, 100 a day, 400 a week, 1,000 a month in one rule, fee of 25 apart: 3 hours 75; agreed from day 9 but collected on day 7 and back early on day 5: 200 (from the agreed start it would be 400); agreed two days, back after nine: 600; three weeks: 1,000 (not 1,200). The page says why each time.
 6. **Repair between two rentals (`-fleet`):** "Take unit in" on the job puts the unit in repair and it cannot be booked until the job returns it. A unit booked earlier and then sent to repair with the unit's own "Send to repair" cannot be handed over.
 
 ## What works and what does not, for this configuration (the old frozen list is untouched)
@@ -38,7 +38,7 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 | N2 Customer signs | not here | a person presses Agree | SIGNED-MOVE-1, CONTRACT-DRAFT-1 (place marked) |
 | N3 Book the unit | workaround | start and end are typed again; nothing compares them with the order's | take the hours from the order's own dates |
 | N4 Unit is stock; out, back | works | the review names the item and both places | |
-| N5 Bill the time out and a fee | works | right amount at the cheapest rates | BOOKED-STAGES-1 for stages |
+| N5 Bill the time out and a fee | works | right amount at the cheapest rates, but "From" on the page names the agreed start, not the hand-over | BOOKED-STAGES-1 for stages |
 | N6 Deposit held, used, given back | works | release, void, apply, refund: several steps | one step that releases and voids |
 | N7 Unit in repair, one job | works | still in the pick list, refused at Confirm | leave blocked units out of the list |
 | N8 Unit in repair, **two jobs** | **gap** (`-one-unit`) | job B's "Take unit in" is accepted as "already In repair"; job A returns the unit, and it is booked while job B still says "Unit in repair". By reading, "Back in service" on the unit does the same. A job's plain Open and Close never block its unit | BOOKING-EDGES-1: each record keeps its own hold |
@@ -66,7 +66,7 @@ One company now finishes all three, and the record says the others are copies. D
 
 ## Test it yourself
 1. Install PostgreSQL as the lane brief says; `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`.
-2. `node --import tsx --test test/postgres/three-in-one-together.test.ts` (about 5 minutes): one company sells, repairs and rents, finishes all of it, and the books agree. The other seven files show one part each.
+2. `node --import tsx --test test/postgres/three-in-one-together.test.ts` (about 5 minutes): one company sells, repairs and rents, finishes all of it, and the books agree. The other eight files show one part each.
 
 ## Decisions
 - "Take unit in" and "Return unit to service" are moves beside a job's Open and Close, because a linked step stops when its link is empty. A repair of our own unit is a job for a party named "Own fleet". A rental order cannot be closed while its unit is out.
