@@ -16,7 +16,7 @@ Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, joined w
 3. A unit already out is not handed over again, a unit not out is not returned, and a stock refusal leaves the booking confirmed and both grants unspent.
 4. The person needs the stock operation's own permission as well as the hand-over permission.
 5. Neither half commits alone, and a transfer of another company, unit or person never satisfies a booking.
-6. Hand over against a Hold on the same unit, and against a stock count of the same item and location, and against a Hold on the unit's own item by the same record: 20 rounds each, no deadlock (PostgreSQL's own counter, so a hidden retry would show).
+6. Races tested, none with a deadlock (PostgreSQL's own counter, so a hidden retry would show): Hand over against a Hold on the same unit, a stock count of the same item and location, and a Hold on the unit's own item by the same record, 20 rounds each; and against confirming a "Take from stock" slip, or its put-back, of the same record and item at another place, each side first, in a forced order. Nothing is claimed for other pairs.
 7. The compiler refuses, in words: a pool, a kit, set or class member, a second Hand over or Return, an unlinked role that can hand the same unit over, exchange, quantity change, use correction, import, and a linked step onto such a role. The booking engine refuses the four commands again.
 8. A company enrolled in stock accounting is refused the hand-over whole, in words (tested), until slice 2 gives it a neutral transfer. The operator reconciliation reads the unit's transfers as consistent (tested).
 9. In a company not in stock accounting, a hand-over changes no cost: takes and put-backs of the unit's own item and of another item cost the same with a unit out, after it came back, and for a take made before it left.
@@ -49,7 +49,7 @@ In plain terms: the first test puts one unit in stock in a yard, books it, hands
 1. The link is found in SQL from the release that wrote the booking event, not from a stamp on the event: a stamp could be forgotten, this cannot. (The ruling said stamp.)
 2. The booking step has no entry in the kernel's coverage ledger: that ledger only accepts module tables this posting wrote, and a booking writes none. The deferred check is its witness instead. (The ruling said register it.)
 3. Four more objects changed than the ruling listed: `inventory_reviewed_movements` (where the comparison lives), `inventory_document_receipt` (it required a state change of the source record), `inventory_document_terminal_source` (now exempts transfers) and its new twin, one per booking and phase.
-4. A hand-over with no stated time moves stock at the instant it is recorded, sampled under the locks; a stated time is used exactly.
+4. A stated time is cut to the millisecond, as text, and otherwise used exactly or refused by the booking engine. With none stated, stock takes the application's clock under the locks and the booking the database's: near midnight the two can fall on different business days. Slice 2 should use one instant.
 5. A return carries the revision the unit had when it left, so it depends only on the stored hand-over; it works when the item or location was archived since.
 6. A unit that went out before its role was linked returns normally and moves no stock.
 7. `documentPostingDeclarationProblem` had its state checks lifted into a helper, unchanged, because a transfer has no state; older controls follow the code they mutate.
@@ -65,6 +65,13 @@ In plain terms: the first test puts one unit in stock in a yard, books it, hands
 - `inventory_document_matches` with IS NOT DISTINCT FROM: accepted; the table CHECK and `inventory_reviewed_movements` cover the case.
 - Editing a unit's location without moving its stock makes the next hand-over draw from the new location (refused if none is there); a return goes to the old one. Inherent to quantity-only custody.
 - Section 4, fixed: the missing-booking-event test keeps the genuine receipt, audit and movements; each company equality has its own proof and control. Leftover markers replaced.
+
+## Fix round 2 (review of 6aece1ce3, REVISE)
+- B1, fixed: no JavaScript date reading. Digits after the third decimal are cut as text; the booking gets that text and stock the instant PostgreSQL reads from it. Text that is no time goes to the booking engine alone and is refused exactly as on an unlinked role (no zone, date only, 30 February, empty, a word, a number, a boolean), booking and stock unchanged. Offset, microseconds, both, and no fraction each give one instant in both halves.
+- N1, settled: before the fix, a slip or put-back confirmed first gave 40P01 every time and the hand-over was undone. Both paths now lock the record before the item (`lockLineStockHost`, one lock-only query before `assertPostingMasters`; no check moved, the later lock stays). By reading, no other path was found that locks an item and then such a record. The race is the test.
+- N2, N3, N4: said in the guarantees page and above. N5: `document-post-posted-unreachable` run red.
+- Schema snapshot regenerated on a C.UTF-8 cluster: compared entry by entry with BATCH-250, only this packet's objects differ, and the shared entries keep their order.
+- Test fixture only: the costs suite's visit also takes stock on its lines, and its item role is tracked, to give an unlinked role to compare with.
 
 ## Follow-ups
 Slice 2: Customize field, drafter parity, owner journey, valuation control, G12 retired. Slice 2 REQUIREMENTS: (i) in a company with stock accounting, write a `neutralTransfer` outcome for every unit transfer, or `stock_ship_relief` refuses every later issue of the item; (ii) the confirmation shows and binds item, from and to (today the executor re-reads once if they changed after review); (iii) refuse, at publish, removing the link while a linked unit is out. Slice 3: pools and partial returns. Slice 4: a linked step that carries a stock hand-over (design read first).
