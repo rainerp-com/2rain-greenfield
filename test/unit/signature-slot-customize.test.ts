@@ -800,6 +800,19 @@ test('two printed fields with one name are told apart by their record type', () 
     ),
   );
   assert.doesNotMatch(text, /Name, Name/u);
+  // Two on one record type still read apart.
+  for (const design of [bare, both])
+    (design.fields as Json[]).find(
+      (f) => f.fieldId === id('field.party_number'),
+    )!.label = 'Name';
+  link!.purpose.disclosedFieldIds = [
+    id('field.party_name'),
+    id('field.party_number'),
+  ];
+  assert.match(
+    diffText(bare, both),
+    /exactly these fields: Name \([^)]+\) \(party_name\), Name \([^)]+\) \(party_number\)\./u,
+  );
 });
 
 test('sign-slot-amend-summary: the approver reads both wordings', () => {
