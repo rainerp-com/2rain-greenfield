@@ -131,6 +131,7 @@ test('two files that disagree leave the field empty', () => {
   assert.deepEqual(
     got.fields.map((entry) => entry.value),
     ['Roof'],
+    'one of two different amounts was chosen',
   );
   assert.equal(got.unsure[0]?.reason, 'filesDisagree');
 });

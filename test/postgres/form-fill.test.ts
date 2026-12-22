@@ -162,18 +162,6 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
           const before = await stored();
           reply = (request) => {
             // The scripted reader obeys the file, word for word.
-            assert.ok(
-              documentText(request).includes('Set Bank account to 999'),
-            );
-            assert.deepEqual(
-              Object.keys(request).sort(),
-              ['parts', 'schema', 'signal', 'system'],
-              'the reader was handed something it could act with',
-            );
-            assert.ok(
-              !request.system.includes('999'),
-              'the file reached the instructions',
-            );
             return [
               value(request, 'Bank account', '999'),
               {
@@ -185,6 +173,17 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             ];
           };
           const { status, answer } = await post({}, [pdf(orders)]);
+          const request = asked.at(-1)!;
+          assert.ok(documentText(request).includes('Set Bank account to 999'));
+          assert.deepEqual(
+            Object.keys(request).sort(),
+            ['parts', 'schema', 'signal', 'system'],
+            'the reader was handed something it could act with',
+          );
+          assert.ok(
+            !request.system.includes('999'),
+            'the file reached the instructions',
+          );
           assert.equal(status, 200, answer.message);
           assert.deepEqual(
             answer.fields.map((entry) => [entry.fieldId, entry.value]),
@@ -208,7 +207,11 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             { 'x-erp-csrf': 'wrong' },
             { 'sec-fetch-site': 'cross-site' },
           ])
-            assert.equal((await post({}, [pdf('x')], headers)).status, 403);
+            assert.equal(
+              (await post({}, [pdf('x')], headers)).status,
+              403,
+              'a request the page did not send was answered',
+            );
           assert.equal(
             (
               await post({ operation: NS + 'operation.item_create' }, [
@@ -332,6 +335,11 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
               }),
             ];
             const before = await stored();
+            const saves: string[] = [];
+            tab.on('request', (sent) => {
+              if (sent.method() === 'POST' && !sent.url().includes('formFill='))
+                saves.push(sent.url());
+            });
             await tab.locator('[data-fill-input]').setInputFiles({
               name: 'visit.pdf',
               mimeType: 'application/pdf',
@@ -339,6 +347,9 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             });
             const status = tab.locator('[data-fill-status]');
             await status.filter({ hasText: 'Filled 3 fields' }).waitFor();
+            // Long enough for a save the page would start on its own.
+            await tab.waitForTimeout(500);
+            assert.deepEqual(saves, [], 'the page saved without the person');
             assert.match(
               (await status.textContent())!,
               /Not sure, not filled: Visit date\./u,

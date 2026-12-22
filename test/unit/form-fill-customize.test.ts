@@ -99,5 +99,6 @@ test('only a reader that knows the choice may serve a form that hides the button
   assert.match(
     layoutBindingsProblem(payload, minimumVersion - 1, {}, {})!,
     /reader floor/u,
+    'a reader that would show the hidden button may serve the release',
   );
 });

@@ -1,0 +1,291 @@
+{
+  "version": 1,
+  "packet": "FILL-FROM-FILE-2",
+  "entries": [
+    {
+      "name": "fill-page-never-saves",
+      "claim": "Nothing is saved without the person: the page only marks values; the Save is theirs.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "        undo.hidden = ours.size === 0;\n      } catch",
+      "replacement": "        undo.hidden = ours.size === 0;\n        form.requestSubmit();\n      } catch",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "in the browser the person sees each filled field, checks it and saves",
+          "expected": "the page saved without the person"
+        }
+      ]
+    },
+    {
+      "name": "fill-bank-field-never-offered",
+      "claim": "A file cannot steer a bank or payment terms field, whatever it says: the field is never offered.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      !isNeverFilled(fieldId, labelOf(fieldId)) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "the page marks exactly the fields the reader is offered",
+          "expected": "the form offered a field the person may not fill from a file"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a file that gives orders changes only the fields of this form",
+          "expected": "the file filled a field this form does not offer"
+        }
+      ]
+    },
+    {
+      "name": "fill-route-uses-the-form-set",
+      "claim": "The route admits exactly the fields the form marks, never every field of the record.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      fillableFieldIds(view, surface, operation, mode, labelOf),",
+      "replacement": "      formFieldIds(surface),",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "the page marks exactly the fields the reader is offered",
+          "expected": "the reader was offered other fields than the form marks"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a file that gives orders changes only the fields of this form",
+          "expected": "the file filled a field this form does not offer"
+        }
+      ]
+    },
+    {
+      "name": "fill-file-text-is-data",
+      "claim": "File text reaches the reader only as a data part, never in its instructions.",
+      "file": "apps/web/src/form-fill.ts",
+      "original": "system: fillSystemPrompt(target.formName, target.fields, { cells }),",
+      "replacement": "system: fillSystemPrompt(target.formName + Buffer.from(files[0]!.bytes).toString('latin1'), target.fields, { cells }),",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a file that gives orders changes only the fields of this form",
+          "expected": "the file reached the instructions"
+        }
+      ]
+    },
+    {
+      "name": "fill-permission-before-read",
+      "claim": "A person who may not save the form has no file scanned or read.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "  if (eligible !== 'eligible')\n    throw",
+      "replacement": "  if (eligible !== 'eligible' && false)\n    throw",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a person who may not save the form has no file read",
+          "expected": "a person who may not save the form had it filled"
+        }
+      ]
+    },
+    {
+      "name": "fill-page-company-only",
+      "claim": "The company is the page's, proved through the person's own entry; one the request names is never used.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "    scope = company?.companyId ?? null;",
+      "replacement": "    scope = claim.get('company') ?? company?.companyId ?? null;",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a company the person cannot work in refuses before the file is read",
+          "expected": "a file was read for a company the person cannot work in"
+        }
+      ]
+    },
+    {
+      "name": "fill-edit-reads-the-record",
+      "claim": "An edit fill first reads the record as this person, in the page’s company.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "  if (mode === 'edit') {",
+      "replacement": "  if (mode === 'edit' && false) {",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "an edit fill reads the record as this person first",
+          "expected": "a record this person cannot read was filled for edit"
+        }
+      ]
+    },
+    {
+      "name": "fill-hidden-form-closed",
+      "claim": "A form whose owner hid the button is closed to files, not only drawn without it.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "  if (layout?.fillFromFile === false) return [];\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a form whose owner hid the button shows none and reads nothing",
+          "expected": "a hidden button was drawn"
+        }
+      ]
+    },
+    {
+      "name": "fill-form-token",
+      "claim": "A signed-in fill carries the page’s own form token.",
+      "file": "apps/web/src/app-server.ts",
+      "original": "            if (request.headers[CSRF_REQUEST_HEADER] !== transport.csrf)",
+      "replacement": "            if (!fills(url) && request.headers[CSRF_REQUEST_HEADER] !== transport.csrf)",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "an untrusted request, or one from outside the page, reads nothing",
+          "expected": "a request the page did not send was answered"
+        }
+      ]
+    },
+    {
+      "name": "fill-unsure-stays-empty",
+      "claim": "A value the reader is unsure of is named, never proposed.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "  if (o.confidence !== 'sure') return unsure('unsure');",
+      "replacement": "  if (o.confidence !== 'sure' && false) return unsure('unsure');",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(a value nobody is sure of stays empty and is named, never proposed)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "a value nobody is sure of stays empty and is named, never proposed",
+          "expected": "a value the reader was unsure of was proposed"
+        }
+      ]
+    },
+    {
+      "name": "fill-files-disagree",
+      "claim": "Two files that state different values leave the field empty.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "    if (earlier && earlier.value !== proposal.value)",
+      "replacement": "    if (earlier && earlier.value !== proposal.value && false)",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(two files that disagree leave the field empty)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "two files that disagree leave the field empty",
+          "expected": "one of two different amounts was chosen"
+        }
+      ]
+    },
+    {
+      "name": "fill-scan-verdict",
+      "claim": "A file the scanner does not clear never reaches the reader.",
+      "file": "packages/postgres-provider/src/file-intake.ts",
+      "original": "verdict.clean !== true || ",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(a file the scanner does not clear is never handed to the reader)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "a file the scanner does not clear is never handed to the reader",
+          "expected": "a file that failed its scan was read"
+        }
+      ]
+    },
+    {
+      "name": "fill-cell-not-model",
+      "claim": "A spreadsheet value is the named cell’s own, never the number the reader wrote.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "      value: taken.value,",
+      "replacement": "      value: String(o.value),",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(C7: a spreadsheet value is copied from the cell the model names, never from the model|cells reach fields of their own kind only)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "C7: a spreadsheet value is copied from the cell the model names, never from the model",
+          "expected": "the model’s number was used instead of the cell’s"
+        },
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "cells reach fields of their own kind only",
+          "expected": "a cell did not reach a field of its kind"
+        }
+      ]
+    },
+    {
+      "name": "fill-thousands-separator",
+      "claim": "An ambiguous thousands separator is never read as a decimal point.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "numeric.some((v) => EURO_PROOF.test(v))",
+      "replacement": "numeric.some((v) => v.includes(','))",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a thousands separator is never read as a decimal point)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a thousands separator is never read as a decimal point",
+          "expected": "an ambiguous 1,200 was read as a number"
+        }
+      ]
+    },
+    {
+      "name": "fill-hidden-needs-its-reader",
+      "claim": "A release that hides the button is refused to a reader that would show it.",
+      "file": "packages/postgres-provider/src/layout-admission.ts",
+      "original": "      ? floor < LAYOUT_FILL_SURFACE_READER",
+      "replacement": "      ? false",
+      "test": {
+        "files": ["test/unit/form-fill-customize.test.ts"],
+        "namePattern": "^(only a reader that knows the choice may serve a form that hides the button)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-customize.test.ts",
+          "name": "only a reader that knows the choice may serve a form that hides the button",
+          "expected": "a reader that would show the hidden button may serve the release"
+        }
+      ]
+    }
+  ]
+}
