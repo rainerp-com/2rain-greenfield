@@ -116,8 +116,8 @@
       "name": "own-request-while-another-could",
       "claim": "Rule 2: the asker never decides their own request while another person holds the Approve right; only the sole owner may (wider grant).",
       "file": "db/migrations/0219_named_approver.sql",
-      "original": "     AND north_star_internal.move_approval_holds(s.principal_id, p_permission, p_resource, p_company, p_excluded)\n$$;",
-      "replacement": "     AND false\n$$;",
+      "original": "     AND north_star_internal.move_approval_holds(s.principal_id, p_permission, p_resource, p_company, p_excluded)",
+      "replacement": "     AND false",
       "test": {
         "files": ["test/postgres/named-approver.test.ts"],
         "namePattern": "the approver the owner names decides on the record page"
