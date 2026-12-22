@@ -1,4 +1,9 @@
-import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
+import {
+  decimalUnits,
+  unitsDecimal,
+  type LineStockFigures,
+} from '../../../packages/canonical-model/src/line-stock.js';
+import { billedMoreThanOutSentence } from '../../../packages/canonical-model/src/taken-billing-words.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -23,6 +28,47 @@ export interface LinePositionWords {
     readonly cells: readonly string[];
   }[];
   readonly notes: readonly string[];
+}
+
+const lineName = (line: { lineNumber: number; item: string | null }) =>
+  `Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}`;
+
+/**
+ * BILL-TAKEN-1: what a person reads before confirming a button that bills
+ * what was taken; empty for every other step.
+ */
+export async function takenBillingCautions(
+  view: RequestRuntimeView,
+  read: LineStockPositionGateway | undefined,
+  operationIds: readonly string[],
+  company: string | null,
+  record: { readonly entityId: string; readonly recordId: string },
+): Promise<readonly string[]> {
+  const buttons = (
+    (
+      view.projections.surface.payload as {
+        documentGenerations?: readonly {
+          operationId: string;
+          target: { lines?: { kind?: string } };
+        }[];
+      }
+    ).documentGenerations ?? []
+  ).filter(
+    (g) =>
+      g.target.lines?.kind === 'taken' && operationIds.includes(g.operationId),
+  );
+  if (!buttons.length) return [];
+  const positions =
+    read && company ? await read(view, company, record).catch(() => []) : [];
+  const billing = positions.flatMap((p) =>
+    p.status === 'ready' ? (p.billing ?? []) : [],
+  );
+  return buttons.flatMap(
+    ({ operationId }) =>
+      billing.find((b) => b.operationId === operationId)?.cautions ?? [
+        'The lines could not be checked before billing: read what this step says after it, and the draft, before you issue it.',
+      ],
+  );
 }
 
 /** One table's words; null when the record has no stock line to speak of. */
@@ -54,7 +100,7 @@ export function linePositionWords(
       ...(billed ? ['Billed by button'] : []),
     ],
     rows: position.lines.map((line) => ({
-      line: `Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}`,
+      line: lineName(line),
       cells: [
         line.unit ?? '—',
         line.ordered,
@@ -77,6 +123,20 @@ export function linePositionWords(
             'Stock is out for a line that was removed or changed its item. Put that slip back.',
           ]
         : []),
+      // BILL-TAKEN-1: a customer charged for goods they no longer have.
+      ...position.lines.flatMap((line) => {
+        const out = decimalUnits(line.taken) - decimalUnits(line.putBack);
+        return line.billed != null && decimalUnits(line.billed) > out
+          ? [
+              billedMoreThanOutSentence(
+                lineName(line),
+                line.billed,
+                unitsDecimal(out),
+                line.unit,
+              ),
+            ]
+          : [];
+      }),
     ],
   };
 }

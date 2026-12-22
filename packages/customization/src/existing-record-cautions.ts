@@ -20,8 +20,9 @@ export function olderRecordsBillingSentence(
   definition: unknown,
   entityId: string,
   button: string,
+  taken = false,
 ): string {
-  return `Lines on records of “${labelOf(definition, 'entities', 'entityId', entityId)}” that exist already can be billed with this too, at their full amount. The system does not know what was billed another way before: check an older record before pressing “${button}”.`;
+  return `Lines on records of “${labelOf(definition, 'entities', 'entityId', entityId)}” that exist already can be billed with this too, ${taken ? 'for what confirmed slips took' : 'at their full amount'}. The system does not know what was billed another way before: check an older record before pressing “${button}”.`;
 }
 
 /**

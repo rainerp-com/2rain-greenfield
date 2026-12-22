@@ -1717,6 +1717,14 @@ export type LineStockFigures = {
       readonly waiting: string | null;
       /** Stock is out for a line that was removed or changed its item. */
       readonly strays: boolean;
+      /**
+       * BILL-TAKEN-1: per button that bills what this Take took, what a
+       * person is told before pressing it (`taken-billing-words.ts`).
+       */
+      readonly billing?: readonly {
+        readonly operationId: string;
+        readonly cautions: readonly string[];
+      }[];
     }
 );
 

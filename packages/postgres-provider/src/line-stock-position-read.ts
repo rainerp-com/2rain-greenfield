@@ -16,6 +16,10 @@ import {
   type LineStockFigures,
   type LineStockSlipLine,
 } from '../../canonical-model/src/line-stock.js';
+import {
+  notFromStockSentence,
+  typedTotalSentence,
+} from '../../canonical-model/src/taken-billing-words.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -102,7 +106,8 @@ export function lineStockPositionRead(
       bindings.map(async ({ operationId, binding }) => {
         const base = { takeOperationId: operationId, noun: binding.noun };
         try {
-          const figures = await figuresOf(
+          const buttons = takenButtons(view, binding, operationId);
+          const { cautions, ...figures } = await figuresOf(
             queries,
             view,
             company,
@@ -127,6 +132,12 @@ export function lineStockPositionRead(
             ...base,
             status: 'ready' as const,
             ...figures,
+            ...(buttons.length && {
+              billing: buttons.map((button) => ({
+                operationId: button.operationId,
+                cautions: cautions(button.lines),
+              })),
+            }),
             ...(billed && {
               lines: figures.lines.map((line) => ({
                 ...line,
@@ -140,6 +151,52 @@ export function lineStockPositionRead(
       }),
     );
   };
+}
+
+interface TakenButton {
+  readonly operationId: string;
+  readonly documentEntityId: string;
+  readonly lines: {
+    readonly priceFieldId: string;
+    readonly totalFieldId?: string | undefined;
+  };
+}
+/** The released buttons that bill what this Take took. */
+function takenButtons(
+  view: RequestRuntimeView,
+  binding: LineStockBinding,
+  takeOperationId: string,
+): readonly TakenButton[] {
+  return (
+    (
+      view.projections.surface.payload as {
+        documentGenerations?: readonly {
+          operationId: string;
+          sourceEntityId: string;
+          target: {
+            documentEntityId?: string;
+            lines?: TakenButton['lines'] & {
+              kind?: string;
+              takeOperationId?: string;
+            };
+          };
+        }[];
+      }
+    ).documentGenerations ?? []
+  ).flatMap(({ operationId, sourceEntityId, target }) =>
+    sourceEntityId === binding.host.entity &&
+    target.documentEntityId &&
+    target.lines?.kind === 'taken' &&
+    target.lines.takeOperationId === takeOperationId
+      ? [
+          {
+            operationId,
+            documentEntityId: target.documentEntityId,
+            lines: target.lines,
+          },
+        ]
+      : [],
+  );
 }
 
 /**
@@ -158,25 +215,8 @@ async function billedQuantities(
   binding: LineStockBinding,
   lineIds: readonly string[],
 ): Promise<ReadonlyMap<string, string> | null> {
-  const targets = (
-    (
-      view.projections.surface.payload as {
-        documentGenerations?: readonly {
-          sourceEntityId: string;
-          target: {
-            documentEntityId?: string;
-            lines?: { kind?: string; takeOperationId?: string };
-          };
-        }[];
-      }
-    ).documentGenerations ?? []
-  ).flatMap(({ sourceEntityId, target }) =>
-    sourceEntityId === binding.host.entity &&
-    target.documentEntityId &&
-    target.lines?.kind === 'taken' &&
-    target.lines.takeOperationId === takeOperationId
-      ? [target.documentEntityId]
-      : [],
+  const targets = takenButtons(view, binding, takeOperationId).map(
+    (button) => button.documentEntityId,
   );
   if (!targets.length) return null;
   for (const entityId of new Set(targets))
@@ -447,6 +487,7 @@ async function figuresOf(
         stocked: facts?.stocked === true,
         quantity: exact(cell(row, host.quantity)),
         limit: host.limitPerSlip ? exact(cell(row, host.limitPerSlip)) : null,
+        row,
       };
     })
     .sort((a, b) => a.lineNumber - b.lineNumber);
@@ -463,8 +504,36 @@ async function figuresOf(
       )
       .map((row) => cell(row, fieldOf(backEntity, 'name'))),
   ];
+  const figures = lineStockFigures(hostLines, slipLines);
+  const fromStock = new Set(figures.map((line) => line.lineId));
+  /** BILL-TAKEN-1: said before a press, from this person's own reads. */
+  const cautions = (button: TakenButton['lines']) =>
+    hostLines.flatMap(({ row, lineId, lineNumber, item: named, quantity }) => {
+      const name = `Line ${String(lineNumber)}${named ? ` · ${named}` : ''}`;
+      const hidden = [button.priceFieldId, button.totalFieldId].some(
+        (id) =>
+          id !== undefined &&
+          (row.withheldFieldIds?.includes(id) || !(id in row.values)),
+      );
+      const words = {
+        name,
+        ordered: quantity,
+        price: hidden ? null : cell(row, button.priceFieldId),
+        total:
+          hidden || button.totalFieldId === undefined
+            ? null
+            : cell(row, button.totalFieldId),
+      };
+      if (!fromStock.has(lineId)) return [notFromStockSentence(words)];
+      if (hidden)
+        return [
+          `${name}: its amounts are not shown to you, so its total was not compared.`,
+        ];
+      return typedTotalSentence(words) ?? [];
+    });
   return {
-    lines: lineStockFigures(hostLines, slipLines),
+    cautions,
+    lines: figures,
     waiting: waiting.length ? (waiting[0] ?? '') : null,
     strays: slipLines.some(
       (line) => !line.returned && lineIds.get(line.hostLineId) !== line.itemId,

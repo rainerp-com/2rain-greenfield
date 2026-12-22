@@ -3358,7 +3358,12 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
     )
       continue;
     out.add(
-      olderRecordsBillingSentence(to, button.sourceEntityId, button.label),
+      olderRecordsBillingSentence(
+        to,
+        button.sourceEntityId,
+        button.label,
+        target.lines.kind === 'taken',
+      ),
     );
     // A button with its own states waits for them; this one does not.
     if (!button.gateStateIds?.length)
@@ -3563,6 +3568,7 @@ function documentGenerationSentence(
         (lines.totalFieldId
           ? `The press says when a line's ${named(lines.totalFieldId)} is not its ordered quantity times its ${named(lines.priceFieldId)}; it bills the ${named(lines.priceFieldId)}. `
           : '') +
+        'A line whose item is not kept in stock is not billed by this button; each press names it, with its amount. ' +
         'Each line counts as earned on the day it was taken, so the invoice day must be that day or later. ' +
         `Each slip line is billed once; stock put back before it is billed is never billed, and a draft bill of stock that came back cannot be issued until the button is pressed again. Stock put back after its bill was issued leaves that bill standing: void it before billing more of the same line. A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
         'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record and its slips. A person confirms each press, also when the assistant proposes it.'

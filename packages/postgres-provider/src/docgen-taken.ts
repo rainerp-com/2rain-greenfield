@@ -5,6 +5,7 @@ import {
   billableCents,
   type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
+import { plainDecimal } from '../../canonical-model/src/taken-billing-words.js';
 import { lineStockBindings } from '../../canonical-model/src/line-stock.js';
 import type { RegisteredCapabilityOperationExecutionRequest } from '../../runtime/src/semantic-operation-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
@@ -45,6 +46,11 @@ export interface TakenSource {
     company: string,
     sourceId: string,
   ) => Promise<readonly TakenUnit[]>;
+  /** Of these items, those kept in stock, by the Take step's own rule. */
+  readonly stocked: (
+    client: PoolClient,
+    itemIds: readonly string[],
+  ) => Promise<ReadonlySet<string>>;
 }
 
 export function takenSource(
@@ -76,6 +82,15 @@ export function takenSource(
   const slip: Entity = at.entity(machines.slip.entityId);
   const slipLine: Entity = at.entity(slipLineEntityId);
   const host: Entity = at.entity(binding.host.lineEntity);
+  const namespace = binding.host.entity.split(':')[0]!;
+  // An item may belong to no one company, so it is not read through `at`.
+  const item = storage.entities.find(
+    (e) => e.entityId === `${namespace}:entity.item`,
+  );
+  const policy = item?.columns.find(
+    (c) => c.canonicalFieldId === `${namespace}:field.item_inventory_policy`,
+  );
+  if (!item || !policy) throw unbound();
   return {
     slipEntityId: slip.entityId,
     slipLineEntityId,
@@ -90,6 +105,18 @@ export function takenSource(
         ? [['total', at.column(host, lines.totalFieldId)] as const]
         : []),
     ],
+    async stocked(client, itemIds) {
+      if (!itemIds.length) return new Set();
+      const found = await withModuleRuntimeRole(client, () =>
+        client.query<{ id: string }>(
+          `SELECT i.${at.id(item)}::text AS id FROM ${at.table(item)} i
+            WHERE i.${at.id(item)} = ANY($1::uuid[])
+              AND i."${policy.physicalName}" = $2`,
+          [itemIds, `${namespace}:option.item_inventory_policy_stocked`],
+        ),
+      );
+      return new Set(found.rows.map((row) => row.id));
+    },
     async read(client, company, sourceId) {
       const found = await withModuleRuntimeRole(client, () =>
         client.query<{
@@ -194,23 +221,15 @@ export function compareDecimal(a: string, b: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 export const sameDecimal = (a: string, b: string) => compareDecimal(a, b) === 0;
-export function subtractDecimal(a: string, b: string): string {
+export const addDecimal = (a: string, b: string) => combined(a, b, 1n);
+export const subtractDecimal = (a: string, b: string) => combined(a, b, -1n);
+function combined(a: string, b: string, sign: bigint): string {
   const { left, right, scale } = aligned(a, b);
-  const rest = left - right;
+  const rest = left + sign * right;
   const digits = (rest < 0n ? -rest : rest).toString().padStart(scale + 1, '0');
   const whole = digits.slice(0, digits.length - scale);
   return `${rest < 0n ? '-' : ''}${whole}${scale ? `.${digits.slice(-scale)}` : ''}`;
 }
-
-/** Trailing zeros off a stored decimal, for a sentence. */
-export const plainDecimal = (value: string) =>
-  value.includes('.') ? value.replace(/\.?0+$/u, '') : value;
-
-/** "35.00" from 3500. */
-export const centsText = (cents: bigint) => {
-  const digits = (cents < 0n ? -cents : cents).toString().padStart(3, '0');
-  return `${cents < 0n ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}`;
-};
 
 /**
  * The amount one unit is billed at, or why it cannot be: the quantity out
