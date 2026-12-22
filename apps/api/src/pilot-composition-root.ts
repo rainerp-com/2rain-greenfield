@@ -1,4 +1,5 @@
 import type { StaffDrafting } from './staff-drafting.js';
+import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import {
   staffActivationSettings,
@@ -185,6 +186,7 @@ export async function createPilotApplication(options: {
       {
         companyCivilDays,
         chargeSources: staffChargeSources(pool, queryGateway),
+        lineStockPosition: lineStockPositionRead(queryGateway),
         activationSettings: staffActivationSettings(pool),
         // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
         ...(options.drafting && {

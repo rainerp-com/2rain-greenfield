@@ -4,6 +4,8 @@ import type {
   StatementSelection,
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
+import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
+import { renderLinePosition } from './line-position.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
@@ -316,6 +318,7 @@ export type SurfaceDataRenderState =
   | {
       readonly records: readonly SemanticRecordDto[];
       readonly chargeSources?: ChargeSourceValues;
+      readonly linePosition?: readonly LineStockFigures[];
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         readonly stockAvailable?: true;
@@ -3954,7 +3957,8 @@ export function renderChargeSources(sources?: ChargeSourceValues): string {
 function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
-      ? renderChargeSources(context.data.chargeSources) +
+      ? renderLinePosition(context.data.linePosition) +
+        renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +
         (context.data.documentsSection ?? '') +
         renderCostObjectProfitAndLoss(
