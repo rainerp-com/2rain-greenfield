@@ -30,7 +30,6 @@ test('a customer is merged only when nothing is owed or open under it', async (t
     await setUpCompany(shop, []);
     await newItem(o, { sku: 'KIT-1', name: 'Seal kit' });
     await newParty(o, 'C-01', 'Customer A');
-    const duplicate = o.address();
     await newParty(o, 'C-02', 'Customer Alpha');
     const order = await sell(o, {
       name: 'Order 1',
@@ -81,6 +80,8 @@ test('a customer is merged only when nothing is owed or open under it', async (t
     assert.match(preview, /What happens/u, preview);
     await o.press('Merge');
     assert.match(await o.text(), /was merged into .*Customer Alpha/u);
+    await o.open('Customer A (C-01)');
+    assert.match(await o.text(), /Merged into .*Customer Alpha/u);
     assert.deepEqual(await trialBalance(o), before);
     // The paid invoice still names the customer it was issued to.
     await ownList(o, 'Customer invoices');
@@ -88,7 +89,5 @@ test('a customer is merged only when nothing is owed or open under it', async (t
       row.some((cell) => cell.includes(invoice.number)),
     );
     assert.ok(listed?.includes('Customer A'), JSON.stringify(listed));
-    await o.visit(duplicate + '&archived=yes');
-    assert.match(await o.text(), /Merged into .*Customer Alpha/u);
   });
 });
