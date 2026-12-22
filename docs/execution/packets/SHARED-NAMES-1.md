@@ -37,7 +37,7 @@ Blank company, deployed processes, the two known hosting debts. Without the box 
 
 ## Controls (`test/evidence/SHARED-NAMES-1.expected-red.json`, 14, @@CTL@@)
 shared-names-needs-the-mark, -same-role, -same-role-on-a-page, -not-the-companies, -only-reads, -under-a-ceiling, -asked-for, -field-limit, -hidden-field-searched, -author-rule, -author-rule-at-request, -holder-count, -preview-loss, -says-customers.
-**Re-pointed, not run again here.** To 0233, 16: @@MOVED@@. New text in the same place, 2: role-usable-in-another-company, role-draft-delegation-check-removed.
+**Re-pointed, not run again here.** To 0233, 16: admit-off-needs-owner, admit-approver-needs-owner, builder-pending-competing, builder-review-direct-alias, builder-review-upgrade, lcr3-unmark-terms-author-holds, second-approver-replayed-patch-authored, staff-review-without-storage-any-kind, role-submitted-after-author-lost-permission, role-reviewable-after-author-lost-permission, role-without-storage-not-reviewable, inserter-checks-author, lapsed-review-leaves-decisions, review-request-grant-lost, review-request-session-revoked, withdrawn-review-offered. New text in the same place, 2: role-usable-in-another-company, role-draft-delegation-check-removed.
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16 through fake-docker, vendored zone data)
 @@GATES@@
