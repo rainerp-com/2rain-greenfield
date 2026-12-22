@@ -175,7 +175,7 @@
     },
     {
       "name": "rf1-existing-invoice-change-admitted",
-      "claim": "A price rule on an existing invoice is admitted by the staff worker only when its choices rebuild it whole (silent harm: a release activated that should be refused, such as a second hidden price).",
+      "claim": "A price rule on an existing invoice is admitted by the staff worker only when its choices rebuild it whole (silent harm: a release activated that should be refused, such as prices published under another action’s permission).",
       "file": "packages/customization/src/booked-record-draft.ts",
       "original": "      return isDeepStrictEqual(expected, patch);\n",
       "replacement": "      return true;\n",
@@ -186,7 +186,7 @@
         {
           "file": "test/unit/booked-record-draft.test.ts",
           "name": "the staff worker’s rebuild admits what the forms produce and nothing else",
-          "expected": "a second price component"
+          "expected": "permission IDs of another record type"
         }
       ]
     },

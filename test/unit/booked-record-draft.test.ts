@@ -25,6 +25,7 @@ import {
   draftPriceRule,
   matchesBookedRecord,
   matchesPriceRule,
+  parseCustomizationPatch,
   pinCompiledPostings,
   planPriceUnit,
   preparePatchForRecording,
@@ -299,8 +300,31 @@ test('the staff worker’s rebuild admits what the forms produce and nothing els
       }),
     ),
     false,
-    'a booked record the form never makes was admitted',
   );
+  // These parse, so only the rebuild can refuse them.
+  for (const [name, change] of [
+    [
+      'an agreed start that may be left blank',
+      (set: Row[]) => {
+        set.find((m) => m.kind === 'addDateTimeField')!.required = false;
+      },
+    ],
+    [
+      'a second link the form never adds',
+      (set: Row[]) => {
+        const at = set.findIndex((m) => m.kind === 'addLink');
+        set.splice(at + 1, 0, { ...set[at]!, label: 'Other party' });
+      },
+    ],
+  ] as const) {
+    const altered = edited(first.patch, change);
+    assert.equal(parseCustomizationPatch(altered).status, 'parsed', name);
+    assert.equal(
+      matchesBookedRecord(base, altered),
+      false,
+      `a booked record the form never makes was admitted: ${name}`,
+    );
+  }
   // The form offers only a record type the owner built; a built-in one that
   // drafts and applies all the same is refused by the worker too.
   const builtIn = preparePatchForRecording(
