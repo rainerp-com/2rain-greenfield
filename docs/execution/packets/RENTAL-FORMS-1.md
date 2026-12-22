@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/RENTAL-FORMS-1` from `packet/BATCH-251`, merged again at f64ffd050 (its record was not on the branch yet). Money: Critical. No migration, reader rung, permission or grant.
+Branch `packet/RENTAL-FORMS-1` from `packet/BATCH-251`, merged again at f64ffd050 before the final gates and at 1265824f4 (documents only) after them. Money: Critical. No migration, reader rung, permission or grant.
 
 ## What existed, what was missing, what this builds
 - Existed: `addRatePlanVersion`, `bindRatePlan` (several named rules per type), the terms and Generate engines. The only rule form was on the local-demo Customize screen (`customize-screen.ts`, `ratePlanForms`), which the staff process never mounts; it also needed a plan somebody had added already.
@@ -38,12 +38,15 @@ Branch `packet/RENTAL-FORMS-1` from `packet/BATCH-251`, merged again at f64ffd05
 - A price published between a review and its confirmation changes the drafted amount; the draft invoice shows it before issue.
 - An AI-saved rule cannot yet be reopened in the form to be sent for review.
 
-## Controls (`test/evidence/RENTAL-FORMS-1.expected-red.json`; red and restored in lane: @CONTROLS@)
+## Controls (`test/evidence/RENTAL-FORMS-1.expected-red.json`; red and restored in lane: 8/8)
 `rf1-price-unit-shown`, `rf1-price-cents-shown`, `rf1-unbuilt-change-admitted`, `rf1-price-without-permission`, `rf1-preview-writes`, `rf1-period-charged-again`, `rf1-preview-amount-shown`, `rf1-click-request-beside-browser`.
 A ninth, a fresh request key on the price confirmation, survived and was dropped: the single-use confirmation stops the repeat, not the key. The repeat itself is tested.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
-@GATES@
+- typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (4871 entries): clean.
+- PostgreSQL, 0 failed: `owner-clicks-rental` 1/1 (new, 418 s), `rate-price-form` 7/7 (new), `owner-clicks-sale` 1/1, `billing-binding-button` 5/5, `-possession` 15/15, `-interval` 4/4, `-rollback` 7/7, `billing-many-bindings` 12/12, `billing-many-possession` 1/1, `billing-drafts` 8/8, `rental-invoice-journey` 5/5, `staff-field-preview` 5/5, `staff-signin` 10/10. After the last code change (render functions moved within one file) only the two journeys were rerun.
+- Unit, architecture, integration and compiler files that touch these areas: all pass but three cases that cannot pass in this sandbox and that BILLING-MANY-1 lists on untouched main (the matrix lock and two lease cases).
+- `check-records`: warnings on older records only.
 
 ## Not verified
 Full CI. Other operations that read on a second connection inside a signed-in person's transaction were not searched for the same hang.
