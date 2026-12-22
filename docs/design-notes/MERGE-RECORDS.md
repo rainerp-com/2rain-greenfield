@@ -21,7 +21,7 @@ Words: **D** is the duplicate (goes away), **K** is the record that stays.
    while its current revision is the one that document wrote. No new table, no new right, no database grant; it cannot be
    edited, and it says who and when. One index makes it quick to find (migration).
 2. **History is never rewritten.** No other record is written. Finished documents, ledger lines and movements keep naming D;
-   D's page says "Merged into K" with a link, K's page lists what was merged into it.
+   D's merge page says "Merged into K" with a link, K's merge page lists what was merged into it.
 3. **What must be finished first.** The archive check is replaced, for a merge only, by a stricter reading: every live record
    that names D, by a link or by its stored id in any text column, is either history or a blocker.
    - History: a stock movement; a record in a finished state (its state machine marks it terminal; for the built-in orders

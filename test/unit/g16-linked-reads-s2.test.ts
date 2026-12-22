@@ -1066,6 +1066,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   assert.deepEqual(files, [
     'packages/postgres-provider/src/inventory-posting-service.ts',
     'packages/postgres-provider/src/open-accounts.ts',
+    'packages/postgres-provider/src/record-merge-state.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
     'packages/postgres-provider/src/verification-leftovers.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
@@ -1076,7 +1077,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // leftover check takes from a change document only whether it archives the
   // record (one fixed containment) and the legalEntityId it sets; the raw
   // `changes` column never comes back.
-  const verification = readFileSync(files[3]!, 'utf8');
+  const verification = readFileSync(files[4]!, 'utf8');
   assert.match(
     verification,
     /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
@@ -1111,6 +1112,20 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'the open accounts page returns more than one declared field',
   );
   assert.match(accounts, /^\s+auditFieldId\(stateFieldId\),$/mu);
+  // MERGE-RECORDS-1: a merge reads back only the two values it wrote itself,
+  // from the documents that carry them: where the duplicate leads and its
+  // stock posting. The raw `changes` never come back.
+  const merges = readFileSync(files[2]!, 'utf8');
+  assert.deepEqual(
+    merges.match(/\.changes\b[^\n]*/gu),
+    ['.changes) c) merged', `.changes @> '[{"fieldId":"mergedInto"}]'::jsonb`],
+    'a merge reads a change document’s values elsewhere',
+  );
+  assert.deepEqual(
+    [...merges.matchAll(/c->>'fieldId'='(\w+)'/gu)].map((m) => m[1]),
+    ['mergedInto', 'mergedStock'],
+    'a merge returns more than where a duplicate leads',
+  );
   const keys = new Set([
     'tenant_id',
     'environment_id',
@@ -1125,7 +1140,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(4)) {
+  for (const file of files.slice(5)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,
