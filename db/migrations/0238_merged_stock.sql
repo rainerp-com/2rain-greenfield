@@ -89,7 +89,7 @@ DECLARE keep uuid:=(a.reviewed#>>'{merge,into}')::uuid; lines jsonb:=a.reviewed-
   RETURN matched=stored AND matched=jsonb_array_length(facts); END $$;
 
 -- Asked once, when the grant is consumed: nothing is left on the duplicate in this company,
--- and the part that stays is live. Both may change afterwards (an old shipment comes back).
+-- and the part that stays is live. Nothing is posted under the duplicate afterwards (the kernel refuses).
 CREATE FUNCTION north_star_internal.inventory_merge_whole(a platform.inventory_document_grants) RETURNS boolean
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE plan jsonb:=north_star_internal.inventory_stock_plan(a.tenant_id,a.environment_id,a.release_id); movement jsonb; cols jsonb;

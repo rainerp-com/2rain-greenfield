@@ -184,6 +184,191 @@
           "expected": "Expected values to be strictly equal"
         }
       ]
+    },
+    {
+      "name": "merge-held-money-finished",
+      "claim": "Money held for a customer or a record is owed until its document is void, although it is stored settled with nothing open. The mutant takes a hold for finished.",
+      "file": "packages/postgres-provider/src/record-merge-references.ts",
+      "original": "          : item && holdsMoney(release, entity.entityId)\n",
+      "replacement": "          : item && holdsMoney(release, entity.entityId) && Date.now() < 0\n",
+      "test": {
+        "files": ["test/unit/merge-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/merge-owed.test.ts",
+          "name": "money held for somebody is finished only when it is void, though it is stored settled",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "merge-delivered-not-billed",
+      "claim": "A record in its last stage that Collect would still bill keeps its customer from being merged away. The mutant asks only for the stage.",
+      "file": "packages/postgres-provider/src/record-merge-owed.ts",
+      "original": "  if (!states.length) return [];\n",
+      "replacement": "  if (states.length >= 0) return [];\n",
+      "test": {
+        "files": ["test/postgres/merge-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-owed.test.ts",
+          "name": "a delivery that is delivered but not billed is named, until its invoice is issued",
+          "expected": "500.00 delivered and not billed was taken for finished"
+        }
+      ]
+    },
+    {
+      "name": "merge-received-not-billed",
+      "claim": "A closed order whose goods came and were never billed keeps its part and its supplier. The mutant asks only for the stage.",
+      "file": "packages/postgres-provider/src/record-merge-owed.ts",
+      "original": "      if (spec.entities.order !== local) return [];\n",
+      "replacement": "      if (spec.entities.order !== local || Date.now() > 0) return [];\n",
+      "test": {
+        "files": ["test/postgres/merge-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "goods received and not billed yet keep the part where it is",
+          "expected": "a closed order whose goods were never billed was taken for finished"
+        }
+      ]
+    },
+    {
+      "name": "merge-time-not-billed",
+      "claim": "Time that a price rule would still charge keeps its record. The mutant takes every answer of the billing engine for billed.",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "original": "          cell?.status === 'charge' &&\n",
+      "replacement": "          (Date.now() > 0 || cell?.status !== 'charge') ||\n          cell?.status === 'charge' &&\n",
+      "test": {
+        "files": ["test/postgres/charge-so-far-at-end.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-so-far-at-end.test.ts",
+          "name": "RUNNING-CHARGE-2: the charge so far of a rule billed once, at the end",
+          "expected": "1 subtest failed"
+        },
+        {
+          "file": "test/postgres/charge-so-far-at-end.test.ts",
+          "name": "MERGE-RECORDS-1: time that is not billed yet keeps its record from being merged away",
+          "expected": "240.00 of time that was never billed was taken for finished"
+        }
+      ]
+    },
+    {
+      "name": "merge-own-stage-unjudged",
+      "claim": "The record that goes away is judged like any record that names it: an open or unbilled one does not merge away with its lines. The mutant never asks.",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "original": "          ...(own.open\n",
+      "replacement": "          ...(own.open && Date.now() < 0\n",
+      "test": {
+        "files": ["test/postgres/merge-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-owed.test.ts",
+          "name": "an open or unbilled record does not merge away with its own lines",
+          "expected": "an open job merged away with its lines"
+        }
+      ]
+    },
+    {
+      "name": "merge-line-hides-its-order",
+      "claim": "A line in its last stage never speaks for the document it is on. The mutant stops at the first type that has a stage.",
+      "file": "packages/postgres-provider/src/record-merge-references.ts",
+      "original": "    if (!up) break;\n",
+      "replacement": "    if (!up || finish) break;\n",
+      "test": {
+        "files": ["test/postgres/merge-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-owed.test.ts",
+          "name": "a line in its last stage never hides the open record it is on",
+          "expected": "the stage of a line hid its open job"
+        }
+      ]
+    },
+    {
+      "name": "merge-return-strands-stock",
+      "claim": "No stock comes back under a part that was merged away, where nobody could use it. The mutant lets the return post.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "    archivedItems.length &&\n",
+      "replacement": "    archivedItems.length < 0 &&\n",
+      "test": {
+        "files": ["test/postgres/merge-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "stock never comes back under a part that was merged away",
+          "expected": "two pieces came back to a part nobody can use, merge or restore"
+        }
+      ]
+    },
+    {
+      "name": "merge-beside-a-new-document",
+      "claim": "A merge and a writer that stores the record by its id as text meet on one lock. The mutant reads without it: an order and the merge of its customer both commit.",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "original": "  if (lock) await lockForMerge(",
+      "replacement": "  if (lock && Date.now() < 0) await lockForMerge(",
+      "test": {
+        "files": ["test/postgres/merge-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "a purchase order written at the same moment as the merge is seen by it",
+          "expected": "the merge went through beside a document that names the record"
+        },
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "an order without a customer price rule written at the same moment as the merge is seen by it",
+          "expected": "the merge went through beside a document that names the record"
+        },
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "a line of a purchase order written at the same moment as the merge is seen by it",
+          "expected": "the merge went through beside a document that names the record"
+        }
+      ]
+    },
+    {
+      "name": "merge-draft-for-archived-customer",
+      "claim": "A billing button holds the customer live to its commit. The mutant drafts an invoice for a customer who was archived meanwhile.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    await requireLiveNames(client, supply);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/merge-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-owed.test.ts",
+          "name": "billing never drafts an invoice for a customer who is being archived at the same moment",
+          "expected": "archived or merged into another one"
+        }
+      ]
+    },
+    {
+      "name": "merge-hidden-code-compared",
+      "claim": "Probable duplicates never rest on a code the person may not read. The mutant compares it for them.",
+      "file": "packages/postgres-provider/src/record-labels.ts",
+      "original": "    field in row.values &&\n    !row.withheldFieldIds?.includes(field)\n",
+      "replacement": "    field in row.values\n",
+      "test": {
+        "files": ["test/unit/merge-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/merge-owed.test.ts",
+          "name": "a code withheld from the person is never compared for them",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     }
   ]
 }

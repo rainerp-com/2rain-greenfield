@@ -126,6 +126,14 @@ export async function readableLabelFields(
   const fields = recordLabelFields(view, entityId);
   const query = labelQuery(view, entityId, fields);
   const row = query && (await readLabelRow(gateway, view, query, id, company));
+  return readableOf(row, fields);
+}
+
+/** The fields of `fields` that one read of a record really showed. */
+export function readableOf(
+  row: SemanticRecordDto | undefined,
+  fields: LabelFields,
+): LabelFields {
   const may = (field: string | undefined) =>
     field &&
     row &&

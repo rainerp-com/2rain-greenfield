@@ -5,7 +5,6 @@ import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { FINISHED_DOCUMENT_STATES } from './finished-documents.js';
 import {
   columnOf,
-  definitionOf,
   holdsMoney,
   owedTerms,
   quoted,
