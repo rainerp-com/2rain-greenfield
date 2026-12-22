@@ -7507,9 +7507,9 @@ function documentFacts(
       m.locationId !== line.locationId ||
       m.unitId !== line.unitId ||
       m.quantityDelta !==
-        (posting.postingRole === 'return' || posting.postingRole === 'receive'
-          ? line.quantity
-          : '-' + line.quantity) ||
+        (posting.postingRole === 'issue' || posting.postingRole === 'sendBack'
+          ? '-' + line.quantity
+          : line.quantity) ||
       m.sourceType !== 'documentStock' ||
       m.sourceId !== posting.command.transactionId ||
       m.sourceRevision !== posting.request.expectedRevision ||

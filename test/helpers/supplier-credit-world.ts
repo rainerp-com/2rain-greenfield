@@ -176,9 +176,7 @@ async function prepare(
     sendBack: `${NS}operation.${T.sent}_action_move_goods`,
     takeBack: `${NS}operation.${T.again}_action_move_goods`,
     issueBill: `${NS}operation.${T.bill}_action_issue`,
-    voidBill: `${NS}operation.${T.bill}_action_void`,
     issueCredit: `${NS}operation.${T.credit}_action_issue`,
-    voidCredit: `${NS}operation.${T.credit}_action_void`,
   } as const;
   if (setup) {
     await account('2000', 'payable');
@@ -262,6 +260,17 @@ async function prepare(
     succeeded(await post(reviewed, op), op);
     return reviewed.review;
   };
+
+  /** A bill or a credit withdrawn, confirmed as its page confirms it. */
+  const voidIt = async (type: string, id: string) =>
+    succeeded(
+      await world.invoke(type + '_action_void', {
+        recordId: id,
+        expectedRevision: await revision(type, id),
+        arguments: {},
+      }),
+      'void',
+    );
 
   /** Ordered and arrived: one line, or several of one item. */
   const buy = async (
@@ -482,6 +491,8 @@ async function prepare(
     review,
     post,
     confirm,
+    voidIt,
+    revision,
     buy,
     draftBill,
     draftReturn,

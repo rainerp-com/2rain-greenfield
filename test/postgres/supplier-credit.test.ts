@@ -8,7 +8,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { dayOf, withSupplierCredit } from '../helpers/supplier-credit-world.js';
+import {
+  dayOf,
+  T,
+  withSupplierCredit,
+} from '../helpers/supplier-credit-world.js';
 
 test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
   await withSupplierCredit('supplier-credit', async (w) => {
@@ -141,31 +145,29 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
       async () => {
         const { lot } = await billed('3', '3.3333', '10');
         const sent = await back(lot, '3');
-        const cleared = async (id: string, action: string) =>
-          (await moved(() => w.confirm(id, action))).accrued_liability;
+        const cleared = async (id: string, voided = false) =>
+          (
+            await moved(() =>
+              voided ? w.voidIt(T.credit, id) : w.confirm(id, op.issueCredit),
+            )
+          ).accrued_liability;
         const ids = [];
         const cents = [];
         for (let i = 0; i < 3; i++) {
           const id = await credit(sent, '1', '3');
           ids.push(id);
-          cents.push(await cleared(id, op.issueCredit));
+          cents.push(await cleared(id));
         }
         assert.deepEqual(cents, [-333, -334, -333]);
         assert.deepEqual(await waits(sent), { units: '0', cents: '0' });
         // The first and the middle are voided; each gives back its own cents.
-        assert.equal(await cleared(ids[0]!, op.voidCredit), 333);
-        assert.equal(await cleared(ids[1]!, op.voidCredit), 334);
+        assert.equal(await cleared(ids[0]!, true), 333);
+        assert.equal(await cleared(ids[1]!, true), 334);
         assert.deepEqual(await waits(sent), { units: '2', cents: '667' });
         await w.agree('after two voids');
         // Two thirds of 10.00 are due with the first again: 6.67 less 3.33.
-        assert.equal(
-          await cleared(await credit(sent, '1', '3'), op.issueCredit),
-          -334,
-        );
-        assert.equal(
-          await cleared(await credit(sent, '1', '3'), op.issueCredit),
-          -333,
-        );
+        assert.equal(await cleared(await credit(sent, '1', '3')), -334);
+        assert.equal(await cleared(await credit(sent, '1', '3')), -333);
         assert.deepEqual(await waits(sent), { units: '0', cents: '0' });
         await w.agree('credited again');
       },
@@ -180,13 +182,13 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
         assert.deepEqual(
           await moved(async () => {
             await w.confirm(id, op.issueCredit);
-            await w.confirm(id, op.voidCredit);
+            await w.voidIt(T.credit, id);
           }),
           {},
         );
         assert.deepEqual(await waits(sent), { units: '4', cents: '2000' });
         await w.agree('after the void');
-        await assert.rejects(w.confirm(id, op.voidCredit));
+        await assert.rejects(w.voidIt(T.credit, id));
         await w.confirm(await credit(sent, '4', '20'), op.issueCredit);
         assert.deepEqual(await waits(sent), { units: '0', cents: '0' });
       },
@@ -301,7 +303,7 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
         const sent = await back(lot, '4');
         const again = await w.draftAgain(sent, lot, '4');
         await assert.rejects(
-          w.confirm(bill, op.voidBill),
+          w.voidIt(T.bill, bill),
           /Goods of this bill went back to the supplier, so the bill stays/u,
         );
         const said = await w.confirm(again, op.takeBack);
@@ -311,7 +313,7 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
         );
         assert.deepEqual(await waits(sent), { units: '0', cents: '0' });
         await w.agree('taken in again');
-        await w.confirm(bill, op.voidBill);
+        await w.voidIt(T.bill, bill);
         await w.agree('bill voided after all came back');
       },
     );
@@ -375,7 +377,7 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
     await t.test(
       'at the same moment: two credits, a return and a void',
       async () => {
-        const { lot, bill } = await billed('10', '5', '50');
+        const { lot } = await billed('10', '5', '50');
         const sent = await back(lot, '4');
         const ids = [
           await credit(sent, '4', '20'),
@@ -396,20 +398,16 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
 
         const next = await billed('10', '5', '50');
         const more = await w.draftReturn(next.lot, [{ quantity: '4' }]);
-        const [ret, undo] = [
-          await w.review(more.id, op.sendBack),
-          await w.review(next.bill, op.voidBill),
-        ];
+        const ret = await w.review(more.id, op.sendBack);
         const race = await Promise.allSettled([
           w.post(ret, op.sendBack),
-          w.post(undo, op.voidBill),
+          w.voidIt(T.bill, next.bill),
         ]);
         assert.deepEqual(race.map((r) => r.status).sort(), [
           'fulfilled',
           'rejected',
         ]);
         await w.agree('a return and a void at once');
-        void bill;
       },
     );
 
