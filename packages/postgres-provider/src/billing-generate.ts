@@ -14,17 +14,20 @@ import {
 import {
   chargeSetOf,
   chargeDigest,
-  chargesBilledAgain,
+  chargedBefore,
   coverageEvidence,
   liveCoverage,
-  periodBilledBefore,
   reusableDraft,
   sameFence,
   unaccountedLines,
   unknownCoveragePlans,
+  type BillingChargeLine,
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
+import { compileRatePlan } from '../../domain/src/billing/terms.js';
+import { owedThrough } from '../../domain/src/billing/running-total.js';
+import type { BillingCover } from '../../canonical-model/src/billing-cover.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
@@ -105,16 +108,6 @@ function refused(reason: string): never {
 
 const quoted = (planIds: readonly string[]) =>
   planIds.map((id) => `“${id}”`).join(' and ');
-/** Live charges of this record for work another plan would bill again. */
-export const coverageUnknown = (
-  planIds: readonly string[],
-  by: readonly string[],
-) =>
-  new BillingReviewRefusal(
-    'billing.coverageUnknown',
-    'Live coverage of the same work under another plan',
-    `Nothing was drafted. This record was already billed under rate plan ${quoted(planIds)}, before the billing rules changed, for something rate plan ${quoted(by)} bills now, so billing it again could charge the same thing twice. Void the invoice that carries those charges (issue it first if it is still a draft), or put the earlier billing rules back, then generate charges again.`,
-  );
 
 /** Live charges of a component the plan's present version does not have. */
 const versionUnknown = (planId: string) =>
@@ -124,17 +117,61 @@ const versionUnknown = (planId: string) =>
     `Nothing was drafted. This record was already billed under an earlier version of rate plan “${planId}”, for a charge its present version does not have, so billing it again could charge the same thing twice. Void the invoice that carries those charges (issue it first if it is still a draft), or put the earlier billing rules back, then generate charges again.`,
   );
 
-/** Days a plan that is gone already billed, at whatever kind of price. */
-const periodBilled = (
-  charge: {
-    readonly planId: string;
-    readonly periodStart: string;
-    readonly periodEnd: string;
-    readonly cents: string;
+/** A live charge of the record, as stored, under the plan that drafted it. */
+export type StoredCharge = StoredCoverage['lines'][number] & {
+  readonly planId: string;
+};
+/** The charges of one stored coverage that are not released. */
+export const liveCharges = (
+  state: StoredCoverage,
+  planId: string,
+): StoredCharge[] =>
+  state.lines
+    .filter((line) => !line.released)
+    .map((line) => ({ ...line, planId }));
+
+/**
+ * BILLING-FOLLOWUPS-1: refuses when something this record owes now is billed
+ * already (`chargedBefore`). Generate, its preview and the charge so far all
+ * ask here, before the plans are reviewed and again with what they would
+ * draft. The sentence names the earliest charge and only the ways out that
+ * work from where the record stands: a draft whose record changed since can
+ * be neither issued nor voided (`openItem.lineSourceChanged`).
+ */
+export async function refuseChargedBefore(
+  o: Pick<
+    ChargeReviewReads,
+    'storage' | 'issued' | 'tenantScope' | 'onClient' | 'expectedRevision'
+  >,
+  live: readonly StoredCharge[],
+  drafted: readonly ChargePlan[],
+  due?: {
+    readonly reviews: readonly {
+      readonly plan: ChargePlan;
+      readonly lines: readonly BillingChargeLine[];
+      readonly withdraw: readonly string[];
+    }[];
+    readonly current: BillingSourceFence;
   },
-  by: string,
-  zone: string,
-) => {
+): Promise<void> {
+  const found = chargedBefore(
+    live,
+    drafted,
+    due && {
+      lines: due.reviews.flatMap(({ plan, lines }) =>
+        lines.map((line) => ({ ...line, planId: plan.id })),
+      ),
+      withdrawn: new Set(due.reviews.flatMap(({ withdraw }) => withdraw)),
+    },
+  );
+  if (!found) return;
+  const charges = [...found.charges].sort(
+    (a, b) =>
+      Date.parse(a.periodStart) - Date.parse(b.periodStart) ||
+      (a.lineId < b.lineId ? -1 : 1),
+  );
+  const first = charges[0]!;
+  const zone = drafted[0]!.bindings!.agreedInterval!.zone;
   const day = (instant: string) =>
     new Intl.DateTimeFormat('en-CA', {
       timeZone: zone,
@@ -142,13 +179,57 @@ const periodBilled = (
       month: '2-digit',
       day: '2-digit',
     }).format(new Date(instant));
-  const cents = charge.cents.padStart(3, '0');
-  return new BillingReviewRefusal(
-    'billing.coverageUnknown',
-    'Live coverage of the same period under a plan that is gone',
-    `Nothing was drafted. This record was already billed ${cents.slice(0, -2)}.${cents.slice(-2)} for ${day(charge.periodStart)} to ${day(charge.periodEnd)} under rate plan ${quoted([charge.planId])}, before the billing rules changed, and rate plan ${quoted([by])} would bill some of those days again. Void the invoice that carries that charge (issue it first if it is still a draft), or put the earlier billing rules back, then generate charges again.`,
+  const states = await o.onClient((client) =>
+    suppliedLineStates(
+      client,
+      o.storage,
+      o.issued,
+      o.tenantScope,
+      charges.filter((c) => !c.issued).map((c) => c.lineId),
+    ),
   );
-};
+  /** A draft line that can still be sent as it was drafted. */
+  const sendable = (charge: StoredCharge) => {
+    const now = states.get(charge.lineId);
+    return (
+      !!now?.documentDraft &&
+      !now.archived &&
+      !now.documentArchived &&
+      now.revision === charge.lineRevision &&
+      (due
+        ? sameFence(charge.fence, due.current)
+        : charge.fence.revision === o.expectedRevision)
+    );
+  };
+  const drafts = charges.filter((c) => !c.issued);
+  const more = charges.length - 1;
+  const onIt = new Set(charges.map((c) => c.documentId));
+  const beside = live.some(
+    (line) =>
+      onIt.has(line.documentId) &&
+      !charges.includes(line) &&
+      !drafted.some(
+        (plan) =>
+          plan.id === line.planId &&
+          plan.components.some((c) => c.id === line.componentId),
+      ),
+  );
+  const back =
+    'ut the earlier billing rules back, then generate charges again.';
+  const wayOut = drafts.every(sendable)
+    ? `${
+        drafts.length === charges.length
+          ? 'Issue the draft invoice that carries that charge and then void it'
+          : `Void the invoice that carries that charge${drafts.length ? ' (issue it first if it is still a draft)' : ''}`
+      }, or p${back}${beside ? ' Voiding an invoice takes back every charge on it; one whose billing rule is gone is not billed again until its rule is back.' : ''}`
+    : `It is on a draft invoice that can no longer be sent, because the record or the draft changed since. P${back}`;
+  const from = quoted([...new Set(charges.map((c) => c.planId))].sort());
+  throw new BillingReviewRefusal(
+    'billing.coverageUnknown',
+    'Live coverage of the same work or the same days under another plan',
+    `Nothing was drafted. This record was already billed ${first.currency} ${centsText(BigInt(first.cents))} for ${day(first.periodStart)} to ${day(first.periodEnd)} under rate plan ${from}, before the billing rules changed, and rate plan ${quoted(found.by)} would bill ${found.kind === 'work' ? 'the same thing' : 'some of those days'} again.${more ? ` ${String(more)} more such ${more === 1 ? 'charge stands' : 'charges stand'} on its invoices.` : ''} ${wayOut}`,
+  );
+}
 
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
 export const REASONS: Readonly<Record<string, string>> = {
@@ -243,7 +324,9 @@ export interface StoredCoverage {
     readonly occurrence: string;
     readonly periodStart: string;
     readonly periodEnd: string;
+    readonly covers: BillingCover | null;
     readonly cents: string;
+    readonly currency: string;
     readonly fence: BillingSourceFence;
     readonly issued: boolean;
     readonly released: boolean;
@@ -601,6 +684,7 @@ export async function reviewChargeBinding(
         occurrence: line.occurrence,
         periodStart: iso(line.periodStart)!,
         periodEnd: iso(line.periodEnd)!,
+        covers: line.covers,
         cents: line.cents,
         issued: line.issued,
         released: line.released,
@@ -629,6 +713,7 @@ export async function reviewChargeBinding(
   if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)
     throw versionUnknown(plan.id);
   const customerId = first.evidence.customerId;
+  const { plan: compiled } = compileRatePlan(plan);
   /** The charge set of the next Generate, against the coverage it finds. */
   const against = async (coverage: BillingCoverage) => {
     const prior = coverageEvidence(
@@ -656,7 +741,10 @@ export async function reviewChargeBinding(
     // A re-reviewed cycle is already checkpointed (fix 1).
     const closed =
       !!due?.cycle && Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
-    const set = chargeSetOf(due?.quote.lines ?? [], closed, coverage, current);
+    const set = chargeSetOf(due?.quote.lines ?? [], closed, coverage, current, {
+      start: reviewed.evidence.anchor,
+      owed: owedThrough(compiled, reviewed.evidence),
+    });
     if (set.status === 'refused') refused('billing.negativeDifference');
     return {
       plan,
@@ -730,6 +818,7 @@ export function coverageAfter(review: ReviewedBinding): BillingCoverage | null {
         occurrence: line.occurrence,
         periodStart: line.periodStart,
         periodEnd: line.periodEnd,
+        covers: line.covers,
         cents: line.cents,
         issued: false,
         released: false,
@@ -921,13 +1010,10 @@ function generateExecutor(
       // Fix round 2 (B1) and its review's N4: known coverage is at most that
       // of a plan THIS Generate drafts. Never one merely declared (a binding
       // rolled back leaves its plan declared and its charges issued), nor one
-      // bound for quotes only. Three checks read the other charges, and each
-      // refuses what the others miss: `chargesBilledAgain` compares every live
-      // charge with the OTHER drafted plans by the work it billed;
-      // `unaccountedLines` finds charges of a drafted plan ID whose version
-      // has no such component (a review that finds nothing due compares
-      // none); `periodBilledBefore` finds days a plan that is gone billed at
-      // another kind of price.
+      // bound for quotes only. `refuseChargedBefore` reads every other charge
+      // of the record; `unaccountedLines` finds charges of a drafted plan ID
+      // whose version has no such component (a review that finds nothing due
+      // compares none).
       const draftedPlans = new Set(group.map((g) => g.plan.id));
       const quoteRequest = {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -1016,20 +1102,12 @@ function generateExecutor(
             draftedPlans,
           );
           const left = await readCoverage(others);
-          const liveLines = (state: StoredCoverage, planId: string) =>
-            state.lines
-              .filter((line) => !line.released)
-              .map((line) => ({ ...line, planId }));
-          const leftLines = left.flatMap((s, k) => liveLines(s, others[k]!));
+          const leftLines = left.flatMap((s, k) => liveCharges(s, others[k]!));
           const allLines = [
-            ...stored.flatMap((s, k) => liveLines(s, groupIds[k]!)),
+            ...stored.flatMap((s, k) => liveCharges(s, groupIds[k]!)),
             ...leftLines,
           ];
-          const again = chargesBilledAgain(
-            allLines,
-            group.map((g) => g.plan),
-          );
-          if (again) throw coverageUnknown(again.planIds, again.by);
+          const drafted = group.map((g) => g.plan);
           // A draft that carries a charge no rule refreshes takes no new line:
           // once the record changes that charge can no longer be issued, and
           // it would hold back every line beside it.
@@ -1052,6 +1130,7 @@ function generateExecutor(
             tenantScope,
             onClient: (run) => run(client),
           };
+          await refuseChargedBefore(reads, allLines, drafted);
           const charges: Awaited<ReturnType<typeof reviewChargeBinding>>[] = [];
           for (const [k, binding] of bindings.entries())
             try {
@@ -1077,22 +1156,12 @@ function generateExecutor(
           const drafting = charges.flatMap((c) =>
             c.set.status === 'draft' ? [{ ...c, set: c.set }] : [],
           );
-          // Review B1: a flat price that replaced a daily one (or the reverse)
-          // never bills the days the earlier plan billed.
-          const withdrawn = new Set(drafting.flatMap((c) => c.set.withdraw));
-          const before = periodBilledBefore(
-            allLines.filter((line) => !withdrawn.has(line.lineId)),
-            group.map((g) => g.plan),
-            drafting.flatMap((c) =>
-              c.set.lines.map((line) => ({ ...line, planId: c.plan.id })),
-            ),
-          );
-          if (before)
-            throw periodBilled(
-              before.charge,
-              before.by,
-              charges[0]!.reviewed.evidence.zone,
-            );
+          // Review B1: no day an earlier rule billed is billed again, at
+          // whatever kind of price.
+          await refuseChargedBefore(reads, allLines, drafted, {
+            reviews: drafting.map(({ plan, set }) => ({ plan, ...set })),
+            current,
+          });
           if (previews.has(r)) throw new ChargesPreviewed(charges);
           const status = drafting.length ? 'draft' : 'nothingDue';
           let documentId: string | null = null;
@@ -1256,6 +1325,7 @@ function generateExecutor(
                     occurrence: line.occurrence,
                     periodStart: line.periodStart,
                     periodEnd: line.periodEnd,
+                    covers: line.covers,
                     cents: line.cents,
                     currency: line.currency,
                     taxClassification: line.taxClassification,

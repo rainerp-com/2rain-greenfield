@@ -71,6 +71,26 @@ export const addFee = (id: string, feeId = 'cleaning', more: Json = {}): Json =>
     ],
     ...more,
   });
+/** One flat price for every week of the service, charged when it is over. */
+export const addWeeklyFee = (id: string, feeId = 'weekly-price'): Json =>
+  addFee(id, feeId, {
+    schedule: { kind: 'fixedDays', days: 7 },
+    components: [
+      {
+        id: feeId,
+        kind: 'fixed',
+        base: 'enrollment',
+        stage: 'afterCapBeforeTax',
+        taxClassification: 'standard',
+        amount: 'fee',
+        timing: { when: 'arrears' },
+        occurrence: {
+          kind: 'recurring',
+          cadence: { kind: 'fixedDays', days: 7 },
+        },
+      },
+    ],
+  });
 /** Bind a plan to the service order; drafts onto the invoice unless told. */
 export const bind = (
   id: string,
@@ -280,6 +300,31 @@ async function open(
         expectedRevision: await revisionOf(ORDER, recordId),
       }),
     );
+  const asManager = { headers: { cookie: 'northstar-demo-actor=manager' } };
+  /** What Generate charges would do now, as the review page asks it. */
+  const preview = async (recordId: string) => {
+    const expectedRevision = await revisionOf(ORDER, recordId);
+    return app.runtime.entry.run(asManager, (view) =>
+      app.runtime.operationGateway.previewTaskStep(
+        view,
+        `${NS}operation.custom_service_order_billing_generate`,
+        { recordId, expectedRevision, company: COMPANY },
+      ),
+    );
+  };
+  /** The record's "charge so far", as its page asks it. */
+  const chargeSoFar = async (recordId: string) => {
+    const revision = await revisionOf(ORDER, recordId);
+    const read = await app.runtime.entry.run(asManager, (view) =>
+      app.runtime.chargesSoFar.read(view, {
+        quoteQueryId: app.runtime.chargesSoFar.quoteFor(view, ORDER)!,
+        records: [{ recordId, revision }],
+        company: COMPANY,
+      }),
+    );
+    assert.ok(read.status === 'read', JSON.stringify(read));
+    return read.cells[recordId]!;
+  };
   /** Publish a plan's prices through its own (named) binding's action. */
   const publish = async (
     planId: string,
@@ -372,6 +417,8 @@ async function open(
     order,
     edit,
     generate,
+    preview,
+    chargeSoFar,
     publish,
     issue,
     voidInvoice,

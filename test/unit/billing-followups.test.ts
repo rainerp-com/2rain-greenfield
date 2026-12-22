@@ -62,6 +62,11 @@ const share = (id: string, componentId: string) => ({
   rate: 'share',
   base: { componentId, stage: 'net' },
 });
+/** `chargesBilledAgain` by plan ID. */
+const again = (...of: Parameters<typeof chargesBilledAgain>) => {
+  const found = chargesBilledAgain(...of);
+  return found && { planIds: found.charges.map((c) => c.planId), by: found.by };
+};
 /** A plan holding these components. */
 const plan = (id: string, ...components: Json[]) =>
   ({ id, components }) as unknown as Pick<BillingPlan, 'id' | 'components'>;
@@ -224,8 +229,8 @@ test('days a plan that is gone billed are never billed at another kind of price'
     planId,
     componentId,
     occurrence: left.get(kind)!.occurrence,
-    periodStart: at(from),
     periodEnd: at(to),
+    covers: [[at(from), at(to)]] as [string, string][],
   });
   const twice = 'the same days must never be billed twice';
   const flat = plan('new', weeklyFee);
@@ -234,12 +239,12 @@ test('days a plan that is gone billed are never billed at another kind of price'
   const byWeek = charge('old', 'flat', 0, 7);
   assert.deepEqual(
     periodBilledBefore([byDay], [flat], [charge('new', 'flat', 0, 7)]),
-    { charge: byDay, by: 'new' },
+    { charges: [byDay], by: 'new' },
     twice,
   );
   assert.deepEqual(
     periodBilledBefore([byWeek], [daily], [charge('new', 'time', 6, 13)]),
-    { charge: byWeek, by: 'new' },
+    { charges: [byWeek], by: 'new' },
     twice,
   );
   // The next week shares no day; a one-off fee is not for a period.
@@ -293,6 +298,79 @@ test('days a plan that is gone billed are never billed at another kind of price'
   );
 });
 
+test('the days compared are those a charge is for, never the dates it prints', () => {
+  const flat = plan(
+    'new',
+    fee('flat', {
+      kind: 'recurring',
+      cadence: { kind: 'fixedDays', days: 7 },
+    }),
+  );
+  const line = (
+    planId: string,
+    componentId: string,
+    periodEnd: number,
+    covers: [number, number][] | null,
+  ) => ({
+    planId,
+    componentId,
+    occurrence: left.get(componentId === 'flat' ? 'weekly' : componentId)!
+      .occurrence,
+    periodEnd: at(periodEnd),
+    covers: covers && covers.map(([a, b]) => [at(a), at(b)] as const),
+  });
+  const first = line('new', 'flat', 7, [[0, 7]]);
+  const stops = (charge: ReturnType<typeof line>) =>
+    periodBilledBefore([charge], [flat], [first]) !== null;
+  // Weeks one and three, printed as one: the second week is open.
+  const outer = line('old', 'time', 21, [
+    [0, 7],
+    [14, 21],
+  ]);
+  assert.equal(stops(outer), true, 'a day an amount is for is a billed day');
+  assert.equal(
+    periodBilledBefore([outer], [flat], [line('new', 'flat', 14, [[7, 14]])]),
+    null,
+  );
+  // Days that cannot be read count as billed, up to the line's end.
+  assert.equal(
+    stops(line('old', 'time', 14, null)),
+    true,
+    'days that cannot be read must never be billed again',
+  );
+  // A percentage of time is for the same days as its time.
+  assert.equal(stops(line('old', 'waiver', 7, [[0, 7]])), true);
+  assert.equal(stops(line('old', 'fuel', 7, [[0, 7]])), false);
+});
+
+test('a line withdrawn now is never the earlier charge, but it stood beside one', () => {
+  const weekly = {
+    planId: 'old',
+    componentId: 'weekly',
+    occurrence: left.get('weekly')!.occurrence,
+    periodEnd: at(7),
+    covers: [[at(0), at(7)]] as [string, string][],
+  };
+  const mine = {
+    ...weekly,
+    planId: 'new',
+    componentId: 'time',
+    occurrence: left.get('time')!.occurrence,
+  };
+  const next = [{ ...mine }];
+  const daily = plan('new', time);
+  assert.equal(
+    periodBilledBefore([weekly, mine], [daily], next, (c) => c === mine),
+    null,
+    'time withdrawn to be drafted again still stood beside the fee',
+  );
+  assert.notEqual(periodBilledBefore([weekly], [daily], next), null);
+  assert.equal(
+    periodBilledBefore([weekly], [daily], next, (c) => c === weekly),
+    null,
+  );
+});
+
 test('two plans drafted side by side are held to what they bind: their own streams and fees', () => {
   const old = plan('old', ...everything);
   for (const charge of left.values())
@@ -314,15 +392,12 @@ test('two plans drafted side by side are held to what they bind: their own strea
       `${charge.componentId}: another meter or fee beside it must stay billable`,
     );
   assert.deepEqual(
-    chargesBilledAgain(
-      [left.get('running')!],
-      [old, plan('new', meter('any', 'engine'))],
-    ),
+    again([left.get('running')!], [old, plan('new', meter('any', 'engine'))]),
     { planIds: ['old'], by: ['new'] },
   );
   // The plan ID used again for a fee: its earlier days stay billed.
   assert.deepEqual(
-    chargesBilledAgain(
+    again(
       [left.get('time')!],
       [plan('old', start('opening')), plan('new', time)],
     ),
@@ -336,7 +411,7 @@ test('two plans drafted side by side are held to what they bind: their own strea
 test('an occurrence that is not known counts as the same work', () => {
   for (const occurrence of ['', 'week-1', '{}', '["new"]', '["pct"]'])
     assert.deepEqual(
-      chargesBilledAgain(
+      again(
         [{ planId: 'old', componentId: 'opening', occurrence }],
         [plan('new', time)],
       ),

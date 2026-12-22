@@ -11,6 +11,7 @@ import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence
 import {
   liveCoverage,
   unknownCoveragePlans,
+  type BillingChargeLine,
 } from '../../canonical-model/src/billing-charge-set.js';
 import {
   chargeSoFarOf,
@@ -30,11 +31,14 @@ import {
   bindingRefusal,
   chargeGroup,
   coverageAfter,
-  coverageUnknown,
+  liveCharges,
   quoteBindings,
   receivableIssue,
+  refuseChargedBefore,
   reviewChargeBinding,
   type CoverageRow,
+  type ChargeReviewReads,
+  type StoredCharge,
   type StoredCoverage,
 } from './billing-generate.js';
 import { billingPlansIn } from './billing-quote.js';
@@ -71,6 +75,8 @@ const PERIODS = 60;
  * than one row's own limit, so the record's page never sends anyone on. */
 const PERIODS_OF_EVERY_ROW = 3;
 const PERIODS_SHARED = 120;
+/** `platform.billing_charges_page` reads at most this many plans. */
+const PLANS_OF_ONE_READ = 16;
 
 interface CatalogQuery {
   readonly queryId: string;
@@ -181,7 +187,7 @@ async function untilNothingIsDue(
   review: Awaited<ReturnType<typeof reviewChargeBinding>>,
   onePeriod: () => Promise<void>,
 ) {
-  const drafting = [];
+  const drafting: BillingChargeLine[] = [];
   let next: Omit<typeof review, 'against'> = review;
   for (;;) {
     const coverage = coverageAfter(next);
@@ -326,63 +332,79 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
       found.quote.sourceEntityId,
     );
     const context = trustedContextForRequestRuntimeView(view);
-    const covered = await withTrustedRequestRead(
-      pool,
-      context,
-      async (client) =>
-        (
-          await client.query<
-            CoverageRow & {
-              record: string;
-              plan: string;
-              state: StoredCoverage;
-            }
-          >('SELECT * FROM platform.billing_charges_page($1,$2,$3,$4)', [
-            company,
-            entity.entityId,
-            [...revisions.keys()],
-            group.map(({ plan }) => plan.id),
-          ])
-        ).rows,
+    /** The page's stored charges under some plans. */
+    const chargesUnder = (planIds: readonly string[]) =>
+      withTrustedRequestRead(
+        pool,
+        context,
+        async (client) =>
+          (
+            await client.query<
+              CoverageRow & {
+                record: string;
+                plan: string;
+                state: StoredCoverage;
+              }
+            >('SELECT * FROM platform.billing_charges_page($1,$2,$3,$4)', [
+              company,
+              entity.entityId,
+              [...revisions.keys()],
+              planIds,
+            ])
+          ).rows,
+      );
+    const drafted = group.map(({ plan }) => plan);
+    const covered = await chargesUnder(drafted.map((plan) => plan.id));
+    // BILLING-FOLLOWUPS-1: also the charges of plans no longer drafted.
+    const others = unknownCoveragePlans(
+      covered.flatMap((row) => row.state.livePlans),
+      new Set(drafted.map((plan) => plan.id)),
     );
+    for (let k = 0; k < others.length; k += PLANS_OF_ONE_READ)
+      covered.push(
+        ...(await chargesUnder(others.slice(k, k + PLANS_OF_ONE_READ))),
+      );
     const coverageOf = new Map(
       covered.map((row) => [`${row.record} ${row.plan}`, row]),
     );
-    const draftedPlans = new Set(group.map(({ plan }) => plan.id));
+    const liveOf = new Map<string, StoredCharge[]>();
+    for (const row of covered)
+      liveOf.set(row.record, [
+        ...(liveOf.get(row.record) ?? []),
+        ...liveCharges(row.state, row.plan),
+      ]);
     const work = pageWork();
     const readRow = async (recordId: string): Promise<ChargeSoFar> => {
       let rule: string | null = null;
       const row = work.row();
+      const reads: ChargeReviewReads = {
+        pool,
+        queryGateway,
+        view,
+        storage,
+        issued,
+        entity,
+        company,
+        recordId,
+        expectedRevision: revisions.get(recordId)!,
+        tenantScope: {
+          tenantId: view.tenantId,
+          environmentId: view.environmentId,
+        },
+        onClient: (run) => withTrustedRequestRead(pool, context, run),
+      };
       try {
         // Every rule's first review comes before any row takes its turn: the
         // terms are read once for the page, when all its rows have asked.
         const firsts = [];
+        const live = liveOf.get(recordId) ?? [];
+        await refuseChargedBefore(reads, live, drafted);
         for (const binding of quoteBindings(view, group, recordId, company)) {
           rule = group.length > 1 ? binding.plan.id : null;
           const held = coverageOf.get(`${recordId} ${binding.plan.id}`);
           if (!held) throw new Error('A record has no coverage read');
-          const others = unknownCoveragePlans(
-            held.state.livePlans,
-            draftedPlans,
-          );
-          if (others.length) throw coverageUnknown(others, [binding.plan.id]);
           const review = await reviewChargeBinding(
-            {
-              pool,
-              queryGateway,
-              view,
-              storage,
-              issued,
-              entity,
-              company,
-              recordId,
-              expectedRevision: revisions.get(recordId)!,
-              tenantScope: {
-                tenantId: view.tenantId,
-                environmentId: view.environmentId,
-              },
-              onClient: (run) => withTrustedRequestRead(pool, context, run),
-            },
+            reads,
             binding,
             held,
             held.state,
@@ -406,6 +428,16 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
           )
         )
           throw new Error('billing.sourceChanged');
+        // The same answer Generate gives, over every period it would draft.
+        rule = null;
+        await refuseChargedBefore(reads, live, drafted, {
+          reviews: reviews.map(({ plan, set, drafting }) => ({
+            plan,
+            lines: drafting,
+            withdraw: set.status === 'draft' ? set.withdraw : [],
+          })),
+          current: first.current,
+        });
         return chargeSoFarOf(
           reviews.map((r) => ({
             live: liveCoverage(r.coverage, r.current).live,

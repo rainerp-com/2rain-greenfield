@@ -11,34 +11,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  addFee,
   addTime,
+  addWeeklyFee,
   bind,
   recordTypes,
   withRollbackWorld,
 } from '../helpers/billing-rollback-world.js';
 
 const weekly = { schedule: { kind: 'fixedDays', days: 7 } };
-/** One flat price per week, charged when the week is over. */
-const addFlat = (id: string) =>
-  addFee(id, 'weekly-price', {
-    ...weekly,
-    components: [
-      {
-        id: 'weekly-price',
-        kind: 'fixed',
-        base: 'enrollment',
-        stage: 'afterCapBeforeTax',
-        taxClassification: 'standard',
-        amount: 'fee',
-        timing: { when: 'arrears' },
-        occurrence: {
-          kind: 'recurring',
-          cadence: { kind: 'fixedDays', days: 7 },
-        },
-      },
-    ],
-  });
 const DAILY = 'daily-price';
 const FLAT = 'flat-price';
 const DAILY_AGAIN = 'daily-price-2';
@@ -59,7 +39,7 @@ test(
       assert.equal(await w.issue(daily.client, invoice, '210.00'), 'succeeded');
 
       await w.rollback();
-      await w.ship([addFlat(FLAT), bind(FLAT)]);
+      await w.ship([addWeeklyFee(FLAT), bind(FLAT)]);
       await w.publish(FLAT, { fee: '180' });
       const flat = await w.order('Lock Clinic', { ends: null });
 
