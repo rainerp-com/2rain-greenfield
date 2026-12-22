@@ -247,7 +247,11 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.press('Ask for approval');
         assert.equal(await w.heading(), 'Approval asked for');
         await w.press('Back to record');
-        assert.match(await w.text(), /Approval requests Action Pending/u);
+        // OWNER-APPROVER-1 (batch 251): the page names the move and who asked.
+        assert.match(
+          await w.text(),
+          /Approval requests Open Pending Requested by Terry Tech/u,
+        );
         await w.press('Open');
         assert.equal(await w.heading(), 'Open is waiting for approval');
         await w.press('Back to record');
