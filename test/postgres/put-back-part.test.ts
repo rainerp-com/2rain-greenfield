@@ -208,7 +208,7 @@ test('RETURN-PART-2: part of a slip comes back, is sent again or not, and may be
               assert.match(
                 await rejected(draftBack(slip, input)),
                 sentence,
-                JSON.stringify(input),
+                `not refused in these words: ${JSON.stringify(input)}`,
               );
             assert.deepEqual(
               await slipRow(slip),
