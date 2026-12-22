@@ -72,9 +72,8 @@ test('a unit that is not usable is repaired, and the repair lets it go when its 
 
     await openIn(o, 'Jobs', 'Rental 1', 'Unit in repair');
     const job = o.address();
-    console.log('JOB', await o.text());
     await o.press('Edit');
-    console.log('EDIT', await o.text());
+    await o.press('Add line');
     await o.fill('Line 1 description', 'New seals');
     await o.fill('Line 1 quantity', '2');
     await o.fill('Line 1 charge', '0');
