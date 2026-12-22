@@ -1,4 +1,4 @@
-// postgres-suite: postgres-204 (estimate 110 s)
+// postgres-suite: postgres-204 (estimate 150 s)
 /**
  * COST-MANY-1: more than one record type collects cost in one company.
  *
@@ -12,6 +12,8 @@
  * - The unit's page shows both types by name, each once, beside its own
  *   figures, and looking posts nothing.
  * - Somebody who may not read a type, or its invoices, is told so: no 0.00.
+ * - A put back that waits to post is said, and once a linked type does not
+ *   collect cost it is named and the last line is no plain "Together".
  *
  * Every name is an example; no runtime code knows them.
  */
@@ -323,28 +325,31 @@ test(
           );
           assert.ok(slip);
           await books.enable(stock.issueOperationId);
-          const reviewed = await runtime.entry.run(manager, (view) =>
-            runtime.operationGateway.prepareIssueConfirmation(
-              view,
-              stock.issueOperationId,
-              slip.recordId,
-              COMPANY,
-            ),
-          );
-          const taken = await runtime.entry.run(manager, (view) =>
-            runtime.operationGateway.invoke(
-              view,
-              {
-                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                operationId: stock.issueOperationId,
-                input: reviewed.review.input,
-                confirmationGrant: reviewed.grant,
-                idempotencyKey: randomUUID(),
-              },
-              runtime.operationMediation.issueInvocation(view, 'UI'),
-            ),
-          );
-          assert.equal(taken.outcome, 'succeeded', JSON.stringify(taken));
+          const confirm = async (operationId: string, recordId: string) => {
+            const reviewed = await runtime.entry.run(manager, (view) =>
+              runtime.operationGateway.prepareIssueConfirmation(
+                view,
+                operationId,
+                recordId,
+                COMPANY,
+              ),
+            );
+            const done = await runtime.entry.run(manager, (view) =>
+              runtime.operationGateway.invoke(
+                view,
+                {
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  operationId,
+                  input: reviewed.review.input,
+                  confirmationGrant: reviewed.grant,
+                  idempotencyKey: randomUUID(),
+                },
+                runtime.operationMediation.issueInvocation(view, 'UI'),
+              ),
+            );
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          };
+          await confirm(stock.issueOperationId, slip.recordId);
           const invoice = (
             (
               await invoke(VISIT + '_customer_bill_generate', {
@@ -452,6 +457,12 @@ test(
             'the unit does not show each linked record once',
           );
           assert.match(shown.words, /stays on that record/u);
+          // Nothing belongs here and is left out, and the page says the rule.
+          assert.match(
+            shown.words,
+            /Outgoing requests: counts only records whose Checked against or Unit names this record\./u,
+          );
+          assert.doesNotMatch(shown.words, /Left out:/u);
           // Nothing links to a request or a visit, so their pages say nothing.
           assert.equal(await linkedOf(REQUEST, request.recordId), null);
           assert.deepEqual(await books_(), quiet, 'looking wrote something');
@@ -508,6 +519,55 @@ test(
             );
           });
           assert.deepEqual(await linkedOf(UNIT, unit), shown);
+
+          // A put back whose posting waits: the cost still holds the take.
+          const back = await invoke(local(stock.putBackOperationId), {
+            recordId: slip.recordId,
+          });
+          await confirm(stock.returnOperationId, back.readBack!.recordId);
+          const waiting = await linkedOf(UNIT, unit);
+          assert.deepEqual(waiting?.rows, shown.rows);
+          assert.match(
+            waiting.words,
+            /1 put back of stock taken for linked records is waiting to be posted\./u,
+            'a cost a waiting put back will lower is shown without saying so',
+          );
+
+          // A last design: inspections name a unit and do not collect cost.
+          const last = await openCustomizeService({
+            compiledApplication,
+            databaseUrl,
+            tenantSlug,
+          });
+          try {
+            await activateMapFixtureChange(last.service, {
+              kind: 'changeSet',
+              patches: [
+                {
+                  kind: 'addRecordType',
+                  label: 'Inspections',
+                  companyOwnership: 'entityOwned',
+                  fields: [{ type: 'text', label: 'Name', required: true }],
+                },
+                link('custom_inspections', 'Unit'),
+              ],
+            });
+          } finally {
+            await last.close();
+          }
+          const partly = await linkedOf(UNIT, unit);
+          assert.deepEqual(
+            partly?.rows.at(-1),
+            [
+              'Together, of the records counted here',
+              ...shown.rows.at(-1)!.slice(1),
+            ],
+            'a total that leaves a linked type out reads as complete',
+          );
+          assert.match(
+            partly.words,
+            /Left out: Inspections \(they link to this record but do not collect cost\)\./u,
+          );
         } finally {
           await app.close();
         }

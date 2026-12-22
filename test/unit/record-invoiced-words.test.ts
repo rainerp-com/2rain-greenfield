@@ -105,6 +105,8 @@ const linked = (over = {}) => ({
   invoiced: [],
   cost: [{ currency: 'CAD', amount: '12.50' }],
   partsNotIncluded: 0,
+  putBacksWaiting: 0,
+  relationIds: ['app:relation.job_unit'],
   ...over,
 });
 const LET = {
@@ -113,12 +115,26 @@ const LET = {
   records: 1,
   invoiced: [{ currency: 'CAD', amount: '70.00' }],
   cost: [{ currency: 'CAD', amount: '2.50' }],
+  relationIds: ['app:relation.let_unit'],
 };
 const own = { invoiced: undefined, posted: { ...posted, totals: [] } };
-const label = (id: string) => (id.endsWith('job') ? 'Jobs' : 'Lets');
+const label = (id: string) =>
+  ({ job: 'Jobs', let: 'Lets', check: 'Checks', fix: 'Fixes', unit: 'Units' })[
+    id.split('.').at(-1)!
+  ] ?? 'Linked records';
+const linkLabel = (id: string) =>
+  id.endsWith('let_unit') ? 'Rented unit' : 'Unit';
+type Figures = Parameters<typeof linkedFiguresWords>[1];
+const wordsOf = (
+  types: Figures['types'],
+  leftOut: Figures['leftOut'] = [],
+  beside: Parameters<typeof linkedFiguresWords>[0] = own,
+) => linkedFiguresWords(beside, { types, leftOut }, label, linkLabel);
+const lastOf = (words: ReturnType<typeof wordsOf>) => words.rows.at(-1)?.[0];
+const COUNTED_HERE = 'Together, of the records counted here';
 
 test('COST-MANY-1: each linked type has its line, and together counts each once', () => {
-  assert.deepEqual(linkedFiguresWords(own, [linked(), LET], label).rows, [
+  assert.deepEqual(wordsOf([linked(), LET]).rows, [
     ['This record', 'CAD', '0.00', '0.00', '0.00'],
     ['Jobs (2)', 'CAD', '0.00', '12.50', '-12.50'],
     ['Lets (1)', 'CAD', '70.00', '2.50', '67.50'],
@@ -127,7 +143,7 @@ test('COST-MANY-1: each linked type has its line, and together counts each once'
 });
 
 test('COST-MANY-1: a linked figure that may not be read is not shown, nor any sum of it', () => {
-  const hidden = linkedFiguresWords(own, [linked({ cost: null }), LET], label);
+  const hidden = wordsOf([linked({ cost: null }), LET]);
   assert.deepEqual(
     hidden.rows.filter(([from]) => from === 'Jobs (2)' || from === 'Together'),
     [
@@ -138,11 +154,10 @@ test('COST-MANY-1: a linked figure that may not be read is not shown, nor any su
   );
   assert.match(hidden.notes.join(' '), /are not shown to you/u);
   for (const status of ['withheld', 'tooMany'] as const) {
-    const words = linkedFiguresWords(
-      own,
-      [linked({ status, records: 0, invoiced: null, cost: null }), LET],
-      label,
-    );
+    const words = wordsOf([
+      linked({ status, records: 0, invoiced: null, cost: null }),
+      LET,
+    ]);
     assert.deepEqual(
       words.rows.at(-1),
       ['Together', 'CAD', 'Not shown', 'Not shown', 'Not shown'],
@@ -150,4 +165,80 @@ test('COST-MANY-1: a linked figure that may not be read is not shown, nor any su
     );
     assert.equal(words.rows.length, 3, 'a type nobody read has its own line');
   }
+});
+
+test('COST-MANY-1: the page always says which records count', () => {
+  const said = wordsOf([linked({ relationIds: ['a', 'b_let_unit'] }), LET]);
+  assert.equal(lastOf(said), 'Together');
+  const notes = said.notes.join(' ');
+  assert.match(
+    notes,
+    /Jobs: counts only records whose Unit or Rented unit names this record\./u,
+    'the page does not say which records it counts',
+  );
+  assert.match(
+    notes,
+    /Lets: counts only records whose Rented unit names this record\./u,
+  );
+  assert.match(notes, /only books this one, names it on a line, or links to/u);
+  assert.match(notes, /an invoice typed by hand is not counted/u);
+});
+
+test('COST-MANY-1: a linked type that is left out is named with its reason, and nothing reads as complete', () => {
+  for (const [local, reason, words] of [
+    ['check', 'noCost', /Left out: Checks \(they link .* do not collect cost/u],
+    ['unit', 'itself', /Left out: Units \(a record that names another of its/u],
+    ['fix', 'chain', /Left out: Fixes \(reached only through a linked/u],
+    ['check', 'booksOnly', /Left out: Checks \(they book this record but/u],
+  ] as const) {
+    const said = wordsOf([LET], [{ entityId: 'app:entity.' + local, reason }]);
+    assert.equal(
+      lastOf(said),
+      COUNTED_HERE,
+      'a total that leaves a type out reads as complete',
+    );
+    assert.match(said.notes.join(' '), words);
+  }
+});
+
+test('COST-MANY-1: a booking that names no link here is counted in words, or not known', () => {
+  const booked = (known: number, certain: boolean) =>
+    wordsOf([{ ...LET, unlinkedBookings: { known, certain } }]);
+  assert.equal(lastOf(booked(0, true)), 'Together');
+  for (const [known, certain, words] of [
+    [
+      1,
+      true,
+      /names this record; 1 booking of this record names no such link/u,
+    ],
+    [2, false, /; at least 2 bookings of this record name no such link\./u],
+    [0, false, /Rented unit names this record\. /u],
+  ] as const) {
+    const said = booked(known, certain);
+    assert.equal(
+      lastOf(said),
+      COUNTED_HERE,
+      'a total that misses a booking reads as complete',
+    );
+    assert.match(said.notes.join(' '), words);
+  }
+});
+
+test('COST-MANY-1: where nothing is found, that too is said of the counted records only', () => {
+  const none = wordsOf([{ ...LET, records: 0, invoiced: [], cost: [] }]);
+  assert.deepEqual(none.rows, []);
+  assert.match(
+    none.notes[0]!,
+    /^Nothing is invoiced or posted on this record or on the linked records counted here\.$/u,
+  );
+  assert.match(none.notes[1]!, /counts only records whose Rented unit/u);
+});
+
+test('COST-MANY-1: a put back that waits to post is said for linked records too', () => {
+  assert.match(
+    wordsOf([{ ...LET, putBacksWaiting: 1 }]).notes.at(-1)!,
+    /^1 put back of stock taken for linked records is waiting to be posted\. The cost here still includes/u,
+    'a cost that a waiting put back will lower is shown without saying so',
+  );
+  assert.doesNotMatch(wordsOf([LET]).notes.join(' '), /waiting/u);
 });

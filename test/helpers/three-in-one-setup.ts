@@ -523,12 +523,28 @@ export const STEPS: readonly Step[] = [
 ];
 
 /**
- * COST-MANY-1, on top of the steps above and only where a journey asks for
+ * COST-MANY-1, the steps above and one more, only where a journey asks for
  * it: rentals and units collect cost beside the jobs. A rental takes supplies
- * from stock at cost and names the unit it is for.
+ * from stock at cost and names the unit it is for. That link is required, so
+ * no rental is missing from its unit's figures; a required link can only come
+ * with the type itself.
  */
 const supplies = `${TYPES.rental}_lines`;
 export const COST_STEPS: readonly Step[] = [
+  ...STEPS.map((step) =>
+    step.name === 'Rental orders'
+      ? {
+          name: step.name,
+          draft: (authored: Row) => {
+            const made = step.draft(authored) as { patches: unknown[] };
+            return set([
+              ...made.patches,
+              link(entity(TYPES.rental), 'Rented unit', entity(TYPES.unit)),
+            ]);
+          },
+        }
+      : step,
+  ),
   {
     name: 'Rentals and units collect cost too',
     draft: () =>
@@ -550,7 +566,6 @@ export const COST_STEPS: readonly Step[] = [
         },
         link(entity(supplies), 'Product', entity('item')),
         link(entity(supplies), 'Location', entity('location')),
-        link(entity(TYPES.rental), 'Rented unit', entity(TYPES.unit), false),
         ...[TYPES.rental, TYPES.unit].map((type) => ({
           kind: 'declareJournalCostObject',
           entityId: entity(type),
@@ -627,9 +642,8 @@ export interface ThreeInOne {
 }
 
 const composed = new Map<readonly Step[], ThreeInOne>();
-export function composeThreeInOne(extra: readonly Step[] = []): ThreeInOne {
-  const key = extra.length ? extra : STEPS;
-  const ready = composed.get(key);
+export function composeThreeInOne(steps: readonly Step[] = STEPS): ThreeInOne {
+  const ready = composed.get(steps);
   if (ready) return ready;
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -637,7 +651,7 @@ export function composeThreeInOne(extra: readonly Step[] = []): ThreeInOne {
   const applier = createChainApplier();
   let authored = base;
   const changes: { name: string; patch: CustomizationPatch }[] = [];
-  for (const step of [...STEPS, ...extra]) {
+  for (const step of steps) {
     const next = applyStep(
       base,
       authored,
@@ -650,13 +664,13 @@ export function composeThreeInOne(extra: readonly Step[] = []): ThreeInOne {
   }
   authored.package = base.package;
   const made = { base, authored, changes };
-  composed.set(key, made);
+  composed.set(steps, made);
   return made;
 }
 
 /** The compiled application, for `withStaffBrowser({ initial })`. */
-export function threeInOneInitial(extra: readonly Step[] = []) {
-  const { authored, changes } = composeThreeInOne(extra);
+export function threeInOneInitial(steps: readonly Step[] = STEPS) {
+  const { authored, changes } = composeThreeInOne(steps);
   return {
     authored,
     compiled: installableRelease(changes.map((change) => change.patch)),

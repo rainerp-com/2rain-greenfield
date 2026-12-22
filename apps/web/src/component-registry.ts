@@ -16,7 +16,7 @@ import {
   linkedFiguresWords,
   type RaisedFromRecords,
 } from './record-invoiced.js';
-import type { LinkedTypeFigures } from '../../../packages/canonical-model/src/record-linked-figures.js';
+import type { LinkedFigures } from '../../../packages/canonical-model/src/record-linked-figures.js';
 import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
@@ -406,7 +406,7 @@ export type SurfaceDataRenderState =
       readonly invoiced?: RecordInvoiced;
       readonly raisedFrom?: RaisedFromRecords;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
-      readonly linkedFigures?: readonly LinkedTypeFigures[];
+      readonly linkedFigures?: LinkedFigures;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -2418,7 +2418,7 @@ function renderDesignSlot(
 /** The words of a box, the same on a new and on an existing record type. */
 function recordCostTerms(label: string): string {
   const name = escapeHtml(label);
-  return `<p><strong>Cost on the record.</strong> With stock accounting, the cost of stock taken for a <strong>${name}</strong> is posted with that record, and the record shows it. Any number of record types can collect costs, and each cost belongs to one record. Manual journal lines can name only one of these types: the first that collected costs.</p>`;
+  return `<p><strong>Cost on the record.</strong> With stock accounting, the cost of stock taken for a <strong>${name}</strong> is posted with that record, and the record shows it. Any number of record types can collect costs, and each cost belongs to one record. Manual journal lines can name only one of these types: the one the journal was set up with.</p>`;
 }
 function timeEntryTerms(label: string): string {
   return `<p><strong>Time entries.</strong> People with permission clock in and out on each <strong>${escapeHtml(label)}</strong> and can write a note when they clock out. Each person’s sign-in must be linked to their own contact with the Worker role. Time is not posted.</p><p>${escapeHtml(timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES))} Rules your business already has stay as they are.</p>`;
@@ -4523,10 +4523,28 @@ export function renderInvoiced(context: SurfaceComponentContext): string {
   );
 }
 
+/** The name of a link, as a list's column or a form's field shows it. */
+function relationLabel(
+  context: SurfaceComponentContext,
+  relationId: string,
+): string | undefined {
+  for (const surface of context.surfaces ?? []) {
+    const { list, documentEditor: editor } = surface;
+    const found =
+      list?.columns.find((column) => column.field === relationId) ??
+      [
+        ...(editor?.headerRelations ?? []),
+        ...(editor?.lineRelations ?? []),
+      ].find((field) => field.fieldId === relationId);
+    if (found) return found.label;
+  }
+  return undefined;
+}
+
 /** COST-MANY-1: this record and the records linked to it, side by side. */
 export function renderLinkedFigures(context: SurfaceComponentContext): string {
   const data = context.data?.status === 'READY' ? context.data : undefined;
-  if (!data?.linkedFigures?.length) return '';
+  if (!data?.linkedFigures?.types.length) return '';
   const words = linkedFiguresWords(
     {
       invoiced: data.invoiced,
@@ -4538,6 +4556,7 @@ export function renderLinkedFigures(context: SurfaceComponentContext): string {
       const page = recordPageOf(context, entityId);
       return page ? entityLabel(page) : 'Linked records';
     },
+    (relationId) => relationLabel(context, relationId) ?? 'link',
   );
   return (
     '<div data-linked-figures><h3>With linked records</h3>' +

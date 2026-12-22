@@ -1015,7 +1015,7 @@ async function besideMargin(
   const linkedFigures = await gateways.linkedFigures?.(view, company, page);
   return {
     ...(invoiced && { invoiced }),
-    ...(linkedFigures?.length && { linkedFigures }),
+    ...(linkedFigures?.types.length && { linkedFigures }),
   };
 }
 

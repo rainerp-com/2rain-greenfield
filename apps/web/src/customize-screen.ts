@@ -2284,7 +2284,7 @@ function costObjectForm(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`,
     )
     .join('');
-  return `<form method="post" data-customize-form="collectCosts"><fieldset class="panel"><legend>Costs on a record type</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareJournalCostObject"><label>Record type<select name="entityId">${choices}</select></label><p>Each of its records then shows its own profit and loss. A cost belongs to one record only. Manual journal lines keep naming the record type they name now.</p><button class="primary-action">Review costs</button></fieldset></form>`;
+  return `<form method="post" data-customize-form="collectCosts"><fieldset class="panel"><legend>Costs on a record type</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareJournalCostObject"><label>Record type<select name="entityId">${choices}</select></label><p>Each of its records then shows its own profit and loss. A cost belongs to one record only. Manual journal lines keep naming the record type they name now.</p><p><strong>This change alone cannot be sent for review today,</strong> because it stores nothing new. It can be sent in one change with an invoice for the lines of the same record type (under “Add to” that type, where its lines take stock with cost), or with a new record type. For a record type without lines, ask us to set it up.</p><button class="primary-action">Review costs</button></fieldset></form>`;
 }
 
 function postingForms(targets: CustomizationTargets): string {

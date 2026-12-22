@@ -72,7 +72,7 @@ export async function withThreeInOne(
   const people: OwnerClicks[] = [];
   let recording = false;
   let output = () => '';
-  const initial = threeInOneInitial(options.costs ? COST_STEPS : []);
+  const initial = threeInOneInitial(options.costs ? COST_STEPS : undefined);
   clock.mark('configuration compiled');
   // The deployment's own setting: the installed application is this
   // company's, so the worker does not stage the shipped one over it.

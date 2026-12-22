@@ -110,6 +110,13 @@ test('gap R5: rentals and units collect cost beside the jobs, and no type loses 
     (more.costObjects as Row[]).map((type) => type.entityId),
     [TYPES.job, TYPES.rental, TYPES.unit].map((type) => `${NS}:entity.${type}`),
   );
+  // A rental always names its unit, so none is missing from the unit's page.
+  assert.equal(
+    list(more, 'relations').find(
+      (r) => r.relationId === `${NS}:relation.${TYPES.rental}_rented_unit`,
+    )?.required,
+    true,
+  );
   // The manual journal still names the type it named.
   const journal = (of: Row) =>
     list(of, 'operations').filter(

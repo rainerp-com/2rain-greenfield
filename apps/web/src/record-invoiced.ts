@@ -4,7 +4,8 @@ import {
 } from '../../../packages/canonical-model/src/line-stock.js';
 import type {
   CurrencyAmount,
-  LinkedTypeFigures,
+  LeftOutType,
+  LinkedFigures,
 } from '../../../packages/canonical-model/src/record-linked-figures.js';
 import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
@@ -41,7 +42,7 @@ export type LinkedFiguresGateway = (
   view: RequestRuntimeView,
   company: string,
   record: RecordKey,
-) => Promise<readonly LinkedTypeFigures[]>;
+) => Promise<LinkedFigures>;
 
 type Posted = SemanticRecordDto['costObjectProfitAndLoss'];
 
@@ -60,6 +61,9 @@ function combined(
   return scale ? `${whole!}.${fraction.padEnd(scale, '0')}` : whole!;
 }
 const NOT_SHOWN = 'Not shown';
+const TOGETHER = 'Together';
+/** The same line where something that belongs here is, or may be, left out. */
+const COUNTED_HERE = 'Together, of the records counted here';
 
 /**
  * The words beside a record's costs. A cost the ledger did not answer is said
@@ -124,6 +128,45 @@ export function invoicedWords(
   };
 }
 
+const LEFT_OUT: Readonly<Record<LeftOutType['reason'], string>> = {
+  noCost: 'they link to this record but do not collect cost',
+  itself: 'a record that names another of its own type is not added to it',
+  chain: 'reached only through a linked record',
+  booksOnly: 'they book this record but have no link that names it',
+};
+
+/** Which records count, said beside every table: never a guess in silence. */
+function countedWords(
+  { types, leftOut }: LinkedFigures,
+  label: (entityId: string) => string,
+  linkLabel: (relationId: string) => string,
+): string[] {
+  const reasons = [...new Set(leftOut.map(({ reason }) => reason))].sort();
+  return [
+    ...types.map((type) => {
+      const known = type.unlinkedBookings?.known ?? 0;
+      return (
+        `${label(type.entityId)}: counts only records whose ${type.relationIds.map(linkLabel).join(' or ')} names this record` +
+        (known
+          ? `; ${type.unlinkedBookings!.certain ? '' : 'at least '}${String(known)} ${known === 1 ? 'booking' : 'bookings'} of this record ${known === 1 ? 'names' : 'name'} no such link`
+          : '') +
+        '.'
+      );
+    }),
+    'A record that only books this one, names it on a line, or links to one of these records is not counted.',
+    ...reasons.map(
+      (reason) =>
+        `Left out: ${[
+          ...new Set(
+            leftOut
+              .filter((type) => type.reason === reason)
+              .map((type) => label(type.entityId)),
+          ),
+        ].join(', ')} (${LEFT_OUT[reason]}).`,
+    ),
+  ];
+}
+
 /** What one line of the linked table knows; null: may not be read. */
 interface LinkedLine {
   readonly from: string;
@@ -135,19 +178,28 @@ interface LinkedLine {
  * COST-MANY-1: this record and the records that link to it, one line each per
  * currency, and one line together. A cost is posted to one record only and
  * each record stands in one line only, so the last line counts nothing twice.
- * A figure somebody may not read is "Not shown", there and in every sum.
+ * A figure somebody may not read is "Not shown", there and in every sum. The
+ * last line is a plain "Together" only when nothing is known to be left out.
  */
 export function linkedFiguresWords(
   own: {
     readonly invoiced: RecordInvoiced | undefined;
     readonly posted: Posted;
   },
-  linked: readonly LinkedTypeFigures[],
+  figures: LinkedFigures,
   label: (entityId: string) => string,
+  linkLabel: (relationId: string) => string,
 ): {
   readonly rows: readonly (readonly string[])[];
   readonly notes: readonly string[];
 } {
+  const linked = figures.types;
+  const complete =
+    !figures.leftOut.length &&
+    linked.every(
+      ({ unlinkedBookings: booked }) =>
+        !booked || (booked.certain && !booked.known),
+    );
   const ready = linked.filter((type) => type.status === 'ready');
   const lines: LinkedLine[] = [
     {
@@ -216,10 +268,10 @@ export function linkedFiguresWords(
     }
     return combined(parts);
   };
-  const missing = ready.reduce(
-    (total, type) => total + type.partsNotIncluded,
-    0,
-  );
+  const count = (key: 'partsNotIncluded' | 'putBacksWaiting') =>
+    ready.reduce((total, type) => total + type[key], 0);
+  const missing = count('partsNotIncluded');
+  const waiting = count('putBacksWaiting');
   const tooMany = linked.filter((type) => type.status === 'tooMany');
   const unread =
     linked.some((type) => type.status === 'withheld') ||
@@ -237,7 +289,7 @@ export function linkedFiguresWords(
           ),
         ),
         row(
-          'Together',
+          complete ? TOGETHER : COUNTED_HERE,
           currency,
           together('invoiced', currency),
           together('cost', currency),
@@ -247,14 +299,17 @@ export function linkedFiguresWords(
       ...(known.length
         ? [
             'Each cost is posted to one record only. The cost of a linked record is shown here and stays on that record: it is not in the margin above.',
-            'Issued invoices before tax. Drafts, credits given later and time recorded are not in these figures. A linked record counts whole, also when it links to other records too.',
+            'Issued invoices before tax. Drafts, credits given later and time recorded are not in these figures, and an invoice typed by hand is not counted. A linked record counts whole, also when it links to other records too.',
           ]
         : unread || tooMany.length
           ? []
-          : ['Nothing is invoiced or posted on this record or those linked.']),
+          : [
+              'Nothing is invoiced or posted on this record or on the linked records counted here.',
+            ]),
+      ...countedWords(figures, label, linkLabel),
       ...(unread
         ? [
-            'Some figures of this record or of records that can link to it are not shown to you.',
+            'Some figures of this record or of records that can link to it are not shown to you: you may not read all of them, or they could not be read just now.',
           ]
         : []),
       ...tooMany.map(
@@ -264,6 +319,11 @@ export function linkedFiguresWords(
       ...(missing
         ? [
             `${String(missing)} stock ${missing === 1 ? 'line' : 'lines'} taken for linked records ${missing === 1 ? 'has' : 'have'} no cost here; open those records to see why.`,
+          ]
+        : []),
+      ...(waiting
+        ? [
+            `${String(waiting)} put ${waiting === 1 ? 'back' : 'backs'} of stock taken for linked records ${waiting === 1 ? 'is' : 'are'} waiting to be posted. The cost here still includes that stock until ${waiting === 1 ? 'it posts' : 'they post'}.`,
           ]
         : []),
     ],

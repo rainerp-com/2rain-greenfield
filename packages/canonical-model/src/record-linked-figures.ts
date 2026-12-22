@@ -18,6 +18,33 @@ export interface LinkedTypeFigures {
   readonly cost: readonly CurrencyAmount[] | null;
   /** Stock taken for these records whose cost is not posted to them. */
   readonly partsNotIncluded: number;
+  /** Put backs for these records that wait to post: the cost still has them. */
+  readonly putBacksWaiting: number;
+  /** The links by which a record of this type is counted. */
+  readonly relationIds: readonly string[];
+  /**
+   * Bookings of this record by records of this type that do not link to it.
+   * Absent where this type cannot book this record. Not `certain`: some could
+   * not be read, or a past booking does not say what it booked.
+   */
+  readonly unlinkedBookings?: {
+    readonly known: number;
+    readonly certain: boolean;
+  };
+}
+/** A type whose records belong here in some way and are not counted. */
+export interface LeftOutType {
+  readonly entityId: string;
+  /**
+   * `noCost`: links here and does not collect cost. `itself`: the record's own
+   * type. `chain`: collects cost, reached only through another record.
+   * `booksOnly`: books this record and has no link to it.
+   */
+  readonly reason: 'noCost' | 'itself' | 'chain' | 'booksOnly';
+}
+export interface LinkedFigures {
+  readonly types: readonly LinkedTypeFigures[];
+  readonly leftOut: readonly LeftOutType[];
 }
 export interface CurrencyAmount {
   readonly currency: string;
