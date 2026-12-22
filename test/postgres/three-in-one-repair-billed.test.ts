@@ -1,4 +1,4 @@
-// postgres-suite: postgres-209 (estimate 200 s)
+// postgres-suite: postgres-209 (estimate 190 s)
 /**
  * HOURS-TO-BILL-1 on the three-in-one company: an invited technician clocks
  * time on a job, the owner bills the job's lines and that time at its selling
