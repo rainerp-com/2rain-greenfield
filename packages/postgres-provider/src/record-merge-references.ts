@@ -2,6 +2,10 @@ import type { PoolClient } from 'pg';
 
 import type { V6NormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import {
+  FINISHED_DOCUMENT_STATES,
+  PROVIDER_WRITTEN_RECORDS,
+} from '../../domain/src/app/finished-documents.js';
 import type { MergeEntity } from './record-merge-state.js';
 
 /**
@@ -27,32 +31,6 @@ const quoted = (name: string) => '"' + name.replaceAll('"', '""') + '"';
 const table = (entity: MergeEntity) =>
   'north_star_module.' + quoted(entity.physicalTableName);
 const local = (entityId: string) => entityId.split(':entity.')[1] ?? '';
-
-/** Provider-written figures and facts: history by construction. */
-const FIGURES = new Set([
-  'inventory_movement',
-  'posted_stock_balance',
-  'purchase_order_received',
-  'reservation_balance',
-  'sales_order_shipped',
-]);
-
-/** The built-in documents' finished states, by the end of their stored id. */
-const FINISHED: Readonly<Record<string, readonly string[]>> = {
-  customer_credit: ['posted'],
-  customer_invoice: ['paid', 'void'],
-  customer_payment: ['posted'],
-  goods_receipt: ['posted'],
-  inventory_transaction: ['posted', 'reversed'],
-  purchase_order: ['closed', 'cancelled'],
-  reservation: ['consumed', 'released'],
-  sales_order: ['closed', 'cancelled'],
-  shipment: ['posted'],
-  stock_count: ['posted', 'cancelled'],
-  vendor_bill: ['paid', 'void'],
-  vendor_credit: ['posted'],
-  vendor_payment: ['posted'],
-};
 
 interface Finish {
   readonly column: string;
@@ -84,7 +62,7 @@ export function finishOf(
   const machine = definition.stateMachines.find(
     (m) => m.lifecycle === 'active' && m.entity.targetId === entity.entityId,
   );
-  const builtIn = FINISHED[local(entity.entityId)];
+  const builtIn = FINISHED_DOCUMENT_STATES[local(entity.entityId)];
   if (machine) {
     const column = columnOf(
       release.storage,
@@ -191,7 +169,10 @@ export function openReferenceSql(
   readonly values: unknown[];
 } | null {
   const { storage } = release;
-  if (source.lifecycle !== 'active' || FIGURES.has(local(source.entityId)))
+  if (
+    source.lifecycle !== 'active' ||
+    PROVIDER_WRITTEN_RECORDS.has(local(source.entityId))
+  )
     return null;
   const columns = namingColumns(storage, source, target);
   if (!columns.length) return null;
