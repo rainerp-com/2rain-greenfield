@@ -3254,7 +3254,7 @@ function lineStockSentences(
       (machine) => (machine.entity as Json).targetId === hostId,
     );
     out.push(
-      `Lines of "${host}" take stock: "${takeLabel}" prepares a slip from every line with a stocked item, and a person confirms the slip before anything leaves stock. ${block.costing === 'movingAverage' ? 'Use moving average cost and keep the cost recorded for each issue.' : 'Quantity only, without cost.'}`,
+      `Lines of "${host}" take stock: "${takeLabel}" offers what is still to take of every line with a stocked item, the person chooses how much per line, and a person confirms the slip before anything leaves stock. ${block.costing === 'movingAverage' ? 'Use moving average cost and keep the cost recorded for each issue.' : 'Quantity only, without cost.'}`,
       `While a slip waits, the lines of that ${host} cannot be changed${guarded ? ' and it cannot be moved back to where it started' : ''}. Nobody can make or change a slip by hand.`,
     );
     // COST-OBJECT-SOURCES-1
