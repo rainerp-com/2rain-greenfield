@@ -400,6 +400,18 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'App updated, save again',
     subject: null,
   },
+  // HELD-SESSION-2: PostgreSQL ended a wait for a row another change holds
+  // (55P03). A later step may have been the one that waited, so the page never
+  // says that nothing was saved.
+  OPERATION_WAITED_TOO_LONG: {
+    consequence: 'blocking',
+    detail:
+      'Another change to the same records had not finished, so this one stopped waiting.',
+    nextAction: 'Open the record to see whether it was saved, then try again.',
+    placements: ['page'],
+    sentence: 'Other work was in the way',
+    subject: null,
+  },
   // PARTS-FROM-STOCK: the stock kernel refused a posting that would take an
   // item below zero at its location (every stock posting, not only slips).
   OPERATION_STOCK_SHORT: {
@@ -587,6 +599,17 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Relation choices unavailable',
     subject: 'relationId',
   },
+  // GO-LIVE-WAIT-1: shown only when a go-live is the real cause; every other
+  // failure or refusal keeps its own sentence.
+  APP_BEING_UPDATED: {
+    consequence: 'blocking',
+    detail: 'A change is going live, so this page could not be shown.',
+    nextAction:
+      'If you were saving something, check the page before you do it again.',
+    placements: ['page'],
+    sentence: 'This app is being updated, try again in a moment',
+    subject: null,
+  },
   REQUEST_RUNTIME_VIEW_UNAVAILABLE: {
     consequence: 'blocking',
     detail: 'Your app could not be opened just now.',
@@ -755,6 +778,7 @@ export const OPERATION_DIAGNOSTIC_CODES = Object.freeze([
   'OPERATION_STOCK_SHORT',
   'OPERATION_UNAVAILABLE',
   'OPERATION_UNSUPPORTED',
+  'OPERATION_WAITED_TOO_LONG',
 ] as const satisfies readonly SurfaceMessageCode[]);
 
 export type OperationDiagnosticCode =

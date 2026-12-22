@@ -1,3 +1,4 @@
+import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
 import {
   duplicateKindsSentence,
   duplicateWorkLogKinds,
@@ -24,7 +25,10 @@ import {
 } from '../../../packages/customization/src/time-clock.js';
 import {
   draftLinkedStep,
+  draftLinkedStepRemoval,
+  linkedStepRemovalSentence,
   linkedStepSentence,
+  type LinkedStepRemoval,
   type LinkedStepTarget,
 } from '../../../packages/customization/src/linked-step.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
@@ -68,6 +72,15 @@ import {
   type BookingSlotTasksTarget,
 } from '../../../packages/customization/src/booking-slot-tasks-draft.js';
 import {
+  draftBookableResource,
+  draftBookingSlot,
+} from '../../../packages/customization/src/booking-slot.js';
+import {
+  draftSlotStock,
+  slotStockSentence,
+  type SlotStockTarget,
+} from '../../../packages/customization/src/booking-slot-stock.js';
+import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogRevision,
@@ -102,6 +115,7 @@ import {
 import type { PopupOption } from '../../../packages/canonical-model/src/popup-actions.js';
 import type { AddressInstallation } from '../../../packages/runtime/src/address-gateway.js';
 import {
+  RUNNING_CHARGE_PAGE_LIMIT,
   canonicalizeAndHash,
   DEFAULT_TIME_TOTAL_SCALE,
   layoutDigest,
@@ -233,6 +247,7 @@ interface CustomizationTargets {
   readonly bookingRules?: ServiceTargets['bookingRules'];
   readonly lineFills?: ServiceTargets['lineFills'];
   readonly linkedSteps?: ServiceTargets['linkedSteps'];
+  readonly linkedStepRemovals?: ServiceTargets['linkedStepRemovals'];
   readonly lineStock?: ServiceTargets['lineStock'];
   readonly moveKinds?: ServiceTargets['moveKinds'];
   readonly lineStockEdits?: ServiceTargets['lineStockEdits'];
@@ -241,6 +256,9 @@ interface CustomizationTargets {
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
+  readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
+  readonly bookableResources?: ServiceTargets['bookableResources'];
+  readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly structures?: ServiceTargets['structures'];
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
@@ -344,6 +362,7 @@ interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
       }[];
+      readonly chargeSoFar?: true;
     };
   }[];
   readonly recordTypes: readonly {
@@ -979,6 +998,27 @@ export async function renderCustomizeScreen(
         // CUSTOMIZE-FORMS-1: the three members drafted from listed choices,
         // through the same draft functions the AI drafter uses.
         if (submission.kind === 'addLinkedStep') {
+          if (submission.remove === 'true') {
+            const removals = (await loadTargets()).linkedStepRemovals ?? [];
+            const member = draftLinkedStepRemoval(removals, {
+              kind: 'addLinkedStep',
+              entity: String(submission.entity ?? ''),
+              action: String(submission.move ?? ''),
+              remove: true,
+            });
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Linked step preview"><p>${escapeHtml(
+                linkedStepRemovalSentence(
+                  removals.find(
+                    (r) =>
+                      r.entityId === member.entity &&
+                      r.action === member.action,
+                  )!,
+                ),
+              )}</p></section>`,
+            );
+          }
           const targets = (await loadTargets()).linkedSteps ?? [];
           const member = linkedStepSubmission(submission);
           const step = draftLinkedStep(targets, member);
@@ -1114,6 +1154,86 @@ export async function renderCustomizeScreen(
             `<section class="panel" aria-label="Button preview"><p>${escapeHtml(
               documentGenerationSentence(target, member),
             )}</p></section>`,
+          );
+        }
+        if (submission.kind === 'declareBookingSlot') {
+          const { bookableResources = [], bookingOwners = [] } =
+            await loadTargets();
+          const resourceEntityId = String(submission.bookResource ?? '');
+          const roleLabel = String(submission.roleLabel ?? '').trim();
+          const tracked = submission.tracked === 'on';
+          // A record type no role books yet is made bookable in the same change.
+          const resource = bookableResources.some(
+            (r) => r.entityId === resourceEntityId && r.declared,
+          )
+            ? []
+            : [
+                draftBookableResource(bookableResources, {
+                  kind: 'declareBookableResource',
+                  bookableResource: {
+                    action: 'declare',
+                    entityId: resourceEntityId,
+                  },
+                }),
+              ];
+          const slot = draftBookingSlot(
+            bookableResources,
+            bookingOwners,
+            {
+              kind: 'declareBookingSlot',
+              bookingSlot: {
+                action: 'declare',
+                ownerEntityId: String(submission.bookOwner ?? ''),
+                resourceEntityId,
+                role: slug(roleLabel).slice(0, 40),
+                roleLabel,
+                fulfilment: tracked ? 'tracked' : 'scheduled',
+                ...(tracked
+                  ? { maxBackdateDays: Number(submission.lateDays ?? 0) }
+                  : {}),
+              },
+            },
+            resource,
+          );
+          return drafted(
+            await service.draft(
+              resource.length
+                ? { kind: 'changeSet', patches: [...resource, slot] }
+                : slot,
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        }
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.stockAction
+        ) {
+          const members = draftSlotStock(
+            (await loadTargets()).bookingSlotStock ?? [],
+            submission.stockAction === 'unlinkStock'
+              ? {
+                  action: 'unlinkStock',
+                  slotId: String(submission.slotId ?? ''),
+                }
+              : {
+                  action: 'linkStock',
+                  slotId: String(submission.slotId ?? ''),
+                  item: String(submission.stockItem ?? ''),
+                  location: String(submission.stockLocation ?? ''),
+                  outLocation: String(submission.stockOutLocation ?? ''),
+                },
+          );
+          return drafted(
+            await service.draft(
+              members.length === 1
+                ? members[0]!
+                : { kind: 'changeSet', patches: members },
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
           );
         }
         if (submission.kind === 'addBookingSlotTasks') {
@@ -1734,6 +1854,32 @@ export async function renderCustomizeScreen(
         'Some choices on that form are missing or were not offered. Open Customize again and choose from the lists.',
         code,
       );
+    // STORAGE-DEADLOCK-1: the database cancelled this because another session
+    // was using the same tables. Say what that means, never its own words.
+    if (databaseConflict(error)) {
+      const patchId = submission?.patchId;
+      if (submission?.action === 'approve' && patchId)
+        return failure(
+          'The database was busy with something else at the same moment, so this change was not approved. Nothing was changed. Pressing Approve again is safe.',
+          code,
+          button('approve', 'Approve', {
+            patchId,
+            ...(submission.reviewedDigest && {
+              reviewedDigest: submission.reviewedDigest,
+            }),
+          }),
+        );
+      if (submission?.action === 'activate' && patchId)
+        return failure(
+          'The database was busy with something else at the same moment, so this did not finish. Pressing Activate again is safe: it carries on from where it stopped, and does nothing more if the change is already live.',
+          code,
+          button('activate', 'Activate', { patchId }),
+        );
+      return failure(
+        'The database was busy with something else at the same moment, so this did not finish. Open Customize again to see where it stands, then try again.',
+        code,
+      );
+    }
     return failure(
       error instanceof Error ? error.message : String(error),
       code,
@@ -1908,7 +2054,9 @@ function overviewGroups(
         documentGenerationForms(targets.documentGenerations ?? []),
         lineBillingForm(targets.lineBilling ?? []),
         collectForms(targets.collect ?? []),
+        bookingRoleForm(targets),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
+        bookingSlotStockForms(targets.bookingSlotStock ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
         metricPicker(targets),
@@ -1925,6 +2073,7 @@ function overviewGroups(
       content:
         validationSelector(targets) +
         linkedStepForms(targets.linkedSteps ?? []) +
+        linkedStepRemovalForms(targets.linkedStepRemovals ?? []) +
         postingRuleForms(targets.postingRuleForms ?? []) +
         permissionForm(targets),
     },
@@ -2132,7 +2281,7 @@ function recordTypeDetails(
     .join('');
   const links = Array.from({ length: 4 }, (_, index) => {
     const n = index + 1;
-    return `<div><label>Link ${n} name <input name="link_${n}_label"></label><label>Target <select name="link_${n}_target"><option value="">Choose a record type</option>${linkOptions}</select></label><label>Customer link recipient <select name="link_${n}_recipientScope"><option value="">No</option><option value="tenantShared">Shared contact</option><option value="entityOwned">Company contact</option></select></label></div>`;
+    return `<div><label>Link ${n} name <input name="link_${n}_label"></label><label>Target <select name="link_${n}_target"><option value="">Choose a record type</option>${linkOptions}</select></label><label>Customer link recipient <select name="link_${n}_recipientScope"><option value="">No</option><option value="tenantShared">Shared contact</option><option value="entityOwned">Company contact</option></select></label>${linkTargets ? `<label><input type="checkbox" name="link_${n}_required"> Link ${n} is required</label>` : ''}</div>`;
   }).join('');
   const states = Array.from({ length: 8 }, (_, index) => {
     const n = index + 1;
@@ -2806,7 +2955,12 @@ async function savedViewForm(
         `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
     )
     .join(' ');
-  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+  // RUNNING-CHARGE-2: a record type a price rule bills can show each row's
+  // charge so far.
+  const charge = view.chargeSoFar
+    ? `<fieldset class="panel"><legend>Charge so far</legend><label for="saved-view-charge"><input type="checkbox" id="saved-view-charge" name="view_charge" value="on"> Show the charge so far (before tax) on each row</label><p class="muted">Each row shows what is already on an invoice, drafts included, and what Generate charges would still draft, for people allowed to see the prices and the invoices. It is shown only, never posted. This list then shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page.</p></fieldset>`
+    : '';
+  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
 }
 
 /** The typed patch a form describes; the service validates it. */
@@ -3096,6 +3250,7 @@ export function patchFromForm(
           entity,
           label: value(`${key}_label`),
           target: value(`${key}_target`),
+          ...(value(`${key}_required`) === 'on' ? { required: true } : {}),
           ...(value(`${key}_recipientScope`)
             ? { recipientScope: value(`${key}_recipientScope`) }
             : {}),
@@ -3217,6 +3372,7 @@ export function patchFromForm(
                 ]
               : [],
         ),
+        ...(form.view_charge === 'on' && { chargeSoFar: true }),
       };
     case 'arrangeLayout': {
       if (form.formLayout)
@@ -3540,8 +3696,14 @@ function describe(patch: PatchSummary): string {
       return 'Bookable by named record once a role books it; nothing changes until then';
     case 'declareBookingSlot':
       return 'Booking role: adds Hold, Confirm and Cancel';
-    case 'addBookingSlotTasks':
-      return 'Adds Hold, Confirm and Cancel to the record page';
+    case 'addBookingSlotTasks': {
+      const { choices } = patch as { choices?: object };
+      return choices && 'stock' in choices
+        ? choices.stock
+          ? 'Hand over and Return move stock'
+          : 'Hand over and Return stop moving stock'
+        : 'Adds Hold, Confirm and Cancel to the record page';
+    }
     case 'limitBookingStates':
       return 'When a booking role may be booked';
     default:
@@ -3632,14 +3794,50 @@ function backLink(): string {
   return '<p><a href="/?customize">Back to Customize</a></p>';
 }
 
+/** A serialization failure, a deadlock or a lock wait that ran out: PostgreSQL
+ *  rolled the statement's transaction back because of another session. */
+const DATABASE_CONFLICTS = new Set(['40001', '40P01', '55P03']);
+
+/** BATCH-253: refusals about an earlier check's test records already carry
+ *  their own sentence and the records' names, whatever database error caused
+ *  them. The same codes as the provider's VERIFICATION_REFUSAL_SENTENCES
+ *  (a unit test compares the two lists). */
+export const SPEAKS_FOR_ITSELF: ReadonlySet<string> = new Set([
+  'VERIFICATION_PROBE_RECORDS_LEFT_LIVE',
+  'VERIFICATION_PROBE_RECORDS_TOUCHED',
+  'VERIFICATION_LEFTOVER_CLEANUP_FAILED',
+  'VERIFICATION_PROBE_RECORD_UNREADABLE',
+  'VERIFICATION_CLEANUP_INCOMPLETE',
+  'VERIFICATION_CLEANUP_CONNECTION_WAIT',
+]);
+
+function databaseConflict(error: unknown): boolean {
+  const own = error as { code?: unknown; cleanupError?: { code?: unknown } };
+  if (
+    [own?.code, own?.cleanupError?.code].some((code) =>
+      SPEAKS_FOR_ITSELF.has(String(code)),
+    )
+  )
+    return false;
+  for (
+    let cause = error, depth = 0;
+    typeof cause === 'object' && cause !== null && depth < 8;
+    cause = (cause as { cause?: unknown }).cause, depth += 1
+  )
+    if (DATABASE_CONFLICTS.has(String((cause as { code?: unknown }).code)))
+      return true;
+  return false;
+}
+
 function renderFailure(
   page: RenderPage,
   message: string,
   code: string | null = null,
+  again = '',
 ): CustomizeScreenResponse {
   return page(
     'Customize',
-    `${pageHeading('That did not work')}<p data-customize-refusal="${escapeHtml(code ?? 'ERROR')}">${escapeHtml(message)}</p>${backLink()}`,
+    `${pageHeading('That did not work')}<p data-customize-refusal="${escapeHtml(code ?? 'ERROR')}">${escapeHtml(message)}</p>${again}${backLink()}`,
     'data-customize-result="refused"',
     409,
   );
@@ -4475,6 +4673,59 @@ export function renderStaffActivationSettings(
   );
 }
 
+/** STAFF-PICKERS-1: each name links back to Staff or Decisions, vouched for. */
+export async function renderStaffNames(
+  listed: StaffNameList,
+  identityOrigin: string,
+  seal: NonNullable<StaffTransport['sealNames']>,
+  stylesheetHref: string,
+) {
+  const { kind, rows } = listed;
+  const h = escapeHtml;
+  const sealed = rows.length
+    ? await seal(
+        rows.map(({ id, name, detail }) => ({ kind, id, name, detail })),
+      )
+    : [];
+  const page = identityOrigin + (kind === 'contact' ? '/staff' : '/decisions');
+  const title =
+    kind === 'contact'
+      ? 'Choose the contact a sign-in belongs to'
+      : 'Choose the company for a staff role';
+  const items = rows.map((row, index) => {
+    const words = `${h(row.name)}${row.detail ? ' · ' + h(row.detail) : ''}`;
+    const state =
+      row.state === null
+        ? ''
+        : row.state === 'Not linked'
+          ? ' · No sign-in linked'
+          : row.state === 'Not eligible'
+            ? ' · Cannot be linked: this contact does not have the active role a sign-in needs'
+            : ` · Linked to ${h(row.state)}`;
+    const id = ` <small>ID ${h(row.id)}</small>`;
+    return row.state === 'Not eligible'
+      ? `<li data-staff-name="${h(row.id)}">${words}${state}${id}</li>`
+      : `<li data-staff-name="${h(row.id)}"><a href="${h(
+          page +
+            '#' +
+            new URLSearchParams({ chosen: sealed[index]! }).toString(),
+        )}">${words}</a>${state}${id}</li>`;
+  });
+  return renderPage(
+    stylesheetHref,
+    title,
+    pageHeading(title) +
+      `<form class="panel" method="get"><input type="hidden" name="staff-names" value="${kind}"><label>Search by name<input name="search" maxlength="64" value="${h(listed.search)}"></label><button class="primary-action">Search</button></form>` +
+      (items.length
+        ? `<ul class="panel">${items.join('')}</ul>`
+        : '<p class="panel">Nothing you may read matches.</p>') +
+      (listed.more
+        ? '<p>More names match. Type part of the name to find the others.</p>'
+        : '') +
+      `<p><a href="${h(page)}">Back without choosing</a></p>`,
+  );
+}
+
 export function renderCompanyAddressSettings(
   companies: readonly { id: string; label: string }[],
   accounts: readonly AddressInstallation[],
@@ -5154,7 +5405,18 @@ function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
   return targets
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names. Time recorded: when they confirm. If the link is empty, the move stops.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link, x.operation), `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})`]))}</select></label><button>Review linked step</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names. Time recorded: when they confirm. If the link is empty, the move stops.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link, x.operation), `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})${x.needsApproval ? ', with its own approval' : ''}`]))}</select></label><button>Review linked step</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+function linkedStepRemovalForms(
+  removals: readonly LinkedStepRemoval[],
+): string {
+  return removals
+    .map(
+      (r) =>
+        `<form method="post"><fieldset class="panel"><legend>Take a linked step off ${escapeHtml(r.label)}</legend><p>${escapeHtml(r.action)} on a ${escapeHtml(r.label)} also does ${escapeHtml(r.operationLabel)} on the ${escapeHtml(r.targetLabel)} it links to. To change the step, take it off first.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="remove" value="true"><input type="hidden" name="entity" value="${escapeHtml(r.entityId)}"><input type="hidden" name="move" value="${escapeHtml(r.action)}"><button>Review taking it off</button></fieldset></form>`,
     )
     .join('');
 }
@@ -5703,6 +5965,45 @@ function bookingSlotTasksForms(
       (t) =>
         `<form method="post"><fieldset class="panel"><legend>Book ${escapeHtml(t.roleLabel)} from the ${escapeHtml(t.ownerLabel)} page</legend><p>${escapeHtml(bookingSlotTasksSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><button>Review booking Tasks</button></fieldset></form>`,
     )
+    .join('');
+}
+
+/** UNIT-STOCK-2: the form for a booking role (`declareBookingSlot`), offered
+ * for record types whose page can carry its buttons. */
+function bookingRoleForm(targets: CustomizationTargets): string {
+  const owners = (targets.bookingOwners ?? []).filter((o) => o.recordPage);
+  const resources = targets.bookableResources ?? [];
+  if (!owners.length || !resources.length) return '';
+  const choices = (offers: readonly { entityId: string; label: string }[]) =>
+    `<option value="">Choose a record type</option>${options(
+      [...offers]
+        .sort((a, b) => a.label.localeCompare(b.label))
+        .map((o) => [o.entityId, o.label] as const),
+    )}`;
+  return `<form method="post"><fieldset class="panel"><legend>Let one record book another</legend><p>A record you built books one named record of another type for the hours a person chooses; nobody else can book it for the same hours. Its page gets Hold, Confirm and Cancel. With hand-over and return tracked it also gets those two, each confirmed by a person. The name of the booking and whether it is tracked are permanent.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareBookingSlot"><label>Record that books <select name="bookOwner" required>${choices(owners)}</select></label><label>Record it books <select name="bookResource" required>${choices(resources)}</select></label><label>Name of the booking <input name="roleLabel" required maxlength="40"></label><label><input type="checkbox" name="tracked"> Track hand-over and return</label><label>Days a hand-over or return may be recorded late <input name="lateDays" type="number" min="0" max="31" value="0"></label><button>Review booking</button></fieldset></form>`;
+}
+
+/** UNIT-STOCK-2: what stock a tracked role's Hand over and Return move. */
+function bookingSlotStockForms(targets: readonly SlotStockTarget[]): string {
+  return targets
+    .map((t) => {
+      const head = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}">`;
+      const legend = `<legend>Stock moved by ${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}</legend>`;
+      const pick = (
+        label: string,
+        name: string,
+        of: SlotStockTarget['items'],
+        chosen: string | undefined,
+      ) =>
+        `<label>${escapeHtml(label)} <select name="${name}" required><option value="">Choose a link of the ${escapeHtml(t.resourceLabel)}</option>${of.map((l) => `<option value="${escapeHtml(l.id)}"${l.id === chosen ? ' selected' : ''}>${escapeHtml(l.label)}</option>`).join('')}</select></label>`;
+      const link = t.problem
+        ? `<fieldset class="panel">${legend}<p>${escapeHtml(t.problem)}</p></fieldset>`
+        : `<form method="post"><fieldset class="panel">${legend}<p>${escapeHtml(slotStockSentence(t))}</p>${head}<input type="hidden" name="stockAction" value="linkStock">${pick('Which item it is in stock', 'stockItem', t.items, t.linked?.item)}${pick('Where it sits when it is available', 'stockLocation', t.locations, t.linked?.location)}${pick('Where it is when it is out', 'stockOutLocation', t.locations, t.linked?.outLocation)}<button>Review stock moved</button></fieldset></form>`;
+      const stop = t.linked
+        ? `<form method="post"><fieldset class="panel"><legend>Stop moving stock with ${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}</legend><p>Hand over and Return stay, and move no stock. This cannot go live while a ${escapeHtml(t.resourceLabel)} is handed over: return it first.</p>${head}<input type="hidden" name="stockAction" value="unlinkStock"><button>Review removal</button></fieldset></form>`
+        : '';
+      return link + stop;
+    })
     .join('');
 }
 

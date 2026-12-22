@@ -63,7 +63,7 @@
     },
     {
       "name": "bm1-rolled-back-plan-known",
-      "claim": "Coverage counts as known only under a plan this Generate DRAFTS, not one the live release merely declares: after the product's own rollback of a binding, another time plan bound instead refuses the record already billed (silent harm: the same seven days drafted again, 210.00 on a second invoice). The mutation restores the old line.",
+      "claim": "Coverage counts as known only under a plan this Generate DRAFTS, not one the live release merely declares: after the product's own rollback of a binding, another time plan bound instead refuses the record already billed (silent harm: the same seven days drafted again, 210.00 on a second invoice). It holds for a plan this Generate does not draft; a plan ID it does draft, whose version dropped the billed component, is refused by the separate check of control b251l-dropped-component-refused. The mutation restores the old line.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
       "original": "      const draftedPlans = new Set(group.map((g) => g.plan.id));",
       "replacement": "      const draftedPlans = new Set(plans.map((p) => p.id));",
@@ -95,7 +95,7 @@
     },
     {
       "name": "bm1-quote-only-plan-known",
-      "claim": "Coverage counts as known only under a plan this Generate drafts, not one merely BOUND to the record type (review r3, N4): the ID of a plan that billed days, rolled back and bound again without time for quotes only, does not account for those days when another time plan bills (silent harm: 210.00 drafted a second time). The mutation restores the packet's own line.",
+      "claim": "Coverage counts as known only under a plan this Generate drafts, not one merely BOUND to the record type (review r3, N4): the ID of a plan that billed days, rolled back and bound again without time for quotes only, does not account for those days when another time plan bills (silent harm: 210.00 drafted a second time). It says nothing about the same ID bound again WITH the invoice: control b251l-dropped-component-refused. The mutation restores the packet's own line.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
       "original": "      const draftedPlans = new Set(group.map((g) => g.plan.id));",
       "replacement": "      const draftedPlans = new Set(\n        plans\n          .filter(\n            (p) => p.bindings?.evidenceQueryId === group[0]!.b.evidenceQueryId,\n          )\n          .map((p) => p.id),\n      );",

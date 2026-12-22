@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "packet": "BATCH-251L",
+  "entries": [
+    {
+      "name": "b251l-dropped-component-refused",
+      "claim": "A plan ID used again for other work, bound WITH the invoice, does not account for days its earlier version billed under a component the present version lacks: Generate refuses before any \"nothing due\" (silent harm: another time plan drafts the same seven days again, a second 210.00). The mutation removes the check.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "    throw versionUnknown(plan.id);",
+      "replacement": "    void versionUnknown(plan.id);",
+      "test": {
+        "files": ["test/postgres/billing-binding-rollback.test.ts"],
+        "namePattern": "^BATCH-251L B1"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "name": "a plan ID billed for time, rolled back and bound again WITH the invoice for a fee not due yet: another time plan never drafts those days again",
+          "expected": "must never be drafted again under another plan"
+        }
+      ]
+    },
+    {
+      "name": "b251l-journal-selected-labour",
+      "claim": "The Task journal's opening write keeps no labour figure in the selected record (batch 251L, review note 2; `lc2-journal-opening-labour` covers the reviewed record only). Silent harm: pay kept in a stored journal and its backups after the right to read it is lost.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "              current.data.selected && withoutLabour(current.data.selected),",
+      "replacement": "              current.data.selected,",
+      "test": {
+        "files": ["test/postgres/task-journal-labour.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/task-journal-labour.test.ts",
+          "name": "a Task journal stores no labour figure: not in the reviewed record its opening keeps, not in what a step produced",
+          "expected": "a labour figure is written down in the Task journal's opening write"
+        }
+      ]
+    },
+    {
+      "name": "b251l-journal-selections-labour",
+      "claim": "The Task journal's opening write keeps no labour figure in the selections (batch 251L, review note 2; `lc2-journal-opening-labour` covers the reviewed record only). Silent harm: pay kept in a stored journal and its backups after the right to read it is lost.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "                withoutLabour(record),\n              ]),",
+      "replacement": "                record,\n              ]),",
+      "test": {
+        "files": ["test/postgres/task-journal-labour.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/task-journal-labour.test.ts",
+          "name": "a Task journal stores no labour figure: not in the reviewed record its opening keeps, not in what a step produced",
+          "expected": "a labour figure is written down in the Task journal's opening write"
+        }
+      ]
+    },
+    {
+      "name": "b251l-journal-rows-labour",
+      "claim": "The Task journal's opening write keeps no labour figure in the rows (batch 251L, review note 2; `lc2-journal-opening-labour` covers the reviewed record only). Silent harm: pay kept in a stored journal and its backups after the right to read it is lost.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "                return row ? [[rowId, withoutLabour(row.record)]] : [];",
+      "replacement": "                return row ? [[rowId, row.record]] : [];",
+      "test": {
+        "files": ["test/postgres/task-journal-labour.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/task-journal-labour.test.ts",
+          "name": "a Task journal stores no labour figure: not in the reviewed record its opening keeps, not in what a step produced",
+          "expected": "a labour figure is written down in the Task journal's opening write"
+        }
+      ]
+    }
+  ]
+}

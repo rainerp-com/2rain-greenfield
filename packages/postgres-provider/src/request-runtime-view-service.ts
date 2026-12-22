@@ -668,6 +668,8 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
   async #fillAndPublish(
     context: TrustedRequestContext,
   ): Promise<LoadedRequestRuntimeDefinition> {
+    // GO-LIVE-WAIT-1: true once two reads of this fill saw different releases.
+    let moved = false;
     for (let attempt = 0; attempt < maximumFillAttempts; attempt += 1) {
       const definition = await withTrustedRequestTransaction(
         this.pool,
@@ -677,7 +679,10 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
       await this.#beforeCachePublication?.(definition);
 
       const authority = await this.#readPointerAuthority(context);
-      if (!definitionMatchesAuthority(definition, authority)) continue;
+      if (!definitionMatchesAuthority(definition, authority)) {
+        moved = true;
+        continue;
+      }
       const highestInvalidatedFence = this.#invalidationFences.highestFence(
         authority.pointerId,
       );
@@ -700,6 +705,13 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
       }
       return definition;
     }
+    // A pointer that stood still below an invalidation already heard of (a
+    // database restored under a running process) is not a release going live.
+    if (!moved)
+      throw loadError(
+        'INVALIDATION_AHEAD_OF_AUTHORITY',
+        'invalidation fence is ahead of the authoritative pointer',
+      );
     throw loadError(
       'POINTER_CHANGED_DURING_LOAD',
       'active release pointer did not stabilize during request entry',

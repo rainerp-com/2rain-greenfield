@@ -162,12 +162,23 @@ export function operationMessageCode(error: unknown): OperationDiagnosticCode {
   return operationMessageRef(error).code;
 }
 
+/** PostgreSQL's lock_not_available, raw or carried by a provider refusal. */
+function waitedTooLong(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code, providerMetadata } = error as {
+    code?: unknown;
+    providerMetadata?: { sqlstate?: unknown } | null;
+  };
+  return code === '55P03' || providerMetadata?.sqlstate === '55P03';
+}
+
 /**
  * Provider refusal codes are intentionally open to module extensions. Unknown
  * provider refusals therefore stay refusals and carry their stable code to the
  * operator; only failures with no provider refusal identity use unavailable.
  */
 export function operationMessageRef(error: unknown): OperationMessageRef {
+  if (waitedTooLong(error)) return { code: 'OPERATION_WAITED_TOO_LONG' };
   if (
     typeof error === 'object' &&
     error !== null &&

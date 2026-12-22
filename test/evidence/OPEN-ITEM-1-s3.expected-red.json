@@ -71,7 +71,7 @@
     },
     {
       "name": "open-item-s3-figure-rule",
-      "claim": "A validation rule on a core-written figure of an open item (number, subtotal, total, applied, balance) is refused, never accepted and silently unenforced.",
+      "claim": "A validation rule on a core-written figure of an open item (number, subtotal, tax total, total, applied, balance) is refused, never accepted and silently unenforced.",
       "file": "packages/canonical-model/src/open-item.ts",
       "original": "      if (written.has(fieldId))\n",
       "replacement": "      if (written.has(fieldId) && fieldId === '')\n",
@@ -83,6 +83,11 @@
           "file": "test/unit/open-item-customize.test.ts",
           "name": "a validation rule on a core-written figure is refused (fix F2)",
           "expected": "a validation rule on a core-written figure was accepted \\(it never fires\\)"
+        },
+        {
+          "file": "test/unit/open-item-customize.test.ts",
+          "name": "TAX-TOTAL-RULE-1: a validation rule on a taxed document’s tax total is refused (it never fires)",
+          "expected": "a rule on the tax total was accepted"
         }
       ]
     },
