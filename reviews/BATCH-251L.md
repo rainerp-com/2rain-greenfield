@@ -76,7 +76,7 @@ its cleaning binding is for quotes only.
 - `posted-amounts.ts`: three keys keep the class they had by default; `slotId`, `out`, `back` become structural. They
   hold a slot and operation IDs, never a record field, so no posted value becomes editable.
 - Heaviest PostgreSQL shard: 946 s estimated, limit 30 minutes. No test file deleted, none newly skipped.
-- GitHub run 50964737678: success on 7ab86966f, 99 jobs passed and 1 skipped, as the record says. After that commit
+- GitHub run 50964737678: success on 7ab86966f, 224 jobs passed and 2 skipped, as the record says. After that commit
   only one manifest entry and records changed.
 - No industry word in new runtime code. No owner ruling (tax, variance role, currency) taken by the join.
 
@@ -87,8 +87,6 @@ its cleaning binding is for quotes only.
    rule. If someone later declares child reads for this operation, one of the two stops goes. Add a rule and a control.
 2. `lc2-journal-opening-labour` removes the strip from `record` only; `selected`, `selections` and `rows` have no control.
 3. The rollback finding in BATCH-251.md (an ordinary storage change refused after Roll back) is loud, and rightly filed.
-4. LABOUR-COST-2's record claim names 0220 at a frozen head where the file was 0218. OWNER-APPROVER-1's claim was put back
-   for this reason; this one was not.
 
 ## Controls that are not genuine
 None found. The claims of `bm1-rolled-back-plan-known` and `bm1-quote-only-plan-known` say more than the code does (B1).
