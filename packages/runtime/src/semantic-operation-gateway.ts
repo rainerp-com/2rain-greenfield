@@ -2784,7 +2784,8 @@ function assertClosedOperationArguments(
   const admitted = new Set(contract.closedArgumentKeys);
   // TAKE-QUANTITY-1: a Take draft (the only operation with this binding) may
   // name what to take per line. Its executor checks every entry.
-  if (definition.lineStock) admitted.add(LINE_STOCK_QUANTITIES);
+  if ('lineStock' in definition && definition.lineStock)
+    admitted.add(LINE_STOCK_QUANTITIES);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',

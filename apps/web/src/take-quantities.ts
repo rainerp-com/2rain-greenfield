@@ -82,7 +82,7 @@ export async function offerTakeQuantities(
     action: {
       ...action,
       inputs: owed.map((line, index) => ({
-        inputId: `${BOX}${line.lineId}`,
+        inputId: `${BOX}${line.lineId}` as Action['inputs'][number]['inputId'],
         label: `Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''} · ${line.owed} left to take${line.limit === null ? '' : `, at most ${line.limit} per slip`}`,
         type: 'quantity' as const,
         required: false,
