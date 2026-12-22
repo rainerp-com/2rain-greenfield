@@ -245,7 +245,8 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         // Home opens in the technician's own company; Jobs is in the menu and
         // the job is on its list, its customer marked as not shown.
         await w.home();
-        t.diagnostic('technician home: ' + (await w.text()));
+        // No queue on home is theirs to open, and home says so.
+        assert.match(await w.text(), /Nothing here for your role yet\./u);
         assert.ok(
           w.address().includes(company),
           'home did not open in the company of the role: ' + w.address(),
@@ -253,7 +254,7 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.sidebar('Jobs');
         const theirJobs = await w.text();
         t.diagnostic('technician jobs: ' + theirJobs);
-        assert.match(theirJobs, /Customer is not shown to you/u);
+        assert.match(theirJobs, /Location and Customer are not shown to you/u);
         assert.doesNotMatch(theirJobs, /Customer A/u);
         await w.open('Job 1');
         assert.equal(w.record(), job, 'the list opened another job');
@@ -400,18 +401,7 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.press('Open work lines slip');
         assert.equal(await w.heading(), 'Job 1/1');
         const slip = w.record();
-        // On the slips' own list, the job is named: it is the company's own
-        // record, which the technician may open.
-        await w.sidebar('Jobs work lines slip');
-        const slips = await w.text();
-        t.diagnostic('technician slips: ' + slips);
-        assert.match(
-          slips,
-          /Job 1(?!\/)/u,
-          'the slip list does not name its job',
-        );
-        await w.open('Job 1/1');
-        assert.equal(w.record(), slip);
+        const slipAddress = new URL(w.address());
         await w.press('Take from stock');
         const take = await w.preview();
         assert.match(
@@ -595,6 +585,32 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         o.stop();
         w.stop();
         recording = false;
+
+        // The slips' own list has no menu entry, so it is opened by address.
+        // It names the job: the company's own record, which the technician
+        // may open.
+        for (const [name, value] of [...slipAddress.searchParams]) {
+          slipAddress.searchParams.delete(name);
+          if (name === 'surface')
+            slipAddress.searchParams.set(
+              name,
+              value.replace(/_detail$/u, '_list'),
+            );
+          else if (name !== 'record')
+            slipAddress.searchParams.set(
+              name.replace('_get_', '_list_'),
+              value,
+            );
+        }
+        await w.visit(slipAddress.href);
+        const slips = await w.text();
+        t.diagnostic('technician slips: ' + slips);
+        assert.match(slips, /Job 1\/1/u);
+        assert.match(
+          slips,
+          /Job 1(?!\/)/u,
+          'the slip list does not name its job',
+        );
 
         // Unwatched, because refusal pages answer: what the role forbids.
         for (const forbidden of ['Customer bill', 'Customer receipt']) {

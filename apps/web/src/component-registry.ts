@@ -6302,7 +6302,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           // of now, which the List's supply declares (SUPPLY-WARNINGS).
 
           if (columnNameWithheld(column, labelsWithheld))
-            return `<td ${label}><span class="muted" data-name-withheld>${NAME_NOT_SHOWN}</span>${pill}</td>`;
+            return `<td ${label}><span class="muted" data-name-withheld>${escapeHtml(text ?? '')}</span>${pill}</td>`;
 
           return `<td ${label}>${text === null ? '<span class="muted">—</span>' : clipped(column, escapeHtml(text))}${late === null ? '' : ` <span class="status-pill" data-status-role="attention" data-overdue-days="${String(late)}">${escapeHtml(`${String(late)} ${late === 1 ? 'day' : 'days'} late`)}</span>`}${pill}</td>`;
         })
