@@ -3,7 +3,6 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { frozenCostBook, type FrozenCost } from './document-stock-cost.js';
 import type { CostMovement, FrozenCostBook } from './inventory-valuation.js';
 import {
@@ -13,12 +12,13 @@ import {
 import { withTrustedRequestRead } from './request-context.js';
 
 /**
- * OWNER-DISTRIBUTION-1: the costs frozen when stock documents of record types
- * built on Customize were posted, for the inventory value page. It is the
- * posting kernel's own read (`inventory_book_history`): the database answers
- * only for a valued stock action of the active release whose every cost input
- * this person may read in this company, and withholds a damaged book. No
- * answer leaves those units stated as unvalued; nothing is estimated.
+ * OWNER-DISTRIBUTION-1: the costs stored when stock was posted, for the
+ * inventory value page. The database (`inventory_value_costs`) judges each
+ * movement by the action that posted it: a cost is given only to a person who
+ * may read every input of that action in this company, and a damaged book is
+ * withheld whole. An item with any cost withheld is stated from none of its
+ * stored costs, because its average would give the withheld one away; its
+ * units stay unvalued, as without a book. Nothing is estimated.
  */
 export async function readFrozenCostBook(
   pool: Pool,
@@ -27,51 +27,56 @@ export async function readFrozenCostBook(
   history: readonly CostMovement[],
 ): Promise<FrozenCostBook | undefined> {
   if (!history.some((m) => m.sourceType === 'documentStock')) return undefined;
-  const operations = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  ).flatMap((operation) => {
-    const posting =
-      'documentPosting' in operation ? operation.documentPosting : undefined;
-    return operation.lifecycle === 'active' &&
-      posting &&
-      'costing' in posting &&
-      (posting.costing === 'movingAverage' || posting.costing === 'actual')
-      ? [operation.operationId]
-      : [];
-  });
-  if (!operations.length) return undefined;
   const book = await withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
     (client, snapshot) => {
       const read = async () => {
-        // Each action has its own read grants and its own accounts, so one
-        // that this person or company cannot use says nothing of the next.
-        for (const operationId of operations) {
-          const { rows } = await client.query<{
-            book: {
-              facts: Record<string, FrozenCost | null>;
-              minorUnits: Record<string, number>;
-            } | null;
-          }>(
-            'SELECT north_star_internal.inventory_book_history($1,$2,$3) AS book',
-            [operationId, company, view.release.releaseId],
-          );
-          if (rows[0]?.book) return rows[0].book;
-        }
-        return undefined;
+        const { rows } = await client.query<{
+          book: {
+            facts: Record<string, FrozenCost | null>;
+            withheld: string[];
+            minorUnits: Record<string, number>;
+          } | null;
+        }>('SELECT north_star_internal.inventory_value_costs($1,$2) AS book', [
+          company,
+          view.release.releaseId,
+        ]);
+        return rows[0]?.book ?? undefined;
       };
       return snapshot ? read() : withModuleRuntimeRole(client, read);
     },
     MODULE_RUNTIME_READ_ROLE,
   );
-  if (!book) return undefined;
-  return frozenCostBook(
-    new Map(
-      Object.entries(book.facts).filter(
-        (entry): entry is [string, FrozenCost] => entry[1] !== null,
-      ),
-    ),
-    book.minorUnits,
+  return book && readableCostBook(book, history);
+}
+
+/** The book without any item that has a cost this person may not read. */
+export function readableCostBook(
+  book: {
+    facts: Readonly<Record<string, FrozenCost | null>>;
+    withheld: readonly string[];
+    minorUnits: Readonly<Record<string, number>>;
+  },
+  history: readonly CostMovement[],
+): FrozenCostBook {
+  const hidden = new Set(book.withheld);
+  const withheldItems = new Set(
+    history.filter((m) => hidden.has(m.id)).map((m) => m.item),
   );
+  const left = new Set(
+    history.filter((m) => withheldItems.has(m.item)).map((m) => m.id),
+  );
+  return {
+    ...frozenCostBook(
+      new Map(
+        Object.entries(book.facts).filter(
+          (entry): entry is [string, FrozenCost] =>
+            entry[1] !== null && !left.has(entry[0]),
+        ),
+      ),
+      book.minorUnits,
+    ),
+    withheldItems,
+  };
 }

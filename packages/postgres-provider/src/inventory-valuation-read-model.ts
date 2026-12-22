@@ -32,6 +32,7 @@ import {
   zero,
   exact,
   itemCostFigures,
+  landedCoverageSentence,
   replayInventoryValue,
   type CostMovement,
   type FrozenCostBook,
@@ -361,7 +362,12 @@ async function landedReplay(
       landedCoverage: reason
         ? `Unstated: ${reason}`
         : allocation.chargedItems.has(item)
-          ? 'Allocated by actual receipt value'
+          ? landedCoverageSentence(
+              item,
+              input.history,
+              allocation.grossCharges,
+              book,
+            )
           : 'No billed charges',
     });
   }
@@ -391,11 +397,12 @@ export async function inventoryValueByItem(
 }
 
 /**
- * OWNER-DISTRIBUTION-1: with a `pool`, the item page also reads the costs the
- * stock kernel froze when it posted a receipt, issue or return of a record
- * type built on Customize, so its figures are the ones the ledger was posted
- * with. Without one (or for a reader the database withholds them from) those
- * units stay stated as unvalued.
+ * OWNER-DISTRIBUTION-1: with a `pool`, the item page also reads the costs
+ * stored when stock was posted, so a receipt, issue or return of a record type
+ * built on Customize is stated at its posted cost; where the company keeps
+ * stock accounting, that is the figure in the ledger. Without one (or for an
+ * item with a cost the database withholds from this reader) those units stay
+ * stated as unvalued.
  */
 export const inventoryValuationReadModel =
   (pool?: Pool): SemanticQueryReadModelExecutor =>
