@@ -1131,7 +1131,12 @@ async function selectBootRelease(
     };
   } catch (error) {
     if (error instanceof UnsupportedReleaseRuntimeCapabilityError) throw error;
-    if (!previous || options.releaseSelection?.kind === 'rollback') throw error;
+    const { recordUpgradeRefusal, stockUnitsOut } =
+      await import('./customization-service.js');
+    if (!previous || options.releaseSelection?.kind === 'rollback')
+      throw stockUnitsOut(error, 'roll back again.') ?? error;
+    // UNIT-STOCK-2: a unit that is out keeps the old release live; say so.
+    const unitsOut = stockUnitsOut(error, 'start the application again.');
     const verified = await readVerifiedServing(runtimePool, runtimeContext);
     if (!verified) throw error;
     const serving = await loadServingRelease(
@@ -1142,11 +1147,11 @@ async function selectBootRelease(
     await reconcileInventoryScopeToPointer(admin, identities.runtime, verified);
     const refusal = {
       status: 'refused' as const,
-      code: 'CUSTOMIZE_UPGRADE_FAILED',
-      message:
-        'The proposed platform release could not be activated. The verified release is still live.',
+      code: unitsOut?.code ?? 'CUSTOMIZE_UPGRADE_FAILED',
+      message: unitsOut
+        ? `${unitsOut.message} The verified release is still live.`
+        : 'The proposed platform release could not be activated. The verified release is still live.',
     };
-    const { recordUpgradeRefusal } = await import('./customization-service.js');
     const diagnostic =
       baseReleaseRoot && /^[a-f0-9]{64}$/u.test(baseReleaseRoot)
         ? await recordUpgradeRefusal(runtimePool, runtimeContext, {

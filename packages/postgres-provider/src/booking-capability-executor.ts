@@ -815,7 +815,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
   }
 
   /** UNIT-STOCK-2: the three records a review shows; the gateway has decided
-   * both permissions, and the caller reads their names under the person's own. */
+   * both permissions, and the caller reads their names under the person's own.
+   * Null only for the Return of a unit that left before its role moved stock; a
+   * booking that is no longer live (a stale page) is refused, not described. */
   async previewUnitStock(
     request: UnitStockPreviewRequest,
   ): Promise<UnitStockPreview | null> {
@@ -826,7 +828,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       request.company,
       null,
     );
-    if (!found?.image) return null;
+    if (!found) return refused();
+    if (!found.image) return null;
     const { binding, image } = found;
     const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
       .payload as StorageTargetPayloadV1;

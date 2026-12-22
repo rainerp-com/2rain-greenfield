@@ -1917,7 +1917,8 @@ export class SemanticOperationGateway {
 
   /**
    * UNIT-STOCK-2: what a Hand over or Return would move, for the person's
-   * review. Null when the operation moves no stock for this booking. Asked
+   * review. Null when the operation moves no stock for this booking; refused
+   * when the booking is no longer live. Asked
    * only of someone who may press both halves; `invoke` decides again.
    */
   async previewUnitStock(
