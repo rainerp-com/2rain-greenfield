@@ -24,16 +24,18 @@ ADR-0083 (accepted, line 48) fixes the order: customer, then the list with the h
 8. A price rule's stored text shows as "Last entered here: CAD 40.00 per day for this record's customer, from ..." (or "another customer, not this record's") and is no longer a box on the ordinary create and edit forms.
 
 ## Controls (`test/evidence/PRICE-FORMS-2.expected-red.json`)
-CONTROLS_RESULT
+Red and restored in lane, one by one; `pf2-price-without-permission` and `rf1-price-without-permission` are one mutation read by two test files.
 - Unit: `pf2-price-of-another-customer`, `pf2-wrong-customer-stored`, `pf2-stored-customer-unchecked`, `pf2-other-customer-words`, `pf2-last-day-charged`.
 - PostgreSQL: `pf2-changed-price-charged`, `pf2-retry-charges-unseen`, `pf2-committed-try-forgotten`, `pf2-older-review-confirmed`, `pf2-reason-is-the-price`, `pf2-after-last-day-hidden`, `pf2-replaced-price-looks-open`, `pf2-list-holders-untold`, `pf2-price-without-permission`.
 - RENTAL-FORMS-1's `rf1-price-unit-shown`, `rf1-price-cents-shown` and `rf1-price-without-permission` follow their code to its new place (same mutation; the first two also break one new test).
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
-GATES_RESULT
+- typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (4894 entries): clean.
+- PostgreSQL, 0 failed, on the final code: `customer-price-form` 15/15 (new), `rate-price-form` 9/9, `owner-clicks-rental` 1/1 (now also clicks a list price, a list and a customer price), `billing-binding-button` 5/5, `billing-terms-quote-gateways` 1/1, `billing-many-bindings` 12/12, `billing-drafts` 8/8. `owner-clicks-sale` 1/1 on b29cb25c3, before the review round.
+- Unit, integration and architecture suites on the final code: STILL RUNNING when this line was written.
 
 ## Not verified
-NOT_VERIFIED
+Full CI. The look of the page: it was clicked by a browser test, not looked at by a person. On a loaded machine two journeys and one walkthrough failed once each (a 15 s page load, one stylesheet answered 502, a 90 s compile limit); each passed when run again.
 
 ## Review round 1 (REVISE at b29cb25c3, `claude/review-PRICE-FORMS-2`)
 B1 (a last day silently ends the earlier price) fixed in words, the engine's rule untouched. N1, N2, N3, N5, N7, N8 done; N4 and N6 listed below; N9 agrees with the stop. Two sessions worked on this branch: the other one's fix of B1, N1, N2, N5 was kept whole over mine (merge fff04ac66), then N3 added.
