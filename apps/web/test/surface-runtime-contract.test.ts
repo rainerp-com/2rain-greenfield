@@ -2988,7 +2988,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // TASKS-SURVIVE-1 adds the review drawn by another or restarted server.
   // LABOUR-COST-1 adds the take whose record cannot carry its cost.
   // GO-LIVE-WAIT-1 adds the page a go-live interrupted.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 70);
+  // HELD-SESSION-2 adds the wait for another change that was ended.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 71);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

@@ -6,8 +6,8 @@
       "name": "b249l-staff-erp-survives-a-terminated-backend",
       "claim": "The signed-in staff ERP's database pools listen for a connection's error, so a database connection that ends (a restart, an administrator, a failover) never ends the process. The mutant leaves the runtime pool without the listener; terminating its idle connections ends the process.",
       "file": "apps/api/src/pilot-composition-root.ts",
-      "original": "    survivePoolClientErrors(\n      new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 6 }),\n    ),\n",
-      "replacement": "    new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 6 }),\n",
+      "original": "    survivePoolClientErrors(\n      new pg.Pool({\n        connectionString,\n        max: 6,\n        lock_timeout: lockWaitMilliseconds,\n      }),\n    ),\n",
+      "replacement": "      new pg.Pool({\n        connectionString,\n        max: 6,\n        lock_timeout: lockWaitMilliseconds,\n      }),\n",
       "test": {
         "files": ["test/postgres/tasks-survive-staff.test.ts"]
       },
