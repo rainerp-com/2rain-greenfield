@@ -1,120 +1,80 @@
-Verdict: REVISE
-6eb7d05921508590dcf3d8bba68315934e93eb82
+Verdict: ACCEPT
+478edb93760f4f1f15329e7aa8a5181cc32be325
 
-Read: 817c849c7..6eb7d0592, by reading only; nothing was run. Posting is unchanged. Both blocking
-defects are in what the Inventory value page shows, and to whom.
+Round 2. Read: the three commits after 6eb7d0592, by reading only; nothing was run.
+Both blocking defects of round 1 are closed at the cause. No new blocking defect was found.
 
-## Blocking defects
+## Defect 1, a cost shown to a person who may not read that receipt: closed
 
-### 1. A person sees the cost of a receipt they may not read (medium)
+- The page no longer takes the first book any action gives. The new read-only database function
+  `inventory_value_costs` (0219) checks each stored movement against the action that posted it, with the
+  existing `inventory_valued_route` (this person, this company, the active release). A cost this person
+  may not read comes back as an id without a figure.
+- `readableCostBook` then leaves out every stored cost of an item that has one withheld cost. That is
+  needed: a slip's stored cost would give away the average of the arrivals.
+- The round 1 scenario now gives: arrival at CAD 2.50, arrival read revoked, slip still readable, page
+  shows the units as unvalued with no average.
+- Built-in receipts and shipments are given to anyone who may read one valued action. This is right: the
+  compiler puts the built-in cost reads on every valued action (`document-stock-dependencies.ts`,
+  `costReads`). With no readable action the function answers nothing at all.
+- An action not enabled for stock accounting no longer hides its cost. The person's own reads are still
+  required, so this gives nobody a cost they may not read.
+- Test: `document-stock-issue`, both priced receipt tests, revokes only the arrival's read and expects
+  `['0.00', null, '5']`, and also the other way round. Without the fix the slip's read would show CAD 20.00.
 
-Where: `packages/postgres-provider/src/frozen-cost-book.ts:50-60`. Claim 3 of the record and the comment
-at lines 15-22 of that file say otherwise.
+## Defect 2, freight dropped under a sentence saying it was allocated: closed
 
-The page tries every valued stock action of the release and takes the first book the database gives.
-`inventory_book_history` (last defined in 0166:182) checks the reads of that ONE action
-(`inventory_valued_route`), then returns the frozen costs of EVERY movement of the company. The reads of
-an action are its own record type, the issue it returns, its lines, item, location, cost object and the
-seven built-in cost inputs (`packages/compiler/src/document-stock-dependencies.ts:171-223`). The slip
-action does not list the arrival record type.
+- The figure stays the posted cost and the sentence follows the figure. It uses the same `stored` map the
+  replay uses, so the two cannot disagree. All three cases are true: no charged receipt has a stored cost,
+  all have one, or some have one.
+- Tests: the unit test covers CAD 90.00, CAD 80.00 and the mixed CAD 165.00 with their sentences;
+  `surface-data-binding` covers the page answer. Both fail on the old sentence.
 
-Scenario (the three actions of the packet's own journey, all enabled for stock accounting):
-- An arrival of 4 is posted at CAD 2.50. The person holds the page's own reads and the slip's reads, but
-  not `custom_arrival_read`.
-- "Receive stock (Arrivals)" answers NULL. The loop goes on. "Take from stock" answers with the book.
-- The page shows Known value CAD 10.00 and Average cost CAD 2.5: exactly the unit cost on the arrival.
-  On main it showed 4 unvalued.
+## Migration 0219, line by line
 
-Limits: the person must still hold all seven built-in cost reads, and somebody who can review a slip
-already sees an average there. But this page needs no slip, and it covers items that never shipped. The
-stored costs shown on a record are gated on that record's own action (`inventory_document_cost_read`),
-so this page is looser than the record page.
-
-Why the tests miss it: `staff-fresh-inflow` has one valued action, so revoking its read empties the loop.
-
-Fix expected: show a stored cost only when the reader may read the inputs of the action that posted that
-movement; otherwise leave the book out. One readable action must not vouch for the others. The answer
-carries no action id per movement, so this needs either a check of the reads of every valued action or a
-new database read. Do not simply require every action to answer: one not enabled in the company also
-answers NULL. If the wider rule is intended, that is the owner's choice, and claim 3 must say so.
-
-Test: a release with a priced receipt and a valued slip; revoke only the arrival's read; expect
-`['0.00', null, '4']`. Add an expected-red control on it; the record admits claim 3 has none.
-
-### 2. Freight on a supplier bill drops out of the value while the page says it was allocated (medium)
-
-Where: `packages/postgres-provider/src/inventory-valuation.ts:188-192` (a stored cost skips
-`landedCharges`, line 235), reached from `inventory-valuation-read-model.ts:340-345`; the sentence is at
-line 363 of the same file.
-
-In a company with stock accounting, built-in receipts carry a stored cost too (0146,
-`stock_books_receive`), and the book contains them. `landedReplay` still computes the charge and still
-labels the item "Allocated by actual receipt value", but the replay uses the stored cost without it.
-
-Scenario:
-- Item A: built-in receipt of 10 at CAD 8; its live vendor bill carries CAD 10 of charges. The page shows
-  CAD 90.00, average CAD 9, "Operational estimate · Allocated by actual receipt value".
-- Somebody posts any owner-built stock document for a DIFFERENT item B.
-- Item A now shows CAD 80.00, average CAD 8, with the same sentence. No charge is in the figure.
-- A reader the database withholds the book from still sees CAD 90.00. Two people, two values, one label.
-
-CAD 80.00 is what the ledger holds, so the figure can be defended. The sentence is false, and the change
-is silent and caused by an unrelated item. ADR-0067 says the estimate includes landed cost.
-
-Fix expected: decide which figure the page states and make the label follow it: either name the charges
-as not included for items whose receipts have a stored cost, or add them on top of the stored cost.
-
-Test: in `inventory-valuation.test.ts`, replay a `goodsReceipt` movement that has both a stored cost and
-a landed charge; assert that value and coverage sentence agree. No test has this mix.
+- One new function; nothing is replaced. SECURITY DEFINER with a fixed search_path, STABLE, no write, no
+  lock. Tenant and environment come from the trusted context, and the company filters every table.
+- PUBLIC is revoked. EXECUTE goes only to `north_star_module_runtime`, which already runs
+  `inventory_book_history`.
+- The damage check is that of 0166, plus one stricter comparison (issue and return must also match the
+  grant's action). Every posting writes the grant's own action, so healthy data is not affected.
+- The function body in `db/schema.snapshot.json` is identical to the migration.
 
 ## Non-blocking notes
 
-- Without stock accounting: 10 received at CAD 8 (built-in), an owner-built slip takes all 10 (stored
-  CAD -80), then a bill adds CAD 10 of charges. The pool is 0 units worth CAD 10, so the item turns
-  "Unstated: incomplete cost coverage" and stays so. The kernel's replay does the same.
-- Once a book is read, built-in movements with no stored cost are rounded to cents, for every item. This
-  matches the kernel, but the record only says that figures without owner-built stock are unchanged.
-- `round` throws for a currency outside `ledger_currencies` (CAD, EUR, USD), while
-  `goods_receipt_line.currency` is free text of 3 characters. One such receipt would fail the page. Loud.
-- The date refusal says "its cost is fixed" also when the later movement is a built-in receipt with no
-  cost (`document-stock-cost.ts:157`). The advice given is still right.
-- `inventory-valuation-read-model.ts:370-376` says "the ones the ledger was posted with"; without stock
-  accounting nothing was posted to a ledger.
-
-## Checked and found sound
-
-- `frozenCostBook` is moved unchanged: same stored map, poisoned set and rounding; `freezeStockCosts`
-  still adds to the same two collections and passes `invalidAfter` separately.
-- The date refusal is one fixed sentence with no name, id, date or amount. It is reached only after the
-  book was returned to that person, so somebody without the cost reads is refused earlier.
-- Company and tenant come from the trusted context and the page's company argument; the database filters
-  on all three. No migration, grant, permission or Critical-list file changed.
-- The movements are read before the costs, so a posting in between adds unused costs, not wrong ones.
-- The new read joins the page's snapshot when there is one, like the other reads, and writes nothing.
-- No existing assertion was weakened; purchase and sale now also assert the value. No industry word in
-  runtime code. No ruling on tax, the variance role or currency was taken.
+- Claim 4 of the record ("the value equals the ledger where receipts have a posted cost") is too wide. The
+  book is read only when the company has at least one owner-built stock movement and the reader may read
+  one valued action. Otherwise the page still shows CAD 90.00 with charges beside a ledger of CAD 80.00.
+  Its sentence is then true, so nobody is misled about what is in the figure.
+- An item with stored costs and a bill charge that cannot be allocated shows "Unstated", although the
+  charge would not be in its figure. This is loud and errs on the safe side.
+- The comment "by the same comparison as 0166" should mention the stricter line.
+- `value-page-loses-owner-cost` was moved to the new line and not run again, as the record says. By
+  reading, it still removes the read and fails with the declared message.
 
 ## Controls
 
-- All five `original` texts occur exactly once. The 45 controls, new and old, that point at files this
-  packet changed still match exactly once. No older control was edited.
-- `slip-past-the-order` is real, but it guards code and a test this packet did not write.
-- Missing: a control for claim 3 (defect 1).
+- All eight `original` texts of this packet occur once, and the 48 controls in the repository that point at
+  files this packet changed still match exactly once. No older packet's control was edited.
+- The three new controls are genuine: `value-page-one-action-vouches` restores defect 1,
+  `value-page-claims-bill-charges` restores defect 2, `value-page-beside-a-withheld-cost` removes the
+  item rule. In the last one the value happens to be CAD 90.00 with and without the mutation; only the
+  unvalued quantity (8 against 4) makes it red. Different figures would make it stronger.
 
 ## Join notes
 
-- Shard `test:postgres:180` is also taken by BATCH-251L, OWNER-REPAIR-1, STORAGE-ON-1, RENTAL-FORMS-1,
-  UNIT-STOCK-2 and GO-LIVE-WAIT-1. Renumber it in `package.json`, `ci.yml`, `run-matrix.sh` and line 1 of
-  `owner-clicks-distribution.test.ts`.
-- `serving-gateways.ts` and `owner-clicks-designs.ts`: also RENTAL-FORMS-1 and UNIT-STOCK-2;
-  `owner-clicks-designs.ts` also OWNER-REPAIR-1.
-- `owner-clicks-sale.test.ts`: also BATCH-251L, STORAGE-ON-1, RENTAL-FORMS-1, UNIT-STOCK-2;
-  `owner-clicks-purchase.test.ts`: also STORAGE-ON-1; `surface-data-binding.test.ts`: also OWNER-REPAIR-1.
-- `inventoryValuationReadModel` is now a function that returns the reader. A caller that still passes it
-  uncalled must be changed to `inventoryValuationReadModel()`.
+- IMPORTANT: 0221 (unit stock custody) teaches `inventory_book_history` that a booked unit's own transfer
+  carries a document grant and no legacy row. `inventory_value_costs` needs the same branch, or one such
+  transfer makes the page treat the whole company's book as damaged and show every owner-built unit as
+  unvalued. BATCH-252 has the branch (its 0225). The copy on `packet/BILL-TAKEN-1` (0223) does not, although
+  that branch holds 0221. `packet/OWNER-COUNT-1` holds the original 0219. Keep the BATCH-252 text.
+- 0219 is also `staff_settle_failed_go_live` and `open_item_plan_intercompany` elsewhere. Renumbering must
+  also change the `file` of `value-page-one-action-vouches` and the record.
+- `CLASSIFIED` (1503 here) must be counted again at the join; the shard 180 clash of round 1 still stands.
 
 ## Not verified
 
-- No test, control, type check or CI run was made; the record's gate results are taken as claims.
-- Both scenarios are traced through the code and SQL, not reproduced on a database.
-- The record's ten listed gaps were not each confirmed in the browser.
+- No test, control, type check or CI run was made. The gate results are the record's claims.
+- The record says the clicked journey's first round 1 run was red (a font file answered 502) and its second
+  was still running. Three snapshot comparisons in `migrations` are red in the lane's sandbox, blamed on
+  sort order. A green full CI run must settle both before merge.
