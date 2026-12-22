@@ -177,11 +177,12 @@ test('a failed platform upgrade stops blocking once its approval ended, and is c
         assert.deepEqual(
           (await review.activations(failing)).map((outcome) => outcome.status),
           [expected],
+          'an upgrade that can still go live was closed',
         );
       assert.equal(
         (await upgrade()).state,
         'READY_TO_SWAP',
-        'an upgrade that can still be approved again was closed',
+        'an upgrade that can still go live was closed',
       );
 
       // 1. An operator can still run that approval, so a review waits for it.
@@ -217,7 +218,7 @@ test('a failed platform upgrade stops blocking once its approval ended, and is c
       assert.equal(
         (await upgrade()).state,
         'READY_TO_SWAP',
-        'an upgrade that can still be approved again was closed',
+        'an upgrade that can still go live was closed',
       );
 
       // 3. The other change goes live. N4: while a storage step of the upgrade

@@ -17,6 +17,7 @@ import {
   LANGUAGE_VERSIONS,
   NORMALIZATION_PROFILE_VERSIONS,
 } from '../../packages/canonical-model/src/index.js';
+import { searchKeyExpressionSql } from '../../packages/canonical-model/src/search-key.js';
 import {
   FIXTURE_IDS,
   FIXTURE_LANGUAGE_VERSION,
@@ -384,13 +385,14 @@ test('a search key without a live field, or with a field no design names, is ref
         `ALTER TABLE ${table} DROP COLUMN "${key}",
            ADD COLUMN "${key}" text COLLATE "C" GENERATED ALWAYS AS (${expression}) STORED`,
       );
-    const noteColumn = columnOf(liveB, 'note');
     // The key as version 1 had it: Note cannot be found by search.
-    const v1Key = masterTarget(v1B).searchKey!.segments.map(
-      (segment) => segment.sourceColumn,
+    const v1Key = masterTarget(v1B).searchKey!.segments;
+    assert.ok(
+      !v1Key.some(
+        (segment) => segment.sourceColumn === columnOf(liveB, 'note'),
+      ),
     );
-    assert.ok(!v1Key.includes(noteColumn));
-    await rebuild(built.replaceAll(noteColumn, v1Key[0]!));
+    await rebuild(searchKeyExpressionSql(v1Key, (name) => `"${name}"`));
     assert.match(
       await check(other),
       new RegExp(

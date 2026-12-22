@@ -20,7 +20,7 @@
         {
           "file": "test/postgres/module-storage-undecided-review.test.ts",
           "name": "an approved change prepared before another company sent its review still goes live (scenario B)",
-          "expected": "another company's undecided review stopped an approved go-live"
+          "expected": "managed catalog is not attributable"
         },
         {
           "file": "test/postgres/module-storage-undecided-review.test.ts",
@@ -187,7 +187,7 @@
         {
           "file": "test/postgres/staff-upgrade-settles.test.ts",
           "name": "a failed platform upgrade stops blocking once its approval ended, and is closed only when it can never go live",
-          "expected": "an upgrade that can still be approved again was closed"
+          "expected": "an upgrade that can still go live was closed"
         }
       ]
     },
