@@ -4377,6 +4377,12 @@ async function submitTaskStage(
           current.rowInputs[rowId]![input.inputId] = value;
       }
   }
+  /** An earlier try's outcome is not known: the same request can be retried. */
+  const uncertain = () =>
+    taskDocument(
+      () =>
+        `${compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>${back}`,
+    );
   // The step of a one-step Task on this record alone, worked out by its own
   // executor (RENTAL-FORMS-1); null when it cannot say.
   const previewStep = async (retryOf?: string) => {
@@ -4440,10 +4446,7 @@ async function submitTaskStage(
       const again = await previewStep(current.keys[0]);
       reviewAgain = !!again && shownStep(again) !== reviewed.stepShown;
     } catch {
-      return taskDocument(
-        () =>
-          `${compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>${back}`,
-      );
+      return uncertain();
     } finally {
       current.busy = false;
     }
@@ -5409,11 +5412,7 @@ async function submitTaskStage(
       current.busy = false;
     }
   }
-  if (current.confirmed)
-    return taskDocument(
-      () =>
-        `${compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>${back}`,
-    );
+  if (current.confirmed) return uncertain();
   return taskDocument(() => {
     // Focus opens on the first input with a problem (autofocus without the
     // script), so the operator lands where the correction is needed.
