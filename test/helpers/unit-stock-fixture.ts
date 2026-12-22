@@ -23,7 +23,6 @@ import {
   equipmentId,
   visitId,
 } from './booking-rule-fixture.js';
-import { withReceiptBooks } from './builder-stock-books.js';
 import { addFullReturn, addValuedIssue } from './document-stock-fixture.js';
 import { parse } from './line-stock-fixture.js';
 import type { Authored } from './open-item-fixture.js';
@@ -257,12 +256,14 @@ export function unitStockRelease(
  * `after` is the release that follows:
  * the same application with the unit's role no longer linked to stock.
  */
-export function costedUnitStock(books = false) {
+export function costedUnitStock(books?: (app: Authored) => Authored) {
   const definition = (linked: boolean, places = false) => {
     const app = unitStockDefinition(linked, true, true);
     // UNIT-STOCK-2: the supplied receipt also books its cost, as a company in
-    // stock accounting needs; `places` swaps the unit's two locations.
-    if (books) app.operations = withReceiptBooks(app).operations;
+    // stock accounting needs (`withReceiptBooks`, given by the caller: its
+    // file starts databases and this one is also read by a unit test);
+    // `places` swaps the unit's two locations.
+    if (books) app.operations = books(app).operations;
     if (places) {
       const { roles } = app.operations.find(
         (o: Authored) => o.operationId === MOVE,

@@ -18,7 +18,10 @@ import {
   withAgentWorlds,
   type AgentWorld,
 } from '../agent/agent-world.js';
-import { enrolBuilderBooks } from '../helpers/builder-stock-books.js';
+import {
+  enrolBuilderBooks,
+  withReceiptBooks,
+} from '../helpers/builder-stock-books.js';
 import { costedStockWork } from '../helpers/unit-stock-costs.js';
 import { costedUnitStock, MOVE } from '../helpers/unit-stock-fixture.js';
 import {
@@ -26,7 +29,7 @@ import {
   type UnitStockWorld,
 } from '../helpers/unit-stock-world.js';
 
-const { release, swapped, take, back } = costedUnitStock(true);
+const { release, swapped, take, back } = costedUnitStock(withReceiptBooks);
 let world!: AgentWorld;
 let admin!: pg.Pool;
 let u!: UnitStockWorld;
