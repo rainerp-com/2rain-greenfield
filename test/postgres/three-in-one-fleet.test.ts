@@ -1,6 +1,6 @@
 // postgres-suite: postgres-207 (estimate 240 s)
 /**
- * THREE-IN-ONE-1, a unit's repair between two rentals: the unit that a
+ * THREE-IN-ONE-1, in its own copy of the configured company, a unit's repair between two rentals: the unit that a
  * rental order books is the unit a job repairs, with parts from the stock
  * goods are sold from. While the job has it the unit cannot be booked, and a
  * booking made before it went in cannot be handed over; once the job gives
@@ -12,7 +12,7 @@ import test from 'node:test';
 import { stockMovements } from '../helpers/owner-clicks-journey.js';
 import {
   agreeRental,
-  bookUnit,
+  bookSinceEarlier,
   buy,
   handOver,
   invitePerson,
@@ -69,8 +69,7 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
         address: await quoteRental(o, 'Rental 1'),
       };
       await agreeRental(o, approver, first);
-      const firstOpens = await bookUnit(o, UNIT, first.address);
-      // While its minute comes: parts, the next quote and the repair job.
+      await bookSinceEarlier(shop, UNIT, first.address);
       await buy(o, {
         name: 'Lot 2',
         item: 'Seal kit',
@@ -89,7 +88,7 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
         charge: '0',
         unit: UNIT,
       });
-      // Sent to repair before it leaves, the booking stays and the hand-over
+      // Sent to repair on the unit itself before it leaves, the booking stays and the hand-over
       // is refused until the unit is back in service.
       const press = async (label: string) => {
         await o.sidebar('Fleet units');
@@ -97,7 +96,6 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
         await move(o, label);
       };
       await press('Send to repair');
-      while (wall(0) < firstOpens) await new Promise((r) => setTimeout(r, 500));
       await o.visit(first.address);
       await o.press('Hand over Fleet unit');
       await o.press('Review Hand over Fleet unit');
@@ -108,7 +106,7 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
         'a unit in repair was handed over',
       );
       await press('Back in service');
-      await handOver(o, first.address, firstOpens);
+      await handOver(o, first.address);
       await task(o, 'Return Fleet unit');
       mark('first rental out and back');
 
@@ -146,7 +144,7 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
       mark('repaired, not bookable meanwhile');
 
       // Back in service: the next rental books it.
-      await bookUnit(o, UNIT, second.address);
+      await bookSinceEarlier(shop, UNIT, second.address);
       mark('booked again');
 
       assert.deepEqual(await stockOf(o, 'Seal kit'), {

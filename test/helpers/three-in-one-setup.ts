@@ -106,6 +106,11 @@ export const APPROVER_ROLE = {
     'Approve Agree',
   ],
 } as const;
+/** The same rights as the approver, but not the role the approval names. */
+export const CLERK_ROLE = {
+  name: 'Rental clerk',
+  permissions: APPROVER_ROLE.permissions,
+} as const;
 
 interface Step {
   readonly name: string;
@@ -374,7 +379,7 @@ const rentalSteps: Step[] = [
               role: 'unit',
               roleLabel: 'Fleet unit',
               fulfilment: 'tracked',
-              maxBackdateDays: 2,
+              maxBackdateDays: 31,
             },
           },
           [resource],
@@ -433,16 +438,18 @@ const rentalSteps: Step[] = [
   },
   ...(
     [
-      ['Daily rate', 'day'],
-      ['Delivery fee', 'atStart'],
+      // Four time prices in one rule: the cheapest combination is charged.
+      ['Time rates', 'hour', ['day', 'week', 'month']],
+      ['Delivery fee', 'atStart', []],
     ] as const
-  ).map(([name, unit]): Step => ({
+  ).map(([name, unit, also]): Step => ({
     name,
     draft: (authored) =>
       draftPriceRule(authored, {
         record: entity(TYPES.rental),
         name,
         unit,
+        ...(also.length && { also }),
         schedule: 'end',
         currency: 'CAD',
         customer: relation(`${TYPES.rental}_customer`),
@@ -511,6 +518,7 @@ export const STEPS: readonly Step[] = [
   ...rentalSteps,
   role(TECHNICIAN_ROLE),
   role(APPROVER_ROLE),
+  role(CLERK_ROLE),
   {
     name: 'The named role approves a rental quote',
     draft: () => ({
