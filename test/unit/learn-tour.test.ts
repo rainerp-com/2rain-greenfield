@@ -201,7 +201,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // STARTER-INSTALL-1 adds one: Preview step on the starter app's panel.
     // AGEING-STATEMENTS-1 adds Show, on the open accounts page.
     // APPROVAL-FORM-1, -2: + preview, draft and review of a move's approval.
-    '<button type="submit">': 29,
+    // SHARED-NAMES-1: Search on the names page of a shared record type.
+    '<button type="submit">': 30,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
