@@ -259,7 +259,11 @@ async function runTrustedTransaction<T>(
     if (remainingMilliseconds)
       await setTransactionDeadline(client, remainingMilliseconds);
     await assertRuntimeLoginRole(client, role);
-    await setTrustedIdentity(client, context);
+    await setTrustedIdentity(
+      client,
+      context,
+      holdsStaffSession(context) ? 'read' : 'write',
+    );
     result = await run(client);
     remainingMilliseconds?.();
     onCommitStart?.();
@@ -1171,6 +1175,28 @@ export async function readConfirmationGrantRow(
   ]);
   return rows[0];
 }
+
+/**
+ * RENTAL-FORMS-1: reads a write makes on a second connection while its own
+ * transaction is open. For a signed-in person that open transaction holds
+ * their session row FOR UPDATE and their account FOR SHARE, so a second
+ * write-mode check would wait for the first for ever. Inside `work` the same
+ * session is verified by the same function without taking the locks again:
+ * the session cannot be revoked, nor the account disabled, before the
+ * holding transaction ends. Call it only from inside that transaction.
+ */
+const heldStaffSession = new AsyncLocalStorage<StaffRequestSession>();
+export function withinHeldStaffSession<T>(
+  context: TrustedRequestContext,
+  work: () => Promise<T>,
+): Promise<T> {
+  const session = staffSessions.get(context);
+  return session ? heldStaffSession.run(session, work) : work();
+}
+const holdsStaffSession = (context: TrustedRequestContext) => {
+  const held = heldStaffSession.getStore();
+  return held !== undefined && held === staffSessions.get(context);
+};
 
 export async function setTrustedIdentity(
   client: PoolClient,

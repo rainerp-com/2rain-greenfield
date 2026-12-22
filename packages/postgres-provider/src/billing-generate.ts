@@ -57,7 +57,10 @@ import {
   suppliedLineStates,
   writeSuppliedDraft,
 } from './open-item-capability-executor.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  withinHeldStaffSession,
+  withTrustedRequestTransaction,
+} from './request-context.js';
 import { serviceUseFence } from './service-use-fence.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -792,7 +795,13 @@ function generateExecutor(
           const charges: Awaited<ReturnType<typeof review>>[] = [];
           for (const [k, binding] of bindings.entries())
             try {
-              charges.push(await review(binding, held[k]!, stored[k]!));
+              // The quote is read on its own connection while this one holds
+              // the signed-in person's session.
+              charges.push(
+                await withinHeldStaffSession(r.context, () =>
+                  review(binding, held[k]!, stored[k]!),
+                ),
+              );
             } catch (error) {
               throw named(error, binding.plan.id);
             }
