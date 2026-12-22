@@ -5,7 +5,7 @@
     {
       "name": "rf1-price-unit-shown",
       "claim": "The unit shown beside a price is the unit the plan charges in (silent harm: CAD 45.00 per week shown and confirmed, charged per day).",
-      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "file": "packages/customization/src/rate-price-words.ts",
       "original": "    ? PRICE_UNIT_WORDS[unit]\n",
       "replacement": "    ? PRICE_UNIT_WORDS.week\n",
       "test": {
@@ -31,13 +31,18 @@
           "file": "test/unit/rate-prices.test.ts",
           "name": "an amount or day the engine would misread is refused in words",
           "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal for one customer or a list reads back as that customer, list, amount and days",
+          "expected": "per week"
         }
       ]
     },
     {
       "name": "rf1-price-cents-shown",
       "claim": "The amount a person confirms is the stored amount, cents included (silent harm: 45.50 stored and charged, 45.00 shown).",
-      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "file": "packages/customization/src/rate-price-words.ts",
       "original": "${fraction.padEnd(Math.min(slot.scale, 2), '0')}",
       "replacement": "${''.padEnd(Math.min(slot.scale, 2), '0')}",
       "test": {
@@ -48,6 +53,11 @@
           "file": "test/unit/rate-prices.test.ts",
           "name": "cents are shown as stored, never dropped or rounded",
           "expected": "another amount is shown than the one stored"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal for one customer or a list reads back as that customer, list, amount and days",
+          "expected": "40.00"
         }
       ]
     },

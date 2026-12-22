@@ -7,6 +7,7 @@ export {
 } from './editable-charge.js';
 export * from './linked-document-draft.js';
 export * from './booked-record-draft.js';
+export * from './rate-price-words.js';
 export {
   customerCreditRefundPreview,
   refundReferenceTargets,

@@ -2921,6 +2921,8 @@ interface TaskSession {
     readonly rowInputs: Readonly<
       Record<string, Readonly<Record<string, string>>>
     >;
+    /** PRICE-FORMS-2: exactly what the step's own preview showed, if it did. */
+    readonly stepShown?: string;
   } | null;
   receipt: string | null;
   /** Reviewed reference inputs by their labels, for a refusal sentence. */
@@ -3553,6 +3555,15 @@ async function resumeTask(
     },
   };
 }
+
+/** What a step preview says, whole, so two of them can be compared. */
+const shownStep = (
+  preview: NonNullable<
+    Awaited<
+      ReturnType<CompositionGateways['operationGateway']['previewTaskStep']>
+    >
+  >,
+) => JSON.stringify(preview);
 
 async function submitTaskStage(
   view: RequestRuntimeView,
@@ -4366,7 +4377,55 @@ async function submitTaskStage(
           current.rowInputs[rowId]![input.inputId] = value;
       }
   }
-  if ((submission.taskStage === 'prepare' && !current.confirmed) || apply) {
+  // The step of a one-step Task on this record alone, worked out by its own
+  // executor (RENTAL-FORMS-1); null when it cannot say.
+  const previewStep = async () => {
+    const [only, ...others] = current.action.steps;
+    return only &&
+      !others.length &&
+      !current.action.inputs.length &&
+      current.data.scope
+      ? gateways.operationGateway
+          .previewTaskStep(view, only.operation.targetId, {
+            recordId: current.data.record.recordId,
+            expectedRevision: current.data.record.revision,
+            company: current.data.scope,
+          })
+          .catch(() => ({
+            kind: 'refused' as const,
+            message: 'This could not be worked out. Try again.',
+          }))
+      : null;
+  };
+  // PRICE-FORMS-2: a price published after the review changes what the step
+  // does. The first confirmation works it out again; when it is not what the
+  // person was shown, nothing runs and the new figures are reviewed instead.
+  // A retry of a confirmed Task replays what was confirmed and is not asked.
+  let reviewAgain = false;
+  if (
+    (submission.taskStage === 'confirm' ||
+      submission.taskStage === 'requestApproval') &&
+    !current.confirmed &&
+    current.prepared?.stepShown !== undefined &&
+    submission.preparedId === current.prepared.id
+  ) {
+    const reviewed = current.prepared;
+    const again = await previewStep();
+    reviewAgain =
+      !current.confirmed &&
+      current.prepared === reviewed &&
+      (!again || shownStep(again) !== reviewed.stepShown);
+    // The same page confirmed twice at once: the other press is running.
+    if (current.busy)
+      return taskDocument(
+        () => `${compositionMessage('COMPOSITION_BUSY', 'status')}${back}`,
+      );
+  }
+  if (
+    (submission.taskStage === 'prepare' && !current.confirmed) ||
+    apply ||
+    reviewAgain
+  ) {
     const generation = ++current.preparation;
     current.prepared = null;
     const collected: Record<string, string> = {};
@@ -4567,23 +4626,7 @@ async function submitTaskStage(
         current.inputs = { ...current.inputs, ...reviewed.carried };
       // RENTAL-FORMS-1: a Task of one step on this record alone shows what
       // the step's own executor says it would do, when it can say.
-      const [only, ...others] = current.action.steps;
-      const stepPreview =
-        only &&
-        !others.length &&
-        !current.action.inputs.length &&
-        current.data.scope
-          ? await gateways.operationGateway
-              .previewTaskStep(view, only.operation.targetId, {
-                recordId: current.data.record.recordId,
-                expectedRevision: current.data.record.revision,
-                company: current.data.scope,
-              })
-              .catch(() => ({
-                kind: 'refused' as const,
-                message: 'This could not be worked out. Try again.',
-              }))
-          : null;
+      const stepPreview = await previewStep();
       if (generation !== current.preparation || current.confirmed)
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
@@ -4594,7 +4637,7 @@ async function submitTaskStage(
             `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${back}`,
         );
       const stepHtml = stepPreview
-        ? `<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
+        ? `${reviewAgain ? '<div role="alert" data-task-review-changed><p>What this would do has changed since you reviewed it. Nothing was done. Review it again and confirm.</p></div>' : ''}<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
             stepPreview.rows.length
               ? `<table><thead><tr>${stepPreview.columns.map((c) => `<th scope="col">${h(c)}</th>`).join('')}</tr></thead><tbody>${stepPreview.rows.map((row) => `<tr>${row.map((cell) => `<td>${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
               : ''
@@ -4620,6 +4663,7 @@ async function submitTaskStage(
             ]),
           ),
         ),
+        ...(stepPreview && { stepShown: shownStep(stepPreview) }),
       });
       current.prepared = prepared;
       if (apply) applyPrepared = true;

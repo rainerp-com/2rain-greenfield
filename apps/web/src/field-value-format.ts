@@ -4,6 +4,10 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
+import {
+  priceProposalFields,
+  priceProposalWords,
+} from '../../../packages/customization/src/rate-price-words.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { displayInstant, recordZoneText } from './date-time-field.js';
 import { moneyText } from './list-declaration.js';
@@ -106,6 +110,12 @@ export function displayFieldValue(
   // A logical dateTime prints its capture in record zone (ADR-0087).
   const recorded = recordZoneText(value);
   if (recorded !== null) return recorded;
+  // PRICE-FORMS-2: a price rule's stored proposal reads as a price.
+  const rule = priceProposalFields(view.projections.surface.payload).get(
+    fieldId,
+  );
+  if (rule && typeof value === 'string' && value)
+    return priceProposalWords(rule, value);
   const field = presentedField(view, fieldId);
   if (field?.kind === 'addressFieldType')
     return SavedAddressSchema.safeParse(value).data?.text ?? '';
