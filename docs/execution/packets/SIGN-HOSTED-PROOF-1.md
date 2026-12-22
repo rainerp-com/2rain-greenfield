@@ -3,6 +3,8 @@
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending
 
+**Known now (review round 1):** until this round no test in the repository would have noticed the passkey signature check being removed from `signFinish` (`contact-identity.ts`). The check was and is there. `contract-sign-browser` is now the only test that does; keep it in the full run.
+
 Tests and test helpers only (RENTAL-JOURNEY-1, P5). Base `origin/packet/BATCH-251L` (`cacd284d7`). No product code, migration, permission, role or grant; no Critical path; no workflow dispatched.
 
 **Start.** Exists: the signature engine (0130, 0138), the customer pages (`contact-http.ts`), the sealer, the offline verifier, and the deployed staff ERP and identity processes (`staff-deployed-processes.ts`). Missing: nobody had driven the customer's Sign page in a browser (X14-SIGN-4A1 lists it under "Owed"; its database test supplies the passkey result), and no test started `staff contact`, `staff scanner` or the sealer beside the staff pages. Slice: start all of them as a deployment does, and let an owner and a customer do the whole signature in two browsers. Follow-ups: under Filed.
@@ -13,8 +15,8 @@ Tests and test helpers only (RENTAL-JOURNEY-1, P5). Base `origin/packet/BATCH-25
 2. The signed-in owner clicks in a customer and an agreement and presses Generate PDF on the staff ERP; the file the virus-scanner stand-in was shown, the file the customer reads and the file in the receipt have the same SHA-256. (This answers the design's open question 4: Generate PDF works with the real scanner process.)
 3. The owner hands over an enrollment link and a signature request, each confirmed with the owner's passkey.
 4. The customer uses a second Chromium that reaches and trusts only the customer origin, with their own virtual passkey: enroll, open, read, see the consent words, type the name, sign. The page says "Signed v1" with a sealed receipt.
-5. With no passkey answer nothing is signed: a dismissed prompt sends nothing to sign; an answer made up from the prompt is refused and stores nothing.
-6. The downloaded receipt passes `scripts/verify-signature-receipt.mjs` with the hosting company's root key ID (`valid`, `kind: signed`), and fails with another root key or one changed letter in the signer's name.
+5. With no passkey answer nothing is signed: a dismissed prompt sends nothing to sign; an answer with everything right (credential, user handle, challenge, origin, flags, counter) except the signature, which the same passkey gave for the sign-in, is refused and stores nothing. The test runs the service's own library on the stored answer: the reason is the signature.
+6. The downloaded receipt passes `scripts/verify-signature-receipt.mjs` with the hosting company's root key ID (`valid`, `kind: signed`), and fails with another root key ("does not chain from a trusted root") or one changed letter in the signer's name in a bundle rebuilt as a valid ZIP ("the seal signature does not verify").
 7. The owner's record then reads "Signed v1 by Morgan Ellison" and names the root key.
 8. Every request the ERP and the customer origin received came from the owner's or the customer's page, one for one.
 
@@ -25,7 +27,7 @@ Tests and test helpers only (RENTAL-JOURNEY-1, P5). Base `origin/packet/BATCH-25
 
 ## Owner may change
 
-- O3 (ruling taken by the orchestrator, as recommended): the hosting company runs the sealer as its own account and gives the business the root key ID in writing. Stated as a hosting step in `docs/operations/receipt-keys.md`. In the test only the sealer process is given the key directory and the signer login. All processes run under one operating-system user there, so account separation itself is not proven.
+- O3 (ruling taken by the orchestrator, as recommended): the hosting company runs the sealer as its own account and gives the business the root key ID in writing. Stated as a hosting step in `docs/operations/receipt-keys.md`. In the test only the sealer process is given the key directory and the signer login. All processes run under one operating-system user there, so account separation itself is not proven. If the owner changes O3, the paragraph in `receipt-keys.md` changes too.
 
 ## Decisions
 
@@ -37,8 +39,17 @@ Tests and test helpers only (RENTAL-JOURNEY-1, P5). Base `origin/packet/BATCH-25
 
 ## Controls (`test/evidence/SIGN-HOSTED-PROOF-1.expected-red.json`)
 
-- `sign-hosted-no-passkey-answer`: skip the ceremony check in the identity service -> "a signature was stored with no passkey answer".
-- `sign-hosted-request-beside-browser`: send one signing request beside the browser -> the one-for-one log fails.
+- `sign-hosted-no-passkey-answer`: skip the whole ceremony check -> "a signature was stored with no passkey answer".
+- `sign-hosted-signature-checked` (new): ignore only the library's verdict on the signature -> the same words.
+- `sign-hosted-altered-receipt-seal` (new): do not check the seal's signature -> "an altered receipt was accepted".
+- `sign-hosted-request-beside-browser`: one signing request beside the browser -> "a request reached the customer origin beside the browser".
+
+## Review round 1 (`reviews/SIGN-HOSTED-PROOF-1.md`, ACCEPT)
+
+- Note 1 (made-up answer stopped at the user handle) and note 2 (changed receipt stopped at the ZIP checksum): fixed as claims 5 and 6 say.
+- Note 3: `RECEIPT_SEALER_OPERATOR` is in `receipt-keys.md`. Notes 6 and 9: comment and message corrected. Note 7: said under "Owner may change".
+- Note 8: a failure names the customer's page by kind only, never its address or a one-time link.
+- Limits that stay (4, 5): the services are started one by one, not through the `staff services` supervisor. The database URLs carry no password, so the test shows each service uses its own login, not that another is kept out of it.
 
 ## Gates
 
