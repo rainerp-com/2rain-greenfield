@@ -1,8 +1,8 @@
 # HELD-SESSION-2 — a signed-in person's save never waits for itself
 
-Status: PARTIAL (built and green in lane; two long browser journeys being run again alone)
-CI tier: pending
-Branch `packet/HELD-SESSION-2` from `packet/BATCH-252`, merged again at 0cf8313d3. Critical: sessions and policy. No migration, permission, role or grant.
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
+Branch `packet/HELD-SESSION-2` from `packet/BATCH-252`, merged again at 0cf8313d3 and e2d195620. Critical: sessions and policy. No migration, permission, role or grant.
 
 ## What existed, what was missing, what this builds
 - Existed: a staff write holds the person's session row until it ends. `withRecordCompanyPolicyClient` (current-policy.ts) decides a permission on that same connection; `withinHeldStaffSession` (request-context.ts) covers Generate charges.
@@ -13,7 +13,7 @@ Branch `packet/HELD-SESSION-2` from `packet/BATCH-252`, merged again at 0cf8313d
 |---|---|---|
 | H1 typing a price over a looked-up price | yes | saved; refused without the permission |
 | H2 filling lines whose rule reads a linked record | yes | filled |
-| H3 (new) any create or edit of a type with a rule over a total | yes | saved, or refused by the rule |
+| H3 (new) saving a type with a rule over a total (shown on a create) | yes | saved, or refused by the rule |
 | H4 (new) a quantity entered in a unit | yes | saved |
 
 - Built: (1) `#decideOnWrite` in module-runtime-interpreter.ts: the same live decision on the held connection, for all four; (2) a refusal in words for any future case; (3) an end to waits for somebody else's row.
@@ -46,14 +46,22 @@ Two searches: a script over each transaction opener in `packages` and `apps` for
 | read-backs in booking, custody, ledger, docgen, open items | clear: after their transaction ends |
 | inventory-posting-service.ts (opens its own transaction) | clear: no second connection of the runtime login inside; now refuses if nested |
 | tax-catalog, time-clock, address-geocodes, move approvals | clear: decided before the write |
+| record-template-library.ts | clear: the trace saw one, a race its test stages by hand |
 
-TRACE
+The trace ran 45 PostgreSQL files, all green (billing, raise, bill, collect, open items, booking, receiving, payables, receivables, fulfillment, custody, line and document stock, attachments, logic blocks, approvals, imports, time clock, ledger, assets, statements, workflows). A path those files never run could be missed; it would now be refused in words, not hang.
 
 ## Controls (`test/evidence/HELD-SESSION-2.expected-red.json`; each red and restored in the sandbox)
 `hs2-ended-session-decides`, `hs2-typed-price-without-permission`, `hs2-fill-asks-elsewhere`, `hs2-unit-asks-elsewhere`, `hs2-total-asks-elsewhere`, `hs2-wait-for-itself`, `hs2-wait-without-end`: 7/7.
 Older controls pointed at moved text, claims unchanged, run again red: `rf1-held-session-unchecked`, `x39-read-grants`, `b249l-staff-erp-survives-a-terminated-backend`.
 
-GATES
+## Gates (Node 22.22.2, sandbox PostgreSQL 16)
+- At the final head (after the last merge): typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (4968 entries): clean. 43 unit, web and architecture files that name the touched modules: 706/706.
+- PostgreSQL at the final head: `held-session` 6/6 (new), `staff-signin` 10/10.
+- PostgreSQL at 9e5fe81fa, before that merge: `line-fill-append`, `logic-block-line-fill`, `logic-block-quantity-entry` 1/1 each, `tasks-survive-staff` 9/9, `owner-clicks-purchase`, `owner-clicks-sale`, `owner-clicks-repair` 1/1 each. At 945850da6: `price-lists` 7/7, `line-fill` 1/1.
+- `owner-clicks-sale` and `owner-clicks-repair` first failed on a 20 s page wait with five suites sharing four cores; each passed when run again with less beside it.
+
+## Not verified
+Full CI. The browser file `message-catalog.spec.ts` (one entry added) was only typechecked. `hosted-card-collection` was not run. The trace ran on the first fix, before the session recheck and the lock limit. No go-live or import was timed against the 60 s limit; that they are unaffected is by reading.
 
 ## Decisions
 - H3 and H4 are fixed here though not named in the brief: same cause, same line of repair.
