@@ -938,7 +938,7 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     status: measured(async () => {
       const { authored } = timeBillingAuthored(BEFORE_BUTTONS);
       const targets = targetsOf(authored);
-      const [target] = targets.timeBilling ?? [];
+      const target = targets.timeBilling?.find((t) => t.states.length > 3);
       assert.ok(target);
       const form = {
         timeMapping: target.mapping,
