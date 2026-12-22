@@ -53,6 +53,7 @@ test('a count of one location starts from posted stock, is reviewed against the 
         Expected: '6',
         'Physical count': '—',
         Variance: '—',
+        'Value of variance': '—',
         Unit: 'EA',
       },
     ]);
@@ -78,6 +79,8 @@ test('a count of one location starts from posted stock, is reviewed against the 
       Expected: '6',
       'Physical count': '5',
       Variance: '-1',
+      // The fixture's stock came in by adjustment, with no known cost.
+      'Value of variance': '—',
     });
     await command(page, 'Post', ['6', '5']);
     await page.goto(count.url);
