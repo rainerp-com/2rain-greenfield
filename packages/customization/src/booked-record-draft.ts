@@ -75,11 +75,10 @@ export interface BookedRecordChoice {
   readonly stages?: true;
   /** Names of amounts of money, in the record's own currency. */
   readonly amounts?: readonly string[];
-  /** The document the customer signs before Contract; it needs the stages. */
-  readonly contract?: BookedContract;
+  /** The document the customer signs; it needs the stages, and the action that
+   * waits is always this design's own Contract. */
+  readonly contract?: ContractChoice;
 }
-/** A contract whose waiting action is always this design's own. */
-export type BookedContract = Omit<ContractChoice, 'action'>;
 
 export const MAX_BOOKED_AMOUNTS = 3;
 
@@ -382,7 +381,7 @@ const stagesOf = (entity: string) => ({
 /** What a contract is drafted over: the record type with its stages. */
 const staged = (before: Json, entity: string) =>
   applied(before, [stagesOf(entity)]).authored;
-const waiting = (contract: BookedContract): ContractChoice => ({
+const waiting = (contract: ContractChoice): ContractChoice => ({
   ...contract,
   action: BOOKED_STAGES.contract,
 });

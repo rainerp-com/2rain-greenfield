@@ -26,11 +26,6 @@
           "file": "test/postgres/booked-stages.test.ts",
           "name": "contracted: held, handed over with its stock, and not closed or cancelled until it is back",
           "expected": "booking"
-        },
-        {
-          "file": "test/postgres/booked-stages.test.ts",
-          "name": "a booked record with stages is booked only once contracted, moves its stock, and is not closed while booked",
-          "expected": "subtests? failed"
         }
       ]
     },
@@ -48,11 +43,6 @@
           "file": "test/postgres/booked-stages.test.ts",
           "name": "contracted: held, handed over with its stock, and not closed or cancelled until it is back",
           "expected": "MODULE_MOVE_BOOKINGS_OPEN"
-        },
-        {
-          "file": "test/postgres/booked-stages.test.ts",
-          "name": "a booked record with stages is booked only once contracted, moves its stock, and is not closed while booked",
-          "expected": "subtests? failed"
         }
       ]
     },

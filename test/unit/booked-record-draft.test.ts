@@ -564,10 +564,11 @@ const signed: BookedRecordChoice = {
   contract: {
     title: 'Service agreement',
     text: 'We provide what is named here.\nIt stays ours.',
-    fields: ['Name', 'Currency', 'Agreed price', 'Deposit'],
+    fields: ['Name', 'Currency', 'Starts at', 'Ends at', 'Agreed price'],
     slotName: 'Customer signature',
     consentTitle: 'Service agreement consent',
     consentText: 'I agree to the terms of this service agreement.',
+    action: 'Contract',
   },
 };
 const agreement = stored(base, draftBookedRecord(base, signed, 3));
