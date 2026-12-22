@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/COST-MANY-1` from `packet/BATCH-253`, then merged `claude/older-controls-254`, `packet/REPAIR-EDGES-1` (3e4c1a27d), `packet/THREE-IN-ONE-1` (2c352ce08, which holds RATE-CARD-1) and `packet/BATCH-254` (165de04eb), all accepted. No migration, permission, role, grant, reader rung, limit or dependency changed; no workflow dispatched. Shards 221 to 225 are provisional: the files of the two joined branches had overfilled 200 to 212.
+Branch `packet/COST-MANY-1` from `packet/BATCH-253`, then merged `claude/older-controls-254`, `packet/REPAIR-EDGES-1` (3e4c1a27d), `packet/THREE-IN-ONE-1` (2c352ce08, which holds RATE-CARD-1) and `packet/BATCH-254` (165de04eb), all accepted. No migration, permission, role, grant, reader rung, limit or dependency changed; no workflow dispatched. Shard numbers are provisional; the repository's packer placed them.
 
 ## Start: what exists, what was missing, the slice
 - **Exists:** `costObjects` in the language is a list of up to 64 types (`schemas.ts`). The compiler, the ledger writer, stock postings, bill lines and posting rules all accept any type in it. A ledger line holds at most one cost object, and nothing rewrites it.
@@ -22,7 +22,7 @@ Branch `packet/COST-MANY-1` from `packet/BATCH-253`, then merged `claude/older-c
 - **B1, the total looked complete when it was not.** Beside the table the page now always says, per linked type, "counts only records whose <link name> names this record", and that a record that only books this one, names it on a line or links to a linked record is not counted. It names every type left out, with the reason, read from the release: does not collect cost; the record's own type; reached only through a linked record; books this record but has no link to it. While one is left out, the last line reads "Together, of the records counted here".
 - **Bookings.** Where a linked type can book this record, its records that do not link here are asked for their bookings, by the person's own bookings read: "1 booking of this record names no such link", also when the record names another unit. No number, and no plain "Together", when the person may not read bookings or more than 50 records of the type do not link here.
 - "Rented unit" is required in the test company, so its ordinary case reads a plain "Together". `cost-many-left-out` keeps it optional and empty.
-- **F1** split in two files: 165 s and 200 s alone in the sandbox. The rental half waits for a booked minute on a real clock, so it can take about 15 s more. To fit, its configuration leaves out the quote's approval (`three-in-one-rental` proves it) and its job is not billed. **F2** put backs waiting to post are said for linked records. **F3** the Customize form says that this change alone cannot be sent for review and with what it can; R5 says "set up by us". **F4, F5, N2** worded. **N3** a line table cannot collect costs. **T1** 50 and 51 linked records are tested.
+- **F1** split in two files: 165 s and 200 s alone in the sandbox then (now: Gates). The rental half waits for a booked minute on a real clock, so it can take about 15 s more. To fit, its configuration leaves out the quote's approval (`three-in-one-rental` proves it) and its job is not billed. **F2** put backs waiting to post are said for linked records. **F3** the Customize form says that this change alone cannot be sent for review and with what it can; R5 says "set up by us". **F4, F5, N2** worded. **N3** a line table cannot collect costs. **T1** 50 and 51 linked records are tested.
 - **N1** measured: 50 linked records, with nothing posted on them, take about 1.1 s to read.
 
 ## Review round 2 (REVISE 9b3e9487d): what it found, what changed
@@ -42,11 +42,12 @@ Branch `packet/COST-MANY-1` from `packet/BATCH-253`, then merged `claude/older-c
 ## Controls (`test/evidence/COST-MANY-1.expected-red.json`, each run red and restored here)
 Before: `cost-many-linked-twice`, `cost-many-journal-moved`, `cost-many-withheld-as-nothing`, `cost-many-unread-type-forgotten`, `cost-many-words-withheld-as-zero`. Round 1: `cost-many-left-out-in-silence`, `cost-many-together-reads-complete`, `cost-many-rule-not-said`, `cost-many-booking-not-counted`, `cost-many-ended-booking-called-none`, `cost-many-first-fifty-added-up`. Round 2: `cost-many-billed-chain-in-silence`, `cost-many-line-chain-in-silence`, `cost-many-live-booking-counted-there`; `cost-many-booking-not-counted` and `cost-many-ended-booking-called-none` re-pointed to the changed lines.
 
-## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2; all of this round)
-- PostgreSQL, each file 1/1: `cost-many` (150 s), `cost-many-left-out` (new, 130 s), `three-in-one-profit` (165 s), `three-in-one-profit-rental` (new, 200 s; database 126 MB). Neighbours, because shared journey helpers changed: `record-invoiced`, `staff-record-additions`, `three-in-one-distribution`, `-repair`, `-rental`, `-fleet`, `-together`, each 1/1.
-- All eleven controls red for the declared reason and restored.
-- Unit core 1040, 931 and 1141, all green. Architecture: 166 of 170; the four reds (`matrix lock and legacy-process waits`, three `matrix ... planted container` tests) call `docker ps`, which this sandbox does not have.
-- `tsc` 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red validate OK (5109 entries).
+## Gates (round 2, on the joined tree; sandbox PostgreSQL 16, Chromium, Node 22.22.2)
+- PostgreSQL, every file green: `cost-many` (199 s), `cost-many-left-out` (155 s), `cost-many-fleet` (132 s), `record-invoiced`, `staff-record-additions`, `rate-card` (18 tests), and all ten three-in-one journeys except `-goods-back`, which ran green as the restored side of its control.
+- **Slower than round 1 asked:** `three-in-one-profit-rental` takes 260 s and `three-in-one-profit` 219 s alone (limit 300; round 1 asked for 200). About 145 s of each is compiling and installing the application, which grew with the two joins; splitting again would not help. Database 126 MB.
+- All fourteen controls red for the declared reason and restored; so are `tio-rental-billed-agreed-time` and `tio-return-wrong-cost`. expected-red validate OK (5206 entries).
+- Unit core 1050 and 982 green; the third part 1157 of 1158, its one red (shards not packed after the join) fixed and that file run again, 14 of 14. Architecture 398 of 404: four reds need `docker ps`; two (`cannot record its lease`) fail the same on batch 254 alone, because this sandbox runs as root.
+- `tsc` 0 errors; the production build 0 errors; eslint and prettier clean; `regen-shared --check` current.
 - **Not verified:** full CI and hosted times; `owner-clicks-*`; the compiler, walkthrough and compile-perf suites; browser spec suites; the Customize form and the page at a narrow width in a browser; a booking taken from a class of units (said to be not known, by reading only); a second company; the reading time with 50 records that hold posted costs, or 50 that do not link here.
 
 ## Listed, not built
@@ -62,7 +63,7 @@ Before: `cost-many-linked-twice`, `cost-many-journal-moved`, `cost-many-withheld
 
 ## Test it yourself
 1. `export PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu`, PostgreSQL as in the lane brief.
-2. `node --import tsx --test test/postgres/cost-many.test.ts` and `test/postgres/cost-many-left-out.test.ts` (2 minutes each), then `three-in-one-profit` and `three-in-one-profit-rental` (3 to 4 minutes each).
+2. `node --import tsx --test test/postgres/cost-many.test.ts` and `test/postgres/cost-many-left-out.test.ts` and `cost-many-fleet` (2 to 3 minutes each), then `three-in-one-profit` and `three-in-one-profit-rental` (4 to 5 minutes each).
 3. In the ERP: make two record types with *Record the cost of taken stock on each record*. Take stock on one record of each: each page shows its own *Profit and loss*, and the other's does not change.
 
 ## Decisions
