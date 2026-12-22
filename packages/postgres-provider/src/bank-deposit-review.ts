@@ -34,7 +34,7 @@ export interface WaitingPayment {
   readonly currency: string;
   readonly minorUnit: number;
   readonly amount: string;
-  readonly reference: string;
+  readonly reference: string | null;
   readonly number: string | null;
 }
 export interface DepositReview {
@@ -78,7 +78,7 @@ const paymentKey = (line: {
 const payments = (count: number) =>
   `${String(count)} payment${count === 1 ? '' : 's'}`;
 const shownPayment = (p: WaitingPayment) =>
-  `${p.number ?? p.reference.replaceAll('_', ' ')} · ${p.date} · ${p.currency} ${bankDecimal(p.amount, p.minorUnit)}`;
+  `${p.number ?? p.reference?.replaceAll('_', ' ') ?? 'Payment'} · ${p.date} · ${p.currency} ${bankDecimal(p.amount, p.minorUnit)}`;
 
 /** Whether what waits to be banked is what undeposited funds holds. */
 export function waitingWords(review: DepositReview): string {
