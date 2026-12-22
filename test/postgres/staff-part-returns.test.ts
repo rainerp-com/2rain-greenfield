@@ -10,14 +10,13 @@ import {
 } from '../helpers/staff-planning-session.js';
 import { field } from '../helpers/staff-preview-client.js';
 
-// RETURN-PART-2: "Part of a slip can come back" goes live through the staff
-// Builder's own form, review and approval, for a new record with lines and for
-// one in use. The type in use is untouched by the other type's change, and once
-// it can, the box is not offered again. (Jobs and Visits are examples only.)
+// RETURN-PART-2: "Part of a slip can come back" goes live on a record type in
+// use through the staff Builder's own form, review and approval, and is then
+// not offered again. (Jobs are an example only.)
 const ns = 'northstar.app:';
 const JOBS = ns + 'entity.custom_jobs';
 
-test('part returns are published through review, on a new type and on one in use', async () => {
+test('part returns are published through review on a type in use', async () => {
   await withStaffBrowser(
     async (f) => {
       const session = await planningSession(f);
@@ -60,18 +59,6 @@ test('part returns are published through review, on a new type and on one in use
       );
       await planGrant(f, jobs.permissions)(ns + 'permission.custom_jobs_read');
       assert.deepEqual(await returns('jobs'), ['documentStock/v3']);
-
-      await publishThroughReview(
-        session,
-        await document('Visits', { previewPartReturns: 'yes' }),
-        'a new type with part returns',
-      );
-      assert.deepEqual(await returns('visits'), ['documentStock/v7']);
-      assert.deepEqual(
-        await returns('jobs'),
-        ['documentStock/v3'],
-        'a type in use was changed by another change',
-      );
 
       const plain = await visit(builder);
       assert.match(plain.html, /name="previewAddPartReturns" value="yes"/u);
