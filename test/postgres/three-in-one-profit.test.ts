@@ -1,4 +1,4 @@
-// postgres-suite: postgres-208 (estimate 250 s)
+// postgres-suite: postgres-208 (estimate 280 s)
 /**
  * COST-MANY-1 on the THREE-IN-ONE-1 company: a job, a rental and a unit each
  * have their own profit figure (gap R5), and a job shows what it was invoiced
