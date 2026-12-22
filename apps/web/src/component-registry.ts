@@ -7052,7 +7052,7 @@ export function renderFileImportPage(page: FileImportPage): string {
                   : proposal.reason === 'empty'
                     ? 'Empty column'
                     : 'Choose a field, or leave it out.';
-        return `<tr data-import-column="${h(proposal.kind)}"><th scope="row"><label for="column-${String(i + 1)}">${h(column.header)}</label></th><td>${h(column.sample)}</td><td><select id="column-${String(i + 1)}" name="column-${String(i + 1)}"><option value="ignore">Leave out</option>${target.fields.map((field) => `<option value="${h(field.fieldId)}"${field.fieldId === choice(i) ? ' selected' : ''}>${h(field.label)}</option>`).join('')}</select></td><td>${note}</td></tr>`;
+        return `<tr data-import-column="${h(proposal.kind)}"><th scope="row"><label for="column-${String(i + 1)}">${h(column.header)}</label></th><td>${h(column.sample)}</td><td><select id="column-${String(i + 1)}" name="column-${String(i + 1)}"><option value="ignore">Leave out</option>${state.fields.map((field) => `<option value="${h(field.fieldId)}"${field.fieldId === choice(i) ? ' selected' : ''}>${h(field.label)}</option>`).join('')}</select></td><td>${note}</td></tr>`;
       })
       .join('');
     const fieldForms = page.mayPropose

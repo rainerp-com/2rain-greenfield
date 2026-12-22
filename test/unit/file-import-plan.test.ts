@@ -53,6 +53,13 @@ test('a column goes to the one field of its name; every other column gets an ord
       { kind: 'field', fieldId: 'f.code' },
     ],
   );
+  // The ordinary form's own words count too, after the field's own name.
+  assert.deepEqual(
+    proposeColumns(profile.columns.slice(8), [
+      { ...field('Location code'), formLabel: 'Code' },
+    ]),
+    [{ kind: 'field', fieldId: 'f.location_code' }],
+  );
   // Two fields of one name: the person chooses, nothing is proposed.
   assert.deepEqual(
     proposeColumns(profile.columns.slice(8), [

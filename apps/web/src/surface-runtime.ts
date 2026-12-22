@@ -5175,7 +5175,18 @@ function fileImportTarget(
     selected.openItemAccount
   )
     return null;
-  const shown = new Set(formFieldIds(form));
+  // A field that holds another record's ID (its form fills it by choosing a
+  // record, or the platform names it `..._id`) never takes words from a file.
+  // An owner's own field may be called "Site ID" and is ordinary text.
+  const picked = new Set(
+    (form.form?.references ?? []).map((reference) => String(reference.field)),
+  );
+  const shown = new Set(
+    formFieldIds(form).filter(
+      (id) =>
+        !picked.has(id) && !(id.endsWith('_id') && !id.includes('custom_')),
+    ),
+  );
   return {
     company,
     entityId,

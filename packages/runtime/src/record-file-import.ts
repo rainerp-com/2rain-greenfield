@@ -45,6 +45,11 @@ export type FileImportState =
   | { readonly stage: 'file'; readonly problem?: string }
   | {
       readonly stage: 'match';
+      /** The fields a column may go to, by the names their owner gave them. */
+      readonly fields: readonly {
+        readonly fieldId: string;
+        readonly label: string;
+      }[];
       readonly columns: readonly FileImportColumn[];
       /** The person's own choices when they come back to change them. */
       readonly choices?: readonly (string | null)[];

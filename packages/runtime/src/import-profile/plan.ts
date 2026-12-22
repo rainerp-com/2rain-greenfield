@@ -27,6 +27,8 @@ import {
 export interface ImportField {
   readonly fieldId: string;
   readonly label: string;
+  /** The words its ordinary form shows for it, where they differ. */
+  readonly formLabel?: string;
   readonly kind: string;
   readonly required: boolean;
   readonly options?: readonly {
@@ -155,7 +157,10 @@ export function proposeColumns(
   return columns.map((column) => {
     if (column.secret) return { kind: 'none', reason: 'secret' };
     const name = key(column.name);
-    const named = fields.filter((field) => key(field.label) === name);
+    const labelled = fields.filter((field) => key(field.label) === name);
+    const named = labelled.length
+      ? labelled
+      : fields.filter((field) => key(field.formLabel ?? '') === name);
     const alike = columns.filter((other) => key(other.name) === name);
     if (named.length === 1 && alike.length === 1)
       return { kind: 'field', fieldId: named[0]!.fieldId };
@@ -247,7 +252,9 @@ export function withAssistant(
         !label.trim() ||
         label.trim().length > 80 ||
         !/[\p{L}\p{N}]/u.test(label) ||
-        fields.some((f) => key(f.label) === key(label)) ||
+        fields.some((f) =>
+          [f.label, f.formLabel ?? ''].some((l) => key(l) === key(label)),
+        ) ||
         (type !== plain.type && type !== 'text')
       )
         continue;
@@ -370,7 +377,7 @@ export function readRows(
       return '';
     });
     for (const [column, field] of choices.entries()) {
-      if (field?.kind !== 'moneyFieldType' || !cells[column]!.trim()) continue;
+      if (field?.currency === undefined || !cells[column]!.trim()) continue;
       for (const other of currencyColumns) {
         const code = cells[other]!.trim().toUpperCase();
         if (choices[other] || !code || code === field.currency) continue;
@@ -403,7 +410,7 @@ function readCell(
       };
     if (!amount) return { reason: `"${shown(value)}" is not a number.` };
     if (amount.currency) {
-      if (field.kind !== 'moneyFieldType')
+      if (field.currency === undefined)
         return {
           reason: `"${shown(value)}" is money; ${field.label} is a number.`,
         };

@@ -69,7 +69,24 @@ import {
   rehearseRecordWrites,
   type RecordWriterMode,
 } from './record-writer-transaction.js';
+import { withTrustedRequestRead } from './request-context.js';
 import { holdBusinessWriteFence } from './write-fence.js';
+
+/**
+ * The names an owner gave the fields, from the release this view pins (a
+ * page's own label may be derived from the field's id). Asked only for the
+ * fields of a create this person was just found to hold.
+ */
+const FIELD_LABELS_SQL = `SELECT field->>'fieldId' AS id, field->>'label' AS label
+  FROM platform.tenant_releases AS release
+  JOIN platform.app_package_revisions AS revision
+    ON revision.tenant_id = release.tenant_id
+   AND revision.revision_id = release.app_package_revision_id
+ CROSS JOIN LATERAL jsonb_array_elements(
+         convert_from(revision.desired_state,'UTF8')::jsonb->'fields') AS field
+ WHERE release.tenant_id = $1 AND release.environment_id = $2
+   AND release.release_id = $3 AND release.content_hash = $4
+   AND field->>'fieldId' = ANY($5::text[])`;
 
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -214,6 +231,22 @@ export function recordFileImport(
         throw new FileImportUnavailable();
       throw error;
     }
+    const labels = new Map(
+      (
+        await withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          (client) =>
+            client.query<{ id: string; label: string }>(FIELD_LABELS_SQL, [
+              view.tenantId,
+              view.environmentId,
+              view.release.releaseId,
+              view.release.contentHash,
+              fields.map((field) => field.fieldId),
+            ]),
+        )
+      ).rows.map(({ id, label }) => [id, label]),
+    );
     return {
       input,
       scope,
@@ -221,7 +254,11 @@ export function recordFileImport(
       operationId: create.operationId,
       readBackQueryId: create.readBackQueryId,
       provisional: scalarCreateProvisional(contract.assignedFields),
-      fields,
+      fields: fields.map((field) => ({
+        ...field,
+        formLabel: field.label,
+        label: labels.get(field.fieldId) ?? field.label,
+      })),
     };
   }
 
@@ -402,13 +439,14 @@ export function recordFileImport(
     }
     refused.sort((a, b) => a.row - b.row);
     // The file's own cells against what the records hold, read back through
-    // the ordinary query: a figure that changed on the way is never silent.
+    // the ordinary query, row for row: a figure that changed on the way is
+    // never silent. A row in neither sum is refused above or stops Confirm.
     const totals: FileImportTotal[] = fileTotals(
       headers,
       csv.rows,
       csv.profile,
       choices,
-      new Set(rows.map((r) => r.row)),
+      new Set(stored.keys()),
     ).map((total) => {
       const field = t.fields.find((f) => f.fieldId === total.fieldId)!;
       const records = [...stored.values()].reduce((sum, values) => {
@@ -444,7 +482,12 @@ export function recordFileImport(
         digest !== null &&
         stored.size === rows.length &&
         totals.every((total) => total.agrees)
-          ? { ...state, ids, digest, choices: choices.map((c) => c?.fieldId) }
+          ? {
+              ...state,
+              ids,
+              digest,
+              choices: choices.map((c) => c?.fieldId ?? null),
+            }
           : null,
     };
   }
@@ -508,6 +551,7 @@ export function recordFileImport(
     );
     return {
       stage: 'match',
+      fields: t.fields.map(({ fieldId, label }) => ({ fieldId, label })),
       rows: csv.rows.length,
       columns: csv.headers.map((header, i) => {
         const column = csv.profile.columns[i]!;
@@ -691,7 +735,9 @@ const rowReason = (code: string, message: string) =>
     ? 'Another record, here or earlier in this file, already has this value, and it must be different on each.'
     : code === 'import.invalidScalar'
       ? 'The value does not fit this field: too long, too many decimals, or not a whole number.'
-      : message || `The record could not be created (${code}).`;
+      : message === 'required operation input field is missing'
+        ? 'This value is required.'
+        : message || `The record could not be created (${code}).`;
 
 function fileProblem(error: RecordImportInputError): string {
   const at = error.row > 0 ? ` (row ${String(error.row + 1)})` : '';
