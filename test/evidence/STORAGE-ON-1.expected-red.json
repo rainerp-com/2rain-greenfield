@@ -36,6 +36,11 @@
           "file": "test/postgres/module-storage-undecided-review.test.ts",
           "name": "a search key without a live field, or with a field no design names, is refused (E)",
           "expected": "altered managed column"
+        },
+        {
+          "file": "test/postgres/module-storage-undecided-review.test.ts",
+          "name": "a field another company made live between two steps stays in the shared search key (review note 1)",
+          "expected": "the other company could not go live between two steps"
         }
       ]
     },
@@ -171,6 +176,11 @@
           "file": "test/postgres/module-storage-failed-leftovers.test.ts",
           "name": "a leftover that is no longer what the failed design declared is refused",
           "expected": "a leftover rule that refuses every live write was accepted"
+        },
+        {
+          "file": "test/postgres/module-storage-failed-leftovers.test.ts",
+          "name": "an index a failed go-live left that refuses no live write stops no company (review L1)",
+          "expected": "a unique index under the name of a plain one was accepted"
         }
       ]
     },
@@ -261,10 +271,10 @@
     },
     {
       "name": "leftover-index-with-an-empty-column",
-      "claim": "Review L1: a unique index a failed go-live left refuses no live write when one of its columns is never written. The mutant asks that of every column; a failed field unique within its parent (the parent link is live) stops every company's storage change.",
+      "claim": "Review L1: a unique index a failed go-live left refuses no live write when one of its columns is never written. The mutant asks that of every column beside the company's; a failed field unique within its parent (the parent link is live) stops every company's storage change.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
       "original": "      if (index.columnNames.some(unnamed))\n",
-      "replacement": "      if (index.columnNames.every(unnamed))\n",
+      "replacement": "      if (\n        index.columnNames.every(\n          (name) => ['tenant_id', 'environment_id'].includes(name) || unnamed(name),\n        )\n      )\n",
       "test": {
         "files": ["test/postgres/module-storage-failed-leftovers.test.ts"]
       },

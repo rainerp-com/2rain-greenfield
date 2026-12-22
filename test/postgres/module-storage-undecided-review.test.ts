@@ -464,15 +464,19 @@ test('a field another company made live between two steps stays in the shared se
       withRoleText(design(), 'dock'),
       v1B.compiled,
     );
-    let steps = 0;
+    let between: string | undefined;
     harness.faults.afterStepCommitted = async () => {
-      steps += 1;
-      if (steps !== 1) return;
-      await goLiveThroughAttempt(other, dock);
+      if (between !== undefined) return;
+      between = 'RUNNING';
+      between = await refusal(goLiveThroughAttempt(other, dock));
     };
     const outcome = await refusal(decided(harness, both));
     delete harness.faults.afterStepCommitted;
-    assert.ok(steps > 1, 'nothing went live between two steps');
+    assert.equal(
+      between,
+      'ACCEPTED',
+      'the other company could not go live between two steps',
+    );
     assert.equal(
       await check(other),
       '',
