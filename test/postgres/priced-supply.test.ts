@@ -266,17 +266,17 @@ test(
           for (const kind of ['priced_order', 'plain_order'] as const) {
             const head = await order(kind, LINES);
             const billed = await press(kind, 'priced_invoice', head);
-            assert.equal(billed.drafted, 5);
-            assert.match(
-              billed.notes.join(' '),
-              /E on .* is 0\.00 and was not billed\./u,
-            );
             const invoice = billed.documentId;
             const stored = await invoiceLines('priced_invoice', invoice);
             assert.deepEqual(
               stored.map(({ item, amount }) => [item, amount]),
               LINES.filter((l) => l.item !== 'E').map((l) => [l.item, l.net]),
               `${kind}: each billed line stores its discounted amount`,
+            );
+            assert.equal(billed.drafted, 5);
+            assert.match(
+              billed.notes.join(' '),
+              /E on .* is 0\.00 and was not billed\./u,
             );
             assert.deepEqual(
               stored.map((l) => [l.percent_off, l.amount_off]),
