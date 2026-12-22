@@ -456,9 +456,7 @@ export function ownerClicks(
     async account(name: string) {
       note('account menu ' + name);
       await settled();
-      await page
-        .getByLabel('Account and diagnostics', { exact: true })
-        .click();
+      await page.getByLabel('Account and diagnostics', { exact: true }).click();
       const link = await one(
         page.getByRole('link', { name, exact: true }),
         'account menu entry ' + name,
