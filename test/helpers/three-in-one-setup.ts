@@ -1,9 +1,9 @@
 /**
  * THREE-IN-ONE-1: one company that sells from stock, repairs and rents, set up
- * by us as design data. Every change below is drafted by the function the
- * Builder's own form or the assistant calls, over existing change kinds, and
- * goes through the same parser and apply path; nothing is written into the
- * application by hand. Goods, jobs and rentals are words of this test only:
+ * by us as design data. Most changes below are drafted by the function the
+ * Builder's own form or the assistant calls, over existing change kinds; five
+ * are change data written by hand (the record names them). All go through the
+ * same parser and apply path. Goods, jobs and rentals are words of this test only:
  * no runtime code knows them.
  *
  * One item master (Items), one stock, one set of books, ONE customer invoice
@@ -105,6 +105,11 @@ export const APPROVER_ROLE = {
     'legal_entity read',
     'Approve Agree',
   ],
+} as const;
+/** The same rights as the approver, but not the role the approval names. */
+export const CLERK_ROLE = {
+  name: 'Rental clerk',
+  permissions: APPROVER_ROLE.permissions,
 } as const;
 
 interface Step {
@@ -374,7 +379,7 @@ const rentalSteps: Step[] = [
               role: 'unit',
               roleLabel: 'Fleet unit',
               fulfilment: 'tracked',
-              maxBackdateDays: 2,
+              maxBackdateDays: 31,
             },
           },
           [resource],
@@ -433,16 +438,18 @@ const rentalSteps: Step[] = [
   },
   ...(
     [
-      ['Daily rate', 'day'],
-      ['Delivery fee', 'atStart'],
+      // Four time prices in one rule: the cheapest combination is charged.
+      ['Time rates', 'hour', ['day', 'week', 'month']],
+      ['Delivery fee', 'atStart', []],
     ] as const
-  ).map(([name, unit]): Step => ({
+  ).map(([name, unit, also]): Step => ({
     name,
     draft: (authored) =>
       draftPriceRule(authored, {
         record: entity(TYPES.rental),
         name,
         unit,
+        ...(also.length && { also }),
         schedule: 'end',
         currency: 'CAD',
         customer: relation(`${TYPES.rental}_customer`),
@@ -512,6 +519,7 @@ export const STEPS: readonly Step[] = [
   ...rentalSteps,
   role(TECHNICIAN_ROLE),
   role(APPROVER_ROLE),
+  role(CLERK_ROLE),
   {
     name: APPROVER_STEP,
     draft: () => ({

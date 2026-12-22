@@ -24,6 +24,9 @@ export type ChargeSoFar =
       /** Price rules billed once, when the service ends, that wait for that
        * end: all of the record's rules, some of them, or none (null). */
       readonly atEnd: 'all' | 'some' | null;
+      /** RATE-CARD-1: for each part not billed yet of a rule with several
+       * time prices, which of them were used and why. */
+      readonly reasons?: readonly string[];
     }
   | { readonly status: 'refused'; readonly reason: string };
 
@@ -59,6 +62,7 @@ export interface ReviewedCharge {
   readonly charged: boolean;
   /** Billed once, when the service ends, and it has not ended yet. */
   readonly waitsForEnd: boolean;
+  readonly reasons?: readonly string[];
 }
 
 /** Every price rule of one record together, as one Generate drafts them. */
@@ -98,6 +102,9 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
       : rules.some((rule) => rule.waitsForEnd)
         ? 'some'
         : null,
+    ...(rules.some((rule) => rule.reasons?.length) && {
+      reasons: rules.flatMap((rule) => rule.reasons ?? []),
+    }),
   };
 }
 

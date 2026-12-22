@@ -1,6 +1,6 @@
 /**
  * THREE-IN-ONE-1: the configuration of the one company that sells, repairs
- * and rents is data over existing change kinds, and it says what the three
+ * and rents is data over existing change kinds, and it says what the
  * PostgreSQL journeys rely on. They run it; this file reads it.
  */
 import assert from 'node:assert/strict';
@@ -12,6 +12,8 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import {
+  APPROVER_ROLE,
+  CLERK_ROLE,
   composeThreeInOne,
   COST_STEPS,
   STEPS,
@@ -83,21 +85,49 @@ test('sales, jobs and rentals bill onto one customer invoice type', () => {
   );
 });
 
-test('the technician holds no permission on money, prices or approvals', () => {
-  const technician = (
-    (authored.staffRoles as Row | undefined)?.roles as Row[] | undefined
-  )?.find((role) => role.label === TECHNICIAN_ROLE.name);
-  const held = JSON.stringify(technician ?? authored.staffRoles);
-  assert.ok(held.includes('custom_jobs_clock'));
-  if (technician)
-    for (const word of [
-      'invoices',
-      'payments',
-      'pay_rates',
-      'approve',
-      'books',
-    ])
-      assert.ok(!held.includes(word), `the technician holds ${word}`);
+const roles = list(authored, 'staffRoles');
+const heldBy = (name: string) => {
+  const role = roles.find((one) => one.label === name);
+  assert.ok(role, `there is no role ${name}`);
+  return role.applicationPermissions as string[];
+};
+
+test('the technician reads supplier bills for the cost of a part, and holds nothing on customer money, prices or approvals', () => {
+  const held = heldBy(TECHNICIAN_ROLE.name);
+  assert.equal(held.length, TECHNICIAN_ROLE.permissions.length);
+  assert.ok(held.some((id) => id.includes('custom_jobs_clock')));
+  // Confirming a slip at cost checks these inputs, so the role reads them.
+  assert.ok(held.some((id) => id.endsWith('vendor_bill_read')));
+  for (const word of [
+    'invoices',
+    'payments',
+    'refunds',
+    'deposits',
+    'pay_rates',
+    'approve',
+    'books',
+  ])
+    assert.deepEqual(
+      held.filter((id) => id.includes(word)),
+      [],
+    );
+});
+
+test('the clerk holds exactly the approver’s permissions, and only the approver is named', () => {
+  assert.deepEqual(
+    [...heldBy(CLERK_ROLE.name)].sort(),
+    [...heldBy(APPROVER_ROLE.name)].sort(),
+  );
+});
+
+test('one price rule holds the hour, day, week and month prices', () => {
+  const plan = changes
+    .flatMap(({ patch }) => members(patch) as unknown as Row[])
+    .find((m) => m.kind === 'addRatePlanVersion')?.ratePlan as Row;
+  assert.deepEqual(
+    (plan.slots as Row[]).map((slot) => slot.id),
+    ['hour', 'day', 'week', 'month'],
+  );
 });
 
 test('gap R5: rentals and units collect cost beside the jobs, and no type loses its place', () => {

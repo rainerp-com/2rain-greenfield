@@ -64,6 +64,13 @@ export const BILLING_DRAFT_LINES_READER = 69;
  * operation to the first plan alone and would leave the others' charges
  * undrafted without a word. The surface top + 1 (119). */
 export const BILLING_SHARED_GENERATE_SURFACE_READER = 119;
+/** RATE-CARD-1: a plan's drafts name the text field of the invoice line that
+ * takes the reason for each amount (`bindings.drafts.wordsFieldId`). An older
+ * reader strict-parses `drafts` and would refuse the release unnamed. The
+ * surface top + 1 (145). */
+export const BILLING_LINE_WORDS_SURFACE_READER = 145;
+/** The longest reason written on a line; its field holds at least this. */
+export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
 export const BILLING_GENERATE_CAPABILITY =
   'northstar.billing:capability.generate';
@@ -348,6 +355,11 @@ export const BillingPlanSchema = z
               .min(1)
               .max(32)
               .optional(),
+            // RATE-CARD-1: an optional text field of the invoice's lines, in
+            // which Generate writes which rates a time charge used and why.
+            // Part of the plan's identity (billingPricingPlan keeps it, as 0084
+            // does): it is chosen once, with the rule, before any price.
+            wordsFieldId: id.optional(),
           })
           .optional(),
         publishOperationId: id,
@@ -788,6 +800,17 @@ export function hasBillingDraftLines(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan's drafts name a field for the reason of each amount (the
+ * line-words reader). It reads the stored JSON shape. */
+export function hasBillingLineWords(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    isRecord(plan.bindings.drafts) &&
+    plan.bindings.drafts.wordsFieldId !== undefined
+  );
+}
+
 /** Whether several plans share one Generate operation (the shared-generate
  * reader). It reads the stored JSON shape, as hasBillingDrafts does. */
 export function hasSharedBillingGenerate(plans: readonly unknown[]): boolean {
@@ -845,6 +868,7 @@ export function billingReleaseTerms(
       hasSharedBillingGenerate(list)
         ? BILLING_SHARED_GENERATE_SURFACE_READER
         : 0,
+      list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
       list.some(hasBillingDraftLines)
         ? BILLING_DRAFT_LINES_READER
         : list.some(hasBillingDrafts)
@@ -936,6 +960,7 @@ export function billingReleaseMismatch(
         BILLING_DRAFT_READER,
         BILLING_DRAFT_LINES_READER,
         BILLING_SHARED_GENERATE_SURFACE_READER,
+        BILLING_LINE_WORDS_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

@@ -178,15 +178,19 @@ async function untilNothingIsDue(
   onePeriod: () => Promise<void>,
 ) {
   const drafting = [];
+  const reasons: string[] = [];
   let next: Omit<typeof review, 'against'> = review;
   for (;;) {
     const coverage = coverageAfter(next);
-    if (next.set.status === 'draft') drafting.push(...next.set.lines);
+    if (next.set.status === 'draft') {
+      drafting.push(...next.set.lines);
+      reasons.push(...next.reasons.values());
+    }
     if (
       !coverage ||
       review.plan.bindings?.arrearsSource?.kind === 'periodMeter'
     )
-      return drafting;
+      return { drafting, reasons };
     await onePeriod();
     next = await review.against(coverage);
   }
@@ -386,7 +390,7 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
           rule = group.length > 1 ? review.plan.id : null;
           reviews.push({
             ...review,
-            drafting: await untilNothingIsDue(review, row.onePeriod),
+            ...(await untilNothingIsDue(review, row.onePeriod)),
           });
         }
         const first = reviews[0]!;
@@ -402,6 +406,7 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
           reviews.map((r) => ({
             live: liveCoverage(r.coverage, r.current).live,
             drafting: r.drafting,
+            reasons: r.reasons,
             currency: r.plan.currency,
             asOf: r.reviewed.evidence.asOf,
             reviewStatus: r.reviewStatus,
