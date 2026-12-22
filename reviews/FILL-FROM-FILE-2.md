@@ -1,86 +1,74 @@
 Verdict: REVISE
-b15c865f4a0a3a335ee1f34e71d375dbbece1402
+1a70ec4eb56ae61824c2fb8564b9e7c74b90706a
 
-Scope: the nine own commits f0836ff22..a42aba65b, the merge e7f31ab3a and the record, against base b242149d0. Read only; nothing was run.
-The safety core is sound (see "Checked and holding"). Two defects let a wrong value reach the form as certain. Both fixes are small.
+Round 2. Read: the first review (REVISE at b15c865f4), the rulings in FIX-252.md and the seven commits b15c865f4..1a70ec4eb (no merge among them). No repository test was run. The three pure files of the reader (`file-quote.ts`, `file-read.ts`, `file-table.mjs`) were copied to a private folder and called with small samples; every result below marked (tried) comes from that.
+
+## The two blocking defects of round 1
+- **B1, a guessed date, choice or yes/no shown as certain: closed for PDFs and pictures.** 03/04/2026 says "Check this: 3 April 2026 or 4 March 2026", INV-204 and an empty quote fill nothing (tried). Its new tests fail without the fix. Small leftovers in notes 1 and 2.
+- **B2, "1.200" read as 1.2: closed for the two files of round 1, not closed for the ruling.** Below, defect 2.
 
 ## Blocking
+1. **A value from a spreadsheet says "From file" even when the file itself shows it is another currency, another unit or another row.** `admitCell` in `file-read.ts` marks nothing except a percent cell. Each case is filled as certain (tried; the field is "Monthly fee", CAD, so the page shows `100.00 CAD`, "From file"):
+   - a. `Site,Monthly fee (USD)` with `A,100.00`. Also `Site,Fee,Currency` with `A,100.00,USD`: the USD beside it is never looked at.
+   - b. An Excel cell formatted `[$USD] #,##0.00`, `"US$"#,##0.00` or `$#,##0.00`, the usual way Excel shows a currency. `formatKind` in `file-table.mjs` drops the format, so neither the reader nor the person who opens the mark sees USD: the source text says only `100`.
+   - c. `Weight (lb)` 100.5 into a kg field, and `Fee ('000)` 100.50.
+   - d. `Site,Fee` with A 100, B 200, Total 300. Whichever cell the reader names (B's fee, or the total) is "From file". Code copies the cell exactly, but WHICH cell is the reader's guess. The same table in a PDF says "Check this".
+   - Why it blocks: it is the class of B1, and the harm ruled blocking twice in AI-IMPORT-S1. Round 1 had the currency half as a note and the lane listed it; it did not say that Excel currency formats are thrown away.
+   - Fix, marks only, no currency rule needed: give `FillField` the field's currency and unit (the surface has both, `logicalSuffix` draws them) and tell the reader; keep the currency and unit text of a number format on the cell; say "Check this" and name the difference when the cell's format, its heading or a currency cell in its row names another currency or unit, or one the code cannot compare; say "Check this" when the table has several rows under its heading, and name the row. Also name the currency in the PDF advice.
+   - Test: a to d in `form-fill-sheet.test.ts`; one expected-red control for the currency and one for the row.
+2. **"1.200" is still filled as 1.2, "From file", in two ordinary files** (`readCsv`, `file-table.mjs`). The ruling: never without "Check this" when the file has decimal commas elsewhere or a semicolon.
+   - a. Decimal commas with a sign or unit are not seen, because `EURO_PROOF` wants a bare number. `Artikel,Gewicht,Preis` with `Stahl,1.200,"3,50 €"` gives 1.200 (tried; the same for `"3,50 EUR"`, `"+3,50"`, `"1,5 kg"`, `"1.234,56 EUR"`). Programs that export shown values separated by commas write such files.
+   - b. In a list of names and values, one other number "proves" the column. `Feld;Wert`, `Revision;2.1`, `Gewicht;1.200`, `Preis;3,50 €` gives 1.200 (tried; a time `9.30` does the same). That is the natural layout of a file for ONE form.
+   - Fix: look for a decimal comma inside any cell, ignoring signs, currency and units. Let a dot prove a column only when the column holds one kind of thing (not a name/value list) and the file has no decimal comma anywhere; otherwise text or "Check this" with both readings.
+   - Test: the two files, and a second kill on `fill-dotted-thousand`. Today's tests use only bare numbers.
 
-1. A date, a choice or a yes/no the reader only guessed is shown as "From file", with no "Check this".
-   - Where: packages/runtime/src/file-read.ts:332-337 (`quotes`) and the guard after line 374 in `admitProposal`; `isCheckedKind` covers
-     numbers and identifiers only; the page's words are at apps/web/src/surface-client.ts:1754.
-   - A date passes when its quote holds ANY digit. A choice or yes/no skips the quote check altogether, so even an empty quote passes.
-     None of the three carries `check: 'readByAi'`, so the page marks them as certain.
-   - Scenario A: a PDF says "Visit date 03/04/2026". The reader answers 2026-03-04, "sure", quoting those words. The file means 3 April.
-     The field shows 2026-03-04, "From file". Nobody is told that a day/month order was chosen for them.
-   - Scenario B: the reader answers Due 2027-01-04, "sure", quoting "Invoice INV-204". It passes, because "204" holds a digit.
-   - Scenario C: Kind = "Survey", "sure", empty quote. The mark is "From file" and its source text is an empty pair of quotation marks.
-     test/unit/form-fill.test.ts fixes this behaviour in place: 'large job' with the quote 'size L' is expected to be filled.
-   - Why it blocks: record claim 3 says a value "its quote does not hold" stays empty, and that is untrue for 5 of the 10 field kinds (date,
-     date-time, time, choice, yes/no). The design (FILL-FROM-FILE.md section 6) asks for the check on every value. The older slice S2A
-     sent a date not found in its quote to "unsure"; this packet loosened that and the record does not say so. S1's review already named
-     the choice and yes/no half.
-   - Fix: refuse an empty quote for every kind. Mark dates, times, choices and yes/no from a PDF or picture `readByAi`, unless code can
-     prove them: the ISO date itself or an unambiguous written date in the quote; the option's own label in the quote. A numeric date with day
-     and month both 12 or less is never proven. Correct claim 3.
-   - Tests: the three scenarios above; each must be unsure or "Check this". Add one expected-red control.
+## Every kind of value: is an uncertain reading marked before saving?
+| Kind | PDF or picture | Spreadsheet |
+| --- | --- | --- |
+| Date, day/month order | Yes, both readings named | Yes: text dates stay empty and are named; real date cells are certain |
+| Two-digit year, time without am/pm | Yes | Empty and named |
+| Number, other separators | Yes, always "Check this" | **No, defect 2**; "1,200" and "1 200" stay empty |
+| Percent | "Check this" in general words | Yes for an Excel percent; "15%" as text stays empty |
+| Negative, bracketed, "500-" | Yes; (500) names 500 and -500; "500-" as 500 in general words | Typed negatives right; bracketed text stays empty |
+| Another currency | "Check this", currency not named | In the cell's text: empty. **Heading, next column, number format: no, defect 1** |
+| Another unit, thousands | "Check this", unit not named | **No, defect 1** |
+| Choice, yes/no | Mostly; notes 1 and 2 | Exact label only, else empty and named |
+| Link to a record | Never offered, on forms and pop-ups | The same |
+| Blank cell | Empty, "Not found in the file" | The same; also for a formula without a stored value |
+| Hidden sheet, row, column | Not applicable | Not read; one general sentence says so |
+| Several rows, totals | "Check this" for numbers; names, dates, choices certain | **No, defect 1d**; only two answers from the reader are "disagree" |
 
-2. "1.200" in a European CSV is filled as 1.2 instead of 1200, marked "From file".
-   - Where: packages/runtime/src/file-table.mjs:410-417 and `csvCell` (449). A column counts as ambiguous only when a value holds a comma.
-     A column whose only mark is a dot is never ambiguous and is read as a plain decimal.
-   - Scenario: a semicolon export `Artikel;Gewicht;Preis` / `Stahl;1.200;3,50`. Preis is proven European (3.50). Gewicht has no comma, so
-     the cell becomes the number 1.200. A quantity field in kg with 3 decimals takes 1.200, where the file says 1200 kg: wrong by 1000.
-     Spreadsheet values never carry "Check this", so the page shows it as certain. Fields with 0 to 2 decimals are protected: they stay empty as "more decimals than the field".
-   - This is the mirror of S2A review item 2, which ruled "ambiguous stays text". The lane's own test says "1.200" beside "1,200" proves nothing,
-     but only covers it when a comma is in the same column. The control fill-thousands-separator claims more than the code does.
-   - Fix: in a file not separated by commas, a column whose numbers are all one to three digits plus groups of exactly three after a dot
-     ("1.200", "12.500") stays text unless that column proves its own style. In a file where another column is proven European, the same.
-   - Test: the file above, expecting text for Gewicht; plus a column "1.200 / 1.25", which proves dot decimals. Add a control.
+## Currency beside AI-IMPORT-S1
+The same harm exists, wider in one way: there a heading `Fee (USD)` or a column headed Currency is refused and only other spellings got through; here nothing is compared, so the plain spellings pass too. Narrower in another: it is one form, the person sees the value and saves it. `$100.00` or `100 USD` inside a CSV cell is refused and named, correctly. The "what currency does this text name" reader asked for in that review should be one shared function used by both packets.
 
-## Not blocking (one line each)
-- The quote check for amounts is "contains": 250.00 passes on "1,250.00", 500 on "-500", and "2 50.00" joins into 250.00. These always say
-  "Check this", so they are not silent; ask for whole-number and sign boundaries.
-- "Not found in the file: Fee" is untrue when the file states the value but the field refused it (12.345 in a 2-decimal field from a PDF,
-  "1,200" from a CSV, too long a text). Say "could not be used" for those.
-- The page drops a value its control cannot hold (surface-client.ts:1725 and 1735, `none`): text of two lines in a one-line field, for example.
-  The field stays empty but is not named, against claim 3.
-- `fillableFieldIds` does not leave out fields declared in `surface.form.references` (item form: preferred location). The reader is told it is plain
-  text. A name does not fit the list, but a record id printed in the file would select that record; when the list is unavailable, a name is
-  typed into an id field. "Links to other records are not filled" needs this exclusion.
-- A percent cell of 15% fills 0.15 as certain, also in a field called "Discount %". The source text says so, but only when opened. Mark it "Check this".
-- The reader is not told a money field's currency or a quantity's unit, so EUR 100 can be proposed in a USD field ("Check this" only from a PDF).
-- Nothing in the prompt asks for every file's value when files disagree, so that protection depends on the reader offering both.
-- Hidden sheets, rows and columns are left out without telling the person; their fields read "Not found in the file".
-- A second upload replaces an earlier filled value that the person left untouched, and "Not sure, not filled: X" can appear while X still holds the first file's value.
-- Marks are lost after a refused save (listed by the lane). Close this before a real reader is switched on: the guessed values then look typed.
-- Bank words are English only and miss "Remit to", "Beneficiary", "Payee account", "Wire", "Due date". The record should say it is a name guess.
-- The two reading places are shared by every person in the process, and a slow upload may hold one for two minutes (others get a 429, so it announces itself).
-- A date-time field without an owner-set zone is a text box needing a zone; the filled form has none, so Save refuses it, loudly.
+## The questions asked
+- **Saved without the person?** No. The route invokes nothing, the page never submits, putting marks back does not even send a change event. The browser test counts posts and stored rows.
+- **A hostile file?** Cannot hold the server. Spreadsheets run in a process with 1 GB, 4 s of processor and a 5 s clock; eight cells of 32 KB of digits took 4.9 s here, so such a file ends in the "took too long" refusal. The new quote rules run on the server's thread but on at most 200 characters: worst of 77 hostile tries 9 ms. Two readings at a time, so one person can make others wait (listed).
+- **File text as an instruction?** No. It reaches the reader only as labelled data; the reader has no tools; the new words on the page are set as text, never as page code. A file can still talk the reader into a wrong value: the marks are the only defence, hence defect 1.
+- **Marks after a refused save:** they hold, for a form and a pop-up, and nothing stays in the browser.
+
+## Not blocking
+1. `proveYesNo`: "Paid: Yes | No", a form nobody filled in, proves No, because `|` counts as a start (tried). Remove `|`. Do this one now; it is one character.
+2. `proveChoice` is certain for the opposite: "Not urgent" for Urgent, "No repair needed" for Repair, an unticked "[ ] Survey" for Survey (tried). An empty tick box or a word of denial in the quote should say "Check this".
+3. Plain text is still "contains": "Ann" from "Annette Smith", "Room 1" from "Room 12", "CAD" from "Cadillac" are "From file" (tried). Ask for whole words.
+4. After an edit is SAVED, the answer is the same edit form with the same key, so by reading the page says "Not saved yet. The marked fields came from your file" under "complete". The test covers a create and a pop-up only. Restore marks only on a page that carries a refusal.
+5. In a column that writes decimal commas, a text field gets the converted number: article "12.345" becomes "12345" (tried). Text fields should take the cell as written.
+6. "3 to 4 April 2026" proves 4 April (tried). `2026-03` from a CSV passes `isCalendarDate`; the date box then refuses it, so it announces itself.
+7. The mark "File says: ..." beside a person's own value does not show that the reading is doubtful until it is pressed.
+8. The round 1 notes the lane lists as follow-ups stand (second upload, bank words, shared reading places).
 
 ## Controls
-All 17 `original` texts occur exactly once and each names the message it must fail with.
-- fill-hidden-form-closed proves only that the button is not drawn: that assertion fails first, so the route half of its claim is not shown red.
-- fill-page-company-only uses an archived and an invented company, never an open company this person lacks (the record says so).
-- fill-thousands-separator covers the comma only (defect 2). There is no control for the quote check at all (defect 1).
+All 23 `original` texts occur exactly once, here and on the joined tree, and each removes what it names. Not covered: defect 1 (none), defect 2 (bare numbers only), a yes/no without its own words, whole numbers and signs in quotes.
 
-## Checked and holding
-- Nothing saves by itself: the route invokes no write, the browser block never submits, and in a pop-up only the existing review read follows typing.
-- Trust order: session, form token and same origin, then form, company through the person's own workspace entry, record read as the person, right to
-  save; only then is the body read. Page and route share one field function. The system has no per-role field hiding to miss.
-- File text goes only into labelled data parts. The reader gets short keys, no tools, no record data; a key outside the set is dropped by the server.
-- Files live in memory for the request only; nothing is stored, and I found no logging of content, names or errors on this path. Nothing needs deleting.
-- Sizes are checked before parsing; spreadsheets and PDFs are read in bounded workers; macros, encryption, DTDs and ZIP bombs are refused.
-- No test or runtime code calls a live model: `FileReaderModel` has only scripted implementations and no deployment passes one.
-- Hiding survives added fields, reseating and replay; the drafter has the same two actions. No migration, grant or permission. No existing test weakened.
-- No industry word in runtime code; no owner-reserved ruling (tax, variance role, currency) was taken.
-
-## Join notes
-- Surface reader rung 120 is also taken by MENU-VISIBILITY-1. Renumber one: layout-admission.ts refuses any release at exactly this rung that hides no
-  fill button, so a shared number would refuse a release that only hides a menu entry. (120 in line-stock.ts is the operation family, no clash.)
-- Shard 179 already carries one test file on the base and more on several lanes; ci.yml, package.json, reachability-producers and
-  repository-hygiene lists need regenerating.
-- app-server.ts, surface-composition.ts, component-registry.ts, surface-client.ts, learn-tour's button list and both composition roots are shared files.
+## Join notes for packet/BATCH-253 (tried without a checkout against 6c350416c)
+- Six files conflict. `ci.yml`, `package.json`, `reachability-producers.ts`: regenerate with `node scripts/regen-shared.mjs`. `staff-browser-fixture.ts`: keep both options.
+- `app-server.ts`: keep the packet's block AND add `options.pageFailed` as the last argument of `handleRequest` inside `page()`. Taking the packet's side alone compiles and silently loses the "being updated" page.
+- `surface-composition.ts`, the pop-up line: keep 253's `taskLabel(session.action, renderData)` and the packet's `renderPopupFillButton(...)`.
+- The fill route has its own error path: during a go-live a person reads "The file could not be read. Try again." Nothing is lost, but use the same words.
+- Surface reader number 120 is free on 253 (highest is 119) but MENU-VISIBILITY-1 uses it too: renumber one, or a release that only hides a menu entry is refused.
+- With AI-IMPORT-S1: seven shared files; only `package.json` and `reachability-producers.ts` conflict. Both rewrite the POST part of `app-server.ts`, where its multipart upload and this JSON upload must each keep their own form-token check. The rule "only two places read CSV" still holds. Both decide for themselves what "1.200" means; use one answer.
 
 ## Not verified
-- No gate, test or control was run here; every count in the record is the lane's own.
-- The compiled start, real browsers beyond the test as read, memory use with several large pictures, and how a real reader behaves.
+- No test, control, type check, build or browser run was repeated; the lane's counts are its own. The joined tree was compared as text only.
+- Note 4 was traced by reading. No real reader exists, so how often it picks a wrong row or an unticked box is unknown.
+- The sheet process's limits were read, not exercised; the timing was taken outside it.
