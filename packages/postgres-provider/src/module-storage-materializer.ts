@@ -513,6 +513,23 @@ export class PostgresModuleStorageMaterializer {
           `a change that never went live already stored this name with another shape; give the new field or record type another label (${collisions.join('; ')})`,
         );
       }
+      const taken = rulesOnlyThisDesignNames(
+        verification.drift,
+        retired,
+        accountedBeforeTarget,
+      );
+      if (
+        taken.length > 0 &&
+        verification.drift.every(
+          (entry) =>
+            taken.includes(entry) || / objects may be left by /u.test(entry),
+        )
+      ) {
+        throw failure(
+          'INERT_STORAGE_CONFLICT',
+          `a change that failed during its go-live left its own rules on this field's column, and this design declares others; give the field another label (${verification.drift.join('; ')})`,
+        );
+      }
       const stuck = [...inertPreparation.notConverged].filter(([table]) =>
         verification.drift.some((entry) => entry.includes(table)),
       );
@@ -3632,7 +3649,10 @@ async function verifyCatalogOnClient(
     retired.settled,
     retired.inFlightTables,
     retired.failedAttemptObjects,
+    retired.inFlight,
   );
+  // Every readable plan that never went live, a failed go-live's included.
+  const neverLive = [...retired.targets, ...(retired.inFlight ?? [])];
 
   const registry = await loadObjectOwnershipRegistry(client);
   for (const object of registry) {
@@ -3850,7 +3870,7 @@ async function verifyCatalogOnClient(
     })),
     (value) => `${value.tableName}.${value.name}`,
     optional.columns,
-    searchKeyAcceptance(roots, retired, expectedColumns),
+    searchKeyAcceptance(roots, neverLive, expectedColumns),
     inert.get('managed column'),
   );
 
@@ -3922,7 +3942,7 @@ async function verifyCatalogOnClient(
   const captureCheckNames = new Set(
     [
       ...expectedTables.values(),
-      ...retired.targets.flatMap((target) => target.entities),
+      ...neverLive.flatMap((target) => target.entities),
     ].flatMap((entity) =>
       (entity.dateTimeCaptureChecks ?? []).map(
         (check) => `${entity.physicalTableName}.${check.physicalName}`,
@@ -3956,7 +3976,7 @@ async function verifyCatalogOnClient(
   // change's widening is never undone). Accepted only when every expected
   // option is present, every extra one is named by a retired plan, and the
   // definition is exactly the one this materializer renders for that union.
-  const abandonedOptions = abandonedEnumOptionsOf(retired.targets);
+  const abandonedOptions = abandonedEnumOptionsOf(neverLive);
   const expectedConstraintByKey = new Map(
     expectedConstraints.map((value) => [
       `${value.tableName}.${value.name}`,
@@ -5089,7 +5109,7 @@ async function collectInFlight(
       recordedRoot,
     );
     if (storage.manifestRoot === recordedRoot) {
-      inFlight.push(storage.target);
+      if (!inFlight.includes(storage.target)) inFlight.push(storage.target);
       for (const entity of storage.target.entities)
         inFlightTables.add(entity.physicalTableName);
       return true;
@@ -5322,11 +5342,15 @@ function buildInertCatalog(
   settled: readonly StorageTargetPayloadV1[] = [],
   inFlightTables: ReadonlySet<string> = new Set(),
   failedAttemptObjects: ReadonlySet<string> = new Set(),
+  leftBehind: readonly StorageTargetPayloadV1[] = [],
 ): Map<string, InertCatalogCollection> {
   const accepted = new Map<string, Map<string, Set<string>>>();
   const conflicting = new Map<string, Map<string, Set<string>>>();
-  if (retired.length === 0) return new Map();
+  if (retired.length === 0 && leftBehind.length === 0) return new Map();
   const live = expectedCatalogCollections(accountedTables, accountedRelations);
+  const liveColumns = live.get('managed column') ?? new Map<string, string>();
+  /** the current plan's own leftovers that can refuse no live write */
+  let harmless: ReadonlySet<string> = new Set();
   const add = (
     into: Map<string, Map<string, Set<string>>>,
     label: string,
@@ -5335,10 +5359,12 @@ function buildInertCatalog(
   ) => {
     // Fix round 2 (review D1): what a failed go-live left is explained by no
     // retired plan. A name an accounted root claims is compared with that root
-    // as before.
+    // as before. STORAGE-ON-1: the failed go-live's own plan explains it while
+    // no live design names a column it is on.
     if (
       into === accepted &&
       failedAttemptObjects.has(lastSegment(key)) &&
+      !harmless.has(key) &&
       !live.get(label)?.has(key)
     )
       return;
@@ -5348,7 +5374,11 @@ function buildInertCatalog(
     byKey.set(key, shapes);
     shapes.add(shape);
   };
-  for (const target of retired) {
+  const refusedPlans = new Set(retired);
+  for (const target of [...retired, ...leftBehind]) {
+    harmless = refusedPlans.has(target)
+      ? new Set()
+      : rulesOnUnnamedColumns(target, liveColumns);
     // Merged table by table, as live roots merge; a table the plan gives a
     // shape that conflicts with an accounted root keeps the accounted shape.
     const tables = new Map(accountedTables);
@@ -5389,9 +5419,12 @@ function buildInertCatalog(
       }
     } catch (error) {
       if (!isLiveSetShapeConflict(error)) throw error;
-      drift.push(
-        `retired storage plan cannot be accounted: ${(error as Error).message}`,
-      );
+      // A failed go-live's plan that cannot be placed explains nothing: what it
+      // left stays unaccounted and is named.
+      if (refusedPlans.has(target))
+        drift.push(
+          `retired storage plan cannot be accounted: ${(error as Error).message}`,
+        );
       continue;
     }
     if (conflicted.size === 0) continue;
@@ -5443,6 +5476,103 @@ function buildInertCatalog(
       },
     ]),
   );
+}
+
+/**
+ * STORAGE-ON-1: the checks, foreign keys and indexes of a plan (`table.name`)
+ * that stand only on columns no live design names. Every live write leaves such
+ * a column empty, and each kind listed here admits an empty value: a choice
+ * check and a capture check compare it, a foreign key with an empty column is
+ * not followed, a unique index never finds two empty values equal. Any other
+ * kind, and one that also stands on a live column, is not listed. A folded
+ * column counts as the column it is made from.
+ */
+function rulesOnUnnamedColumns(
+  plan: StorageTargetPayloadV1,
+  liveColumns: { has(key: string): boolean },
+): Set<string> {
+  const result = new Set<string>();
+  const tables = new Map(plan.entities.map((item) => [item.entityId, item]));
+  for (const entity of plan.entities) {
+    const table = entity.physicalTableName;
+    const source = new Map(
+      (entity.foldedColumns ?? []).map((column) => [
+        column.physicalName,
+        column.sourceColumn,
+      ]),
+    );
+    const own = new Set(entity.columns.map((column) => column.physicalName));
+    for (const relation of plan.relations)
+      if (relation.sourceEntityId === entity.entityId)
+        own.add(relation.relationColumn.physicalName);
+    const scope = new Set<string>(['tenant_id', 'environment_id']);
+    if (entity.legalEntity) scope.add(entity.legalEntity.column);
+    /** the rule's columns beside the company's: some, and none of them live */
+    const unnamed = (columns: readonly string[]) => {
+      const fields = columns
+        .filter((column) => !scope.has(column))
+        .map((column) => source.get(column) ?? column);
+      return (
+        fields.length > 0 &&
+        fields.every(
+          (column) => own.has(column) && !liveColumns.has(`${table}.${column}`),
+        )
+      );
+    };
+    for (const check of entity.checkConstraints ?? [])
+      if (
+        check.checkKind === 'enumDomain' &&
+        unnamed([
+          requiredStorageColumn(entity, check.canonicalFieldId).physicalName,
+        ])
+      )
+        result.add(`${table}.${check.physicalName}`);
+    for (const check of entity.dateTimeCaptureChecks ?? [])
+      if (unnamed(dateTimeCaptureColumns(check)))
+        result.add(`${table}.${check.physicalName}`);
+    for (const index of entity.indexes)
+      if (unnamed(index.columnNames))
+        result.add(`${table}.${index.physicalName}`);
+  }
+  for (const relation of plan.relations) {
+    const entity = tables.get(relation.sourceEntityId);
+    const column = relation.relationColumn.physicalName;
+    if (!entity || !relation.foreignKey.sourceColumns.includes(column))
+      continue;
+    const table = entity.physicalTableName;
+    if (!liveColumns.has(`${table}.${column}`))
+      result.add(`${table}.${relation.foreignKey.physicalName}`);
+  }
+  return result;
+}
+
+/** The drift entries of a preparation that are a failed go-live's rules on a
+ *  column only this design names: the design declares other rules for it. */
+function rulesOnlyThisDesignNames(
+  drift: readonly string[],
+  retired: RetiredStorage,
+  liveBefore: readonly StorageTargetPayloadV1[],
+): string[] {
+  const failed = retired.failedAttemptObjects ?? new Set<string>();
+  if (failed.size === 0) return [];
+  const liveColumns = new Set(
+    buildExpectedColumns(
+      mergeExpectedTables(liveBefore),
+      mergeExpectedRelations(liveBefore),
+    ).map((column) => `${column.tableName}.${column.name}`),
+  );
+  const rules = new Set(
+    (retired.inFlight ?? []).flatMap((plan) => [
+      ...rulesOnUnnamedColumns(plan, liveColumns),
+    ]),
+  );
+  return drift.filter((entry) => {
+    const key =
+      /^(?:surplus|altered) managed (?:constraint|index) ([^\s:]+)/u.exec(
+        entry,
+      )?.[1];
+    return key !== undefined && failed.has(lastSegment(key)) && rules.has(key);
+  });
 }
 
 type StorageRelationTarget = StorageTargetPayloadV1['relations'][number];
@@ -7602,7 +7732,7 @@ function optionalCatalogObjects(
  */
 function searchKeyAcceptance(
   roots: readonly AccountedRoot[],
-  retired: RetiredStorage,
+  neverLive: readonly StorageTargetPayloadV1[],
   expected: readonly ExpectedColumnShape[],
 ): (key: string, actual: ExpectedColumnShape) => boolean {
   type SearchKey = NonNullable<StorageEntityTarget['searchKey']>;
@@ -7621,7 +7751,7 @@ function searchKeyAcceptance(
   };
   for (const [target, pending] of [
     ...roots.map((root) => [root.target, root.pending] as const),
-    ...retired.targets.map((plan) => [plan, null] as const),
+    ...neverLive.map((plan) => [plan, null] as const),
   ]) {
     for (const entity of target.entities) {
       if (!entity.searchKey) continue;

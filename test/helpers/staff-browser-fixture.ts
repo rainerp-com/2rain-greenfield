@@ -278,6 +278,15 @@ export async function withStaffBrowser<T>(
     };
     beforeSwap?: () => void;
     /**
+     * STORAGE-ON-1: runs once the first company is installed and before the
+     * staff realm is bootstrapped, the only moment the installer can add
+     * another company to the database (`staff-second-company.ts`).
+     */
+    afterInstall?: (installed: {
+      compiled: unknown;
+      databaseUrl: (user: string) => string;
+    }) => Promise<void>;
+    /**
      * STAFF-APPROVAL-MERGE-1 (review r2 R4): false opens the ERP drafting
      * service as `staff erp` does by default (STAFF_ERP_DRAFTING=no-storage).
      */
@@ -403,6 +412,7 @@ export async function withStaffBrowser<T>(
       } finally {
         await app.close();
       }
+      await options.afterInstall?.({ compiled, databaseUrl: db });
       const dir = await mkdtemp(join(tmpdir(), 'staff-tls-'));
       const services: Server[] = [];
       // OWNER-JOURNEYS-4: a failing close is reported after every other
