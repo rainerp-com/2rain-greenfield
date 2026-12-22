@@ -31,7 +31,7 @@ Once answered, the block needed is a valued count effect in the stock books (a m
 4. The same number entered again is not an entry. After a movement, the person empties the box, saves, and types it again. Block: "still correct" on a line.
 5. A movement is noticed by when it was entered, not by when the shelf was looked at: goods moved between looking and typing are not seen. A database restored from a dump orders old entries wrongly, so counts open across a restore should be counted again.
 6. A posted count no longer shows the value of its differences: the average has moved on and a count stores no cost.
-7. "Back to order" is the dialog's wording on a count. Reasons are a fixed list.
+7. A count lists its products in the order of their stored ids, which means nothing to the person walking the shelves. "Back to order" is the dialog's wording on a count. Reasons are a fixed list.
 8. Correct and Reverse were not clicked in the journeys (existing tests cover them). Counting by a second staff person is covered by the existing blind-counter test, not by clicking.
 
 ## Controls (`OWNER-COUNT-1.expected-red.json`)

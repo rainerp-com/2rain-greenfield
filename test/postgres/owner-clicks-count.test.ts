@@ -10,8 +10,8 @@ import {
   clickBlindCount,
   countedLines,
   countMovements,
-  countTask,
-  openCount,
+  refusedTask,
+  REVIEWED,
   stockRows,
   withCountingOwner,
 } from '../helpers/owner-clicks-count.js';
@@ -31,16 +31,12 @@ test('an owner alone counts stock in a company with stock in its books, sees the
     assert.equal(stored.length, 5, 'three receipts and two shipments');
 
     assert.match(
-      await countTask(o, 'Post'),
+      await refusedTask(o, 'Post'),
       /This count was not posted and stock did not change\. This company keeps its stock value in the books, and the account a stock difference goes to has not been decided yet\. The count stays reviewed, with its differences\./u,
       'Post does not say why it was refused',
     );
-    await openCount(o);
     assert.match(await o.text(), /CNT-000001 reviewed/u);
-    assert.deepEqual(await countedLines(o), [
-      ['Seal kit', '6', '5', '-1', 'CAD -2.67'],
-      ['Hose clamp', '6', '8', '2', '—'],
-    ]);
+    assert.deepEqual(await countedLines(o), REVIEWED);
     assert.deepEqual(
       await stockMovements(f),
       stored,

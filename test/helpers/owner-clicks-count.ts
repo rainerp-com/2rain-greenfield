@@ -199,8 +199,18 @@ export async function openCount(o: OwnerClicks, count = 'CNT-000001') {
   await o.open(count);
 }
 
-/** Its lines as shown: product, expected, counted, difference, its value. */
+/**
+ * Its lines as shown, by product: expected, counted, difference and its
+ * value. A count lists its products in no order a person can predict, so the
+ * line number of each is read from the page too (`lineOf`).
+ */
 export async function countedLines(o: OwnerClicks) {
+  return (await countTable(o))
+    .map((row) => row.slice(1, 6))
+    .sort((a, b) => (a[0]! < b[0]! ? -1 : 1));
+}
+
+async function countTable(o: OwnerClicks) {
   const table = (await o.tables()).find((one) =>
     one.columns.includes('Physical count'),
   );
@@ -214,7 +224,14 @@ export async function countedLines(o: OwnerClicks) {
     'Value of variance',
     'Unit',
   ]);
-  return table.rows.map((row) => row.slice(1, 6));
+  return table.rows;
+}
+
+/** The number of the line that counts `product`, on the count's page. */
+async function lineOf(o: OwnerClicks, product: string) {
+  const row = (await countTable(o)).find((cells) => cells[1] === product);
+  assert.ok(row, 'the count has no line for ' + product);
+  return row[0]!;
 }
 
 /** A task of the count page, opened and confirmed; what it then says. */
@@ -223,14 +240,30 @@ export async function countTask(o: OwnerClicks, name: string) {
   return o.inDialog('Confirm ' + name);
 }
 
-/** What is typed for a line, saved from the count's Edit page. */
+/** A task the count refuses: what its dialog says, then back to the count. */
+export async function refusedTask(o: OwnerClicks, name: string) {
+  const said = await countTask(o, name);
+  assert.doesNotMatch(
+    said,
+    /Retry same request|Earlier steps may have committed|INVENTORY_/u,
+    'a refusal with a reason still speaks in codes or offers a retry',
+  );
+  await o.press('Back to order');
+  assert.equal(await o.heading(), 'CNT-000001');
+  return said;
+}
+
+/** The quantity typed for each product, saved from the count's Edit page. */
 export async function enterCounts(
   o: OwnerClicks,
-  entries: readonly (readonly [line: number, quantity: string])[],
+  entries: Readonly<Record<string, string>>,
 ) {
+  const lines: [string, string][] = [];
+  for (const [product, quantity] of Object.entries(entries))
+    lines.push([await lineOf(o, product), quantity]);
   await o.press('Edit');
-  for (const [line, quantity] of entries)
-    await o.fill('Line ' + String(line) + ' physical count', quantity);
+  for (const [line, quantity] of lines)
+    await o.fill('Line ' + line + ' physical count', quantity);
   await o.press('Save draft');
 }
 
@@ -253,7 +286,12 @@ export async function stockRows(
  * counted one seal kit short and two hose clamps over, passed by a shipment,
  * refused at Review for that, and counted again. Ends on a reviewed count.
  */
-export async function clickBlindCount({ o, mark }: CountingOwner) {
+export async function clickBlindCount(owner: CountingOwner) {
+  await startBlindCount(owner.o);
+  await countAndReview(owner);
+}
+
+export async function startBlindCount(o: OwnerClicks) {
   await o.sidebar('Stock counts');
   await o.press('New');
   await o.choose('Location', 'North', 'North depot', 'North depot NORTH');
@@ -263,31 +301,31 @@ export async function clickBlindCount({ o, mark }: CountingOwner) {
   await o.press('Save draft');
   assert.equal(await o.heading(), 'CNT-000001');
   assert.match(await countTask(o, 'Start counting'), /Start counting: done/u);
+}
+
+export async function countAndReview({ o, mark }: CountingOwner) {
   await openCount(o);
   assert.deepEqual(
     await countedLines(o),
     [
-      ['Seal kit', '—', '—', '—', '—'],
       ['Hose clamp', '—', '—', '—', '—'],
+      ['Seal kit', '—', '—', '—', '—'],
     ],
     'a blind count shows what is expected before it is counted',
   );
+  const seal = await lineOf(o, 'Seal kit');
   // The book says 7 and 6. The shelves hold 6 and 8.
-  await enterCounts(o, [
-    [1, '6'],
-    [2, '8'],
-  ]);
+  await enterCounts(o, { 'Seal kit': '6', 'Hose clamp': '8' });
   const entered = [
-    ['Seal kit', '—', '6', '—', '—'],
     ['Hose clamp', '—', '8', '—', '—'],
+    ['Seal kit', '—', '6', '—', '—'],
   ];
   assert.deepEqual(await countedLines(o), entered);
   assert.match(
-    await countTask(o, 'Review'),
+    await refusedTask(o, 'Review'),
     /Say why this count is made: press Edit, choose a Reason, write a short Narrative and save\. Then review it again\./u,
     'Review does not say what is missing',
   );
-  await openCount(o);
   await o.press('Edit');
   await o.fill('Narrative', 'Monthly count');
   await o.press('Save draft');
@@ -296,30 +334,33 @@ export async function clickBlindCount({ o, mark }: CountingOwner) {
   // One seal kit ships before the review: the shelf is 5 now, the book 6.
   await ship(o, 'Order 2', '1');
   await openCount(o);
-  assert.match(
-    await countTask(o, 'Review'),
-    /Stock moved here after it was counted: line 1\. Count again: press Edit, empty the physical count and save, then enter what is there now and save\. Then review it again\./u,
-    'a count its stock moved past was reviewed, and the missing one is lost',
+  const refused = await refusedTask(o, 'Review');
+  assert.ok(
+    refused.includes(
+      'Stock moved here after it was counted: line ' +
+        seal +
+        '. Count again: press Edit, empty the physical count and save, then enter what is there now and save. Then review it again.',
+    ),
+    'a count its stock moved past was reviewed, and the missing one is lost: ' +
+      refused,
   );
-  await openCount(o);
   assert.deepEqual(
     await countedLines(o),
     entered,
     'a refused review changed the count',
   );
-  await enterCounts(o, [[1, '5']]);
+  await enterCounts(o, { 'Seal kit': '5' });
   assert.match(await countTask(o, 'Review'), /Review: done/u);
   await openCount(o);
-  assert.deepEqual(
-    await countedLines(o),
-    [
-      ['Seal kit', '6', '5', '-1', 'CAD -2.67'],
-      ['Hose clamp', '6', '8', '2', '—'],
-    ],
-    'the reviewed differences',
-  );
+  assert.deepEqual(await countedLines(o), REVIEWED, 'the reviewed differences');
   mark('moved, counted again and reviewed');
 }
+
+/** What the reviewed count shows: one missing at its cost, two found. */
+export const REVIEWED = [
+  ['Hose clamp', '6', '8', '2', '—'],
+  ['Seal kit', '6', '5', '-1', 'CAD -2.67'],
+];
 
 /** The stock pages before the count posts: 10 seal kits, 6 hose clamps. */
 export const BEFORE = {

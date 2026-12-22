@@ -542,8 +542,10 @@ export function ownerClicks(
     /**
      * OWNER-COUNT-1: a task that opens, or answers, in a dialog over the same
      * page (no page load): press it, wait for the server's answer, and return
-     * what the dialog then says. A dialog that opens fetches its review by
-     * itself; `next` is the button it ends with, waited for as a person does.
+     * what the page then says (a refusal stays in the dialog; a finished task
+     * closes it and says so on the page). A dialog that opens fetches its
+     * review by itself; `next` is the button it ends with, waited for as a
+     * person does.
      */
     async inDialog(name: string, next?: string) {
       note('in dialog ' + name);
@@ -567,7 +569,6 @@ export function ownerClicks(
           async () => (await control.count()) === 0,
           name + ' was not answered',
         );
-      await dialog.waitFor({ state: 'visible', timeout: STEP_WAIT });
       if (next)
         await until(
           async () => (await named(next, dialog).count()) === 1,
@@ -575,7 +576,7 @@ export function ownerClicks(
         );
       await settled();
       timed.push({ step, ms: Date.now() - began });
-      return text(await dialog.innerText());
+      return text(await main.innerText());
     },
 
     /** OWNER-COUNT-1: take the one line off a document being entered. */
