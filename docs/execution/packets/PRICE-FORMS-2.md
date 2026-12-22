@@ -32,10 +32,11 @@ Red and restored in lane, 14 of 14 on the code with N3 (8b503e015); `pf2-retry-c
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
 - Typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (4894 entries): clean.
 - PostgreSQL, 0 failed. On the last code (381859460): `customer-price-form` 15/15 (with its parent; run as the controls' restored suite), `tasks-refused` 10/10, `billing-drafts` 8/8. On 8b503e015, before one markup function was shared: `rate-price-form` 9/9, `owner-clicks-rental` 1/1 (643 s with other runs beside it). On 394aa3baf, before N3 was merged: `billing-binding-button` 5/5, `billing-many-bindings` 12/12, `billing-binding-rollback` 7/7.
+- The branch's other session reports on the code before that sharing, 0 failed: `customer-price-form`, `rate-price-form`, `owner-clicks-rental`, `billing-binding-button`, `billing-many-bindings`, `billing-drafts`, `billing-terms-quote-gateways` 1/1, and `owner-clicks-sale` 1/1 on b29cb25c3, before the review round.
 - The 66 unit, architecture, integration and compiler files that touch these areas: 1105 of 1107. One failure was real (LEARN-1 S2 counts every button; a third retry button): fixed by sharing the markup, its file passes again. The other, the matrix lock case, is the one RENTAL-FORMS-1 records as failing in this sandbox on 61146fa4a.
 
 ## Not verified
-Full CI, and the new sentences in a real browser beyond the rental journey. Replaying a committed try whose answer was lost: tested at the Generate executor, not by clicking. No test has more than three later changes (the page tells three, then the day of the next).
+Full CI, and the new sentences in a real browser beyond the rental journey. Replaying a committed try whose answer was lost: tested at the Generate executor, not by clicking. No test has more than three later changes (the page tells three, then the day of the next). The page was clicked by a browser test, not looked at by a person. On a loaded machine the other session saw two journeys and one walkthrough fail once each (a 15 s page load, one stylesheet answered 502, a 90 s compile limit); each passed when run again.
 
 ## Review round 1 (`claude/review-PRICE-FORMS-2`: REVISE at b29cb25c3)
 The new tests ran first on the unfixed code: 6 of 13 cases failed (five new checks, and the new words for the stored price).
