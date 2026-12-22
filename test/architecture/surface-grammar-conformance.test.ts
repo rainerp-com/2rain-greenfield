@@ -340,7 +340,8 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   // DOCUMENT-POSTING's journal draft and its lines (six). X30 removes eight
   // legacy approval, amendment and settings surfaces.
   // The same one contextual preview is present in the full application.
-  assert.equal(groupedManifest.surfaces.length, 123);
+  // ACCOUNT-MAP-1 adds a company's Posting accounts page.
+  assert.equal(groupedManifest.surfaces.length, 124);
   assert.deepEqual(
     groupedManifest.surfaces
       .filter((s) => s.archetype === 'builder')

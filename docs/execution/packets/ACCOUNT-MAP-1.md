@@ -27,16 +27,22 @@ Branch `packet/ACCOUNT-MAP-1` from `origin/packet/BATCH-251L` `b242149d0`. Money
 - Migration 0223, not 0226: the loader refuses a gap. Provisional.
 - Files beyond the design's list: executor, engine-grant mirror, review file, both composition roots, `builder.ts`, `surface-composition.ts` (one function), `capability-children.ts`, the AI coverage table (one row).
 - The billing fixture's own map operation now uses the new permission, named on a fixture role; before, it shared "Put account", which would have become explicit-only there. `withoutBooks` drops the new page. No assertion was removed.
-- `booking-slot-ui-states`: the base application now needs catalog reader 24 (was none from postings), so that expectation is 24.
+- Pins moved by one page, one operation and one permission: counts, two booking replay digests (old and new application compared: only those additions differ), the slip root, and reader floors (the base application now needs catalog reader 24). `withoutCommerceReaders` leaves the new operation out, so lower floors are still measured.
 
 ## Owner may change
 - OWNER 1 (a): a new permission that no existing role gets by itself. No tax role.
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
-@@GATES@@
+- typecheck 0 errors; eslint and prettier clean on touched files; `regen-shared --check`, release `--check` and `expected-red validate` pass.
+- PostgreSQL, files run to green: account-choice 11/11; stock-account-setup 2; engine-grants-explicit 6; staff-owner-seat-boundaries 2; open-item-taxed-posting 10; open-item-issue-confirmation 4; open-item-issue-apply 37; ledger-books-by-hand 50; ledger-recognition 24; docgen-bill 20; billing-supply-posting 3; line-pricing-posting 2; posting-rule-step 3; staff-deposit-settlement 1; fab-gaps-2 2; logic-block-rederive 1; learn-guide 1; page budget 1.
+- migrations 7/10: the three snapshot tests fail here because this machine sorts the two `attest_booking_approval` overloads the other way. The committed snapshot holds the same entries, compared ignoring order.
+- Unit: the whole suite ran, in two parts, while pins were being corrected. Every file that failed passed on re-run (843/843 affected unit and compiler tests; compile-perf-combined alone 1/1). Integration 467/468, then the render golden re-recorded (only the release hash moved).
+- Architecture 394/401: one page count corrected; six fail in this sandbox only (`docker ps` missing, running as root).
+- Compiler 235/242: five pins corrected. The two compile-time budget tests refused to measure on a busy machine and pass alone (7/7).
+- An existing company upgrades from the previous release with its accounts unchanged, then chooses (second test in `account-choice.test.ts`).
 
 ## Controls (`test/evidence/ACCOUNT-MAP-1.expected-red.json`)
-@@CONTROLS@@
+All five run red and restored: `account-choice-explicit-only`, `account-choice-read-company`, `account-choice-engine-company` (the table's foreign key still stands behind this one), `account-choice-kind`, `account-choice-shown-is-stored`.
 
 ## Not verified / follow-ups
 - The design's click (a refund refused, choose Bank, the refund posts to 1010, the trial balance shows it) was not run. The test shows the same resolution rule for a revenue posting: ambiguous before, the chosen account after.
@@ -46,6 +52,6 @@ Branch `packet/ACCOUNT-MAP-1` from `origin/packet/BATCH-251L` `b242149d0`. Money
 - No Chromium run; pages were read over HTTP. No CI run.
 
 ## Test it yourself (after the grant)
-1. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/account-choice.test.ts`: 11 pass, about three minutes.
+1. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/account-choice.test.ts`: 11 pass, about two minutes.
 2. As the owner, set up the starter chart (1000 and 1010 are both cash) and post a refund: it is refused and names Posting accounts.
 3. Open the company, Posting accounts, Choose account: type Cash, pick 1010, Review, Confirm. Post the refund again.
