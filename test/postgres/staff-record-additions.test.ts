@@ -56,17 +56,26 @@ test('an assistant’s additions to a record type in use open in the form, and g
       for (const name of ['read', 'create', 'update'])
         await grant(ns + 'permission.custom_jobs_' + name);
       const pages = await staffPages(f, visit);
-      const job = await pages
-        .enterDocument(
+      let job: string;
+      try {
+        const item = await pages.createItem();
+        job = await pages.enterDocument(
           'Jobs',
           'custom_jobs',
           {
             values: { name: 'Job 1' },
             links: { location: { search: 'North depot', id: f.locationId } },
           },
-          [],
-        )
-        .finally(() => pages.close());
+          [
+            {
+              values: { description: 'Seals', quantity: '2' },
+              links: { product: { search: 'Seal kit', id: item } },
+            },
+          ],
+        );
+      } finally {
+        await pages.close();
+      }
       const jobBuilder =
         '/?' +
         new URLSearchParams({
