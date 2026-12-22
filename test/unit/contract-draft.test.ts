@@ -9,6 +9,12 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  CONTRACT_CONTROLS,
+  contractFields,
+  staffContractChoice,
+  staffContractControls,
+} from '../../apps/web/src/staff-contract-fields.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
   applyCustomizationPatches,
@@ -292,4 +298,53 @@ test('the words a person confirms name the document, the consent, the wait and t
   assert.ok(words.includes(choice.consentText));
   assert.match(words, /Agree is refused until Customer signature is signed/u);
   assert.match(words, /not compared with the published prices/u);
+});
+
+test('the form fragment posts the choice, posts it again unchanged, and has no consent words of its own', () => {
+  const blank = contractFields('Agree', ['Name', 'Currency'], {});
+  assert.deepEqual(
+    [...blank.matchAll(/ name="([^"]+)"/gu)].map((m) => m[1]).sort(),
+    [...CONTRACT_CONTROLS].sort(),
+  );
+  assert.match(
+    blank,
+    /<textarea name="designContractConsent"[^>]*><\/textarea>/u,
+    'the owner writes the consent words',
+  );
+  assert.match(blank, /not compared with the published prices/u);
+  const posted = Object.fromEntries(staffContractControls(choice));
+  assert.deepEqual(staffContractChoice(posted, 'Agree'), choice);
+  // A browser ends each line of a text box with CRLF.
+  assert.deepEqual(
+    staffContractChoice(
+      {
+        ...posted,
+        designContractFields: 'Name\r\n\r\nAgreed price\r\nCurrency\r\n',
+      },
+      'Agree',
+    ),
+    choice,
+  );
+  assert.equal(staffContractChoice({}, 'Agree'), null);
+  assert.equal(
+    staffContractChoice({ ...posted, designContract: '' }, 'Agree'),
+    null,
+  );
+  assert.equal(
+    staffContractChoice({ ...posted, designContract: 'no' }, 'Agree'),
+    'invalid',
+  );
+  assert.equal(
+    staffContractChoice(
+      { ...posted, designContractTitle: 'x'.repeat(61) },
+      'Agree',
+    ),
+    'invalid',
+  );
+  const drawn = contractFields('Agree', ['Name'], {
+    ...posted,
+    designContractTitle: '"><script>',
+  });
+  assert.ok(!drawn.includes('<script>'));
+  assert.ok(drawn.includes(choice.consentText));
 });
