@@ -36,6 +36,8 @@ import {
   staffChargeTargets,
   type StaffChargeChoice,
   draftProgressChain,
+  draftStockedBooking,
+  type StockedBookingChoice,
   staffProgressTargets,
   draftSupplierSettlement,
   savedSupplierSettlement,
@@ -547,6 +549,8 @@ export function staffFieldPreview(
       readonly fieldType?: StaffLineValueType;
       readonly chain?: { readonly target: string; readonly nextLabel: string };
       readonly charge?: StaffChargeChoice;
+      /** UNIT-STOCK-2: two new record types, their booking and its stock. */
+      readonly booking?: StockedBookingChoice;
       readonly payable?: StaffPayableChoice;
       readonly receipt?: {
         readonly target: string;
@@ -718,7 +722,12 @@ export function staffFieldPreview(
             sourceLabel: pick.sourceLabel,
           });
       }
+      // Its records link to an item and to two places the author may read.
+      const bookingOffered = ['item', 'location'].every((family) =>
+        referenceChoices.some((c) => c.target.endsWith(`:entity.${family}`)),
+      );
       const choices = {
+        ...(bookingOffered && { bookingOffered: true as const }),
         ...(source.givenUp.length && { activationGiveUps: source.givenUp }),
         referenceChoices,
         ...(chargeChoices.length && { chargeChoices }),
@@ -814,6 +823,15 @@ export function staffFieldPreview(
             !distinctStaffReferences(referenceChoices).some(
               (c) => c.target === target.charge?.account,
             ))) ||
+        (target.booking !== undefined &&
+          (!target.booking ||
+            !bookingOffered ||
+            target.charge !== undefined ||
+            target.chain !== undefined ||
+            target.payable !== undefined ||
+            target.receipt !== undefined ||
+            target.document !== undefined ||
+            fieldType !== 'text')) ||
         (target.chain !== undefined &&
           (!target.chain ||
             target.payable !== undefined ||
@@ -856,59 +874,68 @@ export function staffFieldPreview(
                 product: target.charge.product ?? '',
               })
             : draftChargeRecord(authored, target.label.trim(), target.charge)
-          : target.chain
-            ? draftProgressChain(authored, target.label.trim(), target.chain)
-            : target.payable
-              ? draftSupplierSettlement(
-                  authored,
-                  target.label.trim(),
-                  target.payable,
-                )
-              : target.receipt
-                ? draftSettlement(authored, target.label.trim(), target.receipt)
-                : target.document
-                  ? draftLinkedDocument(
+          : target.booking
+            ? draftStockedBooking(authored, target.label.trim(), target.booking)
+            : target.chain
+              ? draftProgressChain(authored, target.label.trim(), target.chain)
+              : target.payable
+                ? draftSupplierSettlement(
+                    authored,
+                    target.label.trim(),
+                    target.payable,
+                  )
+                : target.receipt
+                  ? draftSettlement(
                       authored,
-                      entity.entityId,
                       target.label.trim(),
-                      fieldType,
-                      {
-                        ...(target.document.columns && {
-                          columns: target.document.columns,
-                        }),
-                        ...(headerReference && { headerReference }),
-                        ...(reference && { reference }),
-                        ...(target.document.invoice !== undefined && {
-                          invoice: target.document.invoice,
-                        }),
-                        ...(target.document.stockLimitLabel !== undefined && {
-                          stockLimitLabel: target.document.stockLimitLabel,
-                        }),
-                        ...(target.document.progressBaseUnit !== undefined && {
-                          progressBaseUnit: target.document.progressBaseUnit,
-                        }),
-                        ...(target.document.enteredUnits !== undefined && {
-                          enteredUnits: target.document.enteredUnits,
-                        }),
-                        ...(target.document.progressRateLabel !== undefined && {
-                          progressRateLabel: target.document.progressRateLabel,
-                        }),
-                        ...(target.document.progressLabel !== undefined && {
-                          progressLabel: target.document.progressLabel,
-                        }),
-                        ...(target.document.stock !== undefined && {
-                          stock: target.document.stock,
-                        }),
-                        linesLabel: target.document.linesLabel.trim(),
-                        valueLabel: target.document.valueLabel.trim(),
-                      },
+                      target.receipt,
                     )
-                  : {
-                      kind: 'addField',
-                      entity: entity.entityId,
-                      field: { type: fieldType, label: target.label.trim() },
-                      screens: 'record',
-                    },
+                  : target.document
+                    ? draftLinkedDocument(
+                        authored,
+                        entity.entityId,
+                        target.label.trim(),
+                        fieldType,
+                        {
+                          ...(target.document.columns && {
+                            columns: target.document.columns,
+                          }),
+                          ...(headerReference && { headerReference }),
+                          ...(reference && { reference }),
+                          ...(target.document.invoice !== undefined && {
+                            invoice: target.document.invoice,
+                          }),
+                          ...(target.document.stockLimitLabel !== undefined && {
+                            stockLimitLabel: target.document.stockLimitLabel,
+                          }),
+                          ...(target.document.progressBaseUnit !==
+                            undefined && {
+                            progressBaseUnit: target.document.progressBaseUnit,
+                          }),
+                          ...(target.document.enteredUnits !== undefined && {
+                            enteredUnits: target.document.enteredUnits,
+                          }),
+                          ...(target.document.progressRateLabel !==
+                            undefined && {
+                            progressRateLabel:
+                              target.document.progressRateLabel,
+                          }),
+                          ...(target.document.progressLabel !== undefined && {
+                            progressLabel: target.document.progressLabel,
+                          }),
+                          ...(target.document.stock !== undefined && {
+                            stock: target.document.stock,
+                          }),
+                          linesLabel: target.document.linesLabel.trim(),
+                          valueLabel: target.document.valueLabel.trim(),
+                        },
+                      )
+                    : {
+                        kind: 'addField',
+                        entity: entity.entityId,
+                        field: { type: fieldType, label: target.label.trim() },
+                        screens: 'record',
+                      },
       );
       if (parsed.status !== 'parsed')
         return { status: 'invalid' as const, entityLabel, ...choices };
@@ -993,6 +1020,10 @@ export function staffFieldPreview(
           chargeAvailable: true as const,
           charge: target.charge,
         }),
+        ...(target.booking && {
+          bookingAvailable: true as const,
+          booking: target.booking,
+        }),
         ...(target.chain && {
           chainAvailable: true as const,
           chain: target.chain,
@@ -1021,6 +1052,7 @@ export function staffFieldPreview(
           reference ||
           target.receipt ||
           target.charge ||
+          target.booking ||
           target.chain ||
           target.payable) && {
           policyEpoch: source.policyEpoch,

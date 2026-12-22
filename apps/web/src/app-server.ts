@@ -517,6 +517,7 @@ async function handleRequest(
     const extra = previewColumns(form, previewOnly);
     const charge = previewCharge(form);
     const chain = previewChain(form);
+    const booking = previewBooking(form);
     const receipt = previewReceipt(form);
     const refund = previewRefund(form);
     const role = previewRole(form);
@@ -561,6 +562,7 @@ async function handleRequest(
       !extra ||
       charge === null ||
       chain === null ||
+      booking === null ||
       payable === null ||
       receipt === null ||
       refund === null ||
@@ -574,6 +576,7 @@ async function handleRequest(
           ))) ||
       (role &&
         (charge ||
+          booking ||
           chain ||
           receipt ||
           payable ||
@@ -588,9 +591,9 @@ async function handleRequest(
           !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
             refundReview,
           ))) ||
-      [charge, chain, receipt, payable].filter(Boolean).length > 1 ||
-      (refund && (charge || chain || receipt || payable)) ||
-      ((charge || chain || receipt || payable || refund) &&
+      [charge, booking, chain, receipt, payable].filter(Boolean).length > 1 ||
+      (refund && (charge || booking || chain || receipt || payable)) ||
+      ((charge || booking || chain || receipt || payable || refund) &&
         (document || fieldType !== 'text' || !form.previewLabel?.trim())) ||
       ((extra.pairs > 0 || extra.invoiceFields) && !document) ||
       (form.previewStockLimit !== undefined &&
@@ -647,6 +650,7 @@ async function handleRequest(
           (form.chargePrefix === undefined ? 0 : 1) +
           (form.chargeComparison === undefined ? 0 : 1) +
           (chain ? 2 : 0) +
+          (booking ? bookingControls.length : 0) +
           (receipt ? 3 : 0) +
           (refund ? 3 : 0) +
           (role ? 1 : 0) +
@@ -684,6 +688,7 @@ async function handleRequest(
       ...(document && { document }),
       ...(charge && { charge }),
       ...(chain && { chain }),
+      ...(booking && { booking }),
       ...(receipt && { receipt }),
       ...(refund && {
         refund: { ...refund, label: form.previewLabel.trim() },
@@ -1528,7 +1533,14 @@ const payableControls = [
   'previewPaymentPrefix',
   'previewAllocation',
 ];
+const bookingControls = [
+  'previewBooked',
+  'previewBookedItem',
+  'previewBookedHome',
+  'previewBookedOut',
+];
 const lineControlNames = [
+  ...bookingControls,
   ...payableControls,
   'chargeTarget',
   'chargeAccount',
@@ -1628,6 +1640,22 @@ function previewCharge(form: Readonly<Record<string, string>>) {
         },
       }),
   };
+}
+
+/** UNIT-STOCK-2: the four names beside the booking record's own. */
+function previewBooking(form: Readonly<Record<string, string>>) {
+  if (!bookingControls.some((key) => Object.hasOwn(form, key)))
+    return undefined;
+  const [record, itemLink, homeLink, outLink] = bookingControls.map((key) =>
+    form[key]?.trim(),
+  );
+  return record &&
+    itemLink &&
+    homeLink &&
+    outLink &&
+    [record, itemLink, homeLink, outLink].every((name) => name.length <= 80)
+    ? { record, itemLink, homeLink, outLink }
+    : null;
 }
 
 function previewChain(form: Readonly<Record<string, string>>) {

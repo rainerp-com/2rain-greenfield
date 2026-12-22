@@ -55,6 +55,7 @@ import {
   draftMoveKinds,
   draftLineStockEdit,
   draftPatchFromRequest,
+  draftStockedBooking,
   lineBillingKey,
   parseCustomizationPatch,
   preparePatchForRecording,
@@ -146,7 +147,9 @@ const SCREEN_SPLITS: Readonly<
 function staffModes(): string[] {
   const modes = new Set(
     [
-      ...STAFF.matchAll(/target\.(charge|chain|payable|receipt|document)\b/gu),
+      ...STAFF.matchAll(
+        /target\.(booking|charge|chain|payable|receipt|document)\b/gu,
+      ),
     ].map((m) => m[1]!),
   );
   assert.ok(STAFF.includes('customerCreditRefundPreview('));
@@ -227,11 +230,13 @@ async function aiPatch(
   targets: CustomizationTargets,
   kind: string,
   input: unknown,
+  definition?: Row,
 ): Promise<unknown> {
   const result = await draftPatchFromRequest(
     scripted(kind, input),
     'Make the change the owner asked for',
     targets,
+    ...(definition ? [{ definition }] : []),
   );
   assert.ok(
     'status' in result && result.status === 'parsed',
@@ -972,6 +977,69 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'staff document · progressLabel': {
     kind: 'changeSet',
     status: { gap: GAP_STAFF_DOCUMENT },
+  },
+  // UNIT-STOCK-2: the assistant drafts the same members, each read over the
+  // ones before it, so one request makes the whole design.
+  'staff booking': {
+    kind: 'changeSet',
+    status: measured(async () => {
+      const design = draftStockedBooking(appBase, 'Visit', {
+        record: 'Tool',
+        itemLink: 'Stock item',
+        homeLink: 'Kept at',
+        outLink: 'Out at',
+      });
+      assert.ok(design?.kind === 'changeSet');
+      const [tool, item, home, out, visit] = design.patches;
+      const slotId = `${ns}slot.custom_visit_tool`;
+      const link = (name: string) => `${ns}relation.custom_tool_${name}`;
+      return {
+        builder: parsed(design),
+        ai: await aiPatch(
+          targetsOf(appBase),
+          'changeSet',
+          {
+            kind: 'changeSet',
+            patches: [
+              tool,
+              item,
+              home,
+              out,
+              visit,
+              {
+                kind: 'declareBookableResource',
+                bookableResource: {
+                  action: 'declare',
+                  entityId: `${ns}entity.custom_tool`,
+                },
+              },
+              {
+                kind: 'declareBookingSlot',
+                bookingSlot: {
+                  action: 'declare',
+                  ownerEntityId: `${ns}entity.custom_visit`,
+                  resourceEntityId: `${ns}entity.custom_tool`,
+                  role: 'tool',
+                  roleLabel: 'Tool',
+                  fulfilment: 'tracked',
+                },
+              },
+              {
+                kind: 'addBookingSlotTasks',
+                bookingSlotTasks: {
+                  action: 'linkStock',
+                  slotId,
+                  item: link('stock_item'),
+                  location: link('kept_at'),
+                  outLocation: link('out_at'),
+                },
+              },
+            ],
+          },
+          normalizeApplicationPackage(appBase) as unknown as Row,
+        ),
+      };
+    }),
   },
   'staff charge': {
     kind: 'declareDocumentMatch',

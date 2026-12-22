@@ -40,6 +40,10 @@ import { applyCustomizationPatches } from './apply.js';
 import { hasStockCostInputs } from './line-stock.js';
 import { lineStockTargets, draftLineStock } from './line-stock-draft.js';
 import {
+  draftStockedBooking,
+  stockedBookingTerms,
+} from './stocked-booking-draft.js';
+import {
   parseCustomizationPatch,
   pinCompiledPostings,
   preparePatchForRecording,
@@ -1907,6 +1911,17 @@ export function matchesLinkedDocument(
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
+  // UNIT-STOCK-2: bookings that move stock, rebuilt from their names alone.
+  const booking = stockedBookingTerms(parsed.patch.patches);
+  if (booking) {
+    const rebuilt = parseCustomizationPatch(
+      draftStockedBooking(authored, booking.label, booking.choice),
+    );
+    return (
+      rebuilt.status === 'parsed' &&
+      isDeepStrictEqual(preparePatchForRecording(rebuilt.patch), patch)
+    );
+  }
   const [header, link, lines, ...rest] = parsed.patch.patches;
   if (header?.kind === 'addRecordType' && link?.kind === 'addLineTable') {
     if (lines?.kind === 'addLink' && rest[1]?.kind === 'addLink') {

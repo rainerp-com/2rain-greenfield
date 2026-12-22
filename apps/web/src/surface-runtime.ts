@@ -187,6 +187,7 @@ import {
   staffChargeOptions,
   type StaffChargeChoice,
   type StaffChargeTarget,
+  type StaffBookingChoice,
   type StaffChainChoice,
   type StaffChainTarget,
   type StaffReceiptChoice,
@@ -408,6 +409,7 @@ type FieldPreviewRequest = {
   fieldType?: StaffLineValueType;
   document?: DocumentLabels;
   charge?: StaffChargeChoice;
+  booking?: StaffBookingChoice;
   chain?: StaffChainChoice;
   receipt?: StaffReceiptChoice;
   payable?: StaffPayableChoice;
@@ -513,6 +515,7 @@ export interface SurfaceRuntimeGateways {
       fieldType?: StaffLineValueType;
       document?: DocumentLabels;
       charge?: StaffChargeChoice;
+      booking?: StaffBookingChoice;
       chain?: StaffChainChoice;
       receipt?: StaffReceiptChoice;
       payable?: StaffPayableChoice;
@@ -525,6 +528,7 @@ export interface SurfaceRuntimeGateways {
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
         chargeChoices?: readonly StaffChargeTarget[];
+        bookingOffered?: true;
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
@@ -570,6 +574,7 @@ export interface SurfaceRuntimeGateways {
         stockLimitAvailable?: true;
         invoiceAvailable?: true;
         chargeAvailable?: true;
+        bookingAvailable?: true;
         chainAvailable?: true;
         receiptAvailable?: true;
         payableAvailable?: true;
@@ -579,6 +584,7 @@ export interface SurfaceRuntimeGateways {
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
         chargeChoices?: readonly StaffChargeTarget[];
+        bookingOffered?: true;
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
@@ -613,6 +619,7 @@ export interface SurfaceRuntimeGateways {
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
         charge?: StaffChargeChoice;
+        booking?: StaffBookingChoice;
         chain?: StaffChainChoice;
         receipt?: StaffReceiptChoice;
         payable?: StaffPayableChoice;
@@ -2133,6 +2140,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 document: reads.preview.document,
               }),
               ...(reads.preview.charge && { charge: reads.preview.charge }),
+              ...(reads.preview.booking && { booking: reads.preview.booking }),
               ...(reads.preview.chain && { chain: reads.preview.chain }),
               ...(reads.preview.receipt && { receipt: reads.preview.receipt }),
               ...(reads.preview.payable && { payable: reads.preview.payable }),
@@ -2150,6 +2158,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           const options =
             charge &&
             staffChargeOptions(result.chargeChoices, result.referenceChoices);
+          const booking = reads.preview?.booking;
           const chain = reads.preview?.chain;
           const receipt = reads.preview?.receipt;
           const payable = reads.preview?.payable;
@@ -2210,6 +2219,18 @@ async function renderSurfaceRuntimeWithDataInContext(
                   !options.accounts.some(
                     (choice) => choice.target === charge.account,
                   ))) ||
+              JSON.stringify(result.booking) !== JSON.stringify(booking) ||
+              (booking !== undefined &&
+                (result.bookingAvailable !== true ||
+                  result.bookingOffered !== true ||
+                  fieldType !== 'text' ||
+                  result.document !== undefined ||
+                  reads.preview?.document !== undefined ||
+                  charge !== undefined ||
+                  chain !== undefined ||
+                  receipt !== undefined ||
+                  payable !== undefined ||
+                  result.label !== reads.preview?.label.trim())) ||
               result.chain?.target !== chain?.target ||
               result.chain?.nextLabel !== chain?.nextLabel ||
               (chain !== undefined &&
@@ -2390,6 +2411,11 @@ async function renderSurfaceRuntimeWithDataInContext(
                   charge,
                   label: reads.preview.label,
                 }),
+              ...(result.bookingOffered && { bookingOffered: true as const }),
+              ...(reads.preview?.booking && {
+                booking: reads.preview.booking,
+                label: reads.preview.label,
+              }),
               ...(result.chainChoices && {
                 chainChoices: result.chainChoices,
               }),

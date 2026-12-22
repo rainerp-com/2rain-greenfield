@@ -275,6 +275,13 @@ export function staffChargeOptions(
   };
 }
 
+/** UNIT-STOCK-2: the names of a booking that moves stock, as typed. */
+export interface StaffBookingChoice {
+  readonly record: string;
+  readonly itemLink: string;
+  readonly homeLink: string;
+  readonly outLink: string;
+}
 export interface StaffChainChoice {
   readonly target: string;
   readonly nextLabel: string;
@@ -324,6 +331,8 @@ export type SurfaceDataRenderState =
         readonly referenceChoices?: readonly StaffLineReference[];
         readonly chargeChoices?: readonly StaffChargeTarget[];
         readonly charge?: StaffChargeChoice;
+        readonly bookingOffered?: true;
+        readonly booking?: StaffBookingChoice;
         readonly chainChoices?: readonly StaffChainTarget[];
         readonly chain?: StaffChainChoice;
         readonly receiptChoices?: readonly StaffReceiptTarget[];
@@ -2296,6 +2305,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     referenceChoices = [],
     chargeChoices,
     charge,
+    bookingOffered,
+    booking,
     chainChoices = [],
     chain,
     payableChoices = [],
@@ -2372,6 +2383,18 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     chain && progressTarget && !invalid
       ? `<p>For each <strong>${escapeHtml(progressTarget.sourceLabel)}</strong> line, subtract quantities confirmed in <strong>${name}</strong> from those confirmed in <strong>${escapeHtml(progressTarget.label)}</strong>.</p>` +
         `<p>Staff can confirm up to the remaining quantity in <strong>${nextName}</strong>. Both new record types use the original line and its unit. They track quantities only and do not change stock, money or the plan.</p>`
+      : '';
+  const booked = {
+    record: escapeHtml(booking?.record ?? ''),
+    item: escapeHtml(booking?.itemLink ?? 'Stock item'),
+    home: escapeHtml(booking?.homeLink ?? 'Kept at'),
+    out: escapeHtml(booking?.outLink ?? 'Out at'),
+  };
+  const bookingTerms =
+    booking && !invalid
+      ? `<p>Create <strong>${booked.record}</strong>, each with a Name and three required links: <strong>${booked.item}</strong> to the item it is in stock, <strong>${booked.home}</strong> to where it sits when it is available, and <strong>${booked.out}</strong> to where it is when it is out.</p>` +
+        `<p>Create <strong>${name}</strong>, each with a Name. One books one <strong>${booked.record}</strong> for chosen hours: Hold, Confirm, Cancel, Hand over and Return.</p>` +
+        `<p>Hand over moves one of its item in stock from <strong>${booked.home}</strong> to <strong>${booked.out}</strong>, and Return moves it back to where it left from. The confirmation shows the item and both places. Moving this stock is its own permission. The value of stock does not change and nothing is posted to the books.</p>`
       : '';
   const { deliveries, accounts } = staffChargeOptions(
     chargeChoices,
@@ -2465,14 +2488,16 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : '') +
         (charge.prefix ? billTerms : chargeLimit)
       : '';
-  const standalone = charge || chain || payable || receipt;
+  const standalone = charge || booking || chain || payable || receipt;
   const standaloneTerms = charge
     ? chargeTerms
-    : chain
-      ? chainTerms
-      : payable
-        ? payableTerms
-        : receiptTerms;
+    : booking
+      ? bookingTerms
+      : chain
+        ? chainTerms
+        : payable
+          ? payableTerms
+          : receiptTerms;
   const typeName = previewTypeLabels[fieldType].toLowerCase();
   const requiredValue = fieldType === 'exactDecimal';
   const target = escapeHtml(entityLabel);
@@ -2778,7 +2803,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     case 'selection':
       if (standalone)
         return standaloneTerms
-          ? `<section class="panel"><h2>${charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
+          ? `<section class="panel"><h2>${charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : booking ? 'Bookings that move stock' : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
           : '';
       if (document && label && !invalid)
         return (
@@ -2888,6 +2913,16 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : chargeLimit) +
             '<button type="submit">Preview charge draft</button></form>'
           : '';
+      const bookingForm = bookingOffered
+        ? `<form method="post">${previewBase}` +
+          '<p>For things you hand over and take back that are also in stock. Two new record types: one that is booked by name, and one that books it. Handing it over moves its stock to where it is when it is out, and taking it back moves it home again.</p>' +
+          `<label>Record type that is booked<input name="previewBooked" maxlength="80" required value="${booked.record}"></label>` +
+          `<label>Record type that books it<input name="previewLabel" maxlength="80" required value="${booking ? name : ''}"></label>` +
+          `<label>Link to its item in stock<input name="previewBookedItem" maxlength="80" required value="${booked.item}"></label>` +
+          `<label>Link to where it sits when it is available<input name="previewBookedHome" maxlength="80" required value="${booked.home}"></label>` +
+          `<label>Link to where it is when it is out<input name="previewBookedOut" maxlength="80" required value="${booked.out}"></label>` +
+          '<button type="submit">Preview booking</button></form>'
+        : '';
       const chainForm = chainChoices.length
         ? `<form method="post">${previewBase}` +
           '<p>Choose a progress record. Staff can give back quantities and use the balance in a later step. Neither action moves stock or money.</p>' +
@@ -3063,6 +3098,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? `<input type="hidden" name="chargeProduct" value="${escapeHtml(charge.product)}">`
               : '')
           : '') +
+        (booking
+          ? `<input type="hidden" name="previewBooked" value="${booked.record}"><input type="hidden" name="previewBookedItem" value="${booked.item}"><input type="hidden" name="previewBookedHome" value="${booked.home}"><input type="hidden" name="previewBookedOut" value="${booked.out}">`
+          : '') +
         (chain
           ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`
           : '') +
@@ -3115,29 +3153,31 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
       const summary = charge
         ? `the charge draft <strong>${name}</strong>`
-        : chain
-          ? `<strong>${name}</strong> and <strong>${nextName}</strong>`
-          : payable
-            ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
-            : receipt
-              ? `the ${payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
-              : document
-                ? `<strong>${name}</strong> linked to ${target}` +
-                  (headerReference
-                    ? ` and a required ${headerName} link to ${headerType} on each record`
-                    : '') +
-                  (money
-                    ? ' and a required Currency field for all money amounts'
-                    : '') +
-                  ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
-                  (requiredFields.length
-                    ? ' plus required fields ' +
-                      requiredFields.map((column) => column.name).join(', ')
-                    : '') +
-                  (reference
-                    ? ` and a required ${referenceName} link to ${referenceType} on each line`
-                    : '')
-                : `<strong>${name}</strong> (${typeName})`;
+        : booking
+          ? `<strong>${booked.record}</strong> and <strong>${name}</strong>`
+          : chain
+            ? `<strong>${name}</strong> and <strong>${nextName}</strong>`
+            : payable
+              ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
+              : receipt
+                ? `the ${payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
+                : document
+                  ? `<strong>${name}</strong> linked to ${target}` +
+                    (headerReference
+                      ? ` and a required ${headerName} link to ${headerType} on each record`
+                      : '') +
+                    (money
+                      ? ' and a required Currency field for all money amounts'
+                      : '') +
+                    ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
+                    (requiredFields.length
+                      ? ' plus required fields ' +
+                        requiredFields.map((column) => column.name).join(', ')
+                      : '') +
+                    (reference
+                      ? ` and a required ${referenceName} link to ${referenceType} on each line`
+                      : '')
+                  : `<strong>${name}</strong> (${typeName})`;
       return (
         '<aside class="panel">' +
         (invalid
@@ -3145,28 +3185,32 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? charge.prefix
               ? '<p role="alert">Choose the supplier type linked to the request, require Product and use an available name and bill prefix.</p>'
               : '<p role="alert">Choose an available receipt and account type and an unused charge record name.</p>'
-            : chain
-              ? '<p role="alert">Choose an available progress type and two different, unused record names.</p>'
-              : payable
-                ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
-                : receipt
-                  ? '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
-                  : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
+            : booking
+              ? '<p role="alert">Choose two different, unused record type names and three different link names.</p>'
+              : chain
+                ? '<p role="alert">Choose an available progress type and two different, unused record names.</p>'
+                : payable
+                  ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
+                  : receipt
+                    ? '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
+                    : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
           : '') +
         (invalid && document
           ? '<p>Check the record type and line table names too. Choose a new record type name and give each field a different name. Description and Line number are already in use.</p>'
           : '') +
         (charge
           ? '<h2>New charge draft</h2>' + chargeForm
-          : chain
-            ? '<h2>Follow-up quantities</h2>' + chainForm
-            : payable
-              ? '<h2>New supplier bills and payments</h2>' + payableForm
-              : receipt
-                ? '<h2>' + settlementTitle + '</h2>' + receiptForm
-                : document
-                  ? '<h2>New record with lines</h2>' + documentForm
-                  : fieldForm) +
+          : booking
+            ? '<h2>Bookings that move stock</h2>' + bookingForm
+            : chain
+              ? '<h2>Follow-up quantities</h2>' + chainForm
+              : payable
+                ? '<h2>New supplier bills and payments</h2>' + payableForm
+                : receipt
+                  ? '<h2>' + settlementTitle + '</h2>' + receiptForm
+                  : document
+                    ? '<h2>New record with lines</h2>' + documentForm
+                    : fieldForm) +
         (!standalone && !document && !label
           ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
             (payableForm
@@ -3177,6 +3221,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             (chargeForm
               ? `<details class="draft-more"><summary>New charge draft</summary>${chargeForm}</details>`
+              : '') +
+            (bookingForm
+              ? `<details class="draft-more"><summary>Bookings that move stock</summary>${bookingForm}</details>`
               : '') +
             (chainForm
               ? `<details class="draft-more"><summary>Follow-up quantities</summary>${chainForm}</details>`

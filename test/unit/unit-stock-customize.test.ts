@@ -23,7 +23,10 @@ import {
   draftBookingSlot,
   draftPatchFromRequest,
   draftSlotStock,
+  draftStockedBooking,
+  matchesLinkedDocument,
   parseCustomizationPatch,
+  preparePatchForRecording,
   renderReleaseDiff,
   SLOT_STOCK_SENTENCES,
   slotStockRevision,
@@ -392,4 +395,69 @@ test('a reviewer reads what the change moves, and what it stops', () => {
     JSON.stringify(said(on, plain)),
     /no longer move stock\. This cannot go live while a Tool is handed over/u,
   );
+});
+
+test('the Builder design "Bookings that move stock" makes the whole booking, compiles, and is read back only as drafted', () => {
+  const names = {
+    record: 'Tool',
+    itemLink: 'Stock item',
+    homeLink: 'Kept at',
+    outLink: 'Out at',
+  };
+  const design = draftStockedBooking(base, 'Visit', names);
+  assert.ok(design?.kind === 'changeSet');
+  assert.deepEqual(
+    design.patches.map((p) => p.kind),
+    [
+      'addRecordType',
+      'addLink',
+      'addLink',
+      'addLink',
+      'addRecordType',
+      'declareBookableResource',
+      'declareBookingSlot',
+      'addBookingSlotTasks',
+    ],
+  );
+  const app = apply(design.patches);
+  assert.ok(release(app));
+  assert.deepEqual(op(app, MOVE).documentPosting.roles, {
+    item,
+    location: home,
+    outLocation: away,
+  });
+  // Signed as drafted, and nothing else: another place, a dropped stock
+  // setting or an extra member is not this design.
+  const saved = preparePatchForRecording(design);
+  assert.ok(saved.kind === 'changeSet');
+  assert.ok(matchesLinkedDocument(base, saved));
+  const last = saved.patches.at(-1) as Authored;
+  const swapped = structuredClone(last);
+  [swapped.choices.stock.location, swapped.choices.stock.outLocation] = [
+    away,
+    home,
+  ];
+  for (const patches of [
+    [...saved.patches.slice(0, -1), swapped],
+    saved.patches.slice(0, -1),
+    [...saved.patches, last],
+  ])
+    assert.equal(
+      matchesLinkedDocument(base, { ...saved, patches } as never),
+      false,
+      'another change passed as the design',
+    );
+  // Names that are blank, too long, repeated or taken make no design.
+  for (const [label, wrong] of [
+    [' ', {}],
+    ['x'.repeat(81), {}],
+    ['Tool', {}],
+    ['Visit', { homeLink: 'Out at' }],
+    ['Visit', { itemLink: '' }],
+  ] as const)
+    assert.equal(
+      draftStockedBooking(base, label, { ...names, ...wrong }),
+      null,
+    );
+  assert.equal(draftStockedBooking(app, 'Errand', names), null);
 });
