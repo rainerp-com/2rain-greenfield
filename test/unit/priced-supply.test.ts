@@ -297,6 +297,43 @@ test('a discount the source line itself knows is copied, or the button is refuse
     );
 });
 
+test("a discount on another amount of the line is never the billed amount's discount", () => {
+  const listed = (order: string) =>
+    lineBillingTargets(types).filter(
+      (t) =>
+        t.source === entity(order) &&
+        t.document === entity('priced_invoice') &&
+        t.amount === field(`${order}_lines_amount`),
+    );
+  // Only our supplier's discount: Percent off stays blank, and the list says so.
+  const [cost, ...others] = listed('cost_order');
+  assert.ok(cost, 'the right button is offered');
+  assert.equal(others.length, 0);
+  assert.match(
+    cost.description,
+    / · copying Quantity, Unit price, Amount off, No charge · Percent off stays blank: a discount on the line is not carried over$/u,
+    "the supplier's discount is not offered to the customer",
+  );
+  accepted(draftLineBilling([cost], lineBillingKey(cost), 'Bill').member);
+  accepted(
+    billOrder('cost_order', 'priced_invoice', ['quantity', 'unit_price']),
+  );
+  // Beside the customer's own discount, the customer's is the one copied.
+  const [both] = listed('both_order');
+  assert.ok(both, 'the right button is offered beside a second discount');
+  assert.deepEqual(
+    both.copy!.filter((m) => /percent_off$/u.test(m.to)),
+    [
+      {
+        from: field('both_order_lines_percent_off'),
+        to: field('priced_invoice_lines_percent_off'),
+      },
+    ],
+    "the customer's own discount is copied",
+  );
+  accepted(draftLineBilling([both], lineBillingKey(both), 'Bill').member);
+});
+
 test('the page says what a press left out, and never "done" when it drafted nothing', () => {
   const said = pressNotes({
     drafted: 0,

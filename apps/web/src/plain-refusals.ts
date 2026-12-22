@@ -14,9 +14,11 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   never puts a record, an id or an amount in it;
  * - a Task engine's refusal in words (raise, bill lines, collect, generate
  *   charges: `SEMANTIC_OPERATION_INPUT_INVALID` whose message is a sentence,
- *   not a `family.name` key). Those engines name only the record the person
- *   pressed the Task on, its own lines, the Task's label and fixed limits:
- *   things the person was already shown.
+ *   not a `family.name` key). Those engines name the record the person
+ *   pressed the Task on, the Task's label and fixed limits. Bill and collect
+ *   also name lines, records and amounts, only to a person who may read
+ *   those record types (press-notes.ts of the runtime); anybody else gets a
+ *   sentence without them.
  *
  * - POSTED-FREEZE-1: the freeze of an issued or posted value
  *   (`MODULE_POSTED_VALUE_FROZEN`). The interpreter writes it from one

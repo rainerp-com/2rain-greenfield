@@ -132,7 +132,7 @@
         {
           "file": "test/postgres/bill-taken.test.ts",
           "name": "goods that came back and left again wait for the first bill to be voided",
-          "expected": "a return alone is not billed"
+          "expected": "the first press does not name the bill of returned goods"
         },
         {
           "file": "test/postgres/bill-taken.test.ts",
@@ -153,6 +153,16 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a line an earlier design billed whole is never billed again by slip",
           "expected": "the earlier bill was not named"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "after an edited line the words say what is billed and what is still to bill",
+          "expected": "openItem.totalChanged"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a person who may not read bills is not told a bill number",
+          "expected": "openItem.totalChanged"
         }
       ]
     },
@@ -187,6 +197,11 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a typed total that differs is read before Confirm and after it",
           "expected": "both amounts were not said before Confirm"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a line that never takes stock is named on every press",
+          "expected": "the line was not named before Confirm"
         }
       ]
     },
@@ -253,6 +268,11 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "after an edited line the words say what is billed and what is still to bill",
           "expected": "the words after an edit are not what is billed and still to bill"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a person who may not read bills is not told a bill number",
+          "expected": "a bill was named to a person who may not read bills"
         }
       ]
     },
@@ -261,7 +281,7 @@
       "file": "packages/postgres-provider/src/docgen-bill.ts",
       "claim": "After an edited order line the press says what is billed and what is still to bill, instead of nothing.",
       "original": "if (!claim.changed || cameBack.has(lineId)) continue;",
-      "replacement": "if (claim.changed || cameBack.has(lineId)) continue;",
+      "replacement": "if (claim.changed !== undefined || cameBack.has(lineId)) continue;",
       "test": {
         "files": ["test/postgres/bill-taken.test.ts"]
       },
@@ -287,6 +307,11 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "goods that came back and left again wait for the first bill to be voided",
           "expected": "the first press does not name the bill of returned goods"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a person who may not read bills is not told a bill number",
+          "expected": "Void CB-"
         }
       ]
     },
@@ -358,6 +383,23 @@
           "file": "test/unit/taken-billing.test.ts",
           "name": "the table of owed stock says when more is billed than is out",
           "expected": "only 3 EA still out"
+        }
+      ]
+    },
+    {
+      "name": "taken-bill-number-needs-read",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A press names a bill by its number only to a person who may read bills (wider access).",
+      "original": "  const toldBill = [...toldTaken, document.entityId];",
+      "replacement": "  const toldBill = [...toldTaken];",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a person who may not read bills is not told a bill number",
+          "expected": "a bill was named to a person who may not read bills"
         }
       ]
     }

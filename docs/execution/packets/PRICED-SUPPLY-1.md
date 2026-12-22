@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending
-Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-controls-254` a970f63e3 merged. Review round 1 (REVISE at 69b26211c) is answered below. Money: Critical. No migration (0242 unused), permission, role or grant. Surface reader rung 121 (provisional: 120 is BILL-TAKEN-1's).
+Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-controls-254` a970f63e3 merged. Review rounds 1 (69b26211c) and 2 (f4e3aa9ac), both REVISE, are answered below. Money: Critical. No migration (0242 unused), permission, role or grant. Surface reader rung 121 (provisional: 120 is BILL-TAKEN-1's).
 
 ## What existed, what was missing, what this builds
 - Existed: pricing rules on any owner-built line (no charge, percent off, amount off, once, half to even: `line-pricing.ts`), and the Bill button (`billProblem`, `docgen-bill.ts`). A priced SOURCE line already billed its discounted amount onto a plain invoice.
@@ -14,7 +14,7 @@ Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-
 ## Claims
 1. The invoice line stores, totals and posts the amount after its discount; the discount stays readable on the line. A priced order and an order with typed amounts give the same invoice and journal.
 2. A discount the button can see is taken once. The source amount is the check: if it is itself priced it is after discount and must equal the invoice's result; otherwise it is before discount and must equal the invoice's gross (a half-cent tie may have rounded either way). A line that does not agree is refused by name and stops the whole press: nothing is drafted.
-3. The binder refuses, in a sentence: a price operand that is not copied; an already discounted amount copied as the price while a discount is copied; one part of a price named as the amount; an amount copied into a plain number or another currency; an invoice line that converts units or computes from its header or dates; an amount before discount when the source line's own rules name a discount that is not copied (both fields named, whatever they are called).
+3. The binder refuses, in a sentence: a price operand that is not copied; an already discounted amount copied as the price while a discount is copied; one part of a price named as the amount; an amount copied into a plain number or another currency; an invoice line that converts units or computes from its header or dates; an amount before discount when the source line's own rules put a discount on that same quantity and price and it is not copied (both fields named, whatever they are called).
 4. A line with a discount is refused on a taxed document, whichever side holds the discount. A line without one is billed and taxed as before.
 5. A release with such a button needs rung 121, so an older runtime refuses it instead of billing the gross.
 6. Collect writes quantity x price itself. It accepted a priced invoice and would have skipped its rules; it now refuses one with the existing sentence. (Defect found by reading; not reproduced on PostgreSQL.)
@@ -22,8 +22,16 @@ Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-
 7. A press never takes a line off a draft in silence. A line that cannot be billed again stays on its draft; issue refuses that invoice until it is corrected. A removed line, one that left the billable states, one that now comes to 0.00, or one drafted under earlier button rules (issue would not refuse it) goes, and is named.
 8. What a press says is on the page after it and stays in its receipt. A press that drafted nothing never reads "done"; one with notes reads "done, with notes".
 
+9. A press names a line, a record, a person or an amount only to somebody who may read that record type; anybody else reads the same outcome without them.
+
+## Review round 2: what changed
+- Defect 1, red first: our supplier's discount on Cost was offered for the customer's Percent off and the right button was refused. One function, `billedPricing`, now answers for the list, the AI drafter's catalog and the binder: a rule counts only when the value it prices is computed from the same entered fields the button copies into quantity and price. The invoice stores and posts 100.00; the customer's own discount beside it is the one copied.
+- Defect 2: Bill and Collect ask what the person may read when a sentence is written (receipt and refusals too) and again when a stored result is returned (`packages/runtime/src/press-notes.ts`); the Task page asks once more for an earlier step. A receipt is only ever returned to the person who pressed. A draft of another invoice type is named only to a reader of that type.
+- Notes 2 (long names shortened, Collect's refusals limited), 3 (a line taken off by hand and refused again is said), 4 ("collected here" only when it is) and 6 (fail closed) fixed. Note 1 is BILL-TAKEN-1's by ruling; 5 and 7 are follow-ups.
+- Correction: the assistant cannot press an owner-built Bill or Collect button at all ("Child read coverage is not declared"), so it shows no notes today; the test holds that. Whoever opens it must call `readablePressNotes` when a plan is repeated.
+
 ## Review round 1: what changed
-- Defect 1: reproduced red (the line left the draft). Fixed in `docgen-bill.ts`; shown by `apps/web/src/press-notes.ts` on the Task result, the plain record page and the board; the assistant gets the same notes. A refused press now shows its own sentence (BILL-TAKEN-1's 8d0eec183 taken unchanged, so its merge is clean).
+- Defect 1: reproduced red (the line left the draft). Fixed in `docgen-bill.ts`; shown by `apps/web/src/press-notes.ts` on the Task result, the plain record page and the board. A refused press now shows its own sentence (BILL-TAKEN-1's 8d0eec183 taken unchanged, so its merge is clean).
 - Defect 2: "never missed" is gone. The list and the approved text say which discount stays blank and that it is not carried over; the binder refuses the known case (claim 3); the catalog matches discounts by rule, also under other names.
 - Taxed priced document: its own control. Notes 1 (fail closed when a line's rules cannot be read) and 7 (wording) fixed.
 - Older behaviour changed by the ruling: `docgen-bill.test.ts` D15b and the tax code case expected the refused line to be withdrawn; they now expect it to stay. D15c (new) keeps "a removal commits beside a refusal"; control `docgen2-withdraw-rolled-back` points there. X5-DOCGEN.md says so. Collect now names a line it takes off and does not draft again.
@@ -38,10 +46,10 @@ Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-
 
 ## Joining BILL-TAKEN-1
 - `billProblem` must return `PRICED_LINES_NOT_SUPPLIED` for a priced line type when `bill.lines.kind === 'taken'`, and pass `pricedBillProblem` relation lines only. Keep the pricing block on the relation path, before the zero check.
-- Use `pressNotes` for the page: put sentences in `outcome.notes`, nothing else is needed. Keep `stale`/`kept` for its rows. Its rung comes after 121.
+- Notes are `PressSentence`s now (text, plain words, record types it is about): push to `notes`/`refusals` with `ofLine`, add the slip type to `told`; `storedPressNotes` stores them. Keep `stale`/`kept` for its rows. Its rung comes after 121.
 
 ## Follow-ups (not built)
-A Task of several steps finished after a restart does not repeat the notes of a step done before it (a Bill button is one step); a changed pricing rule does not make an open draft stale (the digest leaves it out); the drafter's 2000-character limit on `billMapping` fails loudly for very long mappings; a before-discount amount billed onto a document WITHOUT pricing rules is not warned about; no taxed document in the catalog. Billing plans onto priced documents (still refused); added charges, progress schedule, retainage; tax on a discount; pricing on taken and collected lines; a no-charge line shown at 0.00; other text (item name) copied by the catalog's choice.
+Two pricing steps on one line: naming the first is accepted without the second discount; a Bill step that is not a Task's first still shows the general refusal text; a mapping written by hand (not from the list) may still copy another amount's discount, and the approved text names the pair. A Task of several steps finished after a restart does not repeat the notes of a step done before it (a Bill button is one step); a changed pricing rule does not make an open draft stale (the digest leaves it out); the drafter's 2000-character limit on `billMapping` fails loudly for very long mappings; a before-discount amount billed onto a document WITHOUT pricing rules is not warned about; no taxed document in the catalog. Billing plans onto priced documents (still refused); added charges, progress schedule, retainage; tax on a discount; pricing on taken and collected lines; a no-charge line shown at 0.00; other text (item name) copied by the catalog's choice.
 
 ## Controls, 14/14 red and restored in the sandbox (`test/evidence/PRICED-SUPPLY-1.expected-red.json`)
 Older: `priced-supply-bills-discounted-amount`, `-amounts-must-agree`, `-discounted-gross-refused`, `-taxed-discount-refused`, `-collect-refused`, `-reader-rung`. New: `-taxed-copied-discount-refused`, `-refused-line-kept`, `-unfenced-line-goes`, `-page-shows-notes`, `-nothing-drafted-not-done`, `-known-discount-copied`, `-blank-listed`, `-blank-approved`.

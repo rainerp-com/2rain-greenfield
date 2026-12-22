@@ -22,6 +22,13 @@ import {
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
+import {
+  readablePressNotes,
+  readableRecordTypes,
+  sayFor,
+  storedPressNotes,
+  type PressSentence,
+} from '../../runtime/src/press-notes.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -138,6 +145,10 @@ export function oneSentenceEach(refusals: readonly string[]): string {
   return [...said, `${String(left)} more like this.`, last].join(' ');
 }
 const REFUSAL_CHARACTERS = 600;
+
+/** A record's name inside a sentence: a long one never crowds out the reason. */
+export const briefName = (name: string): string =>
+  [...name].length > 60 ? `${[...name].slice(0, 59).join('')}…` : name;
 
 const STALE = 'Something changed while you were billing; try again.';
 
@@ -410,8 +421,10 @@ export async function executeBill(
   const documentAmount = documentLines.find(
     (d) => d.fieldId === item.lines!.amountFieldId,
   );
+  const sourceLineRules = lineDerivations(operations, lineEntity.entityId);
+  if (!sourceLineRules) throw unbound();
   const sourceRules = pricingBehind(
-    lineDerivations(operations, lineEntity.entityId) ?? [],
+    sourceLineRules,
     bill.lines.kind === 'relation'
       ? bill.lines.amountFieldId
       : bill.lines.priceFieldId,
@@ -460,6 +473,18 @@ export async function executeBill(
   const json = (cells: readonly (readonly [string, string])[]) =>
     `jsonb_build_object(${cells.map(([k, c]) => `'${k}', ${c}::text`).join(',')})`;
 
+  // Who may read what the sentences below tell about, asked before the press
+  // opens its transaction (a press never holds two connections).
+  const told = [source.entityId, lineEntity.entityId];
+  // BILL-TAKEN-1: sentences that also name a slip, or a bill by its number.
+  const toldTaken = taken ? [...told, taken.slipEntityId] : told;
+  const toldBill = [...toldTaken, document.entityId];
+  const readable = await readableRecordTypes(
+    r.view,
+    ctx.queryGateway,
+    company,
+    toldBill,
+  );
   const mutation = new PostgresTrustService(
     ctx.pool,
   ).executeIdempotentAcceptedMutation(
@@ -532,7 +557,27 @@ export async function executeBill(
       if (!head || Number(head.revision) !== expectedRevision) refused(STALE);
       const blank = (v: string | null | undefined) =>
         v === null || v === undefined || v === '' ? null : v;
-      const recordName = blank(head.cells.name) ?? generation.label;
+      const recordName = briefName(blank(head.cells.name) ?? generation.label);
+      /** A sentence about the record alone, and one about its lines. */
+      const ofRecord = (text: string, plain: string): PressSentence => ({
+        text,
+        plain,
+        about: [source.entityId],
+      });
+      const ofLine = (text: string, plain: string): PressSentence => ({
+        text,
+        plain: `${plain} Ask someone who may read the lines of this record.`,
+        about: told,
+      });
+      const ofTaken = (
+        text: string,
+        plain: string,
+        about: readonly string[] = toldTaken,
+      ): PressSentence => ({ ...ofLine(text, plain), about });
+      const refuseWith = (...sentences: readonly PressSentence[]): never =>
+        refused(
+          oneSentenceEach(sayFor(sentences, readable).map(({ text }) => text)),
+        );
       // A state in words: a Customize state ID ends in its entity's local
       // name and the state's label (`…state.custom_work_order_in_progress`).
       const entityLocal = source.entityId.slice(
@@ -553,7 +598,12 @@ export async function executeBill(
           ? (names[0] ?? '')
           : `${names.slice(0, -1).join(', ')} or ${names.at(-1)!}`;
       const nameOf = (line: (typeof read.lines)[number]) =>
-        `${blank(line.name) ?? `Line ${line.number ?? ''}`.trim()} on ${recordName}`;
+        `${briefName(blank(line.name) ?? `Line ${line.number ?? ''}`.trim())} on ${recordName}`;
+      const cannotBill = (line: (typeof read.lines)[number], why: string) =>
+        ofLine(
+          `${nameOf(line)} ${why}`,
+          'A line of this record cannot be billed as it stands.',
+        );
       // The supplied rows of this source (A7, W2c): live and released.
       const supplied = (
         await client.query<SuppliedRow>(
@@ -649,14 +699,21 @@ export async function executeBill(
       /**
        * PRICED-SUPPLY-1: draft rows to replace, by source line. `kept`: issue
        * refuses the row as it stands, so it can wait on its draft while its
-       * line cannot be drafted again. `shown`: it is on a live draft.
+       * line cannot be drafted again. `shown`: it is on a live draft. `onDraft`:
+       * its draft is live, whatever became of the line.
        */
       const stale = new Map<
         string,
-        { rowId: string; kept: boolean; shown: boolean; name: string }
+        {
+          rowId: string;
+          kept: boolean;
+          shown: boolean;
+          onDraft: boolean;
+          name: string;
+        }
       >();
-      const notes: string[] = [];
-      const refusals: string[] = [];
+      const notes: PressSentence[] = [];
+      const refusals: PressSentence[] = [];
       const covered = new Set<string>();
       const candidates = new Map<
         string,
@@ -686,12 +743,21 @@ export async function executeBill(
             // Said on every press, whatever else this press does.
             const bill = await billName(row.item_id);
             notes.push(
-              row.issued
-                ? `${what} is billed on ${bill}, but ${back} of it came back. Void ${bill} to correct it.`
-                : `${what} is on a draft of another bill type, but ${back} of it came back. Press the button that drafted it again.`,
+              ofTaken(
+                row.issued
+                  ? `${what} is billed on ${bill}, but ${back} of it came back. Void ${bill} to correct it.`
+                  : `${what} is on a draft of another bill type, but ${back} of it came back. Press the button that drafted it again.`,
+                'Goods billed from this record came back, and their bill still charges for them.',
+                toldBill,
+              ),
             );
           } else if (!row.issued)
-            notes.push(`${what} is already on a draft of another bill type.`);
+            notes.push(
+              ofTaken(
+                `${what} is already on a draft of another bill type.`,
+                'Something taken for this record is already on a draft of another bill type.',
+              ),
+            );
           if (!row.issued) continue;
           if (taken) {
             if (line && row.quantity !== null) {
@@ -715,7 +781,10 @@ export async function executeBill(
           // A3: an issued row is compared on the line revision only.
           if (line && String(row.sources[0]?.revision) !== line.revision)
             notes.push(
-              `${nameOf(line)} is already on an issued invoice. Void that invoice or add a line by hand.`,
+              ofLine(
+                `${nameOf(line)} is already on an issued invoice. Void that invoice or add a line by hand.`,
+                'A line of this record changed after its invoice was issued.',
+              ),
             );
           continue;
         }
@@ -728,26 +797,39 @@ export async function executeBill(
         if (!line) {
           // A4: a removed source line is withdrawn without a re-draft.
           withdraw.push(row.line_id);
-          notes.push(`Removed a line of ${recordName} from its open invoice.`);
+          notes.push(
+            ofRecord(
+              `Removed a line of ${recordName} from its open invoice.`,
+              'Removed a line of this record from its open invoice.',
+            ),
+          );
           continue;
         }
         if (!held) {
           // N5: outside the hold states the row is withdrawn.
           withdraw.push(row.line_id);
           covered.add(unitId);
-          notes.push(`Removed ${nameOf(line)} from its open invoice.`);
+          notes.push(
+            ofLine(
+              `Removed ${nameOf(line)} from its open invoice.`,
+              'Removed a line of this record from its open invoice.',
+            ),
+          );
           continue;
         }
         if (returned && compareDecimal(out, '0') <= 0) {
           // The customer has none of it: nothing to wait for on the draft.
           withdraw.push(row.line_id);
           notes.push(
-            `${lineWords(line)} taken on ${unit?.slipName ?? 'a slip'} came back and was taken off its draft bill.`,
+            ofTaken(
+              `${lineWords(line)} taken on ${unit?.slipName ?? 'a slip'} came back and was taken off its draft bill.`,
+              'Goods of this record came back and were taken off their draft bill.',
+            ),
           );
           continue;
         }
-        const shown =
-          !!now && !now.archived && !now.documentArchived && now.documentDraft;
+        const onDraft = !!now && !now.documentArchived && now.documentDraft;
+        const shown = onDraft && !now.archived;
         // What issue compares itself (openItem.lineSourceChanged).
         const moved =
           String(row.sources[0]?.revision) !== line.revision ||
@@ -770,6 +852,7 @@ export async function executeBill(
             rowId: row.line_id,
             kept: moved || !shown,
             shown,
+            onDraft,
             name: unit
               ? `${lineWords(line)} taken on ${unit.slipName}`
               : nameOf(line),
@@ -818,31 +901,51 @@ export async function executeBill(
           const back = cameBack.get(line.record_id);
           const reason =
             other !== undefined
-              ? `${nameOf(line)} is already billed in full on ${await billName(other)}.`
+              ? ofTaken(
+                  `${nameOf(line)} is already billed in full on ${await billName(other)}.`,
+                  'A line of this record is already billed in full.',
+                  toldBill,
+                )
               : back
-                ? `${back.back} of ${lineWords(line)} on ${await billName(back.documentId)} came back. Void that bill before billing more of this line.`
+                ? ofTaken(
+                    `${back.back} of ${lineWords(line)} on ${await billName(back.documentId)} came back. Void that bill before billing more of this line.`,
+                    'Goods billed from this record came back. Their bill must be voided before more of the line is billed.',
+                    toldBill,
+                  )
                 : line.cells.unit != null &&
                     line.cells.unit !== '' &&
                     line.cells.unit !== unit.unit
-                  ? `${nameOf(line)} is in ${line.cells.unit}, but ${unit.unit} were taken; its price may be for another unit.`
+                  ? cannotBill(
+                      line,
+                      `is in ${line.cells.unit}, but ${unit.unit} were taken; its price may be for another unit.`,
+                    )
                   : undefined;
           if (reason === undefined) pending.push({ line, unit });
-          else if (!refusals.includes(reason)) refusals.push(reason);
+          else if (!refusals.some((r) => r.text === reason.text))
+            refusals.push(reason);
         }
       }
       if (pending.length && !ready)
         refusals.push(
-          `${recordName} is ${stateWords(state)}; bill it once it is ${or(
-            (generation.gateStateIds ?? []).map(stateWords),
-          )}.`,
+          ofRecord(
+            `${recordName} is ${stateWords(state)}; bill it once it is ${or(
+              (generation.gateStateIds ?? []).map(stateWords),
+            )}.`,
+            'This record is not in a state in which it is billed.',
+          ),
         );
       else if (pending.length && (party === null || currency === null))
-        refusals.push(`${recordName} has no customer or currency to bill.`);
+        refusals.push(
+          ofRecord(
+            `${recordName} has no customer or currency to bill.`,
+            'This record has no customer or currency to bill.',
+          ),
+        );
       else
         for (const { line, unit } of pending) {
           const priced = unit && takenCents(unit, line.cells.price ?? null);
           if (priced === 'noPrice') {
-            refusals.push(`${nameOf(line)} has no price to bill.`);
+            refusals.push(cannotBill(line, 'has no price to bill.'));
             continue;
           }
           let amount = unit
@@ -866,7 +969,7 @@ export async function executeBill(
               },
             );
             if (priced.kind === 'refused') {
-              refusals.push(`${nameOf(line)} ${priced.reason}`);
+              refusals.push(cannotBill(line, priced.reason));
               continue;
             }
             amount = cents(priced.amount);
@@ -880,9 +983,12 @@ export async function executeBill(
             });
           if (amount === undefined) {
             refusals.push(
-              unit
-                ? `${nameOf(line)} has a price that is not a number; correct it and bill again.`
-                : `${nameOf(line)} has an amount that is not a number with at most 2 decimals; correct it and bill again.`,
+              cannotBill(
+                line,
+                unit
+                  ? 'has a price that is not a number; correct it and bill again.'
+                  : 'has an amount that is not a number with at most 2 decimals; correct it and bill again.',
+              ),
             );
             continue;
           }
@@ -896,7 +1002,10 @@ export async function executeBill(
           }
           if (amount < 0n) {
             refusals.push(
-              `${nameOf(line)} has a negative amount; a credit is not billed here.`,
+              cannotBill(
+                line,
+                'has a negative amount; a credit is not billed here.',
+              ),
             );
             continue;
           }
@@ -912,7 +1021,7 @@ export async function executeBill(
                   (id) => copied.find((c) => c.fieldId === id)?.value ?? null,
                 )))
           ) {
-            refusals.push(`${nameOf(line)} ${DISCOUNT_ON_TAXED_BILL}`);
+            refusals.push(cannotBill(line, DISCOUNT_ON_TAXED_BILL));
             continue;
           }
           const role = bill.lines.role;
@@ -923,7 +1032,7 @@ export async function executeBill(
             roleId = role.map.find((m) => m.optionId === choice)?.roleId;
             if (roleId === undefined) {
               refusals.push(
-                `${nameOf(line)} has no choice for its posting role.`,
+                cannotBill(line, 'has no choice for its posting role.'),
               );
               continue;
             }
@@ -936,14 +1045,17 @@ export async function executeBill(
                 ? code.code
                 : blank(line.cells.tax ?? head.cells.tax);
           if (taxCode === null) {
-            refusals.push(`${nameOf(line)} has no tax code.`);
+            refusals.push(cannotBill(line, 'has no tax code.'));
             continue;
           }
           // N2, fix round 1: a stored code outside the catalog grammar is a
           // named per-line refusal, so the withdrawals still commit.
           if (taxCode !== undefined && !TAX_CODE_PATTERN.test(taxCode)) {
             refusals.push(
-              `${nameOf(line)} has tax code “${taxCode}”, which is not a code in the tax catalog.`,
+              cannotBill(
+                line,
+                `has tax code “${taxCode}”, which is not a code in the tax catalog.`,
+              ),
             );
             continue;
           }
@@ -952,7 +1064,7 @@ export async function executeBill(
               ? undefined
               : blank(earnedOnHeader ? head.cells.earned : line.cells.earned);
           if (bill.earned.kind === 'field' && earned === null) {
-            refusals.push(`${nameOf(line)} has no date it was earned.`);
+            refusals.push(cannotBill(line, 'has no date it was earned.'));
             continue;
           }
           // STORAGE-RETIRE-2 (review M3): the application refuses a blank
@@ -965,7 +1077,10 @@ export async function executeBill(
           );
           if (blankRequired) {
             refusals.push(
-              `${nameOf(line)} has no value for ${requiredLineFields.get(blankRequired.to)!}, which the invoice line requires.`,
+              cannotBill(
+                line,
+                `has no value for ${requiredLineFields.get(blankRequired.to)!}, which the invoice line requires.`,
+              ),
             );
             continue;
           }
@@ -982,26 +1097,47 @@ export async function executeBill(
           });
           // Said, never blocked: the bill is still a draft.
           const note = unit && typedTotalSentence(takenWords(line));
-          if (note && !notes.includes(note)) notes.push(note);
+          if (note && !notes.some((n) => n.text === note))
+            notes.push(
+              ofLine(
+                note,
+                'A line total typed on this record is not its quantity times its price per unit; the price per unit is what is billed.',
+              ),
+            );
         }
       // N2: a refused draft part drafts nothing; what must go still goes.
       const lines = refusals.length ? [] : drafts;
       const waiting: string[] = [];
+      const blocked = refusals.length > 0;
       for (const row of stale.values())
-        if (refusals.length && row.kept) {
+        if (blocked && row.kept) {
           if (row.shown) waiting.push(row.name);
+          else if (row.onDraft)
+            // The draft still counts this line, so issue refuses the invoice.
+            refusals.push(
+              ofLine(
+                `${row.name} was taken off its open invoice by hand; that invoice cannot be issued until the button is pressed again without a refusal.`,
+                'A line of this record was taken off its open invoice by hand; that invoice cannot be issued until the button is pressed again without a refusal.',
+              ),
+            );
         } else {
           withdraw.push(row.rowId);
           if (refusals.length)
             notes.push(
-              `${row.name} was taken off its open invoice, because the rules of this button changed since it was drafted.`,
+              ofLine(
+                `${row.name} was taken off its open invoice, because the rules of this button changed since it was drafted.`,
+                'A line of this record was taken off its open invoice, because the rules of this button changed since it was drafted.',
+              ),
             );
         }
       for (const { unitId, words } of unbilled)
         notes.push(
           !refusals.length && stale.get(unitId)?.shown
-            ? `${words}; its earlier line was taken off the open invoice.`
-            : `${words}.`,
+            ? ofLine(
+                `${words}; its earlier line was taken off the open invoice.`,
+                'A line of this record was not billed, and its earlier line was taken off the open invoice.',
+              )
+            : ofLine(`${words}.`, 'A line of this record was not billed.'),
         );
       if (taken) {
         // Lines this button never bills, on every press: another button
@@ -1020,7 +1156,12 @@ export async function executeBill(
             !out.has(line.record_id) &&
             (await otherBill(line.record_id)) === undefined
           )
-            notes.push(notFromStockSentence(takenWords(line)));
+            notes.push(
+              ofLine(
+                notFromStockSentence(takenWords(line)),
+                'A line of this record does not come from stock and is not billed by this button.',
+              ),
+            );
         for (const draft of lines) {
           const claim = claimed.get(draft.sourceLine);
           if (claim && draft.taken)
@@ -1042,35 +1183,47 @@ export async function executeBill(
           const bills: string[] = [];
           for (const id of claim.items) bills.push(await billName(id));
           notes.push(
-            `${nameOf(line)} changed after it was billed. ${centsText(claim.cents)} stays billed on ${bills.join(' and ')}; ${
-              compareDecimal(left, '0') > 0
-                ? `${of(left)} of ${of(line.cells.ordered!)} is still to bill, at ${plainDecimal(line.cells.price ?? '0')} each, once it is taken.`
-                : 'nothing more of it is to bill.'
-            }`,
+            ofTaken(
+              `${nameOf(line)} changed after it was billed. ${centsText(claim.cents)} stays billed on ${bills.join(' and ')}; ${
+                compareDecimal(left, '0') > 0
+                  ? `${of(left)} of ${of(line.cells.ordered!)} is still to bill, at ${plainDecimal(line.cells.price ?? '0')} each, once it is taken.`
+                  : 'nothing more of it is to bill.'
+              }`,
+              'A line of this record changed after part of it was billed.',
+              toldBill,
+            ),
           );
         }
       }
       if (waiting.length)
         refusals.push(
-          `${waiting.length === 1 ? `${waiting[0]!} stays` : `${String(waiting.length)} lines of ${recordName} stay`} on ${waiting.length === 1 ? 'its' : 'their'} open invoice as ${waiting.length === 1 ? 'it was' : 'they were'}. That invoice cannot be issued until this is corrected and the button is pressed again.`,
+          ofLine(
+            `${waiting.length === 1 ? `${waiting[0]!} stays` : `${String(waiting.length)} lines of ${recordName} stay`} on ${waiting.length === 1 ? 'its' : 'their'} open invoice as ${waiting.length === 1 ? 'it was' : 'they were'}. That invoice cannot be issued until this is corrected and the button is pressed again.`,
+            'What was billed before stays on its open invoice as it was. That invoice cannot be issued until this is corrected and the button is pressed again.',
+          ),
         );
       if (!lines.length && !withdraw.length) {
         if (refusals.length)
-          refused(
-            oneSentenceEach([
-              ...refusals.slice(0, -1),
-              ...(taken ? notes : []),
-              refusals.at(-1)!,
-            ]),
+          refuseWith(
+            ...refusals.slice(0, -1),
+            ...(taken ? notes : []),
+            refusals.at(-1)!,
           );
         // N6: every live line is zero or blank.
         if (!taken && skipped && skipped === read.lines.length)
-          refused(
-            `Every line on ${recordName} is 0.00 or blank; nothing was billed.`,
+          refuseWith(
+            ofLine(
+              `Every line on ${recordName} is 0.00 or blank; nothing was billed.`,
+              'Nothing on this record was billed.',
+            ),
           );
         // What this press would have noted is lost with it: say it here.
-        refused(
-          oneSentenceEach([...notes, `Nothing new to bill on ${recordName}.`]),
+        refuseWith(
+          ...notes,
+          ofRecord(
+            `Nothing new to bill on ${recordName}.`,
+            'Nothing new to bill on this record.',
+          ),
         );
       }
       // 4. Which draft: a live draft holding this source's rows, same
@@ -1199,7 +1352,7 @@ export async function executeBill(
         documentId: written.documentId,
         drafted: lines.length,
         withdrawn: withdraw.length,
-        notes: [...notes, ...refusals],
+        ...storedPressNotes(sayFor([...notes, ...refusals], readable)),
       };
       const metadata = {
         companyId: { classification: 'INTERNAL' as const, value: company },
@@ -1292,7 +1445,13 @@ export async function executeBill(
     operationId: r.definition.operationId,
     outcome: 'succeeded',
     readBack,
-    capabilityResult: trust.mutationResult as unknown as ImmutableJsonValue,
+    capabilityResult: (await readablePressNotes(
+      r.view,
+      ctx.queryGateway,
+      company,
+      trust.mutationResult as unknown as ImmutableJsonValue,
+      told,
+    ))!,
     trust: {
       changeDocumentId: trust.changeDocumentId,
       domainEventId: trust.domainEventId,

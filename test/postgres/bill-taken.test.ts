@@ -819,6 +819,34 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             assert.equal((await press(some.id)).drafted, 1);
           },
         );
+        await t.test(
+          'a person who may not read bills is not told a bill number',
+          async () => {
+            const sold = await order('Order 13', [ten]);
+            const slip = await ship(sold.id);
+            const { documentId } = await press(sold.id);
+            await issue(documentId!, '35');
+            await putBack(slip);
+            const allow = (on: boolean) =>
+              pool.query(
+                `UPDATE platform.current_policy_permission_grants
+                    SET revoked_at=CASE WHEN $3::boolean THEN NULL ELSE now() END
+                  WHERE tenant_id=$1 AND permission_id=$2`,
+                [scope[0], `${NS}permission.${BILL}_read`, on],
+              );
+            await allow(false);
+            try {
+              assert.equal(
+                await refusal(press(sold.id)),
+                'Goods billed from this record came back, and their bill still charges for them. Ask someone who may read the lines of this record. Nothing new to bill on Order 13.',
+                'a bill was named to a person who may not read bills',
+              );
+            } finally {
+              await allow(true);
+            }
+            assert.match(await refusal(press(sold.id)), /Void CB-\d+/u);
+          },
+        );
         const size = await pool.query<{ mb: string }>(
           'SELECT round((pg_database_size(current_database())+(SELECT sum(size) FROM pg_ls_waldir()))/1048576.0)::text AS mb',
         );

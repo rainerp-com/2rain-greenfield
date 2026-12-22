@@ -148,8 +148,53 @@ const net = () => {
   });
 };
 
+/**
+ * Orders with a buying side: Cost = Quantity x Buying price less “Buying
+ * discount”, their only pricing rule, beside a plain Amount for the customer.
+ * `cost_order` has no other discount column; `both_order` also has the
+ * customer's own “Percent off”.
+ */
+const buyingOrder = (local: string, label: string, ownDiscount: boolean) => {
+  const at = (name: string) => field(`${local}_lines_${name}`);
+  const plain = '{"label":"Percent off","type":"decimal","scale":2}';
+  const buying = plain.replace('Percent off', 'Buying discount');
+  return [
+    change({
+      kind: 'changeSet',
+      patches: JSON.parse(
+        JSON.stringify(
+          renamed(pricedDocument('priced_order'), 'priced_order', local, label),
+        )
+          .replace(plain, ownDiscount ? `${plain},${buying}` : buying)
+          .replace(/(\{"label":"Amount",[^{}]*\{[^{}]*\}\})/u, (amount) =>
+            ['Amount', 'Buying price', 'Cost']
+              .map((name) => amount.replace('"Amount"', `"${name}"`))
+              .join(','),
+          ),
+      ) as unknown[],
+    }),
+    change({
+      ...pricingChange('priced_order'),
+      entity: entity(`${local}_lines`),
+      value: {
+        kind: 'derived',
+        fieldId: at('cost'),
+        expression: {
+          kind: 'arithmetic',
+          operator: 'multiply',
+          left: { kind: 'field', fieldId: at('quantity') },
+          right: { kind: 'field', fieldId: at('buying_price') },
+        },
+        pricing: { percentOffFieldId: at('buying_discount') },
+      },
+    }),
+  ];
+};
+
 /** The record types, no Bill button yet. */
 export const supplyTypes = () => [
+  ...buyingOrder('cost_order', 'Cost order', false),
+  ...buyingOrder('both_order', 'Both order', true),
   ...RENAMED.map(otherNames),
   net(),
   ...pricedChanges(['priced_order', 'priced_invoice']),
@@ -186,6 +231,13 @@ export const supplyButtons = () => [
     'quantity',
     'unit_price',
   ]),
+  billOrder('cost_order', 'priced_invoice', [
+    'item',
+    'quantity',
+    'unit_price',
+    'amount_off',
+    'no_charge',
+  ]),
 ];
 
 export const applyTo = (on: unknown, members: readonly unknown[]) =>
@@ -200,7 +252,8 @@ export function supplyAuthored(members: readonly unknown[] = supplyButtons()) {
   return result.authored;
 }
 
-export function supplyApplication() {
-  const authored = supplyAuthored();
+/** `more`: other Customize changes installed beside the supply types. */
+export function supplyApplication(more: readonly unknown[] = []) {
+  const authored = supplyAuthored([...supplyButtons(), ...more]);
   return rentalApplication(authored, customPermissionBindings(authored));
 }
