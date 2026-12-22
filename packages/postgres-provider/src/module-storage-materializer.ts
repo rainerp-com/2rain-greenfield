@@ -64,12 +64,20 @@ const searchKeyFunctionName = SEARCH_KEY_FUNCTION_NAME;
 /** Pooled rows (all tenants) above which a key rebuild is refused. Slice 0 M5c: about 10,000 rows at 2,000 ms with the fast path. */
 const SEARCH_KEY_REBUILD_ROW_CEILING = 10_000;
 /**
- * A preparation and a search-key rebuild wait at most this long for any table
+ * A preparation and every step of a go-live wait at most this long for any table
  * lock, then end with 55P03, which every caller reads as "try again later". The
  * preparation holds the one storage lock of all companies meanwhile, so it may
  * not wait without limit behind somebody's long read or open save.
  */
 const TABLE_LOCK_TIMEOUT = '5s';
+/**
+ * ROLLBACK-DRIFT-1: a go-live's step that met a busy table lets go of the
+ * storage lock, pauses and is tried again this often. Only then does the
+ * attempt end as "try again later", which the staff worker counts as one of a
+ * go-live's three failures; one long save must not spend one.
+ */
+const BUSY_STEP_TRIES = 4;
+const BUSY_STEP_PAUSE_MILLISECONDS = 1_000;
 const postedStockBalanceFunctionName = 'nsm_posted_stock_balance_v1';
 const allowedTypes = [
   /^boolean$/,
@@ -336,9 +344,7 @@ export class PostgresModuleStorageMaterializer {
       await assertMaterializerSession(client);
       await beginLocked(client);
       // STORAGE-ON-1 (step 4): every lock this preparation takes.
-      await client.query("SELECT set_config('lock_timeout', $1, true)", [
-        TABLE_LOCK_TIMEOUT,
-      ]);
+      await boundLockWaits(client);
       await setMaterializerScope(client, command.context);
       const authority = await loadPreparationAuthority(client, command);
       if (!authority.authorized || authority.denied || authority.paused) {
@@ -652,7 +658,7 @@ export class PostgresModuleStorageMaterializer {
       await assertMaterializerSession(client);
       await acquireGenerationSessionLock(client, command.generationId);
       generationLockHeld = true;
-      await beginLocked(client);
+      await beginAttemptStep(client);
       await setMaterializerScope(client, command.context);
       const generation = await loadGeneration(client, command);
       const [source, target] = await Promise.all([
@@ -744,82 +750,20 @@ export class PostgresModuleStorageMaterializer {
       for (const element of transition.elements.filter((candidate) =>
         executesInApprovedAttempt(candidate),
       )) {
-        if (element.kind === 'backfill') {
-          await this.applyBackfill(
+        await retryWhileBusy(client, () =>
+          this.runAttemptStep(
             command,
-            generation.preparation_id,
-            target.target,
+            generation,
+            source,
+            target,
             element,
             client,
-          );
-        }
-        await beginLocked(
-          client,
-          element.kind === 'createIndex'
-            ? 'BEGIN ISOLATION LEVEL READ COMMITTED'
-            : 'BEGIN',
+          ),
         );
-        await setMaterializerScope(client, command.context);
-        await assertApprovedAttempt(client, command, generation.preparation_id);
-        if (!(await hasAppliedAttemptElement(client, command, element))) {
-          if (element.kind !== 'backfill') {
-            await appendApplication(
-              client,
-              command,
-              element,
-              'STARTED',
-              command.activationAttemptId,
-            );
-            const searchKey = locateSearchKey(target.target, element);
-            if (searchKey) {
-              // The key column is shared by every tenant on the table, so it
-              // is built from the union over every live root, never from the
-              // activating tenant's layout alone. Loaded again for each key:
-              // the storage lock is free between two steps, so another company
-              // may have gone live with a field this key must find.
-              const liveTables = mergeExpectedTables(
-                await loadAccountedLiveTargets(client, command.context, [
-                  source.target,
-                  target.target,
-                ]),
-              );
-              await rebuildSearchKey(
-                client,
-                searchKey.entity,
-                liveSearchKey(liveTables, searchKey.entity.physicalTableName),
-              );
-            } else {
-              await applyDdlElement(
-                client,
-                target.target,
-                element,
-                this.policy.dateTimeWindowRowCeiling,
-                element.kind === 'addNotValidConstraint'
-                  ? {
-                      ...NO_INERT_PREPARATION,
-                      abandonedEnumOptions: await neverLiveEnumOptions(
-                        client,
-                        command.context,
-                        generation,
-                      ),
-                    }
-                  : undefined,
-              );
-            }
-          }
-          await appendApplication(
-            client,
-            command,
-            element,
-            'APPLIED',
-            command.activationAttemptId,
-          );
-        }
-        await client.query('COMMIT');
         await this.faultHooks.afterStepCommitted?.();
       }
 
-      await beginLocked(client);
+      await beginAttemptStep(client);
       await setMaterializerScope(client, command.context);
       await assertApprovedAttempt(client, command, generation.preparation_id);
       const past = new Set([
@@ -914,6 +858,90 @@ export class PostgresModuleStorageMaterializer {
       }
       client.release();
     }
+  }
+
+  /** One step of an approved attempt, committed with its step row; run again
+   *  after a busy table, it starts from what was committed. */
+  private async runAttemptStep(
+    command: ExecuteModuleStorageAttemptCommand,
+    generation: GenerationRow,
+    source: VerifiedReleaseStorage,
+    target: VerifiedReleaseStorage,
+    element: StorageTransitionElement,
+    client: PoolClient,
+  ): Promise<void> {
+    if (element.kind === 'backfill') {
+      await this.applyBackfill(
+        command,
+        generation.preparation_id,
+        target.target,
+        element,
+        client,
+      );
+    }
+    await beginAttemptStep(
+      client,
+      element.kind === 'createIndex'
+        ? 'BEGIN ISOLATION LEVEL READ COMMITTED'
+        : 'BEGIN',
+    );
+    await setMaterializerScope(client, command.context);
+    await assertApprovedAttempt(client, command, generation.preparation_id);
+    if (!(await hasAppliedAttemptElement(client, command, element))) {
+      if (element.kind !== 'backfill') {
+        await appendApplication(
+          client,
+          command,
+          element,
+          'STARTED',
+          command.activationAttemptId,
+        );
+        const searchKey = locateSearchKey(target.target, element);
+        if (searchKey) {
+          // The key column is shared by every tenant on the table, so it
+          // is built from the union over every live root, never from the
+          // activating tenant's layout alone. Loaded again for each key:
+          // the storage lock is free between two steps, so another company
+          // may have gone live with a field this key must find.
+          const liveTables = mergeExpectedTables(
+            await loadAccountedLiveTargets(client, command.context, [
+              source.target,
+              target.target,
+            ]),
+          );
+          await rebuildSearchKey(
+            client,
+            searchKey.entity,
+            liveSearchKey(liveTables, searchKey.entity.physicalTableName),
+          );
+        } else {
+          await applyDdlElement(
+            client,
+            target.target,
+            element,
+            this.policy.dateTimeWindowRowCeiling,
+            element.kind === 'addNotValidConstraint'
+              ? {
+                  ...NO_INERT_PREPARATION,
+                  abandonedEnumOptions: await neverLiveEnumOptions(
+                    client,
+                    command.context,
+                    generation,
+                  ),
+                }
+              : undefined,
+          );
+        }
+      }
+      await appendApplication(
+        client,
+        command,
+        element,
+        'APPLIED',
+        command.activationAttemptId,
+      );
+    }
+    await client.query('COMMIT');
   }
 
   async verifyLiveCatalog(
@@ -1122,9 +1150,10 @@ export class PostgresModuleStorageMaterializer {
       }
       let complete = false;
       while (!complete) {
-        await beginLocked(controlClient);
+        await beginAttemptStep(controlClient);
         await setMaterializerScope(controlClient, command.context);
         await client.query('BEGIN');
+        await boundLockWaits(client);
         await client.query(
           `SELECT set_config('north_star.tenant_id', $1, true),
                   set_config('north_star.environment_id', $2, true)`,
@@ -8892,6 +8921,46 @@ async function setMaterializerScope(
   );
 }
 
+/** Every lock wait of the open transaction ends after TABLE_LOCK_TIMEOUT. */
+async function boundLockWaits(client: PoolClient): Promise<void> {
+  await client.query("SELECT set_config('lock_timeout', $1, true)", [
+    TABLE_LOCK_TIMEOUT,
+  ]);
+}
+
+/** A transaction of an approved attempt: the storage lock, bounded waits. */
+async function beginAttemptStep(
+  client: PoolClient,
+  begin?: Parameters<typeof beginLocked>[1],
+): Promise<void> {
+  await beginLocked(client, begin);
+  await boundLockWaits(client);
+}
+
+/** Runs a step, and again after a table somebody held for too long; between
+ *  two tries nothing is held, so the holder and every other company go on. */
+async function retryWhileBusy(
+  client: PoolClient,
+  step: () => Promise<void>,
+): Promise<void> {
+  for (let tried = 1; ; tried += 1) {
+    try {
+      await step();
+      return;
+    } catch (error) {
+      if (
+        (error as { code?: unknown } | null)?.code !== '55P03' ||
+        tried >= BUSY_STEP_TRIES
+      )
+        throw error;
+    }
+    await rollbackQuietly(client);
+    await new Promise<void>((resolve) =>
+      setTimeout(resolve, BUSY_STEP_PAUSE_MILLISECONDS),
+    );
+  }
+}
+
 async function beginLocked(
   client: PoolClient,
   begin: 'BEGIN' | 'BEGIN ISOLATION LEVEL READ COMMITTED' = 'BEGIN',
@@ -9262,9 +9331,7 @@ async function rebuildSearchKey(
 ): Promise<void> {
   const table = `north_star_module.${quoted(entity.physicalTableName)}`;
   const expression = searchKeyColumnSql(key);
-  await client.query("SELECT set_config('lock_timeout', $1, true)", [
-    TABLE_LOCK_TIMEOUT,
-  ]);
+  await boundLockWaits(client);
   await client.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
   const current = await client.query<{ expression: string | null }>(
     `SELECT pg_get_expr(definition.adbin, definition.adrelid) AS expression
