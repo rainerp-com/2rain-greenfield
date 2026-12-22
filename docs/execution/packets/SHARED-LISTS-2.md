@@ -35,6 +35,7 @@ Branch `packet/SHARED-LISTS-2` from `packet/BATCH-251L`, then `packet/OWNER-REPA
 ## Existing tests changed, and why
 - `surface-data-binding`: a hidden order on an invoice or bill page now reads "not shown to you" where the test wanted a dash, and an item page with a hidden preferred location opens instead of failing its details. Both are what the design asks for; the tests now also check that the name (and for the location its ID) is absent.
 - `owner-clicks-repair`: the technician opens home, finds the job on the Jobs list and reads its lines; the slip list names the job. The approval panel is read in batch 251's words, the same line as on `packet/BATCH-252`.
+- `repair-click-technician-beyond-role` (OWNER-REPAIR-1) was red on GitHub for another reason than declared: the new check of the technician's home meets the same mutation first. Its claim and expected text now name that line; the journey still checks that Bill lines is not offered.
 
 ## Test it yourself
 1. As the owner, give a colleague a company role that may read Jobs but not contacts (OWNER-REPAIR-1, "Test it yourself").
