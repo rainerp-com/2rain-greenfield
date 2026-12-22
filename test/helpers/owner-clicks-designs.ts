@@ -29,6 +29,8 @@ export interface ClickedRecordDesign {
   readonly invoice?: {
     readonly name: string;
     readonly amount: string;
+    /** BILL-TAKEN-1: named, the order bills what it took at this price. */
+    readonly price?: string;
     readonly prefix: string;
   };
 }
@@ -187,6 +189,12 @@ export async function clickRecordDesign(
       await o.reveal('Customer invoice (optional)', form());
       await o.fill('Invoice record name', design.invoice.name, form());
       await o.fill('Invoice amount per line', design.invoice.amount, form());
+      if (design.invoice.price)
+        await o.fill(
+          'Price per unit (bills what was taken)',
+          design.invoice.price,
+          form(),
+        );
       await o.fill('Invoice number prefix', design.invoice.prefix, form());
     }
     await o.press('Preview record');
