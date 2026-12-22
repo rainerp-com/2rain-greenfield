@@ -59,6 +59,8 @@ const line = (n: number, more: object = {}) => ({
   lineNumber: n,
   itemId: 'item',
   item: 'KIT',
+  baseUnit: 'EA',
+  lineUnit: null,
   stocked: true,
   quantity: '10',
   limit: null,
@@ -106,6 +108,35 @@ test('taken counts what came back, owed does not, and a waiting slip is neither'
       [5, '1', '3', '0', '-2', '0'],
     ],
   );
+});
+
+test('figures name the unit slips count in, and none when the line names another', () => {
+  const units = lineStockFigures(
+    [
+      line(1),
+      line(2, { lineUnit: 'EA' }),
+      line(3, { lineUnit: 'BOX' }),
+      line(4, { baseUnit: null }),
+    ],
+    [],
+  );
+  assert.deepEqual(
+    units.map((f) => f.unit),
+    ['EA', 'EA', null, null],
+  );
+  const table = renderLinePosition([
+    {
+      takeOperationId: 'take',
+      noun: 'parts',
+      status: 'ready',
+      waiting: null,
+      strays: false,
+      lines: units,
+    },
+  ]);
+  assert.match(table, /<th scope="col">Unit<\/th><th scope="col">Ordered/u);
+  assert.match(table, /Line 1 · KIT<\/th><td>EA<\/td><td>10<\/td>/u);
+  assert.match(table, /Line 3 · KIT<\/th><td>—<\/td><td>10<\/td>/u);
 });
 
 test('a table that is withheld shows no number, and text is escaped', () => {

@@ -1697,6 +1697,11 @@ export interface LineStockFigure {
   readonly lineId: string;
   readonly lineNumber: number;
   readonly item: string | null;
+  /**
+   * The unit every figure here and every slip counts in: the item's base
+   * unit. Null when it cannot be read, or the line names another unit.
+   */
+  readonly unit: string | null;
   readonly ordered: string;
   /** Everything confirmed slips took, what came back included. */
   readonly taken: string;
@@ -1736,6 +1741,9 @@ export type LineStockFigures = {
 export function lineStockFigures(
   lines: readonly (LineStockHostLine & {
     readonly item: string | null;
+    readonly baseUnit: string | null;
+    /** The line's own unit, where it names one. */
+    readonly lineUnit: string | null;
     readonly limit: string | null;
   })[],
   slipLines: readonly LineStockSlipLine[],
@@ -1757,6 +1765,11 @@ export function lineStockFigures(
         lineId: line.lineId,
         lineNumber: line.lineNumber,
         item: line.item,
+        // Slips count in the base unit; Take refuses a line in another one.
+        unit:
+          line.lineUnit === null || line.lineUnit === line.baseUnit
+            ? line.baseUnit
+            : null,
         ordered: unitsDecimal(decimalUnits(line.quantity ?? '0')),
         taken: unitsDecimal(decimalUnits(p.out) + back),
         putBack: unitsDecimal(back),
