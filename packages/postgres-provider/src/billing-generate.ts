@@ -69,6 +69,7 @@ import {
 } from './request-context.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
 import {
+  nextDueWords,
   timeChargeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
@@ -660,6 +661,7 @@ export async function reviewChargeBinding(
           )
         : new Map<string, string>(),
       reviewStatus: outcome.status,
+      next: 'next' in outcome ? outcome.next : undefined,
     };
   };
   return { ...(await against(coverage)), against };
@@ -714,6 +716,8 @@ function chargeReasons(
   }
   return reasons;
 }
+const earlier = (a: string, b: string) =>
+  Date.parse(a) < Date.parse(b) ? a : b;
 const reasonKey = (line: {
   readonly componentId: string;
   readonly occurrence: string;
@@ -1291,7 +1295,13 @@ function generateExecutor(
                     itemId: documentId!,
                     lineId: line.lineId,
                     lineRevision: 1,
-                    earnedPeriodEnd: line.periodEnd,
+                    // BILL-AT-CAP-1: a period billed once its price is
+                    // reached is earned already: its whole amount is what the
+                    // time until the review costs by itself.
+                    earnedPeriodEnd:
+                      reviewed.evidence.owed === undefined
+                        ? line.periodEnd
+                        : earlier(line.periodEnd, reviewed.evidence.asOf),
                     counterpartyId: customerId,
                     currency,
                     // The idempotence key: one live draft line per charge.
@@ -1442,6 +1452,7 @@ class ChargesPreviewed extends Error {
             readonly withdraw: readonly string[];
           };
       readonly reasons: ReadonlyMap<string, string>;
+      readonly next: Parameters<typeof nextDueWords>[1] | undefined;
       readonly storedLines: StoredCoverage['lines'];
       readonly states: Awaited<ReturnType<typeof suppliedLineStates>>;
     }[],
@@ -1507,7 +1518,10 @@ class ChargesPreviewed extends Error {
             : 'Nothing new to charge. Everything due so far is already on an invoice, or nothing is due yet.') +
         (byHand
           ? ' A line taken off was changed by hand; the amount shown is the one first drafted.'
-          : ''),
+          : '') +
+        charges
+          .map(({ plan, next }) => (next ? ` ${nextDueWords(plan, next)}` : ''))
+          .join(''),
       columns:
         rows.length || withdrawn.length
           ? [

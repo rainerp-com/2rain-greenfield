@@ -43,9 +43,10 @@ import {
   type BookingOperationBinding,
 } from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
-import type {
-  BillingPlan,
-  BillingSchedule,
+import {
+  hasBillingPriceReached,
+  type BillingPlan,
+  type BillingSchedule,
 } from '../../canonical-model/src/billing.js';
 import type {
   MeasureRevision,
@@ -106,7 +107,10 @@ import type {
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
-import { PRICING_WINDOW_WORDS } from './pricing-window-words.js';
+import {
+  PRICE_REACHED_WORDS,
+  PRICING_WINDOW_WORDS,
+} from './pricing-window-words.js';
 
 /**
  * The plain-language release diff an approver reads (plan §11.9 item 9). It is
@@ -533,6 +537,7 @@ export function renderReleaseDiff(input: {
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
         terms =
+          (hasBillingPriceReached(plan) ? `${PRICE_REACHED_WORDS} ` : '') +
           `Best price across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. Tail policy ${c.partialTime}.` +
           (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
@@ -2621,6 +2626,8 @@ function billingBindingSentence(
 }
 
 function billingScheduleText(schedule: BillingSchedule): string {
+  if (schedule.kind !== 'onServiceEnd' && schedule.orWhen)
+    return `${billingScheduleText({ ...schedule, orWhen: undefined })}, and as soon as the price of that period is reached`;
   switch (schedule.kind) {
     case 'onServiceEnd':
       return 'at service end';

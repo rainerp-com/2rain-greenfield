@@ -13,5 +13,9 @@ export const PRICING_WINDOW_WORDS = {
 /** The other choice of the price form, beside the words of its window. */
 export const EACH_PERIOD_WORDS =
   'New prices then count from the next month, or the next 4 weeks, on; the total can be higher than the cheapest combination of the whole time.';
+/** BILL-AT-CAP-1: billing a period as soon as its price is reached, in one
+ * wording for the form, the preview, the approver and the drafter. */
+export const PRICE_REACHED_WORDS =
+  'As soon as the time so far costs what the whole period costs, its price can no longer change, and the whole period can be billed then instead of at its end. Coming back later in that period costs nothing more and gives nothing back. A period whose price is not reached earlier is billed when it ends.';
 export const PRICE_LENGTH_WORDS =
   'A day is the time to the same clock time on the next day; a month runs from the day it begins to the same date of the next month.';

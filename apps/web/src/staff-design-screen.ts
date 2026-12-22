@@ -3,6 +3,7 @@ import {
   isEarlyReturn,
   isPriceCurrency,
   isPriceSchedule,
+  usualPriceSchedule,
   isPriceUnit,
   TIME_PRICE_UNITS,
   type BookedRecordChoice,
@@ -175,7 +176,11 @@ export function staffDesignChoice(
   const also = TIME_PRICE_UNITS.filter(
     (time) => form[alsoControl(time)] !== undefined && time !== unit,
   );
-  const schedule = value('designSchedule');
+  const eachPeriod = also.length > 0 && form[EACH_PERIOD_CONTROL] !== undefined;
+  // Left open: what is usual for these prices.
+  const schedule =
+    value('designSchedule') ||
+    (isPriceUnit(unit) ? usualPriceSchedule({ unit, also, eachPeriod }) : '');
   const currency = value('designCurrency');
   const slot = value('designSource');
   const early = value('designEarly');
@@ -199,8 +204,7 @@ export function staffDesignChoice(
     name: label,
     unit,
     ...(also.length && { also }),
-    ...(also.length &&
-      form[EACH_PERIOD_CONTROL] !== undefined && { eachPeriod: true }),
+    ...(eachPeriod && { eachPeriod }),
     schedule,
     currency,
     customer: value('designCustomer'),

@@ -23,6 +23,7 @@ import {
   registeredSemanticQueryFromPinnedView,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { nextDueWords } from '../../customization/src/rate-price-words.js';
 import {
   bindingRefusal,
   chargeGroup,
@@ -190,7 +191,7 @@ async function untilNothingIsDue(
       !coverage ||
       review.plan.bindings?.arrearsSource?.kind === 'periodMeter'
     )
-      return { drafting, reasons };
+      return { drafting, reasons, next: next.next };
     await onePeriod();
     next = await review.against(coverage);
   }
@@ -407,6 +408,7 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
             live: liveCoverage(r.coverage, r.current).live,
             drafting: r.drafting,
             reasons: r.reasons,
+            ...(r.next && { waits: nextDueWords(r.plan, r.next) }),
             currency: r.plan.currency,
             asOf: r.reviewed.evidence.asOf,
             reviewStatus: r.reviewStatus,

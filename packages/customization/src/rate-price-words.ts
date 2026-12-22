@@ -95,6 +95,13 @@ export interface RatedTime {
     readonly at: string;
     readonly kind: 'agreedStart' | 'handOver' | 'firstCharged';
   };
+  /** The period of a bill made before its end, and since when its price
+   * could no longer change. */
+  readonly reached?: {
+    readonly start: string;
+    readonly end: string;
+    readonly since: string;
+  };
 }
 interface Cover {
   readonly blocks: readonly PricedBlock[];
@@ -173,6 +180,43 @@ function windowWords(
   return `${lengthWords(window, monthly)}${counted}: ${used}${dearer}`;
 }
 
+const wallDay = (instant: string, zone: string) =>
+  Date.parse(instant) + zoneOffsetSeconds(zone, Date.parse(instant)) * 1000;
+/** "the whole 28 days, 4 May to 1 Jun". */
+const periodWords = (start: string, end: string, zone: string) => {
+  const days = Math.round(
+    (wallDay(end, zone) - wallDay(start, zone)) / 86_400_000,
+  );
+  const day = reading(zone);
+  return `whole ${String(days)} day${days === 1 ? '' : 's'}, ${day(start)} to ${day(end)}`;
+};
+/** Why a period is billed before its end; empty for any other bill. */
+function reachedWords(window: RatedTime, zone: string | undefined): string {
+  const { reached, blocks } = window;
+  if (!reached || !zone) return '';
+  const price = blocks.every((b) => b.period === 'fourWeek')
+    ? 'the 28-day price'
+    : 'the price of all of it';
+  return `W${periodWords(reached.start, reached.end, zone).slice(1)}: ${price} was reached on ${reading(zone)(reached.since)}. `;
+}
+/** BILL-AT-CAP-1: why the period now running is not due, and from when. */
+export function nextDueWords(
+  plan: Pick<AuthoredBillingPlan, 'bindings'>,
+  next: {
+    readonly start: string;
+    readonly end: string;
+    readonly from: string | null;
+  },
+): string {
+  const zone = plan.bindings?.agreedInterval?.zone;
+  if (!zone) return '';
+  const time = reading(zone, true);
+  const period = `The ${periodWords(next.start, next.end, zone)}, are not due yet`;
+  return next.from === null
+    ? `${period}: no time is charged so far. They are billed when they end, on ${time(next.end)}, or before that once their price is reached.`
+    : `${period}: more time can still cost more. If it goes on, their price is reached on ${time(next.from)} and they can be billed from then; at the latest on ${time(next.end)}.`;
+}
+
 /** How much of a long charge is told: this many pricing periods one by one,
  * with their reasons or not; the first of these that fits the line's text. */
 const TELLINGS = [
@@ -241,6 +285,7 @@ export function timeChargeWords(
       : without > now
         ? ` The ${RATE_NAMES[longest!.period]} ${later ? 'takes' : 'took'} over: ${part('')}, so this bill ${later ? 'will be' : 'is'} ${centsWords(now)} instead of ${centsWords(without)}.`
         : ` ${part(' of it')}.`;
+  const early = reachedWords(last, plan.bindings?.agreedInterval?.zone);
   const each = units === 1n ? '' : `For each of ${String(units)} units, `;
   const repriced = windows.map(
     (window, k) =>
@@ -261,6 +306,7 @@ export function timeChargeWords(
   for (const [most, why, then] of tellings) {
     const untold = Math.max(0, windows.length - most);
     const words =
+      early +
       each +
       [
         ...(untold
@@ -279,7 +325,7 @@ export function timeChargeWords(
       then;
     if (words.length <= BILLING_LINE_WORDS_LIMIT) return words;
   }
-  return null;
+  return early.trim() || null;
 }
 
 /** The calendar day an instant falls on in the plan's zone. */

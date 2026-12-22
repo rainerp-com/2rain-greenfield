@@ -3,6 +3,7 @@ import {
   BILLING_CYCLE_CALCULATION,
   BILLING_RULES_CALCULATION,
   BILLING_TIMING_CALCULATION,
+  hasBillingPriceReached,
   hasBillingRules,
   hasBillingV5Keys,
   billingPeriods,
@@ -143,6 +144,7 @@ export interface BillingQuoteLine {
     discountCents: string;
   };
 }
+const minuteMs = 60_000;
 const occurrenceId = (...parts: string[]) => JSON.stringify(parts);
 type Component = BillingPlan['components'][number];
 /** B2: a recurring fixed fee declared in advance (calculation v5). */
@@ -265,6 +267,21 @@ export interface RatedWindow {
     readonly at: string;
     readonly kind: 'agreedStart' | 'handOver' | 'firstCharged';
   };
+  /** Only on a period billed before its end: the period, and the minute from
+   * which its price could no longer change. */
+  readonly reached?: {
+    readonly start: string;
+    readonly end: string;
+    readonly since: string;
+  };
+}
+/** The time so far costs less than the whole period can still cost: it is not
+ * owed before it ends. `from` is the minute it would be, if the time goes on
+ * without a break; null when nothing is charged yet. */
+export class PriceNotReached extends Error {
+  constructor(readonly from: string | null) {
+    super('Billing price of the period is not reached');
+  }
 }
 export interface RatedCover {
   readonly blocks: readonly RatedBlock[];
@@ -415,9 +432,16 @@ function calculate(
       'Advance billing requires a cycle review and its agreed end',
     );
   const coverageThrough = e.coverageThrough ? instant(e.coverageThrough) : asOf;
-  if (coverageThrough > asOf)
+  // A period owed because its price is reached is rated to its own end.
+  const ahead = e.owed === 'priceReached';
+  if (ahead && (!hasBillingPriceReached(plan) || coverageThrough <= asOf))
+    throw new Error('Billing before the end requires a reached price');
+  if (coverageThrough > asOf && !ahead)
     throw new Error('Billing coverage is not delivered');
-  const through = Math.min(serviceEnd ?? asOf, coverageThrough),
+  const through = Math.min(
+      serviceEnd ?? (ahead ? coverageThrough : asOf),
+      coverageThrough,
+    ),
     periodStart = instant(e.periodStart);
   if (through - anchor > 3660 * 86_400_000)
     throw new Error('Billing service exceeds the calendar horizon');
@@ -763,21 +787,80 @@ function calculate(
   // Beside the result, never in its digest: the reasons change no amount.
   const ratedWindows: RatedWindow[] = [];
   let timeRated = false;
+  /**
+   * BILL-AT-CAP-1: from which minute on a band's time costs what the whole
+   * period can cost at most: in use from `asOf` to the end without a pause.
+   * More time never costs less, so equal now means equal at every later
+   * moment, whatever is paused, returned or extended.
+   */
+  const reachOf = (
+    c: TimeComponent,
+    band: (typeof coverage.bands)[number],
+    w: (typeof windows)[number],
+    values: Readonly<Record<string, string>>,
+  ) => {
+    const clipped = (spans: readonly Span[], from: number, to: number) =>
+      spans.flatMap((s) => {
+        const span = {
+          start: Math.max(s.start, from),
+          end: Math.min(s.end, to),
+        };
+        return span.start < span.end ? [span] : [];
+      });
+    const most = union([
+      ...clipped(band.active, anchor, asOf),
+      ...clipped(band.eligible, asOf, through),
+    ]);
+    const costAt = (to: number) => {
+      const spans = clipped(most, anchor, to);
+      const segments = timeline(rating, w.day, w.next, spans);
+      return segments.length
+        ? priceCover(
+            segments,
+            continuousMonths(rating, w.next, spans),
+            c,
+            values,
+            { remaining: 100000 },
+          ).price
+        : zero;
+    };
+    const whole = costAt(through);
+    const less = (to: number) => costAt(to).compare(whole) < 0;
+    return {
+      reached: !less(asOf),
+      /** The last minute at which it still cost less. */
+      since: () => {
+        const from = Math.max(w.start, periodStart);
+        let low = 0,
+          high = Math.ceil((through - from) / minuteMs);
+        if (!less(from)) return iso(from);
+        while (high - low > 1) {
+          const middle = (low + high) >> 1;
+          if (less(from + middle * minuteMs)) low = middle;
+          else high = middle;
+        }
+        return iso(from + low * minuteMs);
+      },
+    };
+  };
+  const waiting: string[] = [];
   for (const c of advanceOnly
     ? advanceTime
     : plan.components.filter((c) => c.kind === 'time')) {
     if (e.basis === 'usageOnly')
       throw new Error('Time component requires service intervals');
-    const ahead = isAdvanceTime(c) && advancedThrough > anchor;
+    const inAdvance = isAdvanceTime(c) && advancedThrough > anchor;
     // One commercial quantity carries the agreed floor; several bands would
     // need the agreed quantity of each.
     if (isAdvanceTime(c) && coverage.bands.length !== 1)
       throw new Error('Advance time requires one commercial quantity');
-    const timeThrough = ahead ? Math.max(through, advancedThrough) : through;
+    const timeThrough = inAdvance
+      ? Math.max(through, advancedThrough)
+      : through;
     const timeWindows =
       timeThrough > through ? windowsThrough(timeThrough) : windows;
     for (const band of coverage.bands) {
-      const active = ahead
+      const active = inAdvance
         ? union([...band.active, { start: anchor, end: advancedThrough }])
         : band.active;
       timeRated = true;
@@ -791,6 +874,7 @@ function calculate(
         floorKept = one,
         opening: number | null = null;
       const trace = [];
+      let reach: ReturnType<typeof reachOf> | null = null;
       for (const w of timeWindows) {
         const segments = timeline(rating, w.day, w.next, active);
         if (!segments.length) continue;
@@ -800,6 +884,7 @@ function calculate(
           ? continuousMonths(term, w.next, active)
           : w.monthDays;
         const cover = priceCover(segments, lengths, c, values, budget);
+        if (ahead) reach = reachOf(c, band, w, values);
         if (choosesRates(c))
           ratedWindows.push({
             ...ratedWindow(
@@ -892,8 +977,26 @@ function calculate(
           ...(c.discount && { net: totalNet.times(band.quantity) }),
         },
       );
+      if (!ahead) continue;
+      if (!reach) throw new PriceNotReached(null);
+      if (!reach.reached) {
+        waiting.push(reach.since());
+        continue;
+      }
+      // Only a bill that charges something says since when.
+      const told = ratedWindows.at(-1);
+      if (told && lines.at(-1)!.differenceCents !== '0')
+        ratedWindows[ratedWindows.length - 1] = {
+          ...told,
+          reached: {
+            start: iso(periodStart),
+            end: iso(through),
+            since: reach.since(),
+          },
+        };
     }
   }
+  if (waiting.length) throw new PriceNotReached(waiting.sort().at(-1)!);
   const cycles = occurrences(calendar, plan.schedule, through, serviceEnd);
   // Readings are attributed by possession: each use leg minus pauses, never
   // a held interval after the last return (nothing is used while held), kept

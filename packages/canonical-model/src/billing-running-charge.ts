@@ -27,6 +27,10 @@ export type ChargeSoFar =
       /** RATE-CARD-1: for each part not billed yet of a rule with several
        * time prices, which of them were used and why. */
       readonly reasons?: readonly string[];
+      /** BILL-AT-CAP-1: why the period now running is not due yet and from
+       * when it is, for each rule that bills a period once its price is
+       * reached. */
+      readonly waits?: readonly string[];
     }
   | { readonly status: 'refused'; readonly reason: string };
 
@@ -63,6 +67,7 @@ export interface ReviewedCharge {
   /** Billed once, when the service ends, and it has not ended yet. */
   readonly waitsForEnd: boolean;
   readonly reasons?: readonly string[];
+  readonly waits?: string;
 }
 
 /** Every price rule of one record together, as one Generate drafts them. */
@@ -105,6 +110,9 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
     ...(rules.some((rule) => rule.reasons?.length) && {
       reasons: rules.flatMap((rule) => rule.reasons ?? []),
     }),
+    ...(rules.some((rule) => rule.waits) && {
+      waits: rules.flatMap((rule) => (rule.waits ? [rule.waits] : [])),
+    }),
   };
 }
 
@@ -123,11 +131,15 @@ export const atEndNote = (
 export function dueNote(
   charge: Extract<ChargeSoFar, { status: 'charge' }>,
 ): string {
+  const next = charge.waits?.join(' ') ?? '';
+  const withNext = (words: string) => [words, next].filter(Boolean).join(' ');
   const waits = atEndNote(charge);
-  if (waits) return waits;
-  if (charge.nothingDueYet) return 'No billing period is due yet.';
-  return BigInt(charge.unbilled.replace('.', '')) === 0n &&
-    BigInt(charge.billed.replace('.', '')) !== 0n
-    ? 'Nothing more is due now.'
-    : '';
+  if (waits) return withNext(waits);
+  if (charge.nothingDueYet) return withNext('No billing period is due yet.');
+  return withNext(
+    BigInt(charge.unbilled.replace('.', '')) === 0n &&
+      BigInt(charge.billed.replace('.', '')) !== 0n
+      ? 'Nothing more is due now.'
+      : '',
+  );
 }

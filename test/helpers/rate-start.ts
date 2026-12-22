@@ -24,7 +24,7 @@ export const SETS: readonly Prices[] = [
   { hour: 25, week: 400 },
   FOUR,
 ];
-type Schedule = 'end' | 'days7' | 'days28' | 'month';
+type Schedule = 'end' | 'days7' | 'days28' | 'days28Reached' | 'month';
 
 const compiled = new Map<string, ReturnType<typeof compileRatePlan>>();
 export function planFor(
@@ -253,6 +253,7 @@ export function cheapest(
   const whole = [
     ...(prices.day === undefined ? [] : [[1, prices.day] as const]),
     ...(prices.week === undefined ? [] : [[7, prices.week] as const]),
+    ...(prices.fourWeek === undefined ? [] : [[28, prices.fourWeek] as const]),
   ];
   // Places by day; within a day by instant (rounded to a millisecond).
   const places = new Map<number, Map<number, number>>();
