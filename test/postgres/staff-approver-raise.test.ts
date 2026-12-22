@@ -832,11 +832,6 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           lostReply.map((row) => row.status),
           ['FAILED'],
         );
-        assert.equal(
-          await preparedGenerations(),
-          1,
-          'the staging after a cut did not leave exactly one prepared generation',
-        );
         assert.deepEqual(await review.activations({ release }), []);
         assert.deepEqual(await review.activations({ release }), []);
         const preparations = await staged();
@@ -856,6 +851,11 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           ).rows.map((row) => row.state),
           ['PREPARED'],
           'a staged upgrade whose reply was lost had its storage retired',
+        );
+        assert.equal(
+          await preparedGenerations(),
+          1,
+          'the staging after a cut did not leave exactly one prepared generation',
         );
         // A prepared storage generation: the storage-changing branch.
         assert.equal(preparations[0]!.storage, true, 'no storage was prepared');

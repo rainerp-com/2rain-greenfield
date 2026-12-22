@@ -44,10 +44,14 @@ Base `packet/BATCH-252` `0cf8313d3`, merged once more at `e2d195620`. Tests and 
   runner self-test 38/38; `regen-shared --check` current (no test file was added, no list changed).
 - Database size: `staff-approver-raise` peaked at 365 MB on disk; its fixture already asks for `LINEAGE_INSTALL_VOLUME` (1024 MB).
 
+## Review round 1
+The new count of prepared generations ran before the sentence `lost-reply-keeps-storage` (STAFF-APPROVAL-MERGE-1) must fail on, so that
+older control would have died for another reason. The count now follows that sentence. Both controls run on GitHub at this commit.
+
 ## Controls for the orchestrator to run
 `bank-reopen-permission`, `described-apply-dispatch`, `described-repairable-authority`, `parent-relation-only-header-branch`,
 `builder-review-interruption`, `upgrade-cut-storage-retired`, `linked-move-denial-raises`, `linked-move-own-transaction`,
-`linked-move-refusal-kept-half`.
+`linked-move-refusal-kept-half`, and `lost-reply-keeps-storage`.
 
 ## Test it yourself
 - `bash scripts/check-expected-red.sh --run described-apply-dispatch` (under a minute, no database) ends with `6 killed` and
