@@ -78,6 +78,24 @@
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "bs1-exchange-billed-twice",
+      "claim": "An exchange ends the first unit's time and starts the second's at one instant. Started an hour earlier, both units are out, and billed, for the same hour.",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "original": "      PERFORM north_star_internal.booking_check_use(f,dest,NULL,effective,decision,f.out_quantity);\n      PERFORM north_star_internal.booking_open_use(f,effective,decision); END IF;",
+      "replacement": "      PERFORM north_star_internal.booking_check_use(f,dest,NULL,effective,decision,f.out_quantity);\n      PERFORM north_star_internal.booking_open_use(f,effective-interval '1 hour',decision); END IF;",
+      "test": {
+        "files": ["test/postgres/billing-exchange.test.ts"],
+        "namePattern": "^(?:a\\ unit\\ exchanged\\ in\\ one\\ booking\\ is\\ billed\\ as\\ one\\ run\\ of\\ time\\;\\ on\\ two\\ records\\ the\\ day\\ of\\ the\\ change\\ is\\ on\\ both)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-exchange.test.ts",
+          "name": "a unit exchanged in one booking is billed as one run of time; on two records the day of the change is on both",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
     }
   ]
 }
