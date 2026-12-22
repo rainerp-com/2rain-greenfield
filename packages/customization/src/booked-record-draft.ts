@@ -16,7 +16,16 @@ import {
 } from './booking-slot.js';
 import { slotStockTargets } from './booking-slot-stock.js';
 import { draftBookingStates } from './booking-states.js';
+import {
+  contractChoice,
+  contractConsentId,
+  contractConsentRevision,
+  contractMembers,
+  contractSentences,
+  type ContractChoice,
+} from './contract-draft.js';
 import { stateFieldOf } from './guard-move.js';
+import { CONSENT_REVISION_UNREAD } from './signature-consent.js';
 import { openDocument } from './linked-document-draft.js';
 import {
   parseCustomizationPatch,
@@ -39,7 +48,8 @@ import {
  * - `draftBookedRecord`: a record type with a customer, a currency and an
  *   agreed start and end, that books one named record of another type
  *   (existing or new) with Hand over and Return. BOOKED-STAGES-1: it may also
- *   move stock, carry stages with an approval, and name up to three amounts;
+ *   move stock, carry stages with an approval, name up to three amounts, and
+ *   print a contract the customer signs before the Contract action;
  *   a design without those is the same change, byte for byte, as before.
  * - `draftPriceRule`: one rate plan with one price (for a unit of time, or
  *   once) and its named binding on a record type the owner built, drafting
@@ -65,7 +75,11 @@ export interface BookedRecordChoice {
   readonly stages?: true;
   /** Names of amounts of money, in the record's own currency. */
   readonly amounts?: readonly string[];
+  /** The document the customer signs before Contract; it needs the stages. */
+  readonly contract?: BookedContract;
 }
+/** A contract whose waiting action is always this design's own. */
+export type BookedContract = Omit<ContractChoice, 'action'>;
 
 export const MAX_BOOKED_AMOUNTS = 3;
 
@@ -253,11 +267,8 @@ export function ownBookableTypes(authored: unknown): ReadonlySet<string> {
   );
 }
 
-/** Throws the sentence to show when the choices cannot be drafted. */
-export function draftBookedRecord(
-  authored: unknown,
-  choice: BookedRecordChoice,
-): CustomizationPatch {
+/** The record types, links and fields of the choices, applied. */
+function bookedRecordBase(authored: unknown, choice: BookedRecordChoice) {
   const label = named(choice.label, 'the record type');
   const customer = named(choice.customer.label, 'the customer link');
   const namespace = String(
@@ -339,6 +350,8 @@ export function draftBookedRecord(
       entity,
       label: customer,
       target: choice.customer.target,
+      // The customer who pays is the one who signs.
+      ...(choice.contract && { recipientScope: 'tenantShared' }),
       required: true,
     },
     ...(['Starts at', 'Ends at'] as const).map((name) => ({
@@ -351,7 +364,53 @@ export function draftBookedRecord(
       zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
     })),
   ];
+  if (choice.contract && !choice.stages)
+    return sentence(
+      'A contract is signed before the Contract action, so it needs the stages. Choose them, or leave the contract out.',
+    );
   const before = applied(authored, base).authored;
+  return { before, entity, label, base, booked, bookedLabel, links };
+}
+
+const stagesOf = (entity: string) => ({
+  kind: 'declareLifecycle',
+  entity,
+  initial: BOOKED_STAGES.initial,
+  states: BOOKED_STAGES.states,
+  transitions: BOOKED_STAGES.transitions,
+});
+/** What a contract is drafted over: the record type with its stages. */
+const staged = (before: Json, entity: string) =>
+  applied(before, [stagesOf(entity)]).authored;
+const waiting = (contract: BookedContract): ContractChoice => ({
+  ...contract,
+  action: BOOKED_STAGES.contract,
+});
+
+/** The consent whose next revision a design with a contract needs from the
+ * server; null when it has no contract. */
+export function bookedConsentId(
+  authored: unknown,
+  choice: BookedRecordChoice,
+): string | null {
+  if (!choice.contract) return null;
+  const { before, entity } = bookedRecordBase(authored, choice);
+  return contractConsentId(
+    staged(before, entity),
+    entity,
+    waiting(choice.contract),
+  );
+}
+
+/** Throws the sentence to show when the choices cannot be drafted. A contract
+ * needs the server's next revision of its consent (`bookedConsentId`). */
+export function draftBookedRecord(
+  authored: unknown,
+  choice: BookedRecordChoice,
+  consentRevision?: number,
+): CustomizationPatch {
+  const { before, entity, label, base, booked, bookedLabel, links } =
+    bookedRecordBase(authored, choice);
   const resources = bookableResourceTargets(before as never);
   const offer = resources.find((r) => r.entityId === booked);
   const resource =
@@ -392,11 +451,21 @@ export function draftBookedRecord(
     return sentence(
       'Give the item link and the two place links three different names.',
     );
+  if (choice.contract && consentRevision === undefined)
+    return sentence(CONSENT_REVISION_UNREAD);
   const drafted = [
     ...base,
     ...booking,
     ...(moved ?? []),
     ...(choice.stages ? stageMembers(before, entity, label, slot) : []),
+    ...(choice.contract
+      ? contractMembers(
+          staged(before, entity),
+          entity,
+          waiting(choice.contract),
+          consentRevision!,
+        )
+      : []),
   ];
   if (!resource) return parsedSet(drafted);
   return applied(authored, drafted).patch;
@@ -414,16 +483,9 @@ function stageMembers(
   ownerLabel: string,
   slot: { readonly slotId: string; readonly choices: { roleLabel: string } },
 ): readonly unknown[] {
-  const lifecycle = {
-    kind: 'declareLifecycle',
-    entity,
-    initial: BOOKED_STAGES.initial,
-    states: BOOKED_STAGES.states,
-    transitions: BOOKED_STAGES.transitions,
-  };
-  const machine = (
-    applied(before, [lifecycle]).authored.stateMachines as Json[]
-  ).find((m) => (m.entity as Json).targetId === entity)!;
+  const machine = (staged(before, entity).stateMachines as Json[]).find(
+    (m) => (m.entity as Json).targetId === entity,
+  )!;
   const limit = draftBookingStates(
     [
       {
@@ -454,7 +516,7 @@ function stageMembers(
     },
   );
   return [
-    lifecycle,
+    stagesOf(entity),
     { kind: 'requireApproval', entity, action: BOOKED_STAGES.approve },
     ...limit,
   ];
@@ -777,25 +839,32 @@ export function matchesBookedRecord(
   const amounts = owner.fields
     .filter((f) => f.type === 'money')
     .map((f) => f.label);
+  // Its action is this design's own, so another one cannot be rebuilt.
+  const contract = contractChoice(members);
   return sameChange(authored, patch, () =>
-    draftBookedRecord(authored, {
-      label: owner.label,
-      customer: { target: customer.target, label: customer.label },
-      booked: booked ? { newLabel: booked.label } : { target: bookedId },
-      ...(item &&
-        home &&
-        out && {
-          stock: {
-            itemLink: item.label,
-            homeLink: home.label,
-            outLink: out.label,
-          },
+    draftBookedRecord(
+      authored,
+      {
+        label: owner.label,
+        customer: { target: customer.target, label: customer.label },
+        booked: booked ? { newLabel: booked.label } : { target: bookedId },
+        ...(item &&
+          home &&
+          out && {
+            stock: {
+              itemLink: item.label,
+              homeLink: home.label,
+              outLink: out.label,
+            },
+          }),
+        ...(members.some((m) => m.kind === 'declareLifecycle') && {
+          stages: true as const,
         }),
-      ...(members.some((m) => m.kind === 'declareLifecycle') && {
-        stages: true as const,
-      }),
-      ...(amounts.length && { amounts }),
-    }),
+        ...(amounts.length && { amounts }),
+        ...(contract && { contract }),
+      },
+      contractConsentRevision(members) ?? undefined,
+    ),
   );
 }
 
@@ -869,8 +938,15 @@ export function bookedRecordSentences(
       ? [
           `Each of the ${label} starts as a Quote. Approve needs an approval, asked for by one person and given by another. Then Contract, then Close. An approved one can go back to Quote with Revise, and any of them can be cancelled before it is closed.`,
           `${booked} can be held, confirmed or moved only while the record is Contracted. While one is held, confirmed or out, the record cannot be closed or cancelled.`,
-          `The fields of ${label} can still be edited after it is approved or contracted.`,
+          ...(choice.contract
+            ? []
+            : [
+                `The fields of ${label} can still be edited after it is approved or contracted.`,
+              ]),
         ]
+      : []),
+    ...(choice.contract
+      ? contractSentences(label, waiting(choice.contract))
       : []),
     ...(choice.stock
       ? [

@@ -29,6 +29,8 @@ export interface StaffDrafting {
   readonly staffReviewRequestStatus: PostgresCustomizationService['staffReviewRequestStatus'];
   readonly staffReviewRequestLines: PostgresCustomizationService['staffReviewRequestLines'];
   readonly withdrawStaffReview: PostgresCustomizationService['withdrawStaffReview'];
+  /** BOOKED-STAGES-1: the next consent revision of a contract to sign. */
+  readonly nextConsentRevision: PostgresCustomizationService['nextConsentRevision'];
   readonly staffRoleHolderLosses: PostgresCustomizationService['staffRoleHolderLosses'];
 }
 
@@ -135,6 +137,7 @@ export async function openStaffDraftingService(
       staffReviewRequestLines: (...args) =>
         service.staffReviewRequestLines(...args),
       withdrawStaffReview: (...args) => service.withdrawStaffReview(...args),
+      nextConsentRevision: (...args) => service.nextConsentRevision(...args),
       staffRoleHolderLosses: (...args) =>
         service.staffRoleHolderLosses(...args),
     };

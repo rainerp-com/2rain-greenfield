@@ -28,13 +28,13 @@ import {
 // BOOKED-STAGES-1, clicked by the owner alone from a blank company, under the
 // rules of owner-clicks-rental.test.ts: one form of Customize, with every new
 // box used, makes a record that books a unit of stock, has stages with an
-// approval and carries named amounts. The staff worker rebuilds and admits
+// approval, carries named amounts and has a contract to sign. The staff worker rebuilds and admits
 // that one change, the owner approves it on Decisions, and it goes live. A
 // record is then a Quote: no Hold is offered on it, and Approve asks for an
 // approval. What the stages refuse and allow is booked-stages.test.ts.
 const DESIGN = {
   name: 'Tool',
-  title: 'Tool and Visit: new record types and 12 more changes',
+  title: 'Tool and Visit: new record types and 16 more changes',
   section: 'New record with a booked period',
   button: 'Preview booking record',
   fields: [
@@ -46,10 +46,20 @@ const DESIGN = {
     ['Amount 1 name (optional)', 'Agreed price'],
     ['Amount 2 name (optional)', 'Deposit'],
     ['Stock', 'Hand over and Return move one unit of stock'],
+    ['Contract to sign', 'The customer signs before Contract'],
+    ['Contract title', 'Service agreement'],
+    ['Fields to print, separated by commas', 'Name, Currency, Agreed price'],
+    ['Text printed on the contract', 'We provide what is named here.'],
+    ['Consent title', 'Service agreement consent'],
+    [
+      'What the customer agrees to when signing',
+      'I agree to the terms of this service agreement.',
+    ],
   ],
   says: [
     'Each of the Visit can also carry these amounts, in its own currency: Agreed price, Deposit.',
     'Tool can be held, confirmed or moved only while the record is Contracted.',
+    'Contract is refused until Customer signature is signed on a document made from the record as it is then.',
     'Hand over moves one from the first place to the second, and Return moves it back.',
   ],
 } as const;

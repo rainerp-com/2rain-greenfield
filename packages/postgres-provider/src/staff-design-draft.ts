@@ -5,7 +5,9 @@ import {
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
 import {
+  bookedConsentId,
   bookedRecordSentences,
+  CONSENT_REVISION_UNREAD,
   draftBookedRecord,
   draftPriceRule,
   ownBookableTypes,
@@ -119,6 +121,8 @@ export function staffDesignDraft(
     readonly write: PostgresCustomizationService['draftStaffPreview'];
     readonly submit?: StaffReviewSubmit;
     readonly withheld?: StaffReviewWithheld;
+    /** BOOKED-STAGES-1: the server's next revision of a contract's consent. */
+    readonly consentRevision?: PostgresCustomizationService['nextConsentRevision'];
   },
 ) {
   return async (
@@ -205,7 +209,12 @@ export function staffDesignDraft(
           throw new Error(
             'Moving stock needs access to items and locations, which you do not have.',
           );
-        change = draftBookedRecord(authored, request);
+        const consent = bookedConsentId(authored, request);
+        const plan = consent
+          ? await drafts.consentRevision?.(consent, 0, context)
+          : undefined;
+        if (consent && !plan) throw new Error(CONSENT_REVISION_UNREAD);
+        change = draftBookedRecord(authored, request, plan?.next);
         sentences = bookedRecordSentences(authored, request);
       } else {
         const { invoice } = request;

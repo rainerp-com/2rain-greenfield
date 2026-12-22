@@ -127,7 +127,20 @@ const BOOKED_EXTRAS = [
   'designAmount1',
   'designAmount2',
   'designAmount3',
+  'designContract',
+  'designContractTitle',
+  'designContractText',
+  'designContractFields',
+  'designContractSlot',
+  'designContractConsent',
+  'designContractWords',
 ] as const;
+/** The two boxes that hold a text; the drafting engine says its own limit. */
+const LONG: Readonly<Record<string, number>> = {
+  designContractText: 2000,
+  designContractFields: 2000,
+  designContractWords: 9000,
+};
 export const DESIGN_CONTROLS: readonly string[] = [
   'designKind',
   ...CONTROLS.bookedRecord,
@@ -155,7 +168,7 @@ export function staffDesignChoice(
     !label ||
     label.length > 80 ||
     controls.some((key) => form[key] === undefined || form[key].length > 200) ||
-    extras.some((key) => (form[key]?.length ?? 0) > 200) ||
+    extras.some((key) => (form[key]?.length ?? 0) > (LONG[key] ?? 200)) ||
     Object.keys(form).some(
       (key) =>
         !controls.includes(key) &&
@@ -172,6 +185,11 @@ export function staffDesignChoice(
     const [stock, stages] = [value('designStock'), value('designStages')];
     if (!['', 'yes'].includes(stock) || !['', 'yes'].includes(stages))
       return null;
+    const contract = value('designContract');
+    if (!['', 'yes'].includes(contract)) return null;
+    // A browser posts every line break as CR LF; the words are kept with LF,
+    // so posting them again changes nothing.
+    const words = (key: string) => value(key).replace(/\r\n?/gu, '\n');
     const amounts = ['designAmount1', 'designAmount2', 'designAmount3']
       .map(value)
       .filter((name) => name !== '');
@@ -194,6 +212,19 @@ export function staffDesignChoice(
       }),
       ...(stages && { stages: true as const }),
       ...(amounts.length && { amounts }),
+      ...(contract && {
+        contract: {
+          title: value('designContractTitle'),
+          text: words('designContractText'),
+          fields: value('designContractFields')
+            .split(',')
+            .map((name) => name.trim())
+            .filter((name) => name !== ''),
+          slotName: value('designContractSlot'),
+          consentTitle: value('designContractConsent'),
+          consentText: words('designContractWords'),
+        },
+      }),
     };
   }
   const unit = value('designUnit');
@@ -264,6 +295,17 @@ export function staffDesignControls(
       ...(choice.amounts ?? []).map(
         (name, at) => [`designAmount${String(at + 1)}`, name] as const,
       ),
+      ...(choice.contract
+        ? ([
+            ['designContract', 'yes'],
+            ['designContractTitle', choice.contract.title],
+            ['designContractText', choice.contract.text],
+            ['designContractFields', choice.contract.fields.join(', ')],
+            ['designContractSlot', choice.contract.slotName],
+            ['designContractConsent', choice.contract.consentTitle],
+            ['designContractWords', choice.contract.consentText],
+          ] as const)
+        : []),
     ];
   const { invoice } = choice;
   return [

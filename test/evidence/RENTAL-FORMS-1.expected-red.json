@@ -187,6 +187,16 @@
           "file": "test/unit/booked-record-draft.test.ts",
           "name": "the staff worker’s rebuild admits what the forms produce and nothing else",
           "expected": "permission IDs of another record type"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the rebuild refuses a design whose stages, approval, limit, stock or amounts were changed",
+          "expected": "a changed stage list is not admitted"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a contract is admitted only as drafted, and needs its stages and a consent revision",
+          "expected": "another action waits"
         }
       ]
     },
@@ -204,6 +214,16 @@
           "file": "test/unit/booked-record-draft.test.ts",
           "name": "the staff worker’s rebuild admits what the forms produce and nothing else",
           "expected": "a booked record the form never makes was admitted"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the rebuild refuses a design whose stages, approval, limit, stock or amounts were changed",
+          "expected": "a changed stage list is not admitted"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a contract is admitted only as drafted, and needs its stages and a consent revision",
+          "expected": "another action waits"
         }
       ]
     },
@@ -211,8 +231,8 @@
       "name": "rf1-built-in-type-booked",
       "claim": "The staff worker books only a record type the owner built, as the form does (silent harm: a release activated that should be refused, making a built-in type bookable).",
       "file": "packages/customization/src/booked-record-draft.ts",
-      "original": "      !ownBookableTypes(authored).has(slot.choices.resource.entityId))\n",
-      "replacement": "      ownBookableTypes(authored).size < 0)\n",
+      "original": "    (!booked && !ownBookableTypes(authored).has(bookedId))\n",
+      "replacement": "    (!booked && ownBookableTypes(authored).size < 0)\n",
       "test": {
         "files": ["test/unit/booked-record-draft.test.ts"]
       },

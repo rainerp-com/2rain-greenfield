@@ -15,7 +15,22 @@
         {
           "file": "test/postgres/booked-stages.test.ts",
           "name": "Hold on a Quote is refused",
-          "expected": "x"
+          "expected": "ownerStateNotAllowed"
+        },
+        {
+          "file": "test/postgres/booked-stages.test.ts",
+          "name": "Approve waits for the decision of another person",
+          "expected": "an approved record is not contracted yet"
+        },
+        {
+          "file": "test/postgres/booked-stages.test.ts",
+          "name": "contracted: held, handed over with its stock, and not closed or cancelled until it is back",
+          "expected": "booking"
+        },
+        {
+          "file": "test/postgres/booked-stages.test.ts",
+          "name": "a booked record with stages is booked only once contracted, moves its stock, and is not closed while booked",
+          "expected": "subtests? failed"
         }
       ]
     },
@@ -31,8 +46,13 @@
       "kills": [
         {
           "file": "test/postgres/booked-stages.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "contracted: held, handed over with its stock, and not closed or cancelled until it is back",
+          "expected": "MODULE_MOVE_BOOKINGS_OPEN"
+        },
+        {
+          "file": "test/postgres/booked-stages.test.ts",
+          "name": "a booked record with stages is booked only once contracted, moves its stock, and is not closed while booked",
+          "expected": "subtests? failed"
         }
       ]
     },
@@ -48,8 +68,18 @@
       "kills": [
         {
           "file": "test/unit/booked-record-draft.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "the rebuild refuses a design whose stages, approval, limit, stock or amounts were changed",
+          "expected": "a changed stage list is not admitted"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a contract is admitted only as drafted, and needs its stages and a consent revision",
+          "expected": "another action waits"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the staff worker’s rebuild admits what the forms produce and nothing else",
+          "expected": "permission IDs of another record type"
         }
       ]
     },

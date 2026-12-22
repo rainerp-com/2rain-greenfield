@@ -2169,6 +2169,29 @@ function bookedRecordForm(
           )
           .join('')
       : '') +
+    `<label>Contract to sign<select name="designContract">${designOptions(
+      [
+        ['', 'No contract'],
+        ['yes', 'The customer signs before Contract'],
+      ],
+      values.designContract ?? '',
+    )}</select></label>` +
+    '<p>A contract needs the stages. You write the words the customer agrees to; there are no standard ones.</p>' +
+    (
+      [
+        ['designContractTitle', 'Contract title', ''],
+        ['designContractSlot', 'Signature name', 'Customer signature'],
+        ['designContractConsent', 'Consent title', ''],
+      ] as const
+    )
+      .map(
+        ([name, words, usual]) =>
+          `<label>${words}<input name="${name}" maxlength="60" value="${escapeHtml(values[name] ?? usual)}"></label>`,
+      )
+      .join('') +
+    `<label>Fields to print, separated by commas<input name="designContractFields" maxlength="2000" value="${escapeHtml(values.designContractFields ?? 'Name, Currency')}"></label>` +
+    `<label>Text printed on the contract<textarea name="designContractText" maxlength="500" rows="4">\n${escapeHtml(values.designContractText ?? '')}</textarea></label>` +
+    `<label>What the customer agrees to when signing<textarea name="designContractWords" maxlength="4000" rows="4">\n${escapeHtml(values.designContractWords ?? '')}</textarea></label>` +
     '<button type="submit">Preview booking record</button></form>'
   );
 }

@@ -7,8 +7,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   staffDesignChoice,
   staffDesignControls,
@@ -19,8 +22,10 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
+  bookedConsentId,
   bookedRecordSentences,
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  compileInSandbox,
   customizationTargets,
   DRAFT_CUSTOMIZATION_TOOL,
   draftBookedRecord,
@@ -38,11 +43,13 @@ import {
   pricePlan,
   priceRuleSentences,
   priceRuleTargets,
+  serializeRelease,
   type BookedRecordChoice,
   type CustomizationPatch,
   type DraftingModel,
   type PriceRuleChoice,
 } from '../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app:';
@@ -548,6 +555,127 @@ test('the new controls round-trip, and a form drawn before them still reads', ()
   assert.equal(staffDesignChoice({ ...form, designStages: 'maybe' }), null);
   assert.equal(staffDesignChoice({ ...form, designStock: 'maybe' }), null);
   assert.equal(staffDesignChoice({ ...form, designAmount4: 'More' }), null);
+});
+
+// ------------------------------------------------ the contract to sign
+
+const signed: BookedRecordChoice = {
+  ...full,
+  contract: {
+    title: 'Service agreement',
+    text: 'We provide what is named here.\nIt stays ours.',
+    fields: ['Name', 'Currency', 'Agreed price', 'Deposit'],
+    slotName: 'Customer signature',
+    consentTitle: 'Service agreement consent',
+    consentText: 'I agree to the terms of this service agreement.',
+  },
+};
+const agreement = stored(base, draftBookedRecord(base, signed, 3));
+
+test('a contract joins the same change: the customer signs it, and Contract waits', () => {
+  assert.deepEqual(kinds(agreement.patch), [
+    ...kinds(staged.patch),
+    'addDocumentTemplateRevision',
+    'addDocumentField',
+    'declareCustomerLink',
+    'guardMove',
+  ]);
+  const guard = members(agreement.patch).at(-1) as unknown as Row;
+  assert.equal(guard.action, 'Contract');
+  const customer = members(agreement.patch).find(
+    (m) => m.kind === 'addLink' && m.entity === ORDERS,
+  ) as unknown as Row;
+  assert.equal(customer.recipientScope, 'tenantShared');
+  // The terms that were signed cannot be edited after the first stage.
+  const update = (agreement.authored.operations as Row[]).find(
+    (o) => o.operationId === `${NS}operation.custom_service_visits_update`,
+  )!;
+  assert.match(JSON.stringify(update.precondition), /_quote/u);
+  const words = bookedRecordSentences(base, signed).join('\n');
+  assert.match(words, /can be edited only in the first stage/u);
+  assert.doesNotMatch(words, /can still be edited after/u);
+  assert.match(words, /not compared with the published prices/u);
+});
+
+test('the whole design, with stock, stages, amounts and contract, compiles in one change set', async () => {
+  const path = resolve('apps/web/release/app.authored.json');
+  const compiled = await compileInSandbox({
+    acknowledgement: readUnboundPermissionAcknowledgementFor(
+      path,
+      'northstar.app:package.application',
+    ),
+    base,
+    chain: [agreement.patch],
+    tip: serializeRelease(
+      parseCompiledApplication(
+        readCompiledRelease(
+          resolve('apps/web/release/app.compiled'),
+        ) as unknown,
+      ).application,
+    ),
+  });
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled).slice(0, 800),
+  );
+});
+
+test('a contract is admitted only as drafted, and needs its stages and a consent revision', () => {
+  assert.ok(matchesBookedRecord(base, agreement.patch));
+  const changed = (kind: string, change: (member: Row, set: Row[]) => void) => {
+    const copy = structuredClone(agreement.patch) as unknown as {
+      patches: Row[];
+    };
+    change(
+      copy.patches.find((m) => m.kind === kind)!,
+      copy.patches,
+    );
+    return matchesBookedRecord(base, copy);
+  };
+  assert.equal(
+    changed('guardMove', (m, set) => set.splice(set.indexOf(m), 1)),
+    false,
+    'a contract nobody has to sign',
+  );
+  assert.equal(
+    changed('guardMove', (m) => {
+      m.action = 'Close';
+    }),
+    false,
+    'another action waits',
+  );
+  assert.equal(
+    changed('declareCustomerLink', (m) => {
+      m.maximumLifetimeHours = 24;
+    }),
+    false,
+    'a longer invitation',
+  );
+  assert.match(
+    bookedConsentId(base, signed)!,
+    /:consent\.custom_custom_service_visits_/u,
+  );
+  assert.equal(bookedConsentId(base, full), null);
+  assert.throws(() => draftBookedRecord(base, signed), /consent revision/u);
+  assert.throws(
+    () => draftBookedRecord(base, { ...booked, contract: signed.contract! }, 1),
+    /needs the stages/u,
+  );
+});
+
+test('the contract controls round-trip, with line breaks as a browser posts them', () => {
+  const choice = { kind: 'bookedRecord' as const, ...signed };
+  const form = {
+    previewBase: 'a'.repeat(64),
+    ...Object.fromEntries(staffDesignControls(choice)),
+  };
+  assert.deepEqual(staffDesignChoice(form), choice);
+  const posted = Object.fromEntries(
+    Object.entries(form).map(([k, v]) => [k, v.replaceAll('\n', '\r\n')]),
+  );
+  assert.deepEqual(staffDesignChoice(posted), choice);
+  assert.equal(staffDesignChoice({ ...form, designContract: 'no' }), null);
 });
 
 // ------------------------------------------------------- the AI drafter
