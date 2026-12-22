@@ -22,13 +22,16 @@ New: `packages/runtime/src/import-profile/plan.ts`, `packages/runtime/src/record
 
 ## Controls (`test/evidence/AI-IMPORT-S1.expected-red.json`)
 
-CONTROLS_RESULT
+All 7 were run in the lane, each red for its stated reason and green when restored (six on PostgreSQL runs of `staff-file-import`, `total-disagrees` on the unit test). `rows-twice` and `total-disagrees` failed as controls at first and led to better tests. Five ran on `6cc60ef50`; the later commit only reordered blocks of that test and widened the unit test, and those two ran on it.
 
 - `file-import-rows-twice` · `file-import-refused-counted` · `file-import-amount-changed` · `file-import-total-disagrees` · `file-import-unchecked-file` · `file-import-field-outside-review` · `file-import-other-company`
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
 
-GATES_RESULT
+- Typecheck 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; `expected-red validate` OK (4882 entries); boundaries pass.
+- PostgreSQL files, all run on the final code: `staff-file-import` 1/1 (peak 105 MB), `owner-clicks-file-import` 1/1 (deployed processes, Chromium), `record-import` 2/2, `staff-field-preview` 5/5 (in three parallel parts; the single run hit my own 560 s limit after 3 passes).
+- Unit, contract and seam: 148/148 (`file-import-plan`, `import-profile`, `record-import-csv`, `record-import-task`, `surface-runtime-contract`, `surface-runtime-seam`). Twelve architecture files: 133 pass, 4 fail, each needing a real `docker ps`, which this sandbox lacks.
+- Not run: full CI, hosted runners, the other PostgreSQL files, the Playwright spec. Both new files name suite `postgres-composed-advancement` provisionally; integration assigns the shard (about 120 s and 180 s here).
 
 ## Test it yourself
 
@@ -51,3 +54,7 @@ Automated: `test/postgres/owner-clicks-file-import.test.ts` clicks steps 1 to 4 
 - A row edited after it was added counts as a new row; only a field marked unique refuses it. Identical rows split over two files count as one, and the check says so.
 - An ignored currency column is refused only against fields declared as money; the built-in price fields are plain decimals, and the column is listed as left out.
 - No assistant provider is wired: today's proposals are by name and value type, not by a model.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "AI-IMPORT-S1", "base": "cacd284d75e0714d6a2b90c84a9d6dff62f288b3", "head": "b7efcba423e694b4d394a41c45b05a406de0c8aa", "changedPaths": ["apps/api/src/pilot-composition-root.ts", "apps/web/src/app-server.ts", "apps/web/src/component-registry.ts", "apps/web/src/surface-runtime.ts", "package.json", "packages/postgres-provider/src/record-file-import.ts", "packages/postgres-provider/src/record-import-jobs.ts", "packages/postgres-provider/src/record-import-rehearsal.ts", "packages/postgres-provider/src/staff-import-field.ts", "packages/runtime/src/import-profile/plan.ts", "packages/runtime/src/import-profile/profile.ts", "packages/runtime/src/record-file-import.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/AI-IMPORT-S1.expected-red.json", "test/helpers/reachability-producers.ts", "test/postgres/owner-clicks-file-import.test.ts", "test/postgres/staff-file-import.test.ts", "test/unit/file-import-plan.test.ts"], "symbols": [{"path": "packages/runtime/src/import-profile/plan.ts", "name": "proposeColumns"}, {"path": "packages/runtime/src/import-profile/plan.ts", "name": "readRows"}, {"path": "packages/postgres-provider/src/record-file-import.ts", "name": "recordFileImport"}, {"path": "packages/postgres-provider/src/staff-import-field.ts", "name": "staffImportField"}, {"path": "apps/web/src/surface-runtime.ts", "name": "renderFileImport"}]}
+```
