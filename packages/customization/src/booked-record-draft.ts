@@ -629,7 +629,8 @@ export function priceRuleTargets(
     .filter((t) => t.customers.length);
 }
 
-/** The rate plan of one price: one component, one money slot. */
+/** The rate plan of one price: one component, one money slot. RATE-CARD-1's
+ * rules of several prices join here and at `draftPriceRule`. */
 export function pricePlan(
   choice: Pick<PriceRuleChoice, 'name' | 'unit' | 'schedule' | 'currency'>,
 ) {
