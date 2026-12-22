@@ -49,11 +49,22 @@ Older controls on 0219 (12): `APPROVAL-COMPOSES-1`: approval-composes-revoked-ap
 Run red in this round: lapsed-own-approval-is-replaceable (restores the old predicate; 1 kill, then restored, 5 passing). No other anchor text changed; the orchestrator runs the rest on GitHub.
 
 ## Gates
+### Fix round 2 (this code)
 Sandbox, 2026-12-22, Node 22.22.2, PostgreSQL 16, on code head `0c90eed2c` (named-approver, x30 and by-name ran one commit earlier: same SQL and TypeScript, a shard tag apart).
 - PostgreSQL, pass/fail: named-approver-lapse 5/0, named-approver 6/0, x30-approval-block 30/0, combined-business-rental 3/0, by-name-narrows-holders 1/0, staff-company-memberships 18/0, purchase-approvals 1/0, approval-composes 11/0, customization-validation-record-button 2/0.
 - Unit and architecture: named-approver, learn-tour, x30-approval-block, approval-composes, combined-business-compose, expected-red-live-target: 63/0. `check-expected-red.sh`: 4807 entries name live text.
 - Typecheck, eslint, prettier, `regen-shared --check`, `check:schema` (C.UTF-8 cluster): clean. Preflight: every step passes but lock-observability, where two cases need a directory the user cannot write and the sandbox runs as root.
 - Not run: the full CI matrix, browser specs, and every control but the one above.
+
+### Fix round 1
+Fix round 1 (the earlier lane's runs, at `1ec3e52aa` to `217b58898`; they do not cover round 2):
+Node 22.22.2, sandbox PostgreSQL 16 via fake-docker, vendored zone data. No workflow dispatched.
+- Typecheck exit 0; eslint and prettier clean on touched files; `regen-shared --check` current; `check:schema` PASS (219 applied, 219 verified); expected-red validate OK (4806 entries); language-coverage preflight OK with this packet's decision file (the first round had none).
+- Unit: the 99 files that reach the changed code, 1616 tests: 1615 passed, and the one red (the button list) is fixed, learn-tour 8/8.
+- Architecture 394/401 before the coverage file: that red is fixed (preflight.test.ts); the other 6 are the sandbox-only ones other lanes list (3 container guard, 1 lock deadline, 2 unrecordable lease).
+- PostgreSQL: named-approver 6/6 and combined-business-rental 3/3 on the final SQL and pages; x30-approval-block 30/30 (the first round's two "pre-existing" failures were stale zone data, gone after the join); approval-composes 11/11; staff-company-memberships 18/18; linked-step 14/14; by-name-narrows-holders 1/1; purchase-approvals 1/1; customization-validation-record-button 2/2; ai-employee 11/11.
+- Expected-red, each red as declared then restored green: this packet's 11/11; the older ones 12/12 (x30 nine, x42-s2-decide-authority, x42-s2-decide-policy-hold, approval-composes-revoked-approver). `expected-red-live-target.test.ts` 13/13.
+- Not verified: full CI; browser suites (`purchase-approvals.spec.ts` reads the approvals page); a passkey ceremony (the owner's staff session is a row); PostgreSQL files not named here.
 
 ## Test it yourself
 1. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/named-approver.test.ts` (about 6 min). A sole owner asks for a quote's approval and is refused while no approver is named. The owner names "Quote desk"; Mo, given that role, opens the quote, reads what is asked and by whom, and approves; Ana (Admin), Bo (same role, other branch) and an AI employee cannot. Mo leaves the role and the approval stops working. The owner names "Quote lead" instead; only Lea decides. The owner cannot approve their own request while anyone else may; once alone they can, and the quote's history says nobody else checked it and who left.
