@@ -77,8 +77,8 @@
     {
       "name": "staff-review-without-storage-any-kind",
       "claim": "Review fix S1: the database shows a reviewer a staff-reviewed change on a preparation with no storage plan and no generation only when that change is a composed staff role; any other patch kind still needs a PREPARED storage generation.",
-      "file": "db/migrations/0217_by_name_narrows_full_roles.sql",
-      "original": "        OR (x.terms->0->'change'->>'kind'='saveStaffRole'\n          AND p.transition_plan_digest IS NULL\n",
+      "file": "db/migrations/0233_staff_review_approval_change.sql",
+      "original": "        OR (north_star_internal.staff_reviewable_without_storage(x.terms->0->'change')\n          AND p.transition_plan_digest IS NULL\n",
       "replacement": "        OR (p.transition_plan_digest IS NULL\n",
       "test": {
         "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
@@ -96,7 +96,7 @@
       "name": "storage-change-prepared-without-storage",
       "claim": "Review fix S1: the service prepares a storage-bearing staff change with its storage; only a composed role whose release has no module storage uses the no-storage preparation.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      const withoutStorage = storageElements(candidate.compiled).length === 0;\n      if (withoutStorage && record.kind !== 'saveStaffRole')\n        return 'KIND_NOT_ADMITTED';\n",
+      "original": "      const withoutStorage = storageElements(candidate.compiled).length === 0;\n      if (withoutStorage && !WITHOUT_STORAGE_REVIEWABLE.includes(record.kind))\n        return 'KIND_NOT_ADMITTED';\n",
       "replacement": "      const withoutStorage = true;\n",
       "test": {
         "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
@@ -167,7 +167,7 @@
     {
       "name": "role-reviewable-after-author-lost-permission",
       "claim": "Review item L2: a role already sent for review stops being reviewable or approvable once its author no longer holds one of its permissions in every company.",
-      "file": "db/migrations/0217_by_name_narrows_full_roles.sql",
+      "file": "db/migrations/0233_staff_review_approval_change.sql",
       "original": "      AND (x.terms->0->'change'->>'kind' IS DISTINCT FROM 'saveStaffRole'\n",
       "replacement": "      AND (true\n",
       "test": {
@@ -273,9 +273,9 @@
     {
       "name": "role-without-storage-not-reviewable",
       "claim": "Review fix S2 / ruling 3: a composed role on a release with no storage change (a company with no owner-built storage) is sent for review and reviewable on the no-storage preparation.",
-      "file": "db/migrations/0217_by_name_narrows_full_roles.sql",
-      "original": "        OR (x.terms->0->'change'->>'kind'='saveStaffRole'\n          AND p.transition_plan_digest IS NULL\n",
-      "replacement": "        OR (x.terms->0->'change'->>'kind'='saveStaffRole'\n          AND false\n",
+      "file": "db/migrations/0233_staff_review_approval_change.sql",
+      "original": "        OR (north_star_internal.staff_reviewable_without_storage(x.terms->0->'change')\n          AND p.transition_plan_digest IS NULL\n",
+      "replacement": "        OR (north_star_internal.staff_reviewable_without_storage(x.terms->0->'change')\n          AND false\n",
       "test": {
         "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"

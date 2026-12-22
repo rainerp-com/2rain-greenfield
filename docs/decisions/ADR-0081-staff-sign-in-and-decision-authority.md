@@ -510,3 +510,17 @@ in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held o
   storage login is fully checked before staging; a worker whose release was recorded before the
   live base never stages the downgrade. Staging also runs under `STAFF_WORKER_UPGRADES=hold`
   (owner ruling: hold means "do not go live", not "do not prepare"; it prepares inert storage).
+
+## Amendment 2026-12-22 — staff review admits the approval of a move (accepted design APPROVAL-ADMIT-1)
+
+- **A named list, not "anything without storage".** A staff review shows a reviewer a change without
+  storage only when its kind is on the list `staff_reviewable_without_storage`: a composed staff role
+  (0195), and now `requireApproval` for one move. Every other change still needs prepared storage.
+- **An exact shape.** Only `kind`, `entity`, `action`, `required`, `approver` and
+  `requesterMayDecide`. Values the asker enters, edits and `whileIn` are refused, by the worker (which
+  also rebuilds the change with the form's own function and compares the bytes) and again in SQL.
+- **On and off are not equal.** Putting an approval on only limits people. Taking it off, or naming who
+  approves, can give people more to do, so its author must hold the owner seat now, asked in
+  `staff_release_terms` when the design is reviewed, signed and applied.
+- **Unchanged.** Who approves a design (another person, or the sole owner under 0209), who decides a
+  record (0222), every permission, grant, limit and timeout.

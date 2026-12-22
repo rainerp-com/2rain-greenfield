@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "packet": "APPROVAL-FORM-2",
+  "entries": [
+    {
+      "name": "admit-only-listed-kinds",
+      "claim": "Release that should be refused: a change without storage is reviewable only when its kind is on the list; were the list open, any other storage-free change would reach an approver.",
+      "file": "db/migrations/0233_staff_review_approval_change.sql",
+      "original": "    ELSE false END, false)",
+      "replacement": "    ELSE true END, false)",
+      "test": {
+        "files": ["test/postgres/staff-review-approval-change.test.ts"],
+        "namePattern": "an approval of a move is reviewed in its exact shape, and only an owner’s change takes it off"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-approval-change.test.ts",
+          "name": "an approval of a move is reviewed in its exact shape, and only an owner’s change takes it off",
+          "expected": "a change without storage that is not on the list is reviewable"
+        }
+      ]
+    },
+    {
+      "name": "admit-approval-shape-sql",
+      "claim": "Release that should be refused: the database shows an approval only in the exact shape the reviewer is told; without the key check a stored change with values the asker enters is shown.",
+      "file": "db/migrations/0233_staff_review_approval_change.sql",
+      "original": "\n      AND change - ARRAY['kind','entity','action','required','approver','requesterMayDecide'] = '{}'::jsonb",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-review-approval-change.test.ts"],
+        "namePattern": "an approval of a move is reviewed in its exact shape, and only an owner’s change takes it off"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-approval-change.test.ts",
+          "name": "an approval of a move is reviewed in its exact shape, and only an owner’s change takes it off",
+          "expected": "an approval with more than the reviewer is told is reviewable"
+        }
+      ]
+    },
+    {
+      "name": "admit-approval-replay",
+      "claim": "Release that should be refused: the staff worker prepares an approval only when the form would build the same bytes from the live design; without the replay one that also collects values is prepared.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "          stored.kind === 'requireApproval' &&\n          !matchesMoveApproval(",
+      "replacement": "          stored.kind === 'saveStaffRole' &&\n          !matchesMoveApproval(",
+      "test": {
+        "files": ["test/postgres/staff-review-approval-change.test.ts"],
+        "namePattern": "an approval of a move is reviewed in its exact shape, and only an owner’s change takes it off"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-approval-change.test.ts",
+          "name": "an approval of a move is reviewed in its exact shape, and only an owner’s change takes it off",
+          "expected": "an approval that also collects values was prepared for review"
+        }
+      ]
+    },
+    {
+      "name": "admit-off-needs-owner",
+      "claim": "Wider authority: a change that takes an approval off is reviewable only while its author holds the owner seat.",
+      "file": "db/migrations/0233_staff_review_approval_change.sql",
+      "original": "((x.terms->0->'change'->'required' IS DISTINCT FROM 'false'::jsonb\n              AND NOT (x.terms->0->'change' ? 'approver'))",
+      "replacement": "((true\n              AND NOT (x.terms->0->'change' ? 'approver'))",
+      "test": {
+        "files": ["test/postgres/staff-review-approval-change.test.ts"],
+        "namePattern": "an approval of a move is reviewed in its exact shape, and only an owner’s change takes it off"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-approval-change.test.ts",
+          "name": "an approval of a move is reviewed in its exact shape, and only an owner’s change takes it off",
+          "expected": "a change taking an approval off is reviewable after its author lost the owner seat"
+        }
+      ]
+    },
+    {
+      "name": "admit-approver-needs-owner",
+      "claim": "Wider authority: a change that names who approves is reviewable only while its author holds the owner seat.",
+      "file": "db/migrations/0233_staff_review_approval_change.sql",
+      "original": "\n              AND NOT (x.terms->0->'change' ? 'approver'))",
+      "replacement": ")",
+      "test": {
+        "files": ["test/postgres/staff-review-approval-change.test.ts"],
+        "namePattern": "an approval of a move is reviewed in its exact shape, and only an owner’s change takes it off"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-approval-change.test.ts",
+          "name": "an approval of a move is reviewed in its exact shape, and only an owner’s change takes it off",
+          "expected": "a change naming an approver is reviewable after its author lost the owner seat"
+        }
+      ]
+    },
+    {
+      "name": "admit-approval-second-person",
+      "claim": "Release approved that should be refused: beside a second approver the author may not approve their own approval change.",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "    AND north_star_internal.staff_design_approvers(t,e,p,target) = 0) IS NOT TRUE THEN RETURN NULL; END IF;",
+      "replacement": "    ) IS NOT TRUE THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/staff-review-approval-change.test.ts"],
+        "namePattern": "an approval of a move is reviewed in its exact shape, and only an owner’s change takes it off"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-approval-change.test.ts",
+          "name": "an approval of a move is reviewed in its exact shape, and only an owner’s change takes it off",
+          "expected": "the author may approve their own approval change beside a second approver"
+        }
+      ]
+    },
+    {
+      "name": "admit-off-keeps-values",
+      "claim": "Unreviewed write: an approval that also collects values is not taken off on this form, because the move would then write those values with no approval.",
+      "file": "packages/customization/src/move-approval-draft.ts",
+      "original": "            approval?.argumentFields?.length,",
+      "replacement": "            approval?.argumentFields?.length === 0,",
+      "test": {
+        "files": ["test/unit/move-approval-form.test.ts"],
+        "namePattern": "an approval that also collects values is not taken off here"
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-approval-form.test.ts",
+          "name": "an approval that also collects values is not taken off here",
+          "expected": "taking it off would leave the move writing the values with no approval"
+        }
+      ]
+    },
+    {
+      "name": "journey-outsider-offered",
+      "claim": "Wider authority: a person who holds neither the Approve right nor the named role is offered no decision on the record page.",
+      "file": "db/migrations/0234_sole_owner_while_role_stands.sql",
+      "original": "  IF NOT north_star_internal.move_approval_holds(p_principal, p_target.decider_permission_id,\n       p_target.decider_resource_id, p_target.legal_entity_id, p_excluded) THEN\n    RETURN NULL; END IF;\n  -- No approver named: 0119's rule and nothing else (no sole-owner exception).\n  IF p_role IS NULL THEN RETURN CASE WHEN own THEN 'selfRefused' ELSE 'holder' END; END IF;\n  IF NOT north_star_internal.move_approval_is_person(p_principal) THEN RETURN NULL; END IF;\n  IF NOT own AND north_star_internal.move_approval_named(p_principal, p_target.decider_permission_id,\n       p_target.decider_resource_id, p_target.legal_entity_id, p_excluded, p_role) THEN\n    RETURN 'named-approver'; END IF;\n",
+      "replacement": "  IF NOT own AND north_star_internal.move_approval_is_person(p_principal) THEN\n    RETURN 'named-approver'; END IF;\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-approval-people.test.ts"],
+        "namePattern": "an owner puts an approval on a move, names who decides, has it decided by that person, and takes it off"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-approval-people.test.ts",
+          "name": "an owner puts an approval on a move, names who decides, has it decided by that person, and takes it off",
+          "expected": "a person outside the named role was offered the decision"
+        }
+      ]
+    },
+    {
+      "name": "journey-beside-browser",
+      "claim": "About the journey, not the product: a request the test sends itself with the owner’s own cookie reaches the ERP listener and no page’s own log, and the one-for-one comparison fails. It protects no amount and no permission.",
+      "file": "test/postgres/owner-clicks-approval-people.test.ts",
+      "original": "        clock.mark('taken off and opened');\n",
+      "replacement": "        clock.mark('taken off and opened');\n        await (\n          await import('../helpers/staff-preview-client.js')\n        ).transport(\n          f,\n          (await page.context().cookies(realm.erpOrigin)).find(\n            (cookie) => cookie.name === '__Host-erp-session',\n          )!.value,\n        )('/', undefined, {\n          'user-agent':\n            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',\n        });\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-approval-people.test.ts"],
+        "namePattern": "an owner puts an approval on a move, names who decides, has it decided by that person, and takes it off"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-approval-people.test.ts",
+          "name": "an owner puts an approval on a move, names who decides, has it decided by that person, and takes it off",
+          "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    },
+    {
+      "name": "sole-owner-while-role-stands",
+      "claim": "Wider authority: the owner does not decide alone while another active person is in the named role, whatever version of it they hold; without the condition an approval taken off and put back lets the owner approve their own request beside that person.",
+      "file": "db/migrations/0234_sole_owner_while_role_stands.sql",
+      "original": "\n     AND NOT north_star_internal.move_approval_role_standing(p_principal, p_target.legal_entity_id, p_role) THEN",
+      "replacement": " THEN",
+      "test": {
+        "files": ["test/postgres/named-approver-standing.test.ts"],
+        "namePattern": "the owner never approves alone while another person stands in the role that approves"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver-standing.test.ts",
+          "name": "the owner never approves alone while another person stands in the role that approves",
+          "expected": "the owner is offered the decision while Lea Lead stands in the role"
+        }
+      ]
+    },
+    {
+      "name": "approval-default-never-stored",
+      "claim": "One approval is one saved change: were the default settings recorded as written, two spellings would name one release and neither could be sent for review.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    parsed = { ...parsed, patch: recordedApprovals(parsed.patch) };\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-approval-draft.test.ts"],
+        "namePattern": "the approval form shows an author only what they may read, and one approval is one saved change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approval-draft.test.ts",
+          "name": "the approval form shows an author only what they may read, and one approval is one saved change",
+          "expected": "the default settings of an approval are stored in a second spelling"
+        }
+      ]
+    },
+    {
+      "name": "older-approval-draft-found-again",
+      "claim": "An older draft that holds the default is found again when it is saved; without the second digest it becomes a second change of one release and can no longer be sent.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "              olderDigest ?? payloadDigest,",
+      "replacement": "              payloadDigest,",
+      "test": {
+        "files": ["test/postgres/staff-approval-draft.test.ts"],
+        "namePattern": "the approval form shows an author only what they may read, and one approval is one saved change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approval-draft.test.ts",
+          "name": "the approval form shows an author only what they may read, and one approval is one saved change",
+          "expected": "saving an old draft again made a second change of it"
+        }
+      ]
+    },
+    {
+      "name": "form-only-readable-types",
+      "claim": "Wider read: an author is shown the moves and approver only of record types they may read.",
+      "file": "packages/postgres-provider/src/staff-approval-draft.ts",
+      "original": "      if (await readable(ids)) types.push(type);",
+      "replacement": "      if (ids.length) types.push(type);",
+      "test": {
+        "files": ["test/postgres/staff-approval-draft.test.ts"],
+        "namePattern": "the approval form shows an author only what they may read, and one approval is one saved change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approval-draft.test.ts",
+          "name": "the approval form shows an author only what they may read, and one approval is one saved change",
+          "expected": "an author is shown the moves of a record type they may not read"
+        }
+      ]
+    },
+    {
+      "name": "form-needs-author-grant",
+      "claim": "Wider authority: without the Customize author grant the provider of the form answers nothing.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "            AND pointer.physical_fence = pointer.fence\n            AND EXISTS (SELECT FROM platform.customization_permission_roles())`;",
+      "replacement": "            AND pointer.physical_fence = pointer.fence`;",
+      "test": {
+        "files": ["test/postgres/staff-approval-draft.test.ts"],
+        "namePattern": "the approval form shows an author only what they may read, and one approval is one saved change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approval-draft.test.ts",
+          "name": "the approval form shows an author only what they may read, and one approval is one saved change",
+          "expected": "a person without the author grant is shown the form"
+        }
+      ]
+    },
+    {
+      "name": "off-says-who-loses-the-right",
+      "claim": "The reviewer of a change that takes an approval off reads that everyone but the owner loses the right to approve and must be given the role again.",
+      "file": "packages/customization/src/render.ts",
+      "original": "${lost(approval)}`",
+      "replacement": "`",
+      "test": {
+        "files": ["test/unit/move-approval-form.test.ts"],
+        "namePattern": "taking an approval off, and naming a role, say who must be given the role again"
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-approval-form.test.ts",
+          "name": "taking an approval off, and naming a role, say who must be given the role again",
+          "expected": "the reviewer is not told who loses the right to approve"
+        }
+      ]
+    }
+  ]
+}

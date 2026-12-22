@@ -29,6 +29,18 @@ export {
   type StaffRoleRequest,
   type StaffRoleTerms,
 } from './staff-role-selection.js';
+export {
+  composeMoveApproval,
+  draftMoveApproval,
+  matchesMoveApproval,
+  moveApprovalTargets,
+  olderApprovalSpelling,
+  recordedApprovals,
+  savedMoveApproval,
+  storedAs,
+  type MoveApprovalChoice,
+  type MoveApprovalTarget,
+} from './move-approval-draft.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
 export * from './label-key.js';

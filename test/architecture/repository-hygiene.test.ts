@@ -202,6 +202,7 @@ const suiteDefinitions = [
       'test/unit/match-variance.test.ts',
       'test/unit/merge-queue.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
+      'test/unit/move-approval-form.test.ts',
       'test/unit/move-kind.test.ts',
       'test/unit/named-approver.test.ts',
       'test/unit/new-change-kind.test.ts',

@@ -5,7 +5,7 @@
     {
       "name": "unnamed-approver-no-exception",
       "claim": "D1: with no approver named the asker is refused unless requesterMayDecide, a sole owner too (wider grant).",
-      "file": "db/migrations/0222_named_approver.sql",
+      "file": "db/migrations/0234_sole_owner_while_role_stands.sql",
       "original": "  IF p_role IS NULL THEN RETURN CASE WHEN own THEN 'selfRefused' ELSE 'holder' END; END IF;",
       "replacement": "  IF p_role IS NULL AND NOT own THEN RETURN 'holder'; END IF;",
       "test": {
@@ -114,7 +114,7 @@
     },
     {
       "name": "own-request-while-another-could",
-      "claim": "Rule 2: the asker never decides their own request while another person holds the Approve right; only the sole owner may (wider grant).",
+      "claim": "Rule 2: the asker never decides their own request while another person holds the Approve right outside the named role; a person in the role is refused by 0232's own condition too (control sole-owner-while-role-stands) (wider grant).",
       "file": "db/migrations/0222_named_approver.sql",
       "original": "     AND north_star_internal.move_approval_holds(s.principal_id, p_permission, p_resource, p_company, p_excluded)",
       "replacement": "     AND false",
@@ -126,21 +126,16 @@
         {
           "file": "test/postgres/named-approver.test.ts",
           "name": "the asker never decides their own request while someone else could; the sole owner may",
-          "expected": "OWNER-APPROVER-1 own-request: the asker decided their own request while the named approver could"
-        },
-        {
-          "file": "test/postgres/named-approver.test.ts",
-          "name": "the named person decides on the record page; a holder who is not named cannot",
-          "expected": "OWNER-APPROVER-1 names: the page does not name who can decide"
+          "expected": "OWNER-APPROVER-1 any-route: the owner decided their own request while another person held the Approve right"
         }
       ]
     },
     {
       "name": "other-people-by-any-route",
       "claim": "D6: another person counts by any route to the Approve right, not only through the named role, so emptying the role does not make the owner alone (wider grant).",
-      "file": "db/migrations/0222_named_approver.sql",
-      "original": "     AND NOT EXISTS (SELECT FROM north_star_internal.move_approval_other_people(p_principal,\n       p_target.decider_permission_id, p_target.decider_resource_id, p_target.legal_entity_id, p_excluded)) THEN",
-      "replacement": "     AND NOT EXISTS (SELECT FROM north_star_internal.move_approval_other_people(p_principal,\n       p_target.decider_permission_id, p_target.decider_resource_id, p_target.legal_entity_id, p_excluded) o\n       WHERE north_star_internal.move_approval_named(o.principal_id, p_target.decider_permission_id,\n         p_target.decider_resource_id, p_target.legal_entity_id, p_excluded, p_role)) THEN",
+      "file": "db/migrations/0234_sole_owner_while_role_stands.sql",
+      "original": "     AND NOT EXISTS (SELECT FROM north_star_internal.move_approval_other_people(p_principal,\n       p_target.decider_permission_id, p_target.decider_resource_id, p_target.legal_entity_id, p_excluded))",
+      "replacement": "     AND NOT EXISTS (SELECT FROM north_star_internal.move_approval_other_people(p_principal,\n       p_target.decider_permission_id, p_target.decider_resource_id, p_target.legal_entity_id, p_excluded) o\n       WHERE north_star_internal.move_approval_named(o.principal_id, p_target.decider_permission_id,\n         p_target.decider_resource_id, p_target.legal_entity_id, p_excluded, p_role))",
       "test": {
         "files": ["test/postgres/named-approver.test.ts"],
         "namePattern": "the approver the owner names decides on the record page"
@@ -243,7 +238,7 @@
     {
       "name": "lapsed-own-approval-is-replaceable",
       "claim": "B1: the work list asks whether the viewer may decide, not who asked, so an owner left alone can replace an approval that no longer counts (the request is otherwise dead, unsaid).",
-      "file": "db/migrations/0222_named_approver.sql",
+      "file": "db/migrations/0234_sole_owner_while_role_stands.sql",
       "original": "             AND viewer.basis IS DISTINCT FROM 'selfRefused'\n",
       "replacement": "             AND (a.requester_may_decide OR a.requested_by IS DISTINCT FROM\n                   nullif(current_setting('north_star.principal_id', true), '')::uuid)\n",
       "test": {
