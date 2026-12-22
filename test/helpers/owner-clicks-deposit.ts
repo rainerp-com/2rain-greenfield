@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Page } from '@playwright/test';
-import type { OwnerClicks } from './owner-clicks.js';
+import type { OwnerClicks, ShownPreview } from './owner-clicks.js';
 import { openBuilder, saveAndSend } from './owner-clicks-designs.js';
 import { companyToday } from './owner-clicks-journey.js';
 
@@ -23,7 +23,7 @@ export interface CreditUseDesign {
 
 export const HOLD_DESIGN: CreditUseDesign = {
   entry: 'Held money',
-  title: 'Held money and Hold allocation: new record types and 7 more changes',
+  title: 'Held money and Hold allocation: new record types and 8 more changes',
   application: 'Hold allocation',
   prefix: 'HM',
   use: 'Hold it for a Dispatch orders (owed back, not income)',
@@ -82,6 +82,12 @@ export async function confirmIssue(o: OwnerClicks) {
   assert.match(await o.text(), /Issue complete\./u);
   return reviewed;
 }
+
+/** A posting review's rows in account order: account, debit, credit. */
+export const legs = ({ rows }: ShownPreview) =>
+  rows
+    .map((row) => [row[0], row.at(-2), row.at(-1)])
+    .sort(([a], [b]) => String(a).localeCompare(String(b)));
 
 /** Issue of a hold or a refund, up to its review: pick the receipt. */
 export async function chooseCredit(

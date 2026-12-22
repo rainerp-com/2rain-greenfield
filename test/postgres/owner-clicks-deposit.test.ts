@@ -29,6 +29,7 @@ import {
   creditRefused,
   heldOnOrder,
   HOLD_DESIGN,
+  legs,
   REFUND_DESIGN,
   trialBalance,
 } from '../helpers/owner-clicks-deposit.js';
@@ -148,9 +149,8 @@ test("an owner alone holds a customer's money for a record, gives it back and us
         );
         await chooseCredit(o, page, credit);
         const taken = await confirmIssue(o);
-        t.diagnostic('hold review: ' + JSON.stringify(taken));
         assert.deepEqual(
-          taken.rows.map((row) => [row[0], row.at(-2), row.at(-1)]),
+          legs(taken),
           [
             ['1100 Accounts receivable', '300.00', ''],
             ['2500 Other current liabilities', '', '300.00'],
@@ -267,7 +267,7 @@ test("an owner alone holds a customer's money for a record, gives it back and us
         await o.sidebar('Customer receipt');
         await o.open('Money received');
         await o.press('Show open balances');
-        await o.fill('Document', 'CB-000001 · CAD 80.05');
+        await o.fill('Document', 'Charge · CB-000001 · CAD 80.05');
         await o.fill('Amount to apply (CAD)', '80.05');
         await o.press('Review payment');
         assert.deepEqual((await o.preview()).rows, [
@@ -281,10 +281,10 @@ test("an owner alone holds a customer's money for a record, gives it back and us
         await chooseCredit(o, page, credit);
         const paid = await confirmIssue(o);
         assert.deepEqual(
-          paid.rows.map((row) => [row[0], row.at(-2), row.at(-1)]),
+          legs(paid),
           [
-            ['1100 Accounts receivable', '219.95', ''],
             ['1010 Bank', '', '219.95'],
+            ['1100 Accounts receivable', '219.95', ''],
           ],
           'the refund did not pay out the rest',
         );
