@@ -442,6 +442,9 @@ export function continuousCover(
   component: TimeComponent,
   values: Readonly<Record<string, string>>,
   budget: Budget,
+  /** Told every place a way gets to and its cost until there. A way that is
+   * left out ends no later than another and costs no less. */
+  onWay?: (pos: Fraction, price: Fraction) => void,
 ) {
   const end = segments.at(-1)?.end ?? zero;
   const offers = offersOf(component, values, months);
@@ -491,6 +494,7 @@ export function continuousCover(
           ? offer.rate.times(next.fraction)
           : offer.rate;
         const total = at.price.plus(price);
+        onWay?.(next.pos, total);
         const finishes = next.pos.compare(end) === 0;
         const to = finishes ? -1 : months.dayAt(next.pos);
         const others = days.get(to) ?? [];

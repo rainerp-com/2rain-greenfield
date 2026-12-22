@@ -27,6 +27,7 @@ import {
 } from './calendar.js';
 import {
   capValue,
+  continuousCover,
   continuousMonths,
   durationFloor,
   priceCover,
@@ -144,7 +145,6 @@ export interface BillingQuoteLine {
     discountCents: string;
   };
 }
-const minuteMs = 60_000;
 const occurrenceId = (...parts: string[]) => JSON.stringify(parts);
 type Component = BillingPlan['components'][number];
 /** B2: a recurring fixed fee declared in advance (calculation v5). */
@@ -267,7 +267,7 @@ export interface RatedWindow {
     readonly at: string;
     readonly kind: 'agreedStart' | 'handOver' | 'firstCharged';
   };
-  /** Only on a period billed before its end: the period, and the minute from
+  /** Only on a period billed before its end: the period, and the moment from
    * which its price could no longer change. */
   readonly reached?: {
     readonly start: string;
@@ -276,7 +276,7 @@ export interface RatedWindow {
   };
 }
 /** The time so far costs less than the whole period can still cost: it is not
- * owed before it ends. `from` is the minute it would be, if the time goes on
+ * owed before it ends. `from` is the moment it would be, if the time goes on
  * without a break; null when nothing is charged yet. */
 export class PriceNotReached extends Error {
   constructor(readonly from: string | null) {
@@ -788,7 +788,7 @@ function calculate(
   const ratedWindows: RatedWindow[] = [];
   let timeRated = false;
   /**
-   * BILL-AT-CAP-1: from which minute on a band's time costs what the whole
+   * BILL-AT-CAP-1: from which moment on a band's time costs what the whole
    * period can cost at most: in use from `asOf` to the end without a pause.
    * More time never costs less, so equal now means equal at every later
    * moment, whatever is paused, returned or extended.
@@ -811,35 +811,35 @@ function calculate(
       ...clipped(band.active, anchor, asOf),
       ...clipped(band.eligible, asOf, through),
     ]);
-    const costAt = (to: number) => {
-      const spans = clipped(most, anchor, to);
-      const segments = timeline(rating, w.day, w.next, spans);
-      return segments.length
-        ? priceCover(
-            segments,
-            continuousMonths(rating, w.next, spans),
-            c,
-            values,
-            { remaining: 100000 },
-          ).price
-        : zero;
-    };
-    const whole = costAt(through);
-    const less = (to: number) => costAt(to).compare(whole) < 0;
+    const segments = timeline(rating, w.day, w.next, most);
+    // Every place a way of the search gets to, and what it cost until there.
+    const ways: { readonly pos: Fraction; readonly price: Fraction }[] = [];
+    const { price: whole } = continuousCover(
+      segments,
+      continuousMonths(rating, w.next, most),
+      c,
+      values,
+      { remaining: 100000 },
+      (pos, price) => ways.push({ pos, price }),
+    );
+    // The furthest time that costs less than the whole: any time after it
+    // costs as much.
+    const last = ways.reduce(
+      (far, way) => (way.price.compare(whole) < 0 ? far.max(way.pos) : far),
+      zero,
+    );
+    const now = integer(covered(most, anchor, asOf));
     return {
-      reached: !less(asOf),
-      /** The last minute at which it still cost less. */
+      reached: now.compare(last) > 0,
       since: () => {
-        const from = Math.max(w.start, periodStart);
-        let low = 0,
-          high = Math.ceil((through - from) / minuteMs);
-        if (!less(from)) return iso(from);
-        while (high - low > 1) {
-          const middle = (low + high) >> 1;
-          if (less(from + middle * minuteMs)) low = middle;
-          else high = middle;
+        // The moment that much time had been charged.
+        let left = Number(last.n / last.d);
+        for (const span of most) {
+          if (left <= span.end - span.start)
+            return iso(Math.max(span.start + left, periodStart));
+          left -= span.end - span.start;
         }
-        return iso(from + low * minuteMs);
+        return iso(periodStart);
       },
     };
   };

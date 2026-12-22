@@ -6,8 +6,8 @@
       "name": "bc1-billed-before-reached",
       "claim": "A period is billed early only once the time so far costs what the whole period can cost (silent harm: 1,000.00 billed on day 2, before anybody knows it is owed).",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": "      reached: !less(asOf),",
-      "replacement": "      reached: asOf > anchor || !less(asOf),",
+      "original": "      reached: now.compare(last) > 0,",
+      "replacement": "      reached: now.compare(zero) > 0,",
       "test": {
         "files": ["test/unit/bill-at-cap.test.ts"]
       },

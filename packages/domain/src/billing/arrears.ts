@@ -173,7 +173,7 @@ export interface NextDue {
   readonly start: string;
   /** Owed then in any case. */
   readonly end: string;
-  /** The minute its price is reached if the time goes on; null when no time
+  /** The moment its price is reached if the time goes on; null when no time
    * is charged yet. */
   readonly from: string | null;
 }
