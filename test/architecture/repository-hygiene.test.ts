@@ -266,6 +266,7 @@ const suiteDefinitions = [
       'test/unit/staff-role-selection.test.ts',
       'test/unit/staff-role-terms.test.ts',
       'test/unit/staff-services.test.ts',
+      'test/unit/stock-action-meaning.test.ts',
       'test/unit/stock-issue-cost-object.test.ts',
       'test/unit/structure.test.ts',
       'test/unit/surface-assets.test.ts',

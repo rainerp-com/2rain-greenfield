@@ -17,8 +17,10 @@ import type { CompanyBooksFacts } from '../../customization/src/published-postin
  * - cost of sales: `platform.stock_cost_of_sales_accounts` (written only by
  *   `stock_designate_cost_of_sales`, 0164);
  * - enabled operations: `platform.stock_document_routes` rows for the verified
- *   release only (written by `stock_enable_document_books`, 0165/0169); a
- *   route enabled under another release is not enabled for this one;
+ *   release only. A person's setup writes one (`stock_enable_document_books`,
+ *   0165/0169); the go-live switch continues it when the next release leaves
+ *   the action as it was (`stock_routes_carry`). A route of another release
+ *   never counts for this one;
  * - accounts: the `platform.ledger_accounts` rows of this company that the
  *   mapping names, with their kind role and active flag as stored;
  * - currencies: `platform.ledger_currencies`, the codes a journal entry may

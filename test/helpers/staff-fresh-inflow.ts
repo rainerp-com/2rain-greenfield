@@ -557,7 +557,7 @@ export async function staffFreshInflow(
   if (books) {
     await assert.rejects(
       prepare,
-      { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+      { code: 'INVENTORY_STOCK_ACTION_NOT_ENABLED' },
       'publication enabled receipt accounting without designation',
     );
     await books.enable(operationId);

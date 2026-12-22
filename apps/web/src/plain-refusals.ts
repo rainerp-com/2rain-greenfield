@@ -36,6 +36,7 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
 export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'INVENTORY_STOCK_ACCOUNTING_REFUSED',
   'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE',
+  'INVENTORY_STOCK_ACTION_NOT_ENABLED',
 ]);
 
 const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;

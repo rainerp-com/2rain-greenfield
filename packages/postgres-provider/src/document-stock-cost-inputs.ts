@@ -28,6 +28,10 @@ import {
   type FrozenCost,
 } from './document-stock-cost.js';
 import {
+  InventoryPostingError,
+  STOCK_ACTION_NOT_ENABLED_SENTENCE,
+} from './inventory-posting-error.js';
+import {
   unavailable,
   type DocumentStockBinding,
   type DocumentStockLine,
@@ -121,7 +125,21 @@ export async function readStockCosts(
       releaseId,
     ],
   );
-  if (!snapshot) return unavailable();
+  if (!snapshot) {
+    // No answer means an action nobody enabled, or a person who lacks a read its
+    // cost needs. The database says which, and only to a person who holds them all.
+    const {
+      rows: [off],
+    } = await client.query<{ off: boolean }>(
+      'SELECT north_star_internal.stock_action_not_enabled($1,$2,$3) AS off',
+      [b.dependencies.operationId, company, releaseId],
+    );
+    if (off?.off !== true) return unavailable();
+    throw new InventoryPostingError(
+      'INVENTORY_STOCK_ACTION_NOT_ENABLED',
+      STOCK_ACTION_NOT_ENABLED_SENTENCE,
+    );
+  }
   const option = (s: string) => ns + 'option.' + s;
   const history = snapshot.movements.map((m): CostMovement => ({
     id: m.id,

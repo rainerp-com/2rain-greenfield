@@ -150,7 +150,7 @@ export async function staffBookedIssue(
     if (!split) {
       await assert.rejects(
         prepare,
-        { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+        { code: 'INVENTORY_STOCK_ACTION_NOT_ENABLED' },
         'publication alone enabled a journal',
       );
       await books.enable(operationId);

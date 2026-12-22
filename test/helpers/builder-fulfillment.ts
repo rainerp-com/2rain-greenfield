@@ -55,7 +55,7 @@ export async function fulfillRequest(
       // document route, including the return of an already approved issue.
       await assert.rejects(
         review,
-        { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+        { code: 'INVENTORY_STOCK_ACTION_NOT_ENABLED' },
         'review accepted a document route before setup',
       );
       await books.enable(operationId);

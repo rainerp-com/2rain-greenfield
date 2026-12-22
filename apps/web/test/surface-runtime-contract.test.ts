@@ -5793,7 +5793,7 @@ test('the Builder keeps actual cost receipts optional through both signed decisi
       assert.ok(
         html.includes('Use one supported currency.') &&
           html.includes(
-            'an administrator must enable this action for the published version.',
+            'an administrator must enable this action once; it stays on until a design changes how the action works.',
           ) &&
           html.includes(
             'Confirmation debits inventory and credits the accrued liability for unbilled goods.',

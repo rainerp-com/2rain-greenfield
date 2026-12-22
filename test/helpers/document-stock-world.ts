@@ -26,8 +26,10 @@ export async function withStockDocuments(
   effect: 'issue' | 'receive' = 'issue',
   /** TASKS-SURVIVE-2: the runtime's confirmation grant setting. */
   confirmationGrantRows?: 'issue',
+  /** STOCK-BOOKS-CARRY-2: the priced receipt declares a second price. */
+  prices?: { readonly second: 'declared' },
 ) {
-  const f = stockIssueApplication(withReturn, valued, !!rails, effect),
+  const f = stockIssueApplication(withReturn, valued, !!rails, effect, prices),
     slug =
       effect === 'receive'
         ? 'document-stock-receive'
