@@ -145,6 +145,10 @@ import {
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import {
+  savedChargeDifferences,
+  unbilledRemainder,
+} from './saved-charge-differences.js';
+import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
@@ -452,6 +456,77 @@ export function savedPayablePrefill(result: {
   return Object.fromEntries(
     terms.map((key) => [key, saved[key] as string]),
   ) as unknown as StaffPayableChoice & { readonly label: string };
+}
+
+/** The bill or charge lines of a record page, when it shows any. */
+function chargeLinesOf(page: CompositionData) {
+  return page.children.find(
+    (child) =>
+      child.status === 'ready' &&
+      child.definition.parent?.ownership === 'parentScopedChild' &&
+      child.definition.parent.value.source === 'record' &&
+      child.definition.columns.filter((column) => column.reference).length >=
+        2 &&
+      child.rows[0]?.record.entityId === page.record.entityId + '_lines',
+  );
+}
+
+/**
+ * OWNER-PURCHASE-2: how a bill whose issue was refused differs from what was
+ * ordered, received and already billed, line by line, from the same governed
+ * reads the record page makes. A line that cannot be read says nothing.
+ */
+async function refusedBillDifferences(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surface: CompiledSurfaceDefinition,
+  binding: CompiledSurfaceDataBinding,
+  requestUrl: string,
+  recordId: string,
+  company: string | undefined,
+): Promise<string[]> {
+  if (!gateways.chargeSources || !company || !surface.composition) return [];
+  const url = new URL(requestUrl, 'http://surface-runtime.local');
+  const queryArguments = withCompositionRelations(
+    view,
+    surface,
+    argumentsForSurface(binding, url),
+  );
+  if (!queryArguments) return [];
+  const read = await gateways.queryGateway.invoke(view, {
+    arguments: queryArguments,
+    queryId: surface.dataSourceQueryId,
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+  });
+  const record = read.records[0];
+  if (record?.recordId !== recordId) return [];
+  const page = await loadSurfaceComposition(
+    view,
+    surface,
+    record,
+    requestUrl,
+    company,
+    gateways,
+  );
+  const rows = chargeLinesOf(page)?.rows.map((row) => row.record) ?? [];
+  const messages: string[] = [];
+  for (const [index, row] of rows.slice(0, 20).entries()) {
+    const sources = await gateways
+      .chargeSources(view, company, page.record, row, rows)
+      .catch(() => null);
+    if (!sources) continue;
+    const short = unbilledRemainder(sources);
+    for (const message of [
+      ...savedChargeDifferences(sources),
+      ...(short ? [short] : []),
+    ])
+      messages.push(
+        rows.length > 1
+          ? 'Line ' + String(index + 1) + ': ' + message
+          : message,
+      );
+  }
+  return [...new Set(messages)];
 }
 
 export interface SurfaceRuntimeGateways {
@@ -1713,16 +1788,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.composition;
-          const lines = page.children.find(
-            (child) =>
-              child.status === 'ready' &&
-              child.definition.parent?.ownership === 'parentScopedChild' &&
-              child.definition.parent.value.source === 'record' &&
-              child.definition.columns.filter((column) => column.reference)
-                .length >= 2 &&
-              child.rows[0]?.record.entityId ===
-                page.record.entityId + '_lines',
-          );
+          const lines = chargeLinesOf(page);
           const choices = lines
             ? url.searchParams.getAll('select:' + lines.definition.datasetId)
             : [];
@@ -4081,6 +4147,16 @@ async function submitSurfaceRuntimeIntentInContext(
         };
       if (error instanceof ReceiptCostRefusal) {
         const cost = error.cost;
+        // OWNER-PURCHASE-2: why, in the figures this person may read.
+        const differences = await refusedBillDifferences(
+          view,
+          gateways,
+          selection.selected,
+          binding,
+          requestUrl,
+          submission.recordId ?? '',
+          company,
+        ).catch(() => []);
         const detail = cost
           ? '<p>The saved ' +
             (cost.lines === 1
@@ -4096,6 +4172,13 @@ async function submitSurfaceRuntimeIntentInContext(
           html:
             '<main role="alert"><h1>Bill remains a draft</h1>' +
             detail +
+            (differences.length
+              ? '<ul data-bill-differences>' +
+                differences
+                  .map((message) => '<li>' + escapeHtml(message) + '</li>')
+                  .join('') +
+                '</ul><p>Correct the bill, or ask for a corrected one. A price difference cannot be posted: no account has been chosen for it.</p>'
+              : '') +
             '<p>Received stock cannot be charged to expense again. Posting against the receipt is unavailable. Nothing was posted.</p></main>',
         };
       }

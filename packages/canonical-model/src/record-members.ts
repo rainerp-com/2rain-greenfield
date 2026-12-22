@@ -442,7 +442,20 @@ export interface ChargeSourceValues {
   // Other visible lines on this charge for the same receipt line and unit.
   // Neither previous bills nor a claim on the receipt are included.
   readonly otherQuantities?: readonly string[];
-  readonly order: { readonly quantity: string; readonly unit: string };
+  // OWNER-PURCHASE-2: what other issued bills this person may read already
+  // bill of the same receipt line, in its unit. Absent when that list could
+  // not be read whole: then nothing is said about other bills.
+  readonly issuedElsewhere?: readonly {
+    readonly number: string;
+    readonly quantity: string;
+  }[];
+  readonly order: {
+    readonly quantity: string;
+    readonly unit: string;
+    // The original request's own unit price, in its own currency.
+    readonly price?: string;
+    readonly currency?: string;
+  };
   readonly receipt: {
     readonly quantity: string;
     readonly unit: string;

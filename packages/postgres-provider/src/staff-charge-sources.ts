@@ -1,5 +1,9 @@
 import { currentPolicyVersionOf } from './current-policy.js';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
+import {
+  requireSharedListResult,
+  SHARED_LIST_QUERY_VERSION,
+} from '../../runtime/src/list-behavior/index.js';
 import { chargeSourceView } from '@north-star/customization';
 import type { ChargeSourceValues } from '../../canonical-model/src/record-members.js';
 import {
@@ -108,10 +112,8 @@ export function staffChargeSources(
       },
     );
     if (!definition) return null;
-    const binding = chargeSourceView(
-      parseNormalizedApplicationPackageJson(definition),
-      header.entityId,
-    );
+    const model = parseNormalizedApplicationPackageJson(definition);
+    const binding = chargeSourceView(model, header.entityId);
     if (!binding) return null;
     const { terms, requestRelationId } = binding;
     const { link, source, rule, account } = terms;
@@ -235,11 +237,93 @@ export function staffChargeSources(
       seen.add(sibling.recordId);
       otherQuantities.push(quantity);
     }
+    // OWNER-PURCHASE-2: what other issued bills already bill of this receipt
+    // line, by the person's own list and get. A list that cannot be read
+    // whole gives nothing, never a smaller number.
+    const issuedElsewhere = async () => {
+      const item =
+        model.languageVersion === 'v6'
+          ? model.openItems?.find((i) => i.entityId === rule.entityId)
+          : undefined;
+      const state = model.stateMachines.find(
+        (m) => m.machineId === item?.states.machineId,
+      )?.stateField.fieldId;
+      if (!item || !state) return undefined;
+      const queryId = line.entityId.replace(':entity.', ':query.') + '_list';
+      const q = registeredSemanticQueryFromPinnedView(view, queryId);
+      if (
+        !q ||
+        q.queryType !== 'list' ||
+        q.sourceEntityId !== line.entityId ||
+        q.legalEntityScope?.cardinality !== 'exactlyOne'
+      )
+        return undefined;
+      const scope = {
+        recordId: receipt.recordId,
+        relationId: link.sourceRelation,
+      };
+      const listed = requireSharedListResult<SemanticRecordDto>(
+        await queries.invoke(view, {
+          queryId,
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          arguments: {
+            [q.legalEntityScope.operand.parameterId]: company,
+            includeArchived: false,
+            list: {
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              cursor: null,
+              matchMode: 'substring',
+              pageSize: q.maximumResultCount,
+              search: '',
+              sort: [],
+              relationLabels: [],
+              referenceScope: scope,
+            },
+          },
+        }),
+      );
+      const applied = listed.listCoverage.referenceScope;
+      if (
+        listed.listCoverage.hasMore ||
+        listed.records.length > 100 ||
+        applied?.recordId !== scope.recordId ||
+        applied.relationId !== scope.relationId
+      )
+        return undefined;
+      const issued: { number: string; quantity: string }[] = [];
+      for (const row of listed.records) {
+        if (row.recordId === line.recordId) continue;
+        const other = await get(line.entityId, row.recordId, [
+          link.lineParentRelation,
+        ]);
+        const parent = reference(other, link.lineParentRelation);
+        if (parent === header.recordId) continue;
+        const bill = await get(rule.entityId, parent);
+        if (
+          ![
+            item.states.open,
+            item.states.partiallySettled,
+            item.states.settled,
+          ].includes(value(bill, state)) ||
+          value(other, link.unitField) !== value(line, link.unitField)
+        )
+          continue;
+        issued.push({
+          number: value(bill, item.numberFieldId),
+          quantity: value(other, link.quantityField),
+        });
+      }
+      return issued;
+    };
+    const elsewhere = await issuedElsewhere().catch(() => undefined);
     return {
       otherQuantities,
+      ...(elsewhere?.length && { issuedElsewhere: elsewhere }),
       order: {
         quantity: value(request, source.orderQuantityFieldId),
         unit: value(request, source.orderUnitFieldId),
+        price: value(request, rule.order.unitPriceFieldId),
+        currency: value(order, rule.order.currencyFieldId),
       },
       receipt: {
         quantity: value(receipt, source.deliveryQuantityFieldId),

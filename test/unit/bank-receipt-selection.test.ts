@@ -129,11 +129,19 @@ async function aiDraft(draft: unknown, receiptReadable?: typeof readable) {
   );
   return { result, seen };
 }
+interface Variant {
+  properties: { kind: { const: string }; target: { enum: string[] } };
+}
 const offeredTargets = (request: Request) => {
   const schema = (
     request.tools[0]!.inputSchema.properties as Record<string, Json>
-  ).selection as { properties: { target: { enum: string[] } } } | undefined;
-  return schema?.properties.target.enum.toSorted();
+  ).selection as
+    (Variant & { anyOf?: Variant[]; oneOf?: Variant[] }) | undefined;
+  // OWNER-PURCHASE-2: a credit note is offered beside the receipt.
+  const variants = schema?.anyOf ?? schema?.oneOf ?? (schema ? [schema] : []);
+  return variants
+    .find((v) => v.properties.kind.const === 'customerReceipt')
+    ?.properties.target.enum.toSorted();
 };
 
 test('the drafter offers the customer receipt selection over the readable invoice types only', async () => {
