@@ -111,6 +111,11 @@
           "file": "test/unit/rate-prices.test.ts",
           "name": "PRICE-FORMS-2: a price stored for one customer is never charged to another",
           "expected": "'40'"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal stored for another customer than the record’s is never confirmed, and its words say so",
+          "expected": "Harbour Clinic"
         }
       ]
     },
