@@ -95,16 +95,20 @@ test('a key outside the form or a value the field refuses is dropped, and the fi
   );
   assert.deepEqual(got.fields, []);
   assert.deepEqual(
-    got.unread.map((entry) => entry.label),
-    ['Title', 'Total', 'Kind', 'Due'],
+    got.unsure.map((entry) => [entry.label, entry.reason]),
+    ['Title', 'Total', 'Kind', 'Due'].map((label) => [label, 'notAccepted']),
+    'a stated value the field refused was called missing from the file',
   );
+  assert.deepEqual(got.unread, []);
+  const blank = answer(said({ key: 'f1', value: ' ' }), said({ key: 'f9' }));
+  assert.equal(blank.unread.length, 4);
 });
 
 test('a value nobody is sure of stays empty and is named, never proposed', () => {
   const got = answer(
     said({ key: 'f1', value: 'Roof', confidence: 'unsure' }),
     said({ key: 'f2', value: '1200.00', snippet: 'Total 900.00' }),
-    said({ key: 'f3', value: 'large job', snippet: 'size L' }),
+    said({ key: 'f3', value: 'large job', snippet: 'A large job' }),
   );
   assert.deepEqual(
     got.fields.map((entry) => [entry.fieldId, entry.value, entry.shown]),
@@ -119,6 +123,162 @@ test('a value nobody is sure of stays empty and is named, never proposed', () =>
     !JSON.stringify(got).includes('1200'),
     'the page received a value it must not fill',
   );
+});
+
+/** What the page shows for one field read from a PDF: its mark and readings. */
+const marked = (over: Partial<FillField>, value: string, snippet: string) => {
+  const got = admitReply(
+    [field({ maximumLength: null, ...over })],
+    [FILE],
+    JSON.stringify({ fields: [said({ key: 'f1', value, snippet })] }),
+  );
+  const [proposal] = got.fields;
+  if (!proposal) return got.unsure[0]?.reason ?? 'unread';
+  return proposal.check
+    ? ['Check this', ...(proposal.readings ?? [])]
+    : 'From file';
+};
+const DATE = { kind: 'dateFieldType' } as const;
+
+test('a date that can be read two ways is never shown as certain', () => {
+  for (const value of ['2026-03-04', '2026-04-03'])
+    assert.deepEqual(
+      marked(DATE, value, 'Visit date 03/04/2026'),
+      ['Check this', '3 April 2026', '4 March 2026'],
+      'a guessed day and month order was shown as certain',
+    );
+  assert.deepEqual(marked(DATE, '2026-04-03', '3.4.26'), [
+    'Check this',
+    '3 April 2026',
+    '4 March 2026',
+  ]);
+  // Two dates in the quote: which one is meant is a guess as well.
+  assert.deepEqual(
+    marked(DATE, '2026-04-03', 'Visit 3 April 2026, due 1 May 2026'),
+    ['Check this', '3 April 2026', '1 May 2026'],
+  );
+  // One reading only: the date is the file's own.
+  for (const quote of [
+    'Visit 2026-04-03',
+    '3 April 2026',
+    'Apr. 3rd, 2026',
+    '3-Apr-2026',
+    '3. April 2026',
+    '3 avril 2026',
+    '3 апреля 2026 г.',
+    '03/04/2026 (3 April 2026)',
+  ])
+    assert.equal(marked(DATE, '2026-04-03', quote), 'From file', quote);
+  assert.equal(marked(DATE, '2026-12-31', '31/12/2026'), 'From file');
+  assert.equal(marked(DATE, '2026-12-31', '12/31/2026'), 'From file');
+});
+
+test('a date, time, choice or yes/no its quote does not carry stays empty', () => {
+  const kind = {
+    kind: 'enumFieldType',
+    options: [
+      { id: 'survey', label: 'Survey' },
+      { id: 'repair', label: 'Repair' },
+    ],
+  } as const;
+  const yes = { kind: 'booleanFieldType' } as const;
+  const time = { kind: 'timeFieldType' } as const;
+  const both = { kind: 'dateTimeFieldType' } as const;
+  for (const [over, value, snippet] of [
+    [DATE, '2027-01-04', 'Invoice INV-204'],
+    [DATE, '2026-04-03', '3 April'],
+    [DATE, '2026-04-03', '3 items 2026'],
+    [DATE, '2026-04-03', '4 April 2026'],
+    [DATE, '2026-04-03', ''],
+    [kind, 'survey', ''],
+    [kind, 'survey', 'Kind: Repair'],
+    [yes, 'true', ''],
+    [yes, 'true', 'Paid: no'],
+    [time, '14:30', 'Room 1430'],
+    [time, '14:30', 'at 10:00'],
+    [both, '2026-04-03T00:00', '3 April 2026'],
+    [{ kind: 'textFieldType' }, ',', ''],
+  ] as const)
+    assert.equal(
+      marked(over, value, snippet),
+      'notInSnippet',
+      `a value its quote does not carry was filled (${value} from "${snippet}")`,
+    );
+});
+
+test('a choice, yes/no or time is certain only in the file\u2019s own words', () => {
+  const kind = {
+    kind: 'enumFieldType',
+    options: [
+      { id: 'survey', label: 'Survey' },
+      { id: 'repair', label: 'Repair' },
+      { id: 'repair_visit', label: 'Repair visit' },
+    ],
+  } as const;
+  const yes = { kind: 'booleanFieldType' } as const;
+  const time = { kind: 'timeFieldType' } as const;
+  const guess = 'a guessed choice was shown as certain';
+  assert.deepEqual(
+    marked(kind, 'survey', 'Look at the roof'),
+    ['Check this'],
+    guess,
+  );
+  assert.deepEqual(
+    marked(kind, 'survey', 'Survey / Repair'),
+    ['Check this', 'Survey', 'Repair'],
+    guess,
+  );
+  assert.equal(marked(kind, 'survey', 'Kind: survey'), 'From file');
+  assert.equal(marked(kind, 'repair_visit', 'Repair visit'), 'From file');
+  assert.equal(marked(kind, 'repair', 'Repair visit'), 'notInSnippet');
+  assert.deepEqual(marked(yes, 'true', 'Settled in full'), ['Check this']);
+  assert.deepEqual(marked(yes, 'false', 'Order No. 204'), ['Check this']);
+  assert.equal(marked(yes, 'true', 'Paid: yes'), 'From file');
+  assert.equal(marked(yes, 'false', 'No'), 'From file');
+  assert.equal(marked(time, '14:30', 'at 14:30'), 'From file');
+  assert.equal(marked(time, '14:30', 'at 2.30 pm'), 'From file');
+  assert.deepEqual(marked(time, '14:30', 'at 2:30'), [
+    'Check this',
+    '02:30',
+    '14:30',
+  ]);
+  assert.deepEqual(
+    marked(
+      { kind: 'dateTimeFieldType' },
+      '2026-04-03T14:30',
+      '03/04/2026 14:30',
+    ),
+    ['Check this', '3 April 2026 14:30', '4 March 2026 14:30'],
+  );
+});
+
+test('a number is the whole number its quote states, sign included', () => {
+  const money = { kind: 'moneyFieldType', precision: 18, scale: 2 } as const;
+  for (const [value, snippet] of [
+    ['250.00', 'Total 1,250.00'],
+    ['500', 'Credit -500'],
+    ['250.00', 'Qty 2 50.00'],
+    ['1200.00', ''],
+  ] as const)
+    assert.equal(
+      marked(money, value, snippet),
+      'notInSnippet',
+      `part of a number was filled (${value} from "${snippet}")`,
+    );
+  for (const [value, snippet] of [
+    ['1250', 'Total 1,250.00'],
+    ['1250.00', 'Total 1.250,00 EUR'],
+    ['1250.5', "CHF 1'250.50"],
+    ['250.00', 'Qty 3 250.00'],
+    ['-500', 'Credit -$500'],
+    ['100000', 'Rs 1,00,000'],
+  ] as const)
+    assert.deepEqual(marked(money, value, snippet), ['Check this'], snippet);
+  assert.deepEqual(marked(money, '1.2', 'Weight 1.200'), [
+    'Check this',
+    '1.2',
+    '1200',
+  ]);
 });
 
 test('two files that disagree leave the field empty', () => {

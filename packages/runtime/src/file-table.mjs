@@ -416,11 +416,28 @@ function readCsv(buffer, limits) {
     else if (separator !== ',' && numeric.some((v) => v.includes(',')))
       ambiguous.add(c);
   }
+  // The same doubt about a dot: where the file writes decimal commas, or is
+  // not separated by commas (as such files are), "1.200" may be twelve hundred.
+  // Only a column that proves its own decimal points is read by them.
+  const commaDecimals =
+    separator !== ',' ||
+    [...columns.values()].some((list) => list.some((v) => EURO_PROOF.test(v)));
+  const dotted = new Set();
+  if (commaDecimals)
+    for (const [c, values] of columns)
+      if (!values.some((v) => DOT_PROOF.test(v))) dotted.add(c);
   const grid = new Map();
   for (const [r, cells] of raw) {
     const out = new Map();
     for (const [c, value] of cells)
-      out.set(c, csvCell(value, european.has(c), ambiguous.has(c)));
+      out.set(
+        c,
+        csvCell(
+          value,
+          european.has(c),
+          ambiguous.has(c) || (dotted.has(c) && value.includes('.')),
+        ),
+      );
     grid.set(r, out);
   }
   return {
@@ -433,6 +450,8 @@ function readCsv(buffer, limits) {
 
 /** Reads one way only: a comma not followed by exactly three digits, or both marks. */
 const EURO_PROOF = /^-?(?:\d{1,3}(?:\.\d{3})+,\d+|\d+,(?:\d{1,2}|\d{4,}))$/u;
+/** A dot that cannot group thousands: "1.25", "0.500", "1234.500". */
+const DOT_PROOF = /^-?(?:\d+\.(?:\d{1,2}|\d{4,})|(?:0|[1-9]\d{3,})\.\d{3})$/u;
 const EURO = /^-?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?$/u;
 const PLAIN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u;
 

@@ -916,6 +916,38 @@ test('a thousands separator is never read as a decimal point', () => {
   });
 });
 
+test('a dotted thousand is never read as a decimal where the file writes decimal commas', () => {
+  const guess = 'an ambiguous 1.200 was read as 1.2';
+  const text = { kind: 'text', text: '1.200' };
+  assert.deepEqual(
+    cell(csv('Artikel;Gewicht;Preis\nStahl;1.200;3,50\n'), 1, 'B2'),
+    text,
+    guess,
+  );
+  // The separator alone is reason enough, and so is a decimal comma elsewhere.
+  assert.deepEqual(cell(csv('Item;Kg\nBolt;1.200\n'), 1, 'B2'), text, guess);
+  assert.deepEqual(
+    cell(csv('Item,Kg,Price\nBolt,1.200,"3,50"\n'), 1, 'B2'),
+    text,
+    guess,
+  );
+  assert.deepEqual(cell(csv('Item;Kg\nA;12.500\nB;800\n'), 1, 'B3'), {
+    kind: 'number',
+    text: '800',
+  });
+  // A column that proves its own decimal points is read by them.
+  for (const proof of ['1.25', '0.500', '1234.500'])
+    assert.deepEqual(
+      cell(csv(`Item;Kg\nA;1.200\nB;${proof}\n`), 1, 'B2'),
+      { kind: 'number', text: '1.200' },
+      proof,
+    );
+  assert.deepEqual(cell(csv('Item,Kg\nBolt,1.200\n'), 1, 'B2'), {
+    kind: 'number',
+    text: '1.200',
+  });
+});
+
 test('error cells and formulas without a value count towards the row and column limits', () => {
   const broken = (ref: string) => `<c r="${ref}" t="e"><v>#N/A</v></c>`;
   assert.equal(
