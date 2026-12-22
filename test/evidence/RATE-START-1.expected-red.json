@@ -179,22 +179,17 @@
         {
           "file": "test/unit/rate-start.test.ts",
           "name": "the owner’s examples: a late hand-over costs what the same time costs on time",
-          "expected": "380000 !== 200000"
-        },
-        {
-          "file": "test/unit/rate-start.test.ts",
-          "name": "the prices of the day the time begins stay to its end; month by month a new price arrives",
-          "expected": "evaluated to a falsy value"
+          "expected": "167500 !== 160000"
         },
         {
           "file": "test/unit/rate-start.test.ts",
           "name": "the words say which start was used",
-          "expected": "20 x daily rate 100\\.00 \\+ 23 x hourly rate 25\\.00"
+          "expected": "cheaper than 3 x 400\\.00 \\+ 3 x 25\\.00"
         },
         {
           "file": "test/unit/rate-start.test.ts",
           "name": "the one stretch combines with minimums, a cap, pauses, other combinations and allowances",
-          "expected": "160000 !== 40000"
+          "expected": "100000 !== 40000"
         }
       ]
     }
