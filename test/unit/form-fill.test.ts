@@ -279,6 +279,9 @@ test('two printed words, a denial or an empty box prove nothing', () => {
     [kind, 'urgent', 'Not urgent'],
     [kind, 'survey', 'No survey needed'],
     [kind, 'survey', '[ ] Survey'],
+    // Every word is the field's own, and the box is still empty.
+    [kind, 'survey', 'Kind: [ ] Survey'],
+    [{ ...yes, label: 'Paid yes/no' }, 'false', 'Paid yes/no: Yes | No'],
     [kind, 'survey', '☐ Survey'],
     [kind, 'survey', 'Survey isn\u2019t needed'],
   ] as const)
@@ -295,6 +298,7 @@ test('part of a word or number is not certain text', () => {
     ['Room 1', 'Room 12'],
     ['Room 1', 'Room 1.5'],
     ['CAD', 'Cadillac'],
+    ['Street', 'Contact: Streetaddress'],
   ] as const)
     assert.deepEqual(
       marked(text, value, quote),

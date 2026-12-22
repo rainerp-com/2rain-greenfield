@@ -353,7 +353,7 @@
       "claim": "A date its quote lets be read two ways says \"Check this\" and names both.",
       "file": "packages/runtime/src/file-quote.ts",
       "original": "    : check(distinct(stated.flatMap((one) => one.readings)));",
-      "replacement": "    : PROVEN;",
+      "replacement": "    : proven(without(quote, stated));",
       "test": {
         "files": ["test/unit/form-fill.test.ts"],
         "namePattern": "^(a date that can be read two ways is never shown as certain)$"
@@ -371,7 +371,7 @@
       "claim": "A date or time its quote does not state stays empty, however sure the reader is.",
       "file": "packages/runtime/src/file-quote.ts",
       "original": "  if (holding.length === 0) return ABSENT;\n  return holding.some((one) => one.sure",
-      "replacement": "  if (holding.length === 0) return PROVEN;\n  return holding.some((one) => one.sure",
+      "replacement": "  if (holding.length === 0) return proven('');\n  return holding.some((one) => one.sure",
       "test": {
         "files": ["test/unit/form-fill.test.ts"],
         "namePattern": "^(a date, time, choice or yes/no its quote does not carry stays empty)$"
@@ -389,7 +389,7 @@
       "claim": "A choice the quote does not name says \"Check this\".",
       "file": "packages/runtime/src/file-quote.ts",
       "original": "  if (named.length === 0) return check();",
-      "replacement": "  if (named.length === 0) return PROVEN;",
+      "replacement": "  if (named.length === 0) return proven(field.label);",
       "test": {
         "files": ["test/unit/form-fill.test.ts"],
         "namePattern": "^(a choice, yes/no or time is certain only in the file’s own words)$"
