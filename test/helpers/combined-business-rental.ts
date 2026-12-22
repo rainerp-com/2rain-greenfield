@@ -1,7 +1,7 @@
 /**
  * COMBINED-BUSINESS-1, rental: what its two operating shards share. Each
  * installs the combined business for itself and raises one rental order:
- * combined-business-rental-approval names the quote's approver, and
+ * combined-business-approval names the quote's approver, and
  * combined-business-rental books the unit out and back (BATCH-254 split them,
  * because together they ran close to the test's own limit on GitHub).
  */

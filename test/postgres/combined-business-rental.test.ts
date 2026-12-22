@@ -1,4 +1,4 @@
-// postgres-suite: postgres-125 (estimate 240 s)
+// postgres-suite: postgres-125 (estimate 160 s)
 /**
  * COMBINED-BUSINESS-1, operating shard: rental. The combined rental, repair
  * and distribution application (all fifteen publishable changes installed;
@@ -6,7 +6,7 @@
  * shard, combined-business-publish-*) rents one unit out and back: the quote
  * is approved, accepted and reserved; the tracked Unit booking is held,
  * confirmed, handed over and returned; the order moves Out and Returned. Who
- * approves the quote is named in combined-business-rental-approval. Every
+ * approves the quote is named in combined-business-approval. Every
  * step the combined business cannot do through owner-configurable blocks is
  * observed as a named gap (test/helpers/combined-business-gaps.ts), never
  * worked around.
