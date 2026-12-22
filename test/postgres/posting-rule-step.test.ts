@@ -887,6 +887,7 @@ test(
           },
         ]),
       /A rule may not post the role northstar\.ledger:role\.purchase_price_variance/u,
+      'a posting rule may name Price difference',
     );
     // Nor does Expense, which a rule may name, once pointed at the account.
     await withBooks(
