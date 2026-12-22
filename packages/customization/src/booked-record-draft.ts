@@ -937,11 +937,9 @@ export function bookedRecordSentences(
       ? [
           `Each of the ${label} starts as a Quote. Approve needs an approval, asked for by one person and given by another. Then Contract, then Close. An approved one can go back to Quote with Revise, and any of them can be cancelled before it is closed.`,
           `${booked} can be held, confirmed or moved only while the record is Contracted. While one is held, confirmed or out, the record cannot be closed or cancelled.`,
-          ...(choice.contract
-            ? []
-            : [
-                `The fields of ${label} can still be edited after it is approved or contracted.`,
-              ]),
+          choice.contract
+            ? `While one is Approved, its fields can still be edited, and that does not ask for the approval again. The customer signs the record as it is then.`
+            : `The fields of ${label} can still be edited after it is approved or contracted, and that does not ask for the approval again.`,
         ]
       : []),
     ...(choice.contract

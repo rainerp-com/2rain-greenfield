@@ -1,9 +1,16 @@
 # BOOKED-STAGES-1 — one booked record with stock, stages, amounts and a document to sign, by clicking
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: STOP (nothing that exists can lock a record while it is Approved; an approved 1,450 can still be edited to 1,000)
 CI tier: pending
 Merging SIGNED-MOVE-1 renamed its migration to 0227 in two of its controls (`SIGN-SLOT-CUSTOMIZE-S2`, `-S3`); those two were not run here.
 Lane 2026-12-22, `packet/BOOKED-STAGES-1` from `packet/BATCH-252`, merged again at 0cf8313d3, with CONTRACT-DRAFT-1 93d886456 and SIGNED-MOVE-1 5749ead77 merged. Design: RENTAL-JOURNEY-1, P2. No migration, permission kind, role, grant or change kind of its own (0227 is SIGNED-MOVE-1's, provisional). Test shards 196 and 197 are provisional.
+
+## STOP: the lock while Approved (ruling of 2026-12-22 18:20Z)
+- The hole is real. Compiled, this design lets a record be edited in Quote and Approved when it has a document to sign, and in every stage when it has none. After an edit the approval is not asked for again; only the signature must be on the new version.
+- No existing change member writes "cannot be edited while Approved". Looked at: `guardMove` signed (locks from the state its own move reaches, so Contracted); a customer decision link and a line table (both lock to the first stage, but add a customer link or a table nobody asked for); `addValidation` (cannot read the stage on an edit); `limitBookingStates` (bookings only); `requireApproval` with `changes` while Approved (compiles, but it allows the edit after a decision, and adds a right "Approve changes").
+- Missing: one optional setting on a stage of `declareLifecycle`, "records cannot be edited here". The stored rule (`anyPredicate` over stages), the compiler, the runtime check, the page and the approver's sentence (`editLimitChanges`) exist; `settleSignedTerms` must join both reasons. By reading: no migration, no new right.
+- Also missing: a move that voids a signature. Revise raises the revision, so an approval given before no longer counts, an open request can no longer be signed and a signed document no longer lets Contract through; but the signature is not marked void. A person voids it.
+- The preview now says the truth: edits while Approved do not ask for the approval again.
 
 ## Start (what exists, what was missing, the slice)
 - Existed: the form "New record with a booked period" (`booked-record-draft.ts`), and apart from it "Bookings that move stock" (`stocked-booking-draft.ts`). An owner got one or the other.
@@ -36,7 +43,7 @@ RENTAL-FORMS-1's manifest changed because its lines moved or my tests also catch
 
 ## Owner may change
 - No ruling O1 to O3 is used here. The stage names and moves are fixed by the design.
-- Without a document to sign, the fields can still be edited after approval. The preview says so. With one, they lock after Quote.
+- With a document to sign the fields lock at Contracted, not after Quote as this record said before. Without one they never lock. See STOP.
 - Approve always needs somebody other than the person who asks, so an owner with no colleague cannot get past Quote if they ask themselves.
 
 ## Decisions

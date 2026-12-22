@@ -589,13 +589,21 @@ test('a contract joins the same change: the customer signs it, and Contract wait
     (m) => m.kind === 'addLink' && m.entity === ORDERS,
   ) as unknown as Row;
   assert.equal(customer.recipientScope, 'tenantShared');
-  // The terms that were signed cannot be edited after the first stage.
+  // Edits stop at Contracted (SIGNED-MOVE-1). OPEN: they do not stop at
+  // Approved, because no change member can say so; the author reads it below.
   const update = (agreement.authored.operations as Row[]).find(
     (o) => o.operationId === `${NS}operation.custom_service_visits_update`,
   )!;
-  assert.match(JSON.stringify(update.precondition), /_quote/u);
+  assert.deepEqual(
+    JSON.stringify(update.precondition).match(/state\.[a-z_]+/gu),
+    [
+      'state.custom_service_visits_quote',
+      'state.custom_service_visits_approved',
+    ],
+  );
   const words = bookedRecordSentences(base, signed).join('\n');
-  assert.match(words, /can be edited only in the first stage/u);
+  assert.match(words, /Once Contract is done, the fields .* no longer be/u);
+  assert.match(words, /While one is Approved, its fields can still be edited/u);
   assert.doesNotMatch(words, /can still be edited after/u);
   assert.match(words, /not compared with the published prices/u);
 });
