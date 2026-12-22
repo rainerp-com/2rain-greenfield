@@ -1,6 +1,6 @@
 # CONTRACT-DRAFT-1 — a document the customer signs, drafted with the record type it belongs to
 
-Status: PARTIAL (built; last gates running, see Gates)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending
 Lane 2026-12-22, `packet/CONTRACT-DRAFT-1` from `origin/packet/BATCH-252`, with `packet/SIGNED-MOVE-1` merged. Design: RENTAL-JOURNEY-1, P3. No permission, role, grant, change kind or migration of its own (SIGNED-MOVE-1's is 0227 here, provisional).
 
@@ -49,7 +49,13 @@ A record type, its customer link and stages, a contract template, a signature sl
 `test/evidence/CONTRACT-DRAFT-1.expected-red.json` (4): contract-any-consent-words, contract-without-guard, contract-bare-amount, contract-zoneless-time.
 
 ## Gates
-@@GATES@@
+On the tip merged with BATCH-252 0cf8313d3 and SIGNED-MOVE-1 ac26059ea, Node 22.22.2, 2026-12-22 (sandbox):
+- typecheck, eslint and prettier on touched files, `regen-shared --check`: clean.
+- `contract-draft` 10 and `ai-builder-parity` 27 unit tests: 37 of 37. Neighbours (date-time, document template, signature, signed move, booked record): 134 of 134.
+- PostgreSQL `test/postgres/contract-draft.test.ts`: 3 of 3 (208 s). The passkey answer is supplied, not performed.
+- Four controls run red and restored, 10 passing before and after.
+- Architecture `repository-hygiene` and `expected-red-live-target`: 24 of 26. One red is the finding above, also red on SIGNED-MOVE-1 alone. The other needs a real Docker (`docker ps`), also red on BATCH-252 alone in this sandbox.
+- Not run: the full CI matrix, SIGNED-MOVE-1's own PostgreSQL file on this tip, the schema snapshot after 0223 became 0227, and any browser click (this lane mounts no form).
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/contract-draft.test.ts` (half a minute): the one-change-set compile, the rebuild, the refusals and the form.
