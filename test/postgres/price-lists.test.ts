@@ -170,7 +170,9 @@ async function renderEditor(
           input.includes(`name="${name}"`),
         );
         assert.ok(tag);
-        postedDefaults[name] = /value="([^"]+)"/u.exec(tag[0])![1]!;
+        const value = /value="([^"]+)"/u.exec(tag[0])?.[1];
+        assert.ok(value, 'a declared date default is blank');
+        postedDefaults[name] = value;
       }
     }
     const preview = await render({
@@ -233,7 +235,8 @@ async function renderEditor(
       tag.includes('name="' + priceName + '"'),
     );
     assert.ok(input, 'previewed unit price');
-    const displayed = /value="([^"]+)"/u.exec(input[0])![1]!;
+    const displayed = /value="([^"]+)"/u.exec(input[0])?.[1];
+    assert.ok(displayed, 'the previewed line has no price');
     if (selection.saveDefault) {
       const saved = await documentEditor(
         view,
@@ -939,60 +942,6 @@ test(
         timeZone: 'America/Edmonton',
         boundary: '04:00',
       });
-      // A purchase order without dated pricing uses November 30 at 18:00 Edmonton.
-      // Not a nested test: one that an earlier failure keeps from running cannot be
-      // accounted for by a control.
-      {
-        const {
-          entry,
-          operationGateway,
-          operationMediation,
-          queryGateway,
-          companyCivilDays,
-        } = fixture.app.runtime;
-        await entry.run({ headers: {} }, async (view) => {
-          const surfaces = readCompiledSurfaceManifest(view).surfaces;
-          const form = surfaces.find(
-            (s) => s.surfaceId === ns + ':surface.purchase_order_form',
-          )!;
-          const createLine = parsePinnedOperationCatalog(
-            view.projections.operation.payload,
-          ).find(
-            (op) =>
-              op.operationId === ns + ':operation.purchase_order_line_create',
-          );
-          assert.ok(createLine && 'inputContract' in createLine);
-          assert.ok(
-            !createLine.inputContract?.resolvedValues?.some(
-              (rule) => rule.selectionPolicy,
-            ),
-          );
-          const page = await documentEditor(
-            view,
-            form,
-            surfaces,
-            new URL('http://fixture.local/'),
-            fixture.scope,
-            {
-              operationGateway,
-              operationMediation,
-              queryGateway,
-              companyCivilDays,
-              clock: () => new Date('2026-11-30T18:00:00-07:00'),
-            },
-          );
-          assert.ok(page?.slots, page?.html);
-          const html = Object.values(page.slots).join('');
-          assert.match(
-            html,
-            /name="draft:[^"]+:field\.purchase_order_order_date" value="2026-11-30"/u,
-          );
-          assert.match(
-            html,
-            /name="draft:[^"]+:field\.purchase_order_expected_date" value="2026-12-14T00:00:00"/u,
-          );
-        });
-      }
       for (const [utc, expected] of [
         ['2020-04-18T05:59:59.000Z', '7'],
         ['2020-04-18T06:00:00.000Z', '11'],
@@ -1050,6 +999,60 @@ test(
           '11',
           'explicit UTC preview applied the next day’s contract',
         );
+      }
+      // A purchase order without dated pricing uses November 30 at 18:00 Edmonton.
+      // Not a nested test: one that an earlier failure keeps from running cannot be
+      // accounted for by a control.
+      {
+        const {
+          entry,
+          operationGateway,
+          operationMediation,
+          queryGateway,
+          companyCivilDays,
+        } = fixture.app.runtime;
+        await entry.run({ headers: {} }, async (view) => {
+          const surfaces = readCompiledSurfaceManifest(view).surfaces;
+          const form = surfaces.find(
+            (s) => s.surfaceId === ns + ':surface.purchase_order_form',
+          )!;
+          const createLine = parsePinnedOperationCatalog(
+            view.projections.operation.payload,
+          ).find(
+            (op) =>
+              op.operationId === ns + ':operation.purchase_order_line_create',
+          );
+          assert.ok(createLine && 'inputContract' in createLine);
+          assert.ok(
+            !createLine.inputContract?.resolvedValues?.some(
+              (rule) => rule.selectionPolicy,
+            ),
+          );
+          const page = await documentEditor(
+            view,
+            form,
+            surfaces,
+            new URL('http://fixture.local/'),
+            fixture.scope,
+            {
+              operationGateway,
+              operationMediation,
+              queryGateway,
+              companyCivilDays,
+              clock: () => new Date('2026-11-30T18:00:00-07:00'),
+            },
+          );
+          assert.ok(page?.slots, page?.html);
+          const html = Object.values(page.slots).join('');
+          assert.match(
+            html,
+            /name="draft:[^"]+:field\.purchase_order_order_date" value="2026-11-30"/u,
+          );
+          assert.match(
+            html,
+            /name="draft:[^"]+:field\.purchase_order_expected_date" value="2026-12-14T00:00:00"/u,
+          );
+        });
       }
       const twin = await list(
         'TWIN',
