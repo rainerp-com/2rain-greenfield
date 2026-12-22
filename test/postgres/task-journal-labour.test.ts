@@ -58,7 +58,7 @@ test(
         ship_to_postal_code: 'T2P 0A1',
         ship_to_country: 'Canada',
       });
-      await fixture.create(
+      const line = await fixture.create(
         'sales_order_line',
         {
           item_id: fixture.item,
@@ -98,6 +98,10 @@ test(
         fixture.scope,
       );
       page.searchParams.set('record', order.recordId);
+      // A selected line, so the opening keeps a selected record too.
+      const lines = `${ns}:dataset.fulfillment_lines`;
+      page.searchParams.set('dataset', lines);
+      page.searchParams.set(`select:${lines}`, line.recordId);
       const task = {
         compositionAction: action,
         taskToken: hidden(
@@ -121,7 +125,14 @@ test(
       assert.ok(shown > 0, 'the record page read no labour figure');
 
       const { rows } = await fixture.pool.query<{
-        frame: { reviewed: { record: { recordId: string } } };
+        frame: {
+          reviewed: {
+            record: { recordId: string };
+            selected: { recordId: string } | null;
+            selections: Record<string, { recordId: string }>;
+            rows: Record<string, { recordId: string }>;
+          };
+        };
         opening: string;
         produced: string[];
       }>(
@@ -135,7 +146,11 @@ test(
       assert.equal(rows.length, 1, 'the refused sale left no journal');
       const [journal] = rows;
       // The opening does hold the record the figure was read on.
-      assert.equal(journal!.frame.reviewed.record.recordId, order.recordId);
+      const { reviewed } = journal!.frame;
+      assert.equal(reviewed.record.recordId, order.recordId);
+      assert.equal(reviewed.selected?.recordId, line.recordId);
+      assert.equal(reviewed.selections[lines]?.recordId, line.recordId);
+      assert.ok(Object.keys(reviewed.rows).length > 0, 'no row was kept');
       assert.ok(journal!.produced.length > 0, 'no step committed');
       for (const [where, stored] of [
         ['opening write', [journal!.opening]],
