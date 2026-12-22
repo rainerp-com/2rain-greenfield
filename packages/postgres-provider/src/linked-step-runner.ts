@@ -426,7 +426,9 @@ export function refusalForMoveCode(
     case 'LINE_STOCK_DRAFT_REFUSED':
     case 'MODULE_MOVE_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: an open booking blocks B's move; says why.
       return 'rule';
+    // LINKED-STEP-MOVE-2: no standing decision covers B as it is now.
     case 'MODULE_MOVE_APPROVAL_REQUIRED':
+      return 'needsApproval';
     case 'MODULE_OPERATION_PRECONDITION_UNSUPPORTED':
     case 'MODULE_RECORD_NOT_FOUND':
     case 'MODULE_CAPABILITY_MOVE_UNDECLARED':
@@ -447,6 +449,16 @@ export async function previewLinkedSteps(
   storage: StorageLike,
   request: LinkedStepPreviewRequest,
   withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+  /**
+   * LINKED-STEP-MOVE-2: whether a standing approval covers B's move as B is
+   * now. Asked only for a move that declares an approval; it uses nothing up.
+   */
+  approvalStands: (
+    target: LinkedMoveTarget,
+    recordId: string,
+    expectedRevision: number,
+    company: string | null,
+  ) => Promise<boolean>,
 ): Promise<LinkedStepPreview> {
   const definition = request.definition;
   const steps = definition.effect.linkedSteps ?? [];
@@ -506,7 +518,13 @@ export async function previewLinkedSteps(
         moveLines.push(moveLine('unavailable'));
         continue;
       }
-      const outcome = linkedMoveOutcome(target, b.state);
+      const reached = linkedMoveOutcome(target, b.state);
+      const outcome =
+        reached === 'move' &&
+        target.definition.effect.approval &&
+        !(await approvalStands(target, a.target, b.revision, b.company))
+          ? ('needsApproval' as const)
+          : reached;
       moveLines.push(moveLine(outcome, b.state));
       if (outcome === 'move' || outcome === 'alreadyMoved')
         reviewed.push({

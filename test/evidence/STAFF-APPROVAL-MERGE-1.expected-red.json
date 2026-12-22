@@ -59,7 +59,7 @@
     {
       "name": "inserter-checks-author",
       "claim": "The worker's pre-check and the inserting function (one shared check, north_star_internal.staff_review_refusal) refuse a request whose person did not author the patch, even when the request row did not come through the request function (review N6).",
-      "file": "db/migrations/0207_staff_review_requests.sql",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
       "original": "    IF k.authored_by IS DISTINCT FROM author OR k.resulting_release_id IS DISTINCT FROM q.candidate_release_id\n",
       "replacement": "    IF k.resulting_release_id IS DISTINCT FROM q.candidate_release_id\n",
       "test": {

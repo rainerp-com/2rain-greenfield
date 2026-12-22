@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "STARTER-INSTALL-1",
+  "entries": [
+    {
+      "name": "starter-closed-step",
+      "file": "packages/customization/src/starter.ts",
+      "claim": "A starter step that links to a step that is not live is not open: it is refused on preview, save and send. Were the links not checked, the panel offers goods receipts before purchase orders are live.",
+      "original": "starterLinks(step).filter((id) => !live.has(id))",
+      "replacement": "starterLinks(step).filter((id) => live.has(id))",
+      "test": {
+        "files": ["test/postgres/starter-install-guard.test.ts"],
+        "namePattern": "a starter step is refused to a non-author, before its links are live, beyond its names, and a second time"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starter-install-guard.test.ts",
+          "name": "a starter step is refused to a non-author, before its links are live, beyond its names, and a second time",
+          "expected": "goods-receipts: "
+        }
+      ]
+    },
+    {
+      "name": "starter-live-needs-switch",
+      "file": "packages/customization/src/starter.ts",
+      "claim": "A step is shown live, and opens the steps that link to it, only when its own change was switched on and the switch verified. Were a sent change enough once record types of its names exist, a step that is not live reads Live.",
+      "original": "if (saved.live && created.every(",
+      "replacement": "if (created.every(",
+      "test": {
+        "files": ["test/unit/starter-install.test.ts"],
+        "namePattern": "a step is shown live only when its change went live and its records are there"
+      },
+      "kills": [
+        {
+          "file": "test/unit/starter-install.test.ts",
+          "name": "a step is shown live only when its change went live and its records are there",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "starter-waiting-step-once",
+      "file": "packages/customization/src/starter.ts",
+      "claim": "A step already sent for review is not taken a second time under other names, so one step never has two requests. Were the names not compared, the second is previewed.",
+      "original": "    !sameNames(at.names, request)\n",
+      "replacement": "    false\n",
+      "test": {
+        "files": ["test/postgres/starter-install-guard.test.ts"],
+        "namePattern": "a starter step is refused to a non-author, before its links are live, beyond its names, and a second time"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starter-install-guard.test.ts",
+          "name": "a starter step is refused to a non-author, before its links are live, beyond its names, and a second time",
+          "expected": "a waiting step was opened again"
+        }
+      ]
+    },
+    {
+      "name": "starter-names-only",
+      "file": "apps/web/src/app-server.ts",
+      "claim": "A starter step is posted with its names and prefix only. Were another Builder choice let through beside it, the request is no longer refused as untrusted.",
+      "original": "      (starter &&\n        (charge ||",
+      "replacement": "      (!starter &&\n        starter !== undefined &&\n        (charge ||",
+      "test": {
+        "files": ["test/postgres/starter-install-guard.test.ts"],
+        "namePattern": "a starter step is refused to a non-author, before its links are live, beyond its names, and a second time"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starter-install-guard.test.ts",
+          "name": "a starter step is refused to a non-author, before its links are live, beyond its names, and a second time",
+          "expected": "a starter step took another choice"
+        }
+      ]
+    },
+    {
+      "name": "starter-invite-author",
+      "file": "packages/postgres-provider/src/staff-starter.ts",
+      "claim": "Today shows the starter's link only to a person who may customize. Were the author check dropped, a person without that grant is offered it.",
+      "original": "author.rowCount === 1 ?",
+      "replacement": "author.rowCount !== null ?",
+      "test": {
+        "files": ["test/postgres/starter-install-guard.test.ts"],
+        "namePattern": "a starter step is refused to a non-author, before its links are live, beyond its names, and a second time"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starter-install-guard.test.ts",
+          "name": "a starter step is refused to a non-author, before its links are live, beyond its names, and a second time",
+          "expected": "Today offered the starter to a non-author"
+        }
+      ]
+    },
+    {
+      "name": "starter-step-exact",
+      "file": "packages/customization/src/starter.ts",
+      "claim": "A saved change counts as a starter step only when the step's links, labels and stock, billing and settlement choices are read back from it (number formats and extra columns are not compared). Were the stock direction not compared, a person's own demand plan reads as the supply step.",
+      "original": "? flow?.direction === 'supply' && !received && !taken",
+      "replacement": "? !received && !taken",
+      "test": {
+        "files": ["test/unit/starter-install.test.ts"],
+        "namePattern": "the steps are recognised under other names, and nothing else is"
+      },
+      "kills": [
+        {
+          "file": "test/unit/starter-install.test.ts",
+          "name": "the steps are recognised under other names, and nothing else is",
+          "expected": "was read as the step"
+        }
+      ]
+    }
+  ]
+}

@@ -76,10 +76,10 @@
     },
     {
       "name": "builder-review-interruption",
-      "claim": "A failed submission cannot leave two live generations on retry: since STAFF-DRAFTS-1 the retry stages again only after the interrupted generation is expired.",
+      "claim": "A failed submission cannot leave two live generations on retry: the worker's next pass hands every interrupted generation to platform.staff_review_generation_released, which expires it, before it stages again. STORAGE-RETIRE-2 (review F2) moved the retire from this file into that function, so the old mutant (the UPDATE in #retireGeneration, now for platform upgrades only) survived; this one removes the worker's call. builder-pending-interrupted holds the function's own UPDATE, upgrade-cut-storage-retired the upgrade path.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      `UPDATE north_star_internal.module_storage_generations SET state='EXPIRED'\n",
-      "replacement": "      `UPDATE north_star_internal.module_storage_generations SET state=state\n",
+      "original": "'SELECT platform.staff_review_generation_released($1,$2,$3,$4)',",
+      "replacement": "'SELECT $1::uuid,$2::uuid,$3::uuid,$4::uuid',",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "a cut after staging cannot leave a staff decision or duplicate a generation"
@@ -89,6 +89,23 @@
           "file": "test/postgres/staff-field-preview.test.ts",
           "name": "a cut after staging cannot leave a staff decision or duplicate a generation",
           "expected": "an interrupted generation was kept or staging was repeated over it"
+        }
+      ]
+    },
+    {
+      "name": "upgrade-cut-storage-retired",
+      "claim": "Storage of a platform upgrade whose staging was cut before its own clean-up ran is expired by the next staging of that upgrade. The mutant finds the leftover and does not retire it: it stays PREPARED and the next staging is refused, so the upgrade cannot be offered again.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      await this.#retireGeneration(stale.generation_id);\n",
+      "replacement": "      void stale;\n",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "storage a cut upgrade staging left behind was not retired by the next staging"
         }
       ]
     },

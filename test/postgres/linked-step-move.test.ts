@@ -382,6 +382,32 @@ test('M-T17 (LINKED-MOVE-REDO-1): the delivery fails at commit after the visit m
   });
 });
 
+test('M-T18 (LINKED-MOVE-ATOMIC-1): the visit refuses its own move at confirm -> the delivery is not completed alone', async () => {
+  await within('m-t18', null, async (s) => {
+    const prepared = await s.review();
+    assert.equal(prepared.review.moveLines?.[0]?.outcome, 'move');
+    const before = await s.deliveryRevision();
+    const visitBefore = (await s.visitRow()).revision;
+    // The outcome is recorded first and judged last: the stored records are
+    // what this test is about, whatever the confirm answered.
+    const answered = await s.confirm(prepared, key(18)).then(
+      () => 'accepted',
+      (error: unknown) => error,
+    );
+    assert.deepEqual(
+      {
+        delivery: await s.deliveryRevision(),
+        visit: (await s.visitRow()).revision,
+        visitState: await s.visitState(),
+      },
+      { delivery: before, visit: visitBefore, visitState: RESERVED },
+      'the delivery completed although the visit stayed',
+    );
+    assert.equal((await s.runs()).length, 0);
+    refusedWith('rule')(answered);
+  });
+});
+
 test('M-T3: already Out and reviewed so -> the delivery completes, the visit is not moved again', async () => {
   await within('m-t3', 'Gate 4', async (s) => {
     await s.byHand('send_out');
@@ -563,9 +589,18 @@ test('M-T4b: the visit edited after the review (same state, new revision) -> sta
       [s.visit.recordId],
     );
     const before = await s.deliveryRevision();
-    await assert.rejects(s.confirm(prepared, key(41)), refusedWith('stale'));
+    // The refusal comes back as a value, so the records are read first.
+    const outcome: unknown = await s.confirm(prepared, key(41)).then(
+      () => 'done',
+      (error: unknown) => error,
+    );
+    assert.equal(
+      await s.visitState(),
+      RESERVED,
+      'a visit changed after the review was moved',
+    );
     assert.equal(await s.deliveryRevision(), before);
-    assert.equal(await s.visitState(), RESERVED);
+    refusedWith('stale')(outcome);
     assert.equal((await s.runs()).length, 0);
   });
 });

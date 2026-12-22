@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import type { Page } from '@playwright/test';
-import type { ClickedRecordDesign } from './owner-clicks-designs.js';
+import type {
+  ClickedAdditions,
+  ClickedRecordDesign,
+} from './owner-clicks-designs.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 
 /**
@@ -34,6 +37,47 @@ export const JOB_DESIGN: ClickedRecordDesign = {
       application: 'Payment allocation',
     },
   },
+};
+
+/** BUILDER-EXISTING-1: the same job made with no box and no invoice. */
+export const JOB_PLAIN: ClickedRecordDesign = {
+  name: JOB_DESIGN.name,
+  title: 'Jobs: new record type and 7 more changes',
+  header: JOB_DESIGN.header!,
+  lines: JOB_DESIGN.lines,
+  value: JOB_DESIGN.value,
+  valueType: JOB_DESIGN.valueType,
+  columns: JOB_DESIGN.columns!,
+  line: JOB_DESIGN.line!,
+  stock: JOB_DESIGN.stock!,
+};
+
+/** BUILDER-EXISTING-1: what "Add to Jobs" then adds, in one design. */
+export const JOB_ADDITIONS: ClickedAdditions = {
+  type: 'Jobs',
+  title:
+    'Customer bill, Customer receipt and Payment allocation: new record types and 17 more changes',
+  boxes: [
+    'People clock in and out on each record',
+    'Record the cost of taken stock on each record',
+  ],
+  invoice: {
+    name: 'Customer bill',
+    from: 'Charge · Customer',
+    prefix: 'CB',
+    payment: {
+      name: 'Customer receipt',
+      prefix: 'RC',
+      application: 'Payment allocation',
+    },
+  },
+  says: [
+    /They have no time from before this goes live\./u,
+    /only stock taken after this goes live is counted\. Slips confirmed before keep the posting they had\./u,
+    /check an older record before you press Bill lines\./u,
+    /the take of these lines and its put back are refused after this goes live until the owner confirms the stock accounts again/u,
+    /Nothing already stored on a record of Jobs changes when this goes live\./u,
+  ],
 };
 
 /**

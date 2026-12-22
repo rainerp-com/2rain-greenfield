@@ -1,0 +1,279 @@
+{
+  "version": 1,
+  "packet": "PRICE-FORMS-2",
+  "entries": [
+    {
+      "name": "pf2-price-of-another-customer",
+      "claim": "A price stored for one customer is never selected for another (silent harm: another customer is charged it). The database’s own read filters it too.",
+      "file": "packages/canonical-model/src/billing-selection.ts",
+      "original": "    if (s.kind === 'customer' && s.customerId !== customer) continue;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a price stored for one customer is never charged to another",
+          "expected": "one customer’s price was charged to another"
+        }
+      ]
+    },
+    {
+      "name": "pf2-last-day-charged",
+      "claim": "A last day is the last day charged at that price (silent harm: the price ends one day early and that day is charged another one).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "dayStart(until, zone, true)",
+      "replacement": "dayStart(until, zone)",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal for one customer or a list reads back as that customer, list, amount and days",
+          "expected": "2026-03-3"
+        }
+      ]
+    },
+    {
+      "name": "pf2-changed-price-charged",
+      "claim": "Charges that are no longer what the person reviewed are not made; the person reviews again (silent harm: CAD 60.00 confirmed, CAD 40.00 charged, or more).",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "(!again || shownStep(again) !== reviewed.stepShown)",
+      "replacement": "!again",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a price that changed after the review is not charged until it is reviewed",
+          "expected": "a changed price was charged without a new review"
+        }
+      ]
+    },
+    {
+      "name": "pf2-reason-is-the-price",
+      "claim": "The price and reason shown for a customer are the ones charged, price lists included (silent harm: a person reads one price and the customer is charged another).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "        assignments: [...given, ...moreGiven],\n",
+      "replacement": "        assignments: moreGiven,\n",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a list’s price waits until the list is given; then it is charged and says so",
+          "expected": "charged CAD 30"
+        },
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a list given again with a last day, and a list price with one, say what follows",
+          "expected": "CAD 25"
+        }
+      ]
+    },
+    {
+      "name": "pf2-price-without-permission",
+      "claim": "The customer and list price forms ask for the plan’s own price permission: a person who may only edit the record is offered none, and posted ones are refused before the record is touched (a wider grant). The actions and the database refuse again.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    [update.operationId, operationId],\n",
+      "replacement": "    [update.operationId],\n",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a person without the price permission is offered none of the forms, and posted ones change nothing",
+          "expected": "priceKind"
+        }
+      ]
+    },
+    {
+      "name": "pf2-wrong-customer-stored",
+      "claim": "The customer a price is stored for is the one the confirmation names, this record’s own (silent harm: a price confirmed for one customer and stored for everyone on a list, or for somebody else).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "kind: 'customer', customerId: scope.customerId }",
+      "replacement": "kind: 'customer', customerId: version }",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal for one customer or a list reads back as that customer, list, amount and days",
+          "expected": "c-1"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a price stored for one customer is never charged to another",
+          "expected": "'40'"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal stored for another customer than the record’s is never confirmed, and its words say so",
+          "expected": "Harbour Clinic"
+        }
+      ]
+    },
+    {
+      "name": "pf2-after-last-day-hidden",
+      "claim": "The confirmation of a price says what is charged after its last day, or once a later price takes over (silent harm: a February offer of CAD 30.00 ends the customer’s CAD 40.00 for good, and March is charged CAD 45.00 without anybody being told).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "words: said(whyWords(then, at), changesAfter(then, at), holders)",
+      "replacement": "words: said(whyWords(then, at), holders)",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a customer’s price with a last day says what is charged after it, and that is charged",
+          "expected": "the review hides what is charged after the last day"
+        },
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a price entered from an earlier day than one already published says when that one takes over",
+          "expected": "starts on or after 2026-03-01, this customer"
+        },
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a list given again with a last day, and a list price with one, say what follows",
+          "expected": "starts on or after 2026-03-01, this customer"
+        }
+      ]
+    },
+    {
+      "name": "pf2-list-holders-untold",
+      "claim": "The confirmation of a list’s price says what the customers who hold the list are charged after its last day, also from the record of one who does not (silent harm: every customer on the list falls to another price unannounced).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "words: said(whyWords(then, at), changesAfter(then, at), holders)",
+      "replacement": "words: said(whyWords(then, at), changesAfter(then, at))",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a list given again with a last day, and a list price with one, say what follows",
+          "expected": "a customer with only this price list"
+        }
+      ]
+    },
+    {
+      "name": "pf2-replaced-price-looks-open",
+      "claim": "The table shows the day a price was really replaced (silent harm: a price that no longer applies is read as still open, so nobody enters it again).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "  if (takeover < end)\n",
+      "replacement": "  if (takeover < 0)\n",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a customer’s price with a last day says what is charged after it, and that is charged",
+          "expected": "then replaced"
+        },
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a price entered from an earlier day than one already published says when that one takes over",
+          "expected": "then replaced"
+        },
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a list given again with a last day, and a list price with one, say what follows",
+          "expected": "then replaced"
+        }
+      ]
+    },
+    {
+      "name": "pf2-retry-charges-unseen",
+      "claim": "A retry after a try that did nothing is reviewed again when the figures changed (silent harm: CAD 90.00 confirmed, CAD 100.00 charged on the retry).",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "reviewAgain = !!again && shownStep(again) !== reviewed.stepShown;",
+      "replacement": "reviewAgain = false;",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a retry after a try that did nothing is reviewed again when the price changed, and charged once",
+          "expected": "a retry charged a price nobody reviewed"
+        }
+      ]
+    },
+    {
+      "name": "pf2-committed-try-forgotten",
+      "claim": "A try that did commit is recognised by its request key and replayed (silent harm: charges already made are offered for confirmation as if nothing had happened).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "        if (await committed()) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a retry after a try that did nothing is reviewed again when the price changed, and charged once",
+          "expected": "a committed try is taken for one that did nothing"
+        }
+      ]
+    },
+    {
+      "name": "pf2-stored-customer-unchecked",
+      "claim": "A price stored for another customer than the record’s own is never put up for confirmation (silent harm: a person confirms a price for the customer named on the page and publishes it for somebody else).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "(kind !== 'list' && row.customerId !== own.customerId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal stored for another customer than the record’s is never confirmed, and its words say so",
+          "expected": "was shown as another"
+        }
+      ]
+    },
+    {
+      "name": "pf2-other-customer-words",
+      "claim": "The stored price on a record says when it is for another customer than the record’s (silent harm: a person who may only publish does so for the record’s earlier customer).",
+      "file": "packages/customization/src/rate-price-words.ts",
+      "original": "customerId === customer\n",
+      "replacement": "customerId\n",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal stored for another customer than the record’s is never confirmed, and its words say so",
+          "expected": "reads as this one"
+        }
+      ]
+    },
+    {
+      "name": "pf2-older-review-confirmed",
+      "claim": "A price or list reviewed before another one was published is reviewed again (silent harm: “the list given last comes first” was read, and another list comes first).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "          ) !== priceShown\n",
+      "replacement": "          ) === undefined\n",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a list given after the review makes an older page review again",
+          "expected": "422"
+        }
+      ]
+    }
+  ]
+}

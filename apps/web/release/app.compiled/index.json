@@ -73,6 +73,10 @@
     {
       "releaseRoot": "3bca00ee2bd60fc704f55639147624e5b903727a296b4d3cd83a004e8129ebbb",
       "sha256": "a0cdf30e7579d1b49f76dbc327357074bbcb0123ac73bbc93c13253f1d71e629"
+    },
+    {
+      "releaseRoot": "6d5eabc314ea2e009d125f7585231ff0a9ae6108e0573878ced3cbe59e1cf02f",
+      "sha256": "8788554ba7fe7a5288d708ce14a3c2803a8883c70ef50c07e2345aac6373f47f"
     }
   ]
 }

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-190 (estimate 570 s)
+// postgres-suite: postgres-203 (estimate 570 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
@@ -130,7 +130,12 @@ test('an owner puts an approval on a move, names who decides, has it decided by 
           sentence?: RegExp,
         ) => {
           await openDecisionsFromCustomize(o, title);
-          await approveOnDecisions(page, title, true, sentence);
+          await approveOnDecisions(
+            page,
+            title,
+            true,
+            sentence ? [sentence] : [],
+          );
           await waitUntilLive(o, title, entry);
           clock.mark(title);
         };

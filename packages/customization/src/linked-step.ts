@@ -58,6 +58,17 @@ export interface LinkedStepChoice {
   /** A linkable operation of the linked record type. */
   readonly operation: string;
   readonly operationLabel: string;
+  /** The linked move runs only with its own approval (LINKED-STEP-MOVE-2). */
+  readonly needsApproval?: true;
+}
+
+/** A step a move already does, which the owner may take off. */
+export interface LinkedStepRemoval {
+  readonly entityId: string;
+  readonly label: string;
+  readonly action: string;
+  readonly targetLabel: string;
+  readonly operationLabel: string;
 }
 
 export interface LinkedStepTarget {
@@ -72,9 +83,46 @@ export const LinkedStepDraft = z.strictObject({
   kind: z.literal('addLinkedStep'),
   entity: z.string().min(1).max(180).meta({ description: 'ID' }),
   action: z.string().trim().min(1).max(80),
-  link: z.string().min(1).max(180).meta({ description: 'ID' }),
-  operation: z.string().min(1).max(180).meta({ description: 'ID' }),
+  link: z.string().min(1).max(180).meta({ description: 'ID' }).optional(),
+  operation: z.string().min(1).max(180).meta({ description: 'ID' }).optional(),
+  /** Takes the step the move already does off; link and operation left out. */
+  remove: z.literal(true).optional(),
 });
+
+/** Every step a move of a record type the owner built does today. */
+export function linkedStepRemovals(source: unknown): LinkedStepRemoval[] {
+  const labelOf = (key: string, id: string, value: unknown) =>
+    String(rows(source, key).find((r) => r[id] === value)?.label ?? value);
+  return rows(source, 'stateMachines')
+    .filter(active)
+    .flatMap((machine) => {
+      const entityId = String(targetOf(machine.entity));
+      if (!isTenantId(entityId)) return [];
+      return rows(machine, 'transitions').flatMap((t) =>
+        rows(t, 'linkedSteps').map((step) => {
+          const relation = rows(source, 'relations').find(
+            (r) => r.relationId === step.relationId,
+          );
+          return {
+            entityId,
+            label: labelOf('entities', 'entityId', entityId),
+            action: String(t.label),
+            targetLabel: labelOf(
+              'entities',
+              'entityId',
+              targetOf(relation?.targetEntity),
+            ),
+            operationLabel: labelOf(
+              'operations',
+              'operationId',
+              step.operationId,
+            ),
+          };
+        }),
+      );
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
 
 export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
   const entities = new Map(
@@ -193,7 +241,7 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
         return [];
       return operations.flatMap((op) => {
         // LINKED-MOVE-REDO-1: a move of the linked type a person confirms,
-        // with no approval, values or step of its own (`linkableMove`), and
+        // with no values or step of its own (`linkableMove`), and
         // none of the bindings admission refuses (M8) nor a type customers
         // sign or decide on (M9, M11). Progress (M7) is the compiler's.
         const move = linkableMove(
@@ -219,6 +267,7 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
               targetLabel: label(target),
               operation: String(op.operationId),
               operationLabel: String(op.label ?? op.operationId),
+              ...(move.needsApproval ? { needsApproval: true as const } : {}),
             },
           ];
         }
@@ -266,6 +315,8 @@ export function draftLinkedStep(
   readonly operation: string;
 } {
   const choice = LinkedStepDraft.parse(input);
+  if (choice.remove)
+    throw new Error('Taking a linked step off names no new step.');
   const target = targets.find((t) => t.entityId === choice.entity);
   if (!target)
     throw new Error(
@@ -292,11 +343,43 @@ export function draftLinkedStep(
   };
 }
 
+/**
+ * LINKED-STEP-MOVE-2: the `addLinkedStep` member that takes a listed step
+ * off, for the screen form and the drafter alike.
+ */
+export function draftLinkedStepRemoval(
+  removals: readonly LinkedStepRemoval[],
+  input: unknown,
+): {
+  readonly kind: 'addLinkedStep';
+  readonly entity: string;
+  readonly action: string;
+  readonly remove: true;
+} {
+  const choice = LinkedStepDraft.parse(input);
+  const found = removals.find(
+    (r) => r.entityId === choice.entity && sameLabel(r.action, choice.action),
+  );
+  if (!found || choice.link !== undefined || choice.operation !== undefined)
+    throw new Error('Choose a listed move that does a linked step today.');
+  return {
+    kind: 'addLinkedStep',
+    entity: found.entityId,
+    action: found.action,
+    remove: true,
+  };
+}
+
+/** The sentence the form shows for taking a step off. */
+export function linkedStepRemovalSentence(removal: LinkedStepRemoval): string {
+  return `${removal.action} on a ${removal.label} no longer also does ${removal.operationLabel} on the ${removal.targetLabel} it links to. Records already moved stay as they are.`;
+}
+
 /** The sentence the form and the drafter show for a choice. */
 export function linkedStepSentence(
   target: LinkedStepTarget,
   move: LinkedStepMove,
   step: LinkedStepChoice,
 ): string {
-  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.`;
+  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${step.needsApproval ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}`;
 }

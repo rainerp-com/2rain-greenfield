@@ -35,10 +35,14 @@ import {
 import assert from 'node:assert/strict';
 import { CanonicalModelError } from '@north-star/canonical-model';
 import { randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
 import type { Server } from 'node:http';
 import test from 'node:test';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
-import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
+import {
+  InventoryPostingError,
+  STOCK_ACTION_NOT_ENABLED_SENTENCE,
+} from '../../packages/postgres-provider/src/inventory-posting-error.js';
 
 import {
   canonicalize,
@@ -2097,6 +2101,14 @@ for (const [name, failure, shown] of [
       'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted.',
     ),
     'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted.',
+  ],
+  [
+    'a stock action nobody enabled (STOCK-BOOKS-CARRY-2)',
+    new InventoryPostingError(
+      'INVENTORY_STOCK_ACTION_NOT_ENABLED',
+      STOCK_ACTION_NOT_ENABLED_SENTENCE,
+    ),
+    'Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to open the company page and use Set up stock accounting.',
   ],
   [
     // POSTED-FREEZE-1: the freeze of an issued value says its sentence.
@@ -8452,7 +8464,7 @@ test('Milestone B: the fragment transport is same-origin, header-bound and falls
       page.headers.get('content-security-policy')!,
       /connect-src 'self';/,
     );
-    assert.match(html, /<script>/);
+    assert.match(html, /<script>/i);
     const session = hiddenValue(html, 'draftSession');
     const header =
       /name="draft:([0-9a-f-]{36}):northstar\.app:field\.sales_order_currency"/.exec(
@@ -11786,12 +11798,14 @@ test('ORDER-PARITY: an invoice states its sales order through its own get, label
   );
   assert.equal(target.searchParams.get('returnTo'), null);
   // Current policy decides the label on every request: withheld, the fact
-  // reads "—" and the invoice still serves; restored, it reads again.
+  // says so (SHARED-LISTS-2: a dash would say there is no order) and the
+  // invoice still serves; restored, it reads again.
   f.deniedReads.add(id('permission', 'sales_order_read'));
   const withheld = await renderSurfaceRuntimeWithData(f.view, path, gateways);
   assert.equal(withheld.statusCode, 200);
-  assert.equal(fact(withheld.html), '—');
+  assert.equal(fact(withheld.html), 'not shown to you');
   assert.match(withheld.html, /INV-000007/u);
+  assert.doesNotMatch(withheld.html, /SO-000321/u);
   f.deniedReads.delete(id('permission', 'sales_order_read'));
   assert.equal(
     fact((await renderSurfaceRuntimeWithData(f.view, path, gateways)).html),
@@ -12530,6 +12544,19 @@ test('ORDER-PARITY: an order page names the lines it is short and shows where it
     'Invoice was offered while the order lines could not be read',
   );
   f.deniedReads.delete(id('permission', 'sales_order_line_read'));
+  // SHARED-LISTS-2 (batch 253): lines that are shown but whose product the
+  // person may not name are no better: Invoice still bills them all.
+  f.deniedReads.add(id('permission', 'item_read'));
+  const called = f.executor.calls.length;
+  const unnamed = (await invoice()).html;
+  assert.match(
+    unnamed,
+    /COMPOSITION_TASK_UNAVAILABLE/u,
+    'Invoice went on over lines whose product the person may not name',
+  );
+  assert.doesNotMatch(unnamed, /name="taskToken"/u);
+  assert.equal(f.executor.calls.length, called);
+  f.deniedReads.delete(id('permission', 'item_read'));
   // A cancelled order stopped at every step, with nothing next -- even with
   // figures that would otherwise offer a step.
   const cancelled = seedOrder('cancelled');
@@ -12898,7 +12925,9 @@ test('inventory valuation executes declared scoped dependencies, pages history a
     undefined,
     undefined,
     undefined,
-    { 'northstar.inventory:capability.valuation': inventoryValuationReadModel },
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
+    },
   );
   const query = registeredSemanticQueryFromPinnedView(
     f.view,
@@ -13144,7 +13173,7 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
     scope,
   );
   // Current policy decides the label on every request: withheld, the fact
-  // reads "—" and the bill still serves.
+  // says so (SHARED-LISTS-2) and the bill still serves.
   f.deniedReads.add(id('permission', 'purchase_order_read'));
   const withheld = await renderSurfaceRuntimeWithData(
     f.view,
@@ -13152,9 +13181,66 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
     billGateways,
   );
   assert.equal(withheld.statusCode, 200);
-  assert.equal(fact(withheld.html), '—');
+  assert.equal(fact(withheld.html), 'not shown to you');
   assert.match(withheld.html, /BILL-000007/u);
+  assert.doesNotMatch(withheld.html, /PO-000042/u);
   f.deniedReads.delete(id('permission', 'purchase_order_read'));
+});
+
+test('SHARED-LISTS-2: lines whose product may not be named are shown and say so; the tasks on them and the printed order stay refused', async () => {
+  const f = await orderEntryWitness(true);
+  const id = (kind: string, local: string) => `${f.ns}:${kind}.${local}`;
+  const {
+    order,
+    lines: [line],
+  } = seedPurchaseOrder(f, ['3']);
+  const gateways = statingGateways(f, { commercial: () => '1' });
+  const parameters = {
+    surface: id('surface', 'purchase_order_detail'),
+    record: order,
+    [id('parameter', 'commercial_purchase_order_get_legal_entity_scope')]:
+      f.scopes[0]!,
+  };
+  const open = (more: Record<string, string> = {}) =>
+    renderSurfaceRuntimeWithData(
+      f.view,
+      `/?${new URLSearchParams({ ...parameters, ...more }).toString()}`,
+      gateways,
+    );
+  const receive = `name="compositionAction" value="${id('action', 'receive_lines_known')}"`;
+  const named = await open();
+  assert.match(named.html, /Readable product/u);
+  assert.ok(named.html.includes(receive));
+  f.deniedReads.add(id('permission', 'item_read'));
+  const page = await open();
+  assert.equal(page.statusCode, 200);
+  const section = new RegExp(
+    `<section id="${regexpText(id('dataset', 'purchasing_lines'))}"[\\s\\S]*?</section>`,
+    'u',
+  ).exec(page.html)?.[0];
+  assert.ok(section, 'the lines did not load');
+  assert.ok(section.includes(`data-record-id="${line!}"`), 'no line is shown');
+  assert.match(section, /not shown to you/u);
+  assert.doesNotMatch(page.html, /Readable product/u);
+  assert.ok(!page.html.includes(f.item), 'the page shows the product ID');
+  assert.ok(
+    !page.html.includes(receive),
+    'a task on lines the person cannot name is offered',
+  );
+  // Sent anyway, the task is refused before anything is written.
+  const calls = f.executor.calls.length;
+  const forced = await submitSurfaceRuntimeIntent(
+    f.view,
+    `/?${new URLSearchParams(parameters).toString()}`,
+    { compositionAction: id('action', 'receive_lines_known') },
+    gateways,
+  );
+  assert.match(forced.html, /COMPOSITION_TASK_UNAVAILABLE/u);
+  assert.equal(f.executor.calls.length, calls);
+  const printed = await open({ print: 'document' });
+  assert.doesNotMatch(printed.html, /data-print-document/u);
+  f.deniedReads.delete(id('permission', 'item_read'));
+  assert.match((await open()).html, /Readable product/u);
 });
 
 test('INVENTORY-PARITY: the item page lists the stock and movements of one company by the item field, picks the company like an entry and re-authorizes every read', async () => {
@@ -14638,11 +14724,17 @@ test('REPLENISHMENT: the item form chooses its preferred location from the locat
       'u',
     ),
   );
-  // Withheld, the item's details are refused, as any field read through a
-  // get current policy withholds is; nothing of the location is disclosed.
+  // Withheld, the item's details still read and that one field says it is not
+  // shown (SHARED-LISTS-2); nothing of the location is disclosed, its ID
+  // included.
   const withheld = await itemPage();
-  assert.match(withheld.html, /data-message="COMPOSITION_CHILD_FAILED"/u);
+  assert.equal(preferred(withheld.html), 'not shown to you');
+  assert.match(
+    withheld.html,
+    /<div><dt>Standard cost \(CAD\)<\/dt><dd>12\.50</u,
+  );
   assert.doesNotMatch(withheld.html, /Vancouver warehouse/u);
+  assert.ok(!withheld.html.includes(vancouver));
   f.deniedReads.delete(id('permission', 'location_read'));
   // An archived location is gone from the choice and from the page alike:
   // the page still reads, the empty field unlisted (LOOK-1 round 3: Details
@@ -15563,7 +15655,7 @@ test('WAREHOUSE-MODE: the warehouse opens each List view with its count in the c
   assert.match(
     unchosen.html,
     new RegExp(
-      `<a href="/\\?surface=${encodeURIComponent(warehouse).replace(/%/gu, '%')}[^"]*"[^>]*><span class="nav-icon" aria-hidden="true"><svg[^<]*>(?:<[^>]+>)*</svg></span><span>Warehouse</span>`,
+      `<a href="/\\?surface=${encodeURIComponent(warehouse)}[^"]*"[^>]*><span class="nav-icon" aria-hidden="true"><svg[^<]*>(?:<[^>]+>)*</svg></span><span>Warehouse</span>`,
       'u',
     ),
   );
@@ -16022,7 +16114,7 @@ test('VALUATION: shipment and invoice costs follow declared line references; pol
     undefined,
     undefined,
     {
-      'northstar.inventory:capability.valuation': inventoryValuationReadModel,
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
       'northstar.sales:capability.commercial':
         commercialReadModelWithInventoryCost,
     },
@@ -16074,6 +16166,37 @@ test('VALUATION: shipment and invoice costs follow declared line references; pol
   );
 });
 
+/** A database that answers only the Inventory value page's cost read. */
+function storedCostPool(reads: unknown[][], book: unknown): Pool {
+  let current = 'north_star_runtime';
+  const client = {
+    query(query: string | { text: string }, values: unknown[] = []) {
+      const text = typeof query === 'string' ? query : query.text;
+      if (text.includes('inventory_value_costs')) {
+        reads.push(values);
+        return Promise.resolve({ rows: [{ book }] });
+      }
+      const switched = /^(SET LOCAL ROLE (\w+)|RESET ROLE); /u.exec(text);
+      if (switched) current = switched[2] ?? 'north_star_runtime';
+      const facts = {
+        rows: [
+          {
+            role: current,
+            current_role: current,
+            can_login: true,
+            session_role: 'north_star_runtime',
+            superuser: false,
+            bypass_rls: false,
+          },
+        ],
+      };
+      return Promise.resolve(switched ? [{ rows: [] }, facts] : facts);
+    },
+    release() {},
+  };
+  return { connect: () => Promise.resolve(client) } as unknown as Pool;
+}
+
 test('VALUATION: landed bill charges follow authorized bill/receipt/order lineage and refuse denied bill reads', async () => {
   const f = await orderEntryWitness();
   const ns = f.ns;
@@ -16124,7 +16247,7 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     },
     { receipt, order_line: ordered },
   );
-  seed('inventory_movement', {
+  const received = seed('inventory_movement', {
     item_id: f.item,
     unit_id: 'EA',
     quantity_delta: '10',
@@ -16185,14 +16308,16 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     undefined,
     undefined,
     undefined,
-    { 'northstar.inventory:capability.valuation': inventoryValuationReadModel },
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
+    },
   );
-  const read = async (local: string, recordId: string) => {
+  const read = async (local: string, recordId: string, through = gateway) => {
     const query = registeredSemanticQueryFromPinnedView(
       f.view,
       `${ns}:query.${local}`,
     )!;
-    return gateway.invoke(f.view, {
+    return through.invoke(f.view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
       queryId: query.queryId,
       arguments: {
@@ -16210,6 +16335,69 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     row.values[`${ns}:metric.landed_cost_coverage`],
     'Operational estimate · Allocated by actual receipt value',
   );
+  // OWNER-DISTRIBUTION-1: with stock accounting the receipt keeps the cost it
+  // was posted with. An unrelated owner-built document makes the page read it.
+  const stock = seed('inventory_movement', {
+    item_id: randomUUID(),
+    unit_id: 'EA',
+    quantity_delta: '1',
+    effective_at: '2026-09-30T10:00:02.000Z',
+    recorded_at: '2026-09-30T10:00:02.000Z',
+    source_type: 'documentStock',
+    source_id: randomUUID(),
+    source_line: randomUUID(),
+    posting_role: `${ns}:option.inventory_posting_role_receive`,
+    reversal_of_movement_id: null,
+  });
+  const costReads: unknown[][] = [];
+  const posted = new SemanticQueryGateway(
+    f.policy,
+    executor,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(
+        storedCostPool(costReads, {
+          facts: {
+            [received]: {
+              disposition: 'complete',
+              coverageReason: null,
+              unvaluedQuantityDelta: { n: '0', d: '1' },
+              components: [
+                {
+                  currency: 'CAD',
+                  minorScale: 2,
+                  minorDelta: '5000',
+                  coveredQuantityDelta: { n: '10', d: '1' },
+                  unitCost: { n: '5', d: '1' },
+                  valueDelta: { n: '50', d: '1' },
+                },
+              ],
+            },
+            [stock]: null,
+          },
+          withheld: [],
+          minorUnits: { CAD: 2 },
+        }),
+      ),
+    },
+  );
+  const booked = (await read('inventory_value_get', f.item, posted)).records[0]!
+    .values;
+  assert.deepEqual(
+    ['inventory_value', 'average_cost', 'landed_cost_coverage'].map(
+      (metric) => booked[`${ns}:metric.${metric}`],
+    ),
+    [
+      'CAD 50.00',
+      'CAD 5',
+      'Operational estimate · Freight and other bill charges are not included: the receipts have a posted cost',
+    ],
+    'the page says charges are in a value that does not hold them',
+  );
+  assert.deepEqual(costReads, [[scope, f.view.release.releaseId]]);
   const sale = seed('sales_order', { currency: 'CAD' });
   const sold = seed(
     'sales_order_line',

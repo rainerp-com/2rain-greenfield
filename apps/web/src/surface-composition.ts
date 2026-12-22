@@ -9,6 +9,7 @@ import {
   cancelledOnlyStates,
   compiledStateField,
 } from '../../../packages/canonical-model/src/cancel-effects.js';
+import { LINE_STOCK_DRAFT_CAPABILITY } from '../../../packages/canonical-model/src/line-stock.js';
 import { calculatedDisplaysForQuery } from '../../../packages/runtime/src/calculated-display.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -51,6 +52,7 @@ import {
 import { compactCardFacts } from './compact-card.js';
 import { escapeHtml as h } from './html.js';
 import { moneyText } from './list-declaration.js';
+import { NAME_NOT_SHOWN, nameWithheld } from './withheld-names.js';
 import {
   DECIMAL_KINDS,
   admitsChoice,
@@ -75,18 +77,36 @@ import {
   bookingVerbWords,
   bookingNotices,
   bookingValue,
+  firstStepBooking,
   intervalEntry,
   intervalField,
   intervalValue,
   type IntervalEntry,
+  LATE_RECORD_NOTE,
   type LiveBookings,
   loadLiveBookings,
+  repeatedOffsets,
   resolveInterval,
+  resolveWhen,
   shownInterval,
   slotBinding,
+  statableMove,
+  stockReview,
+  type StockReview,
   usesBookingValues,
+  WHEN_AT,
+  WHEN_OFFSET,
+  whenWords,
 } from './booking-task.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
+import {
+  asksTakeQuantities,
+  offerTakeQuantities,
+  takeQuantities,
+  takeQuantityProblems,
+} from './take-quantities.js';
+import type { LineStockPositionGateway } from './line-position.js';
+import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   duration,
   entityWords,
@@ -94,6 +114,8 @@ import {
   timeClockSentence,
   wallDay,
   wallTime,
+  type MyTimeRowView,
+  type MyTimeView,
   type TimeClockMineView,
   type PayRateRowView,
   type TimeClockPageGateway,
@@ -189,10 +211,21 @@ export interface CompositionData {
   record: SemanticRecordDto;
   fields: Row;
   fieldsFailed: boolean;
+  /**
+   * SHARED-LISTS-2: a field holding a linked record's ID reads "not shown to
+   * you". The page opens; its tasks and its printed document are refused, as
+   * they are while its fields are unread.
+   */
+  fieldNamesWithheld?: true;
   children: {
     definition: SurfaceComposition['children'][number];
     rows: Row[];
     status: 'ready' | 'empty' | 'failed';
+    /**
+     * SHARED-LISTS-2: a name on its rows reads "not shown to you". The rows
+     * are shown; a task on them is refused, as it is while they are unread.
+     */
+    namesWithheld?: true;
     /** Why a section did not load: a failed read, or no company chosen yet. */
     error?: 'COMPOSITION_CHILD_FAILED' | 'QUERY_LEGAL_ENTITY_SCOPE_REQUIRED';
   }[];
@@ -408,14 +441,50 @@ function isRowLinkColumn(
 function rowLinkLabels(
   view: RequestRuntimeView,
   columns: SurfaceComposition['fields'],
+  /** Withheld label queries: their names are not asked for. */
+  withheld: ReadonlySet<string>,
 ) {
   return columns
-    .filter((column) => isRowLinkColumn(view, column))
+    .filter(
+      (column) =>
+        isRowLinkColumn(view, column) &&
+        !withheld.has(column.reference!.query.targetId),
+    )
     .map((column) => ({
       fieldId: column.reference!.labelField.targetId,
       queryId: column.reference!.query.targetId,
       relationId: column.field,
     }));
+}
+
+/**
+ * The queries that name the columns' linked records and that current policy
+ * withholds, asked once each before the rows are read (SHARED-LISTS-2).
+ */
+async function withheldNames(
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  scope: string | null,
+  columns: SurfaceComposition['fields'],
+): Promise<ReadonlySet<string>> {
+  const withheld = new Set<string>();
+  const asked = new Set<string>();
+  for (const column of columns) {
+    const queryId = column.reference?.query.targetId;
+    if (!queryId || asked.has(queryId)) continue;
+    asked.add(queryId);
+    if (
+      await nameWithheld(
+        view,
+        gateways.queryGateway,
+        queryId,
+        scope === null ? [] : [scope],
+        isRowLinkColumn(view, column) ? 'label' : 'query',
+      )
+    )
+      withheld.add(queryId);
+  }
+  return withheld;
 }
 
 /**
@@ -444,25 +513,35 @@ async function present(
   /**
    * Columns naming a relation of the record, such as an invoice's order. The
    * related record is read through its own get under current policy; one it
-   * withholds, or one that is gone, reads "—" rather than failing the page
-   * that can itself be read.
+   * withholds reads "not shown to you" and one that is gone reads "—",
+   * rather than failing the page that can itself be read.
    */
   related: ReadonlySet<string> = new Set(),
   /**
    * The record's own fields that hold another record's id, such as an item's
    * preferred location (REPLENISHMENT). One whose record is gone -- archived
-   * or removed -- reads "—"; one current policy withholds still fails the
-   * fields, as a Task's re-check of its context requires.
+   * or removed -- reads "—"; one current policy withholds reads "not shown
+   * to you" and is counted in `onWithheld`, so a Task's re-check of its
+   * context still refuses it.
    */
   absent: ReadonlySet<string> = new Set(),
   /** CUSTOMIZE-6 slice 2: the header of a line row, when it is one. */
   header?: SemanticRecordDto,
+  /** The name queries withheld from the person (`withheldNames`). */
+  withheld: ReadonlySet<string> = new Set(),
+  /** Told of each withheld name that is not a `related` one. */
+  onWithheld: () => void = () => undefined,
 ): Promise<Row> {
   const cells: Record<string, string> = {};
   for (const column of columns) {
     // LINE-ROWS-1: a row's own link, labelled by the target's List in the
     // same read under that List's policy and company scope.
     if (isRowLinkColumn(view, column)) {
+      if (withheld.has(column.reference!.query.targetId)) {
+        cells[column.columnId] = NAME_NOT_SHOWN;
+        onWithheld();
+        continue;
+      }
       const label = record.relationLabels?.[column.field]?.label ?? null;
       cells[column.columnId] =
         label === null
@@ -484,6 +563,14 @@ async function present(
             : displayFieldValue(view, record, column.field, value, header);
       continue;
     }
+    const notShown = () => {
+      cells[column.columnId] = NAME_NOT_SHOWN;
+      if (!related.has(column.field)) onWithheld();
+    };
+    if (withheld.has(column.reference.query.targetId)) {
+      notShown();
+      continue;
+    }
     let result: Awaited<ReturnType<typeof query>>;
     try {
       result = await query(
@@ -494,11 +581,8 @@ async function present(
         { recordId: value, includeArchived: false },
       );
     } catch (error) {
-      if (
-        related.has(column.field) &&
-        error instanceof SemanticQueryPolicyDeniedError
-      ) {
-        cells[column.columnId] = text(null);
+      if (error instanceof SemanticQueryPolicyDeniedError) {
+        notShown();
         continue;
       }
       throw error;
@@ -621,9 +705,16 @@ export function firstStepGuardHolds(
     view.projections.operation.payload,
   ).find((candidate) => candidate.operationId === step.operation.targetId);
   const entityId = surfaceSourceEntityId(view, surface);
+  if (!operation || entityId === null) return true;
+  // TAKE-OFFER-1: Take reads back its slip, so its declared record steps are
+  // asked here, before the read-back test below would pass it unasked.
   if (
-    !operation ||
-    entityId === null ||
+    'lineStock' in operation &&
+    operation.lineStock?.host.entity === entityId &&
+    !takeStepAllows(operation.lineStock.host.takeIn, record)
+  )
+    return false;
+  if (
     registeredSemanticQueryFromPinnedView(
       view as never,
       operation.readBackQueryId,
@@ -652,6 +743,106 @@ export function firstStepGuardHolds(
       { absentUnknown: true },
     ).outcome !== 'refused'
   );
+}
+
+/**
+ * TAKE-OFFER-1: withheld only when the record's stored state is known and is
+ * not a declared take step. No steps declared, or a state this page cannot
+ * read, keeps the offer: the draft step refuses under the record's lock.
+ */
+function takeStepAllows(
+  takeIn:
+    { readonly field: string; readonly states: readonly string[] } | undefined,
+  record: SemanticRecordDto,
+): boolean {
+  const state = takeIn && record.values[takeIn.field];
+  return typeof state !== 'string' || takeIn!.states.includes(state);
+}
+
+/**
+ * TAKE-OFFER-1: Put back is pressed on the slip's page and waits for the same
+ * steps of the record the slip was taken for. The record is reached through
+ * the slip's own link and read with its own get, under the viewer's policy;
+ * anything that cannot be read keeps the offer.
+ */
+export async function putBackStepHolds(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  slip: SemanticRecordDto,
+  action: SurfaceComposition['actions'][number],
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<boolean> {
+  try {
+    const catalog = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    const byId = (id: string) =>
+      catalog.find((candidate) => candidate.operationId === id);
+    const put = byId(action.steps[0]?.operation.targetId ?? '');
+    if (
+      !put ||
+      'lineStock' in put ||
+      put.effect.kind !== 'registeredCapabilityEffect' ||
+      put.effect.capability.targetId !== LINE_STOCK_DRAFT_CAPABILITY
+    )
+      return true;
+    const made = registeredSemanticQueryFromPinnedView(
+      view as never,
+      put.readBackQueryId,
+    )?.sourceEntityId;
+    const page = surfaceSourceEntityId(view, surface);
+    const headerOf = (operationId: string) =>
+      (
+        byId(operationId) as
+          { documentPosting?: { header?: { entity?: string } } } | undefined
+      )?.documentPosting?.header?.entity;
+    const takes = catalog.flatMap((candidate) => {
+      const lineStock =
+        'lineStock' in candidate ? candidate.lineStock : undefined;
+      return lineStock &&
+        headerOf(lineStock.return.returnOperation) === made &&
+        headerOf(lineStock.slip.issueOperation) === page
+        ? [lineStock]
+        : [];
+    });
+    const binding = takes.length === 1 ? takes[0]! : null;
+    if (!binding?.host.takeIn) return true;
+    // The slip's own get, asked to state its link to the record.
+    const linked = await query(
+      view,
+      gateways,
+      surface.dataSourceQueryId,
+      scope,
+      {
+        recordId: slip.recordId,
+        includeArchived: false,
+        relationTargets: [binding.slip.host],
+      },
+    );
+    const recordId =
+      linked.outcome === 'exact' && linked.records.length === 1
+        ? linked.records[0]!.relationLabels?.[binding.slip.host]?.recordId
+        : null;
+    if (!recordId) return true;
+    const read = await query(
+      view,
+      gateways,
+      `${binding.host.entity.replace(':entity.', ':query.')}_get`,
+      scope,
+      { recordId, includeArchived: false },
+    );
+    const host =
+      read.outcome === 'exact' && read.records.length === 1
+        ? read.records[0]!
+        : null;
+    return (
+      host?.entityId !== binding.host.entity ||
+      takeStepAllows(binding.host.takeIn, host)
+    );
+  } catch {
+    return true;
+  }
 }
 
 export async function loadSurfaceComposition(
@@ -691,7 +882,15 @@ export async function loadSurfaceComposition(
               view,
               action.steps.map((step) => step.operation.targetId),
               scope,
-            )) === 'eligible'
+            )) === 'eligible' &&
+            (await putBackStepHolds(
+              view,
+              surface,
+              record,
+              action,
+              scope,
+              gateways,
+            ))
           )
             offeredActionIds.add(action.actionId);
         } catch {
@@ -856,6 +1055,11 @@ export async function loadSurfaceComposition(
           column.reference ? [column.field] : [],
         ),
       ),
+      undefined,
+      await withheldNames(view, gateways, scope, composition.fields),
+      () => {
+        data.fieldNamesWithheld = true;
+      },
     );
     // TIME-TOTALS-1: a total of clocked time says that open clocks are not
     // counted, and reads "Hidden" (never 0) when the time is withheld.
@@ -931,6 +1135,12 @@ export async function loadSurfaceComposition(
             },
           ]
         : null;
+      const withheld = await withheldNames(
+        view,
+        gateways,
+        scope,
+        definition.columns,
+      );
       let cursor: string | null = null;
       do {
         const result: ReturnType<
@@ -945,7 +1155,7 @@ export async function loadSurfaceComposition(
               pageSize: registered.maximumResultCount,
               search: '',
               sort: definition.sort ?? [],
-              relationLabels: rowLinkLabels(view, definition.columns),
+              relationLabels: rowLinkLabels(view, definition.columns, withheld),
               ...(restriction ? { [restriction.key]: restriction.value } : {}),
               ...(fieldFilters ? { fieldFilters } : {}),
             },
@@ -988,6 +1198,10 @@ export async function loadSurfaceComposition(
                 parent.value.source === 'record'
                 ? record
                 : undefined,
+              withheld,
+              () => {
+                child.namesWithheld = true;
+              },
             ),
           );
         if (
@@ -1516,7 +1730,7 @@ function taskRows(action: Action, data: CompositionData): Row[] {
   const child = data.children.find(
     (value) => value.definition.datasetId === rows.datasetId,
   );
-  if (!child || child.status !== 'ready') return [];
+  if (!child || child.status !== 'ready' || child.namesWithheld) return [];
   return child.rows.filter((row) =>
     rows.conditions.every((condition) =>
       holds(condition, withRow(data, rows.datasetId, row.record)),
@@ -1525,6 +1739,15 @@ function taskRows(action: Action, data: CompositionData): Row[] {
 }
 function applicable(action: Action, data: CompositionData): boolean {
   if (!action.navigate && !data.offeredActionIds.has(action.actionId))
+    return false;
+  // A task on rows with a withheld name is refused, so it is not offered.
+  if (
+    !action.navigate &&
+    data.children.some(
+      (child) =>
+        child.namesWithheld && child.definition.datasetId === action.datasetId,
+    )
+  )
     return false;
   if (
     action.datasetId &&
@@ -2314,7 +2537,10 @@ export function renderCompositionPrintDocument(
   );
   if (
     data.fieldsFailed ||
-    printed.some((child) => !child || child.status === 'failed')
+    data.fieldNamesWithheld ||
+    printed.some(
+      (child) => !child || child.status === 'failed' || child.namesWithheld,
+    )
   )
     return {
       complete: false,
@@ -2982,12 +3208,21 @@ interface TaskSession {
     readonly presentation: TaskConfirmationSnapshot | null;
     /** What the review step showed for an input it resolved, by input id. */
     readonly shown: Readonly<Record<string, string>> | null;
+    /** UNIT-STOCK-2: the stock a hand-over moves, as shown and confirmed. */
+    readonly stock?: StockReview;
+    /** BOOKING-TIMES-1: the one instant the booking and its stock take, and
+     * the words it was confirmed in. */
+    readonly when?: { readonly instant: string | null; readonly words: string };
     /** The rows the plan includes, in order, with their canonical values. */
     readonly rows: readonly string[];
     readonly rowInputs: Readonly<
       Record<string, Readonly<Record<string, string>>>
     >;
+    /** PRICE-FORMS-2: exactly what the step's own preview showed, if it did. */
+    readonly stepShown?: string;
   } | null;
+  /** BOOKING-TIMES-1: when it happened, as typed. */
+  when?: { readonly at: string; readonly offset: string };
   receipt: string | null;
   /** Reviewed reference inputs by their labels, for a refusal sentence. */
   labels?: Readonly<Record<string, string>>;
@@ -3620,6 +3855,15 @@ async function resumeTask(
   };
 }
 
+/** What a step preview says, whole, so two of them can be compared. */
+const shownStep = (
+  preview: NonNullable<
+    Awaited<
+      ReturnType<CompositionGateways['operationGateway']['previewTaskStep']>
+    >
+  >,
+) => JSON.stringify(preview);
+
 async function submitTaskStage(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -3681,7 +3925,10 @@ async function submitTaskStage(
         );
         if (
           fresh.fieldsFailed ||
-          (fresh.children.some((child) => child.status === 'failed') &&
+          fresh.fieldNamesWithheld ||
+          (fresh.children.some(
+            (child) => child.status === 'failed' || child.namesWithheld,
+          ) &&
             !taskRunsWithoutSections(
               session.action,
               parsePinnedOperationCatalog(view.projections.operation.payload),
@@ -4141,6 +4388,18 @@ async function submitTaskStage(
       committedWithheld: false,
     };
     await applyTaskDefaults(view, gateways, session);
+    // TAKE-QUANTITY-1: one box per line that is still owed stock.
+    const boxes = await offerTakeQuantities(
+      view,
+      gateways.lineStockPosition,
+      action,
+      scope,
+      data.record,
+    );
+    if (boxes) {
+      session.action = boxes.action;
+      session.inputs = boxes.inputs;
+    }
     sessions.set(token, session);
   }
   const current = session;
@@ -4314,7 +4573,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -4360,6 +4619,12 @@ async function submitTaskStage(
   > = {};
   // T6: a booking refusal of step 1 that returns to the entry step.
   let bookingNotice = '';
+  // BOOKING-TIMES-1: a hand-over or return may say when it happened.
+  const move = statableMove(
+    current.action,
+    firstStepBooking(view, current.action),
+  );
+  let whenProblem = '';
   /** The unit a booking sentence names: the booking's, or the one chosen. */
   const bookingUnitWords = (slot: string) => {
     try {
@@ -4436,7 +4701,91 @@ async function submitTaskStage(
           current.rowInputs[rowId]![input.inputId] = value;
       }
   }
-  if ((submission.taskStage === 'prepare' && !current.confirmed) || apply) {
+  /** An earlier try's outcome is not known: the same request can be retried. */
+  const uncertain = () =>
+    taskDocument(
+      () =>
+        `${compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>${back}`,
+    );
+  // The step of a one-step Task on this record alone, worked out by its own
+  // executor (RENTAL-FORMS-1); null when it cannot say.
+  const previewStep = async (retryOf?: string) => {
+    const [only, ...others] = current.action.steps;
+    return only &&
+      !others.length &&
+      !current.action.inputs.length &&
+      current.data.scope
+      ? gateways.operationGateway
+          .previewTaskStep(view, only.operation.targetId, {
+            recordId: current.data.record.recordId,
+            expectedRevision: current.data.record.revision,
+            company: current.data.scope,
+            ...(retryOf !== undefined && { retryOf }),
+          })
+          .catch((error: unknown) => {
+            // A retry that cannot be looked into stays a retry.
+            if (retryOf !== undefined) throw error;
+            return {
+              kind: 'refused' as const,
+              message: 'This could not be worked out. Try again.',
+            };
+          })
+      : null;
+  };
+  // PRICE-FORMS-2: a price published after the review changes what the step
+  // does. The first confirmation works it out again; when it is not what the
+  // person was shown, nothing runs and the new figures are reviewed instead.
+  // A retry is asked again too, unless the first try did commit: then it
+  // replays what was confirmed.
+  let reviewAgain = false;
+  if (
+    (submission.taskStage === 'confirm' ||
+      submission.taskStage === 'requestApproval') &&
+    !current.confirmed &&
+    current.prepared?.stepShown !== undefined &&
+    submission.preparedId === current.prepared.id
+  ) {
+    const reviewed = current.prepared;
+    const again = await previewStep();
+    reviewAgain =
+      !current.confirmed &&
+      current.prepared === reviewed &&
+      (!again || shownStep(again) !== reviewed.stepShown);
+    // The same page confirmed twice at once: the other press is running.
+    if (current.busy)
+      return taskDocument(
+        () => `${compositionMessage('COMPOSITION_BUSY', 'status')}${back}`,
+      );
+  } else if (
+    submission.taskStage === 'retry' &&
+    current.confirmed &&
+    !current.requestingApproval &&
+    current.next === 0 &&
+    current.prepared?.stepShown !== undefined
+  ) {
+    const reviewed = current.prepared;
+    // Held while it is worked out: a second press waits as for a running one.
+    current.busy = true;
+    try {
+      const again = await previewStep(current.keys[0]);
+      reviewAgain = !!again && shownStep(again) !== reviewed.stepShown;
+    } catch {
+      return uncertain();
+    } finally {
+      current.busy = false;
+    }
+    if (reviewAgain) {
+      // The first try did nothing, so the Task is before its review again.
+      current.confirmed = false;
+      current.keys = current.keys.map(() => randomUUID());
+      current.stepInputs = [];
+    }
+  }
+  if (
+    (submission.taskStage === 'prepare' && !current.confirmed) ||
+    apply ||
+    reviewAgain
+  ) {
     const generation = ++current.preparation;
     current.prepared = null;
     const collected: Record<string, string> = {};
@@ -4494,6 +4843,25 @@ async function submitTaskStage(
         fieldErrors.set(input.inputId, 'Required.');
       collected[input.inputId] = value;
     }
+    let statedAt: string | null = null;
+    if (move) {
+      const typed = (name: string) => (submission[name] ?? '').trim();
+      current.when = { at: typed(WHEN_AT), offset: typed(WHEN_OFFSET) };
+      const outcome = resolveWhen(
+        current.when.at,
+        current.when.offset,
+        bookingZone(current.data),
+      );
+      if (outcome.kind === 'value') statedAt = outcome.instant;
+      else if (outcome.kind === 'problem') whenProblem = outcome.problem;
+      // Said before the engine does: a time already past needs its note.
+      if (
+        statedAt &&
+        !collected[move.noteInputId] &&
+        Date.parse(statedAt) < Date.now()
+      )
+        fieldErrors.set(move.noteInputId, LATE_RECORD_NOTE);
+    }
     // Without quantity selectors, preserve the ordinary all-empty-row rule.
     // Without inputs to type, every row is included.
     const includedRows: string[] = [];
@@ -4550,9 +4918,18 @@ async function submitTaskStage(
       else if (includedRows.length > MAXIMUM_TASK_ROWS)
         rowsError = `Enter at most ${String(MAXIMUM_TASK_ROWS)} lines at a time.`;
     }
+    for (const [inputId, problem] of await takeQuantityProblems(
+      view,
+      gateways.lineStockPosition,
+      current.action,
+      current.data.scope,
+      current.data.record,
+      collected,
+    ))
+      if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
     const inputs = Object.freeze(collected);
     const referenceLabels: Record<string, string> = { ...inputs };
-    if (fieldErrors.size || rowErrors.size || rowsError)
+    if (fieldErrors.size || rowErrors.size || rowsError || whenProblem)
       error = 'Complete the required inputs.';
     try {
       for (const input of current.action.inputs.filter(
@@ -4633,8 +5010,63 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(reviewed.message)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
+      const stock = await stockReview(
+        view,
+        current.action,
+        current.data.bookings,
+        current.data.record.recordId,
+        current.data.scope,
+        gateways,
+        (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
+      ).catch((failure: unknown) => ({
+        refusal:
+          bookingRefusal(
+            bookingCode(failure) ?? '',
+            '',
+            {
+              unit: reviewSlot ? bookingUnitWords(reviewSlot) : 'The unit',
+              owner: ownerLabel(surface),
+              role: 'booking',
+              zone: bookingZone(current.data),
+              pinnedDeadline: null,
+              verb: bookingVerbWords('change'),
+              handedOverAt: null,
+              states: null,
+            },
+            Date.now(),
+          )?.sentence ??
+          'The stock this moves could not be read just now. Nothing was changed. Try again.',
+      }));
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (stock && 'refusal' in stock)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(stock.refusal)}</p></div>${back}`,
+        );
       if (reviewed?.kind === 'reviewed' && reviewed.carried)
         current.inputs = { ...current.inputs, ...reviewed.carried };
+      // RENTAL-FORMS-1: a Task of one step on this record alone shows what
+      // the step's own executor says it would do, when it can say.
+      const stepPreview = await previewStep();
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (stepPreview?.kind === 'refused')
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${back}`,
+        );
+      const stepHtml = stepPreview
+        ? `${reviewAgain ? '<div role="alert" data-task-review-changed><p>What this would do has changed since you reviewed it. Nothing was done. Review it again and confirm.</p></div>' : ''}<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
+            stepPreview.rows.length
+              ? `<table><thead><tr>${stepPreview.columns.map((c) => `<th scope="col">${h(c)}</th>`).join('')}</tr></thead><tbody>${stepPreview.rows.map((row) => `<tr>${row.map((cell) => `<td>${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+              : ''
+          }</section>`
+        : '';
       const prepared = Object.freeze({
         id: randomUUID(),
         inputs:
@@ -4645,6 +5077,19 @@ async function submitTaskStage(
           reviewed?.kind === 'reviewed'
             ? Object.freeze({ ...reviewed.shown })
             : null,
+        ...(stock ? { stock } : {}),
+        ...(move
+          ? {
+              when: {
+                instant: statedAt,
+                words: whenWords(
+                  move.operation,
+                  statedAt,
+                  bookingZone(current.data),
+                ),
+              },
+            }
+          : {}),
         presentation,
         rows: Object.freeze(includedRows),
         rowInputs: Object.freeze(
@@ -4655,13 +5100,14 @@ async function submitTaskStage(
             ]),
           ),
         ),
+        ...(stepPreview && { stepShown: shownStep(stepPreview) }),
       });
       current.prepared = prepared;
       if (apply) applyPrepared = true;
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -4806,6 +5252,22 @@ async function submitTaskStage(
               ? (canonicalDecimal(value) ?? value)
               : value;
       }
+      // UNIT-STOCK-2: the stock this step moves, exactly as it was shown.
+      const stock = current.prepared?.stock?.arguments[step.stepId];
+      if (stock)
+        object.arguments = {
+          ...(object.arguments as Record<string, ImmutableJsonValue>),
+          ...stock,
+        };
+      // BOOKING-TIMES-1: the instant that was shown, for this move alone.
+      const statedAt = current.prepared?.when?.instant;
+      if (statedAt && move?.stepId === step.stepId)
+        object.arguments = {
+          ...(object.arguments as Record<string, ImmutableJsonValue>),
+          effectiveAt: statedAt,
+        };
+      const quantities = takeQuantities(current.action, values);
+      if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,
@@ -5302,8 +5764,17 @@ async function submitTaskStage(
               returnsToEntry: true,
             }
           : null;
+      // TAKE-QUANTITY-1: the Take step refused before it wrote anything; its
+      // sentence names only lines and slips of this record. Back to the boxes.
+      const takeRefused =
+        asksTakeQuantities(current.action) &&
+        failure instanceof Error &&
+        failure.name === 'LineStockDraftRefusal'
+          ? { sentence: failure.message, returnsToEntry: true }
+          : null;
       const refusal =
         reviewChanged ??
+        takeRefused ??
         logRefusal ??
         (code && slot
           ? bookingRefusal(
@@ -5324,6 +5795,7 @@ async function submitTaskStage(
                 ),
                 handedOverAt: bookingHandedOverAt(failure),
                 states: limit?.words ?? null,
+                stated: Boolean(current.prepared?.when?.instant),
               },
               Date.now(),
             )
@@ -5345,7 +5817,9 @@ async function submitTaskStage(
         current.next = 0;
         current.prepared = null;
         ++current.preparation;
-        bookingNotice = refusal.sentence;
+        if ('besideTime' in refusal && refusal.besideTime)
+          whenProblem = refusal.sentence;
+        else bookingNotice = refusal.sentence;
       } else if (refusal)
         return taskDocument(
           () =>
@@ -5367,11 +5841,7 @@ async function submitTaskStage(
       current.busy = false;
     }
   }
-  if (current.confirmed)
-    return taskDocument(
-      () =>
-        `${compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>${back}`,
-    );
+  if (current.confirmed) return uncertain();
   return taskDocument(() => {
     // Focus opens on the first input with a problem (autofocus without the
     // script), so the operator lands where the correction is needed.
@@ -5445,6 +5915,16 @@ async function submitTaskStage(
       const utc = utcInstantInput(view, current.action, input) ? ' (UTC)' : '';
       return `<div class="composition-input"><label class="field">${h(input.label)}${utc}${control}</label>${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
     });
+    if (move)
+      controls.unshift(
+        renderWhenInput(
+          move.operation,
+          current.when ?? { at: '', offset: '' },
+          bookingZone(current.data),
+          whenProblem,
+          focus(whenProblem),
+        ),
+      );
     // A multi-row Task's rows: one line each, its figures for context and an
     // input for each value asked per row, named with the line it belongs to.
     // Rows start empty; the fill control fills them on the server, so it works
@@ -5502,6 +5982,27 @@ async function submitTaskStage(
     const liveReview = !direct;
     return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
   });
+}
+
+/** BOOKING-TIMES-1: one optional time, the zone named under it. */
+function renderWhenInput(
+  operation: 'start' | 'return',
+  typed: { readonly at: string; readonly offset: string },
+  zone: string | null,
+  problem: string,
+  focus: boolean,
+): string {
+  const label =
+    operation === 'start' ? 'When it was handed over' : 'When it came back';
+  const errorId = `${WHEN_AT}-error`;
+  const offsets = repeatedOffsets(typed.at, zone);
+  const invalid = problem
+    ? ` aria-invalid="true" aria-describedby="${errorId}"${focus ? ' data-task-initial-focus autofocus' : ''}`
+    : '';
+  const which = offsets.length
+    ? `<label class="field">Which ${h(typed.at.slice(11, 16))}?<select name="${WHEN_OFFSET}" required><option value="">Choose the offset</option>${offsets.map((o) => `<option value="${String(o)}"${typed.offset === String(o) ? ' selected' : ''}>${h(offsetLabel(o))}</option>`).join('')}</select></label>`
+    : '';
+  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${WHEN_AT}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">Leave this empty if it happens now.${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''} An earlier time needs a note.</small></div>`;
 }
 
 /** T1's control. */
@@ -5889,6 +6390,8 @@ export function journalReadBack(record: SemanticRecordDto): ImmutableJsonValue {
 }
 
 interface CompositionGateways {
+  /** LINE-OWED-1: what a record's stock lines took and are still owed. */
+  readonly lineStockPosition?: LineStockPositionGateway;
   readonly taskInputReview?: TaskInputReviewGateway;
   readonly taskJournal?: TaskJournalGateway;
   readonly recordApprovals?: RecordApprovalGateway;
@@ -5992,6 +6495,56 @@ export function renderPayRates(rows: readonly PayRateRowView[] | null): string {
   return `${open}<h2>Pay rates</h2><details><summary>Show ${rows.length === 1 ? '1 pay rate' : `${String(rows.length)} pay rates`} in this company</summary><table><thead><tr><th scope="col">Person</th><th scope="col">From</th><th scope="col">Rate per hour</th><th scope="col">Currency</th><th scope="col">Added by</th><th scope="col">Today</th></tr></thead><tbody>${body}</tbody></table></details></section>`;
 }
 
+const TIME_ENTRY_HEADS =
+  '<th scope="col">Day</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Hours</th><th scope="col">Status</th><th scope="col">Marks</th><th scope="col">Note</th>';
+/** An entry's cells after its first column: when, how long, marks and its note. */
+function timeEntryCells(row: TimeEntryRowView): string {
+  const from = wallTime(row.startedAt, row.zone);
+  const to = row.endedAt
+    ? `${wallTime(row.endedAt, row.zone)}${wallDay(row.endedAt, row.zone) !== wallDay(row.startedAt, row.zone) ? ' +1 day' : ''}`
+    : '';
+  const status = row.state === 'open' ? `Open since ${from}` : 'Closed';
+  return `<td>${h(row.workDay)}</td><td>${h(from)}</td><td>${h(to)}</td><td>${row.seconds === null ? '' : h(hours(row.seconds))}</td><td>${h(status)}</td><td>${h(row.marks.join(' · '))}</td><td>${row.note ? `<span class="work-log-body">${h(row.note)}</span>` : ''}</td>`;
+}
+
+/**
+ * TIME-NOTES-1: My time, the viewer's own latest entries across records.
+ * What is left out is said, so missing hours never look unrecorded.
+ */
+export function renderMyTimeEntries(
+  mine: MyTimeView | null,
+  hrefOf: (row: MyTimeRowView) => string | null,
+): string {
+  const open = '<section class="panel time-entries" data-my-time>';
+  if (mine === null)
+    return `${open}<p>Your time could not be read. Try again.</p></section>`;
+  const body = mine.rows
+    .map((row) => {
+      const words = h(row.title ?? entityWords(row.entityId));
+      const href = hrefOf(row);
+      return `<tr data-time-entry="${h(row.entryId)}"><td>${href ? `<a href="${h(href)}">${words}</a>` : words}</td>${timeEntryCells(row)}</tr>`;
+    })
+    .join('');
+  const hidden =
+    mine.hidden === 0
+      ? ''
+      : `<p>${mine.hidden === 1 ? '1 of your entries is' : `${String(mine.hidden)} of your entries are`} not listed, because you may not see time on ${mine.hidden === 1 ? 'its record' : 'those records'}.</p>`;
+  const archived =
+    mine.archived === 0
+      ? ''
+      : `<p>${mine.archived === 1 ? '1 of your entries is not listed, because its record is archived' : `${String(mine.archived)} of your entries are not listed, because their records are archived`}.</p>`;
+  const older = mine.more
+    ? '<p>Only your latest entries are looked at here. Open a record to see its older time.</p>'
+    : '';
+  const table =
+    mine.rows.length > 0
+      ? `<table><thead><tr><th scope="col">Record</th>${TIME_ENTRY_HEADS}</tr></thead><tbody>${body}</tbody></table>`
+      : mine.hidden + mine.archived === 0
+        ? '<p>You have not recorded any time yet.</p>'
+        : '';
+  return `${open}${table}${archived}${hidden}${older}</section>`;
+}
+
 /** The record page's Time list (§6.3), rendered from the read's rows. */
 export function renderTimeEntries(
   label: string,
@@ -6000,19 +6553,15 @@ export function renderTimeEntries(
   if (rows === null)
     return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2><p>Time could not be read. Try again.</p></section>`;
   const body = rows
-    .map((row) => {
-      const from = wallTime(row.startedAt, row.zone);
-      const to = row.endedAt
-        ? `${wallTime(row.endedAt, row.zone)}${wallDay(row.endedAt, row.zone) !== wallDay(row.startedAt, row.zone) ? ' +1 day' : ''}`
-        : '';
-      const status = row.state === 'open' ? `Open since ${from}` : 'Closed';
-      return `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td><td>${h(row.workDay)}</td><td>${h(from)}</td><td>${h(to)}</td><td>${row.seconds === null ? '' : h(hours(row.seconds))}</td><td>${h(status)}</td><td>${h(row.marks.join(' · '))}</td></tr>`;
-    })
+    .map(
+      (row) =>
+        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}</tr>`,
+    )
     .join('');
   return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2>${
     rows.length === 0
       ? '<p>No time recorded yet.</p>'
-      : `<table><thead><tr><th scope="col">Who</th><th scope="col">Day</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Hours</th><th scope="col">Status</th><th scope="col">Marks</th></tr></thead><tbody>${body}</tbody></table>`
+      : `<table><thead><tr><th scope="col">Who</th>${TIME_ENTRY_HEADS}</tr></thead><tbody>${body}</tbody></table>`
   }</section>`;
 }
 

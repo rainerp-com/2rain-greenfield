@@ -59,7 +59,7 @@
     {
       "name": "repair-click-technician-beyond-role",
       "file": "packages/postgres-provider/src/current-policy.ts",
-      "claim": "A technician cannot do what the role leaves out: were a permission held in no company taken as held, the technician's job page offers to bill the job and the journey fails there.",
+      "claim": "A technician is shown nothing the role leaves out: were a permission held in no company taken as held, the technician's home shows work queues the role was never given and the journey fails there, before it reaches the job page, where the journey still checks that Bill lines is not offered.",
       "original": "            : global ||\n              scope.legalEntityIds.every((id) => memberships.includes(id));",
       "replacement": "            : global || scope.legalEntityIds.length > 0;",
       "test": {
@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/owner-clicks-repair.test.ts",
           "name": "an owner alone builds a repair job by clicking and runs it with an invited technician",
-          "expected": "the technician was offered Bill lines"
+          "expected": "regular expression /Nothing here for your role yet\\\\./u"
         }
       ]
     },

@@ -66,7 +66,7 @@ export const designTitlePattern = (name: string) =>
   new RegExp(
     '^' +
       escaped(name) +
-      '(?:(?:, | and )[^:]+)?: new record types?(?: and \\d+ more changes?)?$',
+      '(?:(?:, | and )[^:]+)?: new (?:record types?|price rule)(?: and \\d+ more changes?)?$',
     'u',
   );
 
@@ -88,7 +88,7 @@ const PREPARE_WAIT = 180_000;
  * creates and the count of its other changes); it is returned, so Decisions
  * is searched by the same words.
  */
-async function saveAndSend(
+export async function saveAndSend(
   o: OwnerClicks,
   name: string,
   title: string,
@@ -292,6 +292,57 @@ export async function clickApprovalDesign(
   );
 }
 
+/** BUILDER-EXISTING-1: the boxes of "Add to <record type>", by their words. */
+export interface ClickedAdditions {
+  readonly type: string;
+  readonly title: string;
+  readonly boxes: readonly string[];
+  readonly invoice: {
+    readonly name: string;
+    readonly from: string;
+    readonly prefix: string;
+    readonly payment: {
+      readonly name: string;
+      readonly prefix: string;
+      readonly application: string;
+    };
+  };
+  /** Sentences the preview must show about the records already there. */
+  readonly says: readonly RegExp[];
+}
+
+/**
+ * BUILDER-EXISTING-1: on the Builder, "Add to <record type>": tick, fill in, preview, read what
+ * happens to existing records, save and send.
+ */
+export async function clickAdditions(o: OwnerClicks, design: ClickedAdditions) {
+  await openBuilder(o);
+  await o.reveal('Add to ' + design.type);
+  // Every type the owner built has its own section and button.
+  const form = () =>
+    o
+      .form('Preview additions')
+      .filter({ has: o.valued('previewLabel', design.type) });
+  for (const box of design.boxes) await o.tick(box, form());
+  await o.reveal('Customer invoice for its lines', form());
+  const { invoice } = design;
+  await o.fill('Invoice record name', invoice.name, form());
+  await o.fill('Bill this amount to this customer', invoice.from, form());
+  await o.fill('Invoice number prefix', invoice.prefix, form());
+  await o.fill('Payment record name', invoice.payment.name, form());
+  await o.fill('Payment number prefix', invoice.payment.prefix, form());
+  await o.fill(
+    'Payment application record name',
+    invoice.payment.application,
+    form(),
+  );
+  await o.press('Preview additions');
+  const shown = await o.text();
+  for (const sentence of design.says)
+    assert.match(shown, sentence, 'the preview does not say it');
+  return saveAndSend(o, invoice.name, design.title);
+}
+
 /** A supplier bill against a priced receipt (the Builder's charge form). */
 export async function clickBillDesign(
   o: OwnerClicks,
@@ -322,6 +373,34 @@ export async function clickBillDesign(
   );
   await o.press('Preview charge draft');
   return saveAndSend(o, design.name, design.title);
+}
+
+/**
+ * UNIT-STOCK-2: a record type that is booked and is in stock, with the record
+ * type that books it (the Builder's "Bookings that move stock").
+ */
+export async function clickBookingDesign(
+  o: OwnerClicks,
+  design: {
+    readonly name: string;
+    readonly booked: string;
+    readonly title: string;
+    readonly lateDays?: string;
+  },
+) {
+  await openBuilder(o);
+  const form = () => o.form('Preview booking');
+  await o.reveal('Bookings that move stock');
+  await o.fill('Record type that is booked', design.booked, form());
+  await o.fill('Record type that books it', design.name, form());
+  if (design.lateDays)
+    await o.fill(
+      'Days a hand-over or return may be recorded late',
+      design.lateDays,
+      form(),
+    );
+  await o.press('Preview booking');
+  return saveAndSend(o, design.booked, design.title);
 }
 
 /** A payment or receipt applied to a document type (settlement form). */
@@ -440,8 +519,8 @@ export async function approveOnDecisions(
   page: Page,
   title: string,
   own: boolean,
-  /** What the proposed changes must say, read before the passkey. */
-  sentence?: RegExp,
+  /** Sentences the text the approval is bound to must carry. */
+  says: readonly RegExp[] = [],
 ) {
   const pick = await pendingRow(page, title);
   await pick.click();
@@ -450,12 +529,11 @@ export async function approveOnDecisions(
     .locator('#terms')
     .getByText('Proposed changes', { exact: true })
     .waitFor();
-  if (sentence)
-    assert.match(
-      await page.locator('#terms').innerText(),
-      sentence,
-      'the reviewer is not told what changes',
-    );
+  if (says.length) {
+    const terms = (await page.locator('#terms').textContent()) ?? '';
+    for (const sentence of says)
+      assert.match(terms, sentence, 'the approver does not read it');
+  }
   if (own) {
     const note = page.locator('#terms [data-own-approval]');
     await note.waitFor();
@@ -563,4 +641,37 @@ export async function assertOwnApprovals(
     })),
     "the approvals are not the owner's own",
   );
+}
+
+/**
+ * RENTAL-FORMS-1: one of the Builder's two booking forms, found by its folded
+ * section and its Preview button; every value is typed or picked by its
+ * words. The page then says what the change does (`says`), in order.
+ */
+export async function clickFormDesign(
+  o: OwnerClicks,
+  design: {
+    readonly name: string;
+    readonly title: string;
+    readonly section: string;
+    readonly button: string;
+    readonly fields: readonly (readonly [label: string, value: string])[];
+    readonly says: readonly string[];
+  },
+) {
+  await openBuilder(o);
+  await o.reveal(design.section);
+  const form = o.form(design.button);
+  // Several folded sections hold the same form: the one just opened.
+  const opened = form.filter({ visible: true });
+  for (const [label, value] of design.fields)
+    await o.fill(label, value, opened);
+  await o.press(design.button);
+  const shown = await o.text();
+  for (const line of design.says)
+    assert.ok(
+      shown.includes(line),
+      design.name + ': the preview does not say "' + line + '": ' + shown,
+    );
+  return saveAndSend(o, design.name, design.title);
 }

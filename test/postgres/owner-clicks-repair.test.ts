@@ -1,4 +1,4 @@
-// postgres-suite: postgres-191 (estimate 570 s)
+// postgres-suite: postgres-192 (estimate 570 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
@@ -76,11 +76,13 @@ import {
 // (labour is a typed line amount: no rate prices the clocked time), and is
 // paid. Money and quantities are read on the pages first, then in storage.
 //
-// Not clicked: home, the invitation link, the Staff and Decisions pages the
-// owner opens to manage the technician, and the job, whose address the owner
-// hands to the technician. A role is held in one company, and lists that show
-// records every company shares (items, contacts, locations) refuse it, so
-// the technician has no list to click it on (gap, in the packet record).
+// SHARED-LISTS-2: the technician opens home, which opens in their company,
+// and finds the job on the Jobs list themself. The role is held in one
+// company and the customer is a contact every company shares, so the list
+// says that name is not shown to them; the job's lines say so of the item.
+//
+// Not clicked: home, the invitation link, and the Staff and Decisions pages
+// the owner opens to manage the technician.
 // Both pages' request logs together match the ERP listener's one for one.
 const STORY = 'Old seal was torn. Fitted three new ones and tested it dry.';
 
@@ -125,9 +127,8 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await assertOwnApprovals(f.pool, realm, 4);
         clock.mark('designs and role');
 
-        // The company page. Stock accounts are chosen after the last design:
-        // a design that goes live later switches the choice off until it is
-        // confirmed again (gap, in the packet record).
+        // The company page. A design that goes live later leaves the stock
+        // accounts on unless it changes the action (STOCK-BOOKS-CARRY-2).
         await o.sidebar('Locations');
         await o.sidebar('Companies');
         await o.open('DEFAULT');
@@ -240,6 +241,28 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.watch();
         clock.mark('job, invitation and role');
 
+        // Home opens in the technician's own company; Jobs is in the menu and
+        // the job is on its list, its customer marked as not shown.
+        await w.home();
+        // No queue on home is theirs to open, and home says so.
+        assert.match(await w.text(), /Nothing here for your role yet\./u);
+        assert.ok(
+          w.address().includes(company),
+          'home did not open in the company of the role: ' + w.address(),
+        );
+        await w.sidebar('Jobs');
+        const theirJobs = await w.text();
+        t.diagnostic('technician jobs: ' + theirJobs);
+        assert.match(theirJobs, /Location and Customer are not shown to you/u);
+        assert.doesNotMatch(theirJobs, /Customer A/u);
+        await w.open('Job 1');
+        assert.equal(w.record(), job, 'the list opened another job');
+        const jobPage = await w.text();
+        t.diagnostic('technician job page: ' + jobPage);
+        assert.match(jobPage, /Replace the seals/u);
+        assert.match(jobPage, /not shown to you/u);
+        assert.doesNotMatch(jobPage, /Customer A|Seal kit/u);
+
         // The technician asks to open the job. Asking opens nothing, and
         // their own request is not theirs to decide.
         await w.visit(jobAddress);
@@ -249,7 +272,11 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.press('Ask for approval');
         assert.equal(await w.heading(), 'Approval asked for');
         await w.press('Back to record');
-        assert.match(await w.text(), /Approval requests Action Pending/u);
+        // OWNER-APPROVER-1 (batch 251): the page names the move and who asked.
+        assert.match(
+          await w.text(),
+          /Approval requests Open Pending Requested by Terry Tech/u,
+        );
         await w.press('Open');
         assert.equal(await w.heading(), 'Open is waiting for approval');
         await w.press('Back to record');
@@ -260,20 +287,16 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
           'the technician was offered their own request to decide',
         );
 
-        // Nothing leaves stock before the approval: the owner presses Take
-        // on the draft job and is refused, with no slip prepared.
+        // Nothing leaves stock before the approval: the draft job offers no
+        // Take, and no slip is on it (TAKE-OFFER-1; a direct request is
+        // refused, see line-stock-offer and approval-composes).
         await o.home();
         await o.sidebar('Jobs');
         await o.open('Job 1');
-        await o.press('Take work lines from stock');
-        await o.press('Review Take work lines from stock');
-        await o.press('Confirm Take work lines from stock');
-        assert.match(
-          await o.text(),
-          /Nothing was taken from stock No slip was prepared/u,
-          'parts were taken for a job nobody had approved',
+        assert.ok(
+          !(await o.offers('Take work lines from stock')),
+          'the draft job offers to take parts',
         );
-        await o.press('Back to order');
         assert.ok(
           !(await o.offers('Open work lines slip')),
           'a slip was prepared for a job nobody had approved',
@@ -354,12 +377,18 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await doTask(w, 'Clock in as Terry Tech');
         assert.ok(!(await w.offers('Clock in as Terry Tech')));
         await doTask(w, 'Clock out as Terry Tech', STORY);
-        // The job's Time list shows who and when. It has no column for the
-        // note, which is read in storage below (gap, in the packet record).
+        // The job's Time list shows who, when and the note (TIME-NOTES-1).
+        const listed = await w.text();
         assert.match(
-          await w.text(),
-          /Time Who Day From To Hours Status Marks Terry Tech .* Closed/u,
+          listed,
+          /Time Who Day From To Hours Status Marks Note Terry Tech .* Closed/u,
           'the job does not show the technician’s time',
+        );
+        assert.ok(
+          listed
+            .slice(listed.indexOf('Hours Status Marks Note'))
+            .includes(STORY),
+          'the job does not show the note beside the time',
         );
         clock.mark('clocked time');
 
@@ -377,6 +406,7 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.press('Open work lines slip');
         assert.equal(await w.heading(), 'Job 1/1');
         const slip = w.record();
+        const slipAddress = new URL(w.address());
         await w.press('Take from stock');
         const take = await w.preview();
         assert.match(
@@ -419,7 +449,7 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         );
         assert.match(
           await o.text(),
-          /Hours Status Marks Terry Tech .* Closed/u,
+          /Hours Status Marks Note Terry Tech .* Closed/u,
           'the owner does not see the technician’s time',
         );
 
@@ -560,6 +590,32 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         o.stop();
         w.stop();
         recording = false;
+
+        // The slips' own list has no menu entry, so it is opened by address.
+        // It names the job: the company's own record, which the technician
+        // may open.
+        for (const [name, value] of [...slipAddress.searchParams]) {
+          slipAddress.searchParams.delete(name);
+          if (name === 'surface')
+            slipAddress.searchParams.set(
+              name,
+              value.replace(/_detail$/u, '_list'),
+            );
+          else if (name !== 'record')
+            slipAddress.searchParams.set(
+              name.replace('_get_', '_list_'),
+              value,
+            );
+        }
+        await w.visit(slipAddress.href);
+        const slips = await w.text();
+        t.diagnostic('technician slips: ' + slips);
+        assert.match(slips, /Job 1\/1/u);
+        assert.match(
+          slips,
+          /Job 1(?!\/)/u,
+          'the slip list does not name its job',
+        );
 
         // Unwatched, because refusal pages answer: what the role forbids.
         for (const forbidden of ['Customer bill', 'Customer receipt']) {
