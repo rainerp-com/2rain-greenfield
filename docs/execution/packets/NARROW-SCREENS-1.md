@@ -21,8 +21,9 @@ Walked: Today, the menu, two lists, search and filters, a new record with lines,
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16 by fake-docker, the machine's Chromium 159)
 - PostgreSQL files added: `narrow-screens` 1/0 (postgres-189), `narrow-screens-staff` 1/0 (postgres-190). Both use a 1024 MB volume through `LINEAGE_INSTALL_VOLUME`; peak size was not measured.
-- Existing browser specs, run with a scratch config that points at the machine's Chromium: @@BROWSER@@
-- Contract, styling ratchet, hygiene, CI architecture and shard-packer tests: 156 distinct tests, all passing at the end. One lock-deadline test failed once while controls were running beside it, and passed on the next run. The packer test failed until the two shard numbers were packed.
+- Existing browser specs, run with a scratch config that points at the machine's Chromium: all 182 in the default test folder: 177 pass, 3 skip themselves (evidence screenshots), 2 fail. Both failures happen the same way on the untouched base: the `message-catalog` one below, and the `staff-signin` journey, which stops at `staff-browser-journey.ts:240` after its own 403 check. That journey was run by hand with `channel: 'chrome'`, on this branch and on the base, because its pinned Chromium is not on this machine.
+- Contract, styling ratchet, hygiene, CI architecture and shard-packer tests: 155 pass, 1 fails. The failure is hygiene's "matrix lock and legacy-process waits", which needs a real `docker ps`; it fails the same way on the base.
+- Not run: the full unit suite and the existing PostgreSQL files (none was edited).
 - typecheck, eslint and prettier on touched files, `regen-shared --check`, `pack-postgres-shards --check`, `check:app-release`, `check:boundaries`, `expected-red validate` (4877 entries): clean.
 - Stylesheet weight: 127,443 to 129,706 bytes (25,396 to 25,919 with gzip). No budget was changed.
 
