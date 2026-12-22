@@ -1,7 +1,7 @@
 # CONTROLS-MAIN-1: older expected-red controls prove again what they claim
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Base `packet/BATCH-252` `0cf8313d3`, merged once more at `e2d195620`. Tests and evidence only: no product file, migration, permission or grant changed. No product fault found.
 
 ## What was wrong, what changed, what was measured

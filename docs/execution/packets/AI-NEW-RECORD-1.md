@@ -1,7 +1,7 @@
 # AI-NEW-RECORD-1 — The assistant fills in "New record with lines"; the person previews and saves
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Branch `packet/AI-NEW-RECORD-1` from `origin/packet/OWNER-REPAIR-1`, whose tip `59b663994` is merged in. No migration, permission, grant, dependency or new AI exception. No §4 Critical path edited.
 
 ## Start (what exists, what was missing, the slice)

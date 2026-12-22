@@ -1,7 +1,7 @@
 # SHARED-LISTS-2 — Lists open without the names a person may not read, and home opens in their own company
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Branch `packet/SHARED-LISTS-2` from `packet/BATCH-251L`, then `packet/OWNER-REPAIR-1` merged. Design: `claude/design-SHARED-LISTS-1`, slices 1 and 2 only. No migration, permission, role, grant or dependency.
 
 ## Today, missing, slice

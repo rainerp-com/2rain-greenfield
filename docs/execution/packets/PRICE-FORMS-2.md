@@ -1,7 +1,7 @@
 # PRICE-FORMS-2 — a customer's own price and price lists by clicking
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Branch `packet/PRICE-FORMS-2` from `packet/RENTAL-FORMS-1` 61146fa4a, its review round merged at 06c438549. Money: Critical. No migration, reader rung, permission, grant, Customize change kind or AI exception.
 
 ## What existed, what was missing, what this builds

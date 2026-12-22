@@ -1,7 +1,7 @@
 # HELD-SESSION-2 — a signed-in person's save never waits for itself
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Branch `packet/HELD-SESSION-2` from `packet/BATCH-252`, merged again at 0cf8313d3 and e2d195620. Critical: sessions and policy. No migration, permission, role or grant.
 
 ## What existed, what was missing, what this builds

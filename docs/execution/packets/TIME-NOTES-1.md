@@ -1,7 +1,7 @@
 # TIME-NOTES-1 — A note typed when clocking out can be read again, and people find their own time in one place
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Tier Critical (migration `0228_time_entry_notes`, provisional number). Branch `packet/TIME-NOTES-1` from `origin/packet/BATCH-251L` `cacd284d7`. No new permission, grant, function, table, dependency or change kind. No workflow dispatched.
 
 ## Start (what exists, what was missing, the slice)

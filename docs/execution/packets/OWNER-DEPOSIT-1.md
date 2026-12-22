@@ -1,7 +1,7 @@
 # OWNER-DEPOSIT-1 — An owner alone holds a customer's money for a record, gives it back and uses it by clicking
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Base `packet/DEPOSIT-HOLD-1`, merged again at `45e4ef55e` (its review round 1). No migration of its own (0219 is the base's), no permission or grant, no Critical-list file, no dependency, no workflow dispatched. Shards 189 and 200 (`board-held-money`) are provisional.
 
 ## Start (what exists, what is missing, the slice)

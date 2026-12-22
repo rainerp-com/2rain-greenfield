@@ -1,7 +1,7 @@
 # NOTES-CARRY-1 — the design notes of the old pull requests, carried as history
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 
 Base `origin/packet/BATCH-251L` `b242149d0`; branch `packet/NOTES-CARRY-1`. Documents only. Design: `designs/OLD-PRS-1.md` on `claude/design-OLD-PRS-1`, packet NOTES-CARRY. Stops: none.
 

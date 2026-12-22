@@ -1,7 +1,7 @@
 # STOCK-BOOKS-CARRY-2 — an enabled stock action stays enabled when an unrelated design goes live
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Branch `packet/STOCK-BOOKS-CARRY-2` from `origin/packet/UNIT-STOCK-2` dca943ee2, joined with `origin/packet/BATCH-251L`. Design: `designs/STOCK-BOOKS-CARRY-1.md`. Critical: `db/migrations/**`, stock posting. Provisional: migrations 0229 and 0230 since batch 253, PostgreSQL shard 187.
 
 ## What exists, what was missing, what this builds

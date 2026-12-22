@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Lane 2026-12-22, `packet/AGEING-STATEMENTS-1` from `origin/packet/BATCH-251L` at `cacd284d7`. No migration, reader rung, permission, grant or Customize kind. No Critical path touched.
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 
 ## Start (what exists, what is missing, the slice)
 - Exists: a live "All balances" list with fixed bands and an issued PDF of a customer's open items (`open-item-detail.ts`, `customer-statements.ts`; X38 S1/S2); trial balance, ledger detail, income statement and balance sheet at a date (`ledger-report-read-model.ts`).

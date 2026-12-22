@@ -1,7 +1,7 @@
 # SIGN-HOSTED-PROOF-1 — A customer signs a contract in their own browser on the hosted pages
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 
 **Known now (review round 1):** until this round no test in the repository would have noticed the passkey signature check being removed from `signFinish` (`contact-identity.ts`). The check was and is there. `contract-sign-browser` is now the only test that does; keep it in the full run.
 

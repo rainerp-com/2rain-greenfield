@@ -1,7 +1,7 @@
 # BOOKING-TIMES-1 — say when a hand-over or a return happened, by clicking
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Branch `packet/BOOKING-TIMES-1` from `origin/packet/UNIT-STOCK-2` 2d908bb89, joined with it at 097310b89, 68ac6ba05 and 29d36b80b (review fixes there, still moving). Critical by meaning (time, stock), not by path: no migration, table, role, permission, grant, change kind or assistant exception. Test shard 187: provisional.
 
 ## What exists, what was missing, what this builds

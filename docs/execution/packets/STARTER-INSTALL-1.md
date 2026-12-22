@@ -1,7 +1,7 @@
 # STARTER-INSTALL-1 — Install a ready-made app from existing blocks
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Base `origin/packet/BATCH-251L` `cacd284d7`; its three later commits merged once at `b242149d0` before the final gates. No migration, permission or grant; no Critical path; no dependency; no workflow dispatched.
 
 **Start.** Exists: the six designs as an owner clicks them (`test/helpers/owner-clicks-purchase-designs.ts`), the Builder's preview, save and send (`staff-field-preview.ts`) over the drafters in `linked-document-draft.ts`, the worker's own check of a design (`matchesLinkedDocument`), the author's request lines. Missing: any starter, runner, panel or progress, and proof that all six designs live in one company. Slice: a starter as data, one generic runner, a panel on Customize, a link on Today, and one journey that installs all six and trades on them. Follow-ups: under Gaps.

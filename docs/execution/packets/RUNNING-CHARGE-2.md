@@ -1,7 +1,7 @@
 # RUNNING-CHARGE-2 — lists and the record page show what a record has been charged so far
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Branch `packet/RUNNING-CHARGE-2` from `packet/RENTAL-FORMS-1`, merged again at 4f929bf17; `packet/BATCH-251L` 12b491d25 merged in review round 1. Money: Critical. One migration (0227 since batch 253), one surface reader rung (144, provisional). No permission or grant added or widened.
 
 ## What existed, what was missing, what this builds

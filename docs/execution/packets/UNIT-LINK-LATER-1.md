@@ -1,7 +1,7 @@
 # UNIT-LINK-LATER-1 — a record type already in use can be linked to stock (gap row 10)
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Branch `packet/UNIT-LINK-LATER-1` from `origin/packet/UNIT-STOCK-2` dca943ee2. Critical by topic (stock), though no §4 Critical path is touched. No migration, table, role, permission or grant.
 
 ## What exists, what was missing, what this slice builds

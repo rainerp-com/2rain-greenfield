@@ -1,7 +1,7 @@
 # BUILDER-EXISTING-1 — An owner adds clocked time, stock cost and an invoice to a record type already in use
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Branch `packet/BUILDER-EXISTING-1` from `packet/OWNER-REPAIR-1`, merged at `59b663994` and, for this round, at `160379982`. No migration, permission, grant, limit or dependency changed; no workflow dispatched. No §4 Critical path edited, but what a review may admit grew (`customization-service.ts`): read that.
 
 ## Start (what exists, what was missing, the slice)

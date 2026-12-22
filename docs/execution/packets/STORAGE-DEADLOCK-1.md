@@ -1,7 +1,7 @@
 # STORAGE-DEADLOCK-1 — Preparing a change no longer deadlocks with autovacuum
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 
 The deadlock was **reproduced** with two sessions before any fix, in both cases tried: "refused: deadlock detected".
 

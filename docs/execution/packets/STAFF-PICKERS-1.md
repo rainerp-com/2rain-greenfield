@@ -1,7 +1,7 @@
 # STAFF-PICKERS-1 — an owner links a sign-in and gives a role by name, and is told how long to wait
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Branch `packet/STAFF-PICKERS-1` from `origin/packet/BATCH-251L` `cacd284d7`. Tier: Critical (sign-in and roles). No migration, permission, grant, limit, passkey check or decider changed; no reader rung.
 
 ## Start (what exists, what was missing, the slice)

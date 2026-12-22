@@ -1,7 +1,7 @@
 # LINKED-STEP-MOVE-2 — a confirmed move also moves the linked record, now with that record's own approval
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51054135730
 Lane 2026-12-22, `packet/LINKED-STEP-MOVE-2` from `origin/packet/BATCH-251L` `cacd284d7`. Tier: Critical by subject (approval authority). No migration, permission, grant, reader rung, change kind or dependency added. PostgreSQL shard 189 taken (provisional).
 
 ## Start (what exists, what is missing, the slice)
