@@ -9437,11 +9437,15 @@ const HELD_USE_CHANGED: ReadonlySet<string> = new Set([
   'openItem.applied',
   'openItem.alreadyUnapplied',
   'openItem.notApplied',
+  // The held line or a record was released, archived or used up meanwhile.
+  'openItem.recordMissing',
 ]);
 /** The keys that say the right to press, not a figure, no longer holds. */
 const HELD_USE_NOT_ALLOWED: ReadonlySet<string> = new Set([
   'openItem.policyChanged',
   'openItem.approvalRequired',
+  'openItem.approvalExpired',
+  'openItem.approvalSpent',
 ]);
 
 /** CREDIT-PART-1: why a press on held money did nothing, by the core's key. */

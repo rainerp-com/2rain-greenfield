@@ -271,7 +271,12 @@ test('a credit paid back or held for a record is on no invoice', () => {
 
 test('a refused press on held money says a figure changed only when one did', () => {
   const said = (key: string) => heldUseRefusal(new Error('openItem.' + key));
-  for (const key of ['recordChanged', 'exceedsBalance', 'targetNotOpen'])
+  for (const key of [
+    'recordChanged',
+    'recordMissing',
+    'exceedsBalance',
+    'targetNotOpen',
+  ])
     assert.match(said(key) ?? '', /^The held money or the document changed/u);
   for (const key of ['policyChanged', 'approvalRequired']) {
     assert.match(said(key) ?? '', /^What you are allowed to do was changed/u);
