@@ -4939,18 +4939,49 @@ interface RenderedFormFields {
   readonly fillable: readonly string[];
 }
 
+/** What a record form calls each of its fields: a layout's own word first. */
+export function formFieldLabels(
+  view: SurfaceComponentContext['view'],
+  surface: CompiledSurfaceDefinition,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  mode: 'create' | 'edit',
+): (fieldId: string) => string {
+  const labels = new Map<string, string>();
+  const put = (fieldId: string, label: string | undefined) => {
+    if (label && !labels.has(fieldId)) labels.set(fieldId, label);
+  };
+  for (const section of surface.layouts?.find((l) => l.body.mode === mode)?.body
+    .sections ?? [])
+    for (const field of section.fields) put(field.id, field.label.text);
+  for (const field of surface.form?.fields ?? [])
+    put(String(field.fieldId), field.label);
+  for (const column of findRelatedSurface(view, surface, surfaces, 'record')
+    ?.composition?.fields ?? [])
+    if (column.format === 'money') put(String(column.field), column.label);
+  return (fieldId) =>
+    labels.get(fieldId) ??
+    fieldLabel(fieldId, surfaceSourceEntityId(view, surface) ?? '', surface);
+}
+
 function renderFormFields(
   context: SurfaceComponentContext,
   operation: CompiledSurfaceOperationBinding,
   record: SemanticRecordDto | null,
 ): RenderedFormFields {
   const { surface } = context;
+  const labelOf = formFieldLabels(
+    context.view,
+    surface,
+    context.surfaces ?? [],
+    record ? 'edit' : 'create',
+  );
   // FILL-FROM-FILE-2: the same function the fill route admits by.
   const fillableIds = fillableFieldIds(
     context.view,
     surface,
     operation,
     record ? 'edit' : 'create',
+    labelOf,
   );
   const fillable = new Set(fillableIds);
   const fieldsById = new Map(
@@ -4961,11 +4992,6 @@ function renderFormFields(
   );
   const presentation = new Map(
     (surface.form?.fields ?? []).map((field) => [String(field.fieldId), field]),
-  );
-  const recordLabels = new Map(
-    relatedSurface(context, 'record')
-      ?.composition?.fields.filter((column) => column.format === 'money')
-      .map((column) => [String(column.field), column.label]),
   );
   const validation =
     context.feedback && 'validation' in context.feedback
@@ -5006,11 +5032,7 @@ function renderFormFields(
     )
     .map((fieldId, index) => {
       const declared = presentation.get(fieldId);
-      const label =
-        labels.get(fieldId) ??
-        declared?.label ??
-        recordLabels.get(fieldId) ??
-        fieldLabel(fieldId, surfaceEntityId(context), context.surface);
+      const label = labelOf(fieldId);
       const value =
         validation && Object.hasOwn(validation.proposedValues, fieldId)
           ? validation.proposedValues[fieldId]

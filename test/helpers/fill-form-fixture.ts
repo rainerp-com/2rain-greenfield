@@ -30,19 +30,57 @@ export const visitPatches = [
       },
     ],
   },
+  // Its create form hides "Fill from file" in Customize; its edit form does not.
+  {
+    kind: 'addRecordType',
+    label: 'Call note',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
 ];
 
-export function fillFormApplication(extra: readonly unknown[] = []) {
+type Applied = Parameters<typeof customization.currentLayout>[0];
+export const NOTE_FORM = 'northstar.app:surface.custom_call_note_form';
+export const layoutOf = (
+  authored: unknown,
+  surfaceId: string,
+  mode: 'create' | 'edit' | 'detail',
+) => {
+  const def = authored as Applied;
+  const target = customization.currentLayout(
+    def,
+    def.surfaces.find((surface) => surface.surfaceId === surfaceId)!,
+    mode,
+  );
+  assert.ok(target, `${surfaceId} has no ${mode} layout`);
+  return target;
+};
+
+const applied = (
+  base: Record<string, unknown>,
+  patches: readonly unknown[],
+) => {
+  const result = customization.applyCustomizationPatches(
+    base,
+    patches.map((patch) => customization.CustomizationPatchSchema.parse(patch)),
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  return result;
+};
+
+/** The owner's design; `extra` changes are made on top of what it shows. */
+export function fillFormApplication(
+  extra: (authored: unknown) => readonly unknown[] = (authored) => [
+    customization.layoutCommand(layoutOf(authored, NOTE_FORM, 'create'), {
+      action: 'hideFill',
+    }),
+  ],
+) {
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Record<string, unknown>;
-  const result = customization.applyCustomizationPatches(
-    base,
-    [...visitPatches, ...extra].map((patch) =>
-      customization.CustomizationPatchSchema.parse(patch),
-    ),
-  );
-  assert.ok(result.status === 'applied', JSON.stringify(result));
+  const first = applied(base, visitPatches);
+  const result = applied(base, [...visitPatches, ...extra(first.authored)]);
   const authored = result.authored as Parameters<typeof rentalApplication>[0];
   return {
     authored,

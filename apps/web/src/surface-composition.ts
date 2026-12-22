@@ -4,6 +4,7 @@ import {
   FORM_FILL_UNAVAILABLE,
   formFillOffered,
   type FillMode,
+  type FormFillTarget,
   type FormFillTargetResolver,
 } from './form-fill.js';
 import {
@@ -6232,11 +6233,14 @@ export function fillableFieldIds(
   surface: CompiledSurfaceDefinition,
   operation: CompiledSurfaceOperationBinding,
   mode: FillMode,
+  labelOf: (fieldId: string) => string,
 ): string[] {
   const contract = fillInputContract(view, operation.operationId);
   if (!contract || operation.inputFields === null) return [];
   // With a stored layout the form draws only the fields it places.
   const layout = surface.layouts?.find((l) => l.body.mode === mode)?.body;
+  // The owner hid "Fill from file" on this form in Customize.
+  if (layout?.fillFromFile === false) return [];
   const placed = layout
     ? new Set(layout.sections.flatMap((s) => s.fields.map((f) => f.id)))
     : null;
@@ -6258,7 +6262,6 @@ export function fillableFieldIds(
       : []),
   ]);
   const dateTimes = dateTimeBindings(view.projections.surface.payload);
-  const labels = fillFormLabels(surface, mode);
   return formFieldIds(surface).filter((fieldId) => {
     const field = rendered.get(fieldId);
     return (
@@ -6267,7 +6270,7 @@ export function fillableFieldIds(
       !owned.has(fieldId) &&
       !dateTimes.has(fieldId) &&
       (placed === null || placed.has(fieldId)) &&
-      !isNeverFilled(fieldId, labels.get(fieldId)) &&
+      !isNeverFilled(fieldId, labelOf(fieldId)) &&
       isFillableKind(field.kind)
     );
   });
@@ -6290,7 +6293,7 @@ function describeFillFields(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
   operationId: string,
-  mode: FillMode,
+  labelOf: (fieldId: string) => string,
   ids: readonly string[],
 ): FillField[] {
   const contract = fillInputContract(view, operationId);
@@ -6298,7 +6301,6 @@ function describeFillFields(
   const declared = new Map(
     (surface.form?.fields ?? []).map((f) => [String(f.fieldId), f]),
   );
-  const labels = fillFormLabels(surface, mode);
   const shown = new Map(
     (surface.fields ?? []).map((f) => [f.fieldId, f as FillShownField]),
   );
@@ -6310,7 +6312,7 @@ function describeFillFields(
     return [
       {
         fieldId,
-        label: labels.get(fieldId) ?? fillHumanName(fieldId),
+        label: labelOf(fieldId),
         help: typeof help === 'string' && help.trim() ? help : null,
         kind: field.fieldKind as FillableFieldKind,
         maximumLength: field.bounds.maximumLength,
@@ -6322,8 +6324,7 @@ function describeFillFields(
           label:
             shown
               .get(fieldId)
-              ?.options?.find((option) => option.optionId === id)?.label ??
-            fillHumanName(id),
+              ?.options?.find((option) => option.optionId === id)?.label ?? id,
         })),
         allowedTexts: field.allowedTexts ?? null,
       },
@@ -6336,22 +6337,6 @@ interface FillShownField {
     readonly optionId: string;
     readonly label: string;
   }[];
-}
-
-const fillHumanName = (id: string) => {
-  const local = id.split(':').pop()?.split('.').pop() ?? id;
-  const words = local.replaceAll('_', ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
-
-function fillFormLabels(surface: CompiledSurfaceDefinition, mode: FillMode) {
-  const labels = new Map<string, string>();
-  for (const field of surface.form?.fields ?? [])
-    if (field.label) labels.set(String(field.fieldId), String(field.label));
-  const layout = surface.layouts?.find((l) => l.body.mode === mode)?.body;
-  for (const section of layout?.sections ?? [])
-    for (const field of section.fields) labels.set(field.id, field.label.text);
-  return labels;
 }
 
 /** The button, drawn only where the fill route serves this request. */
@@ -6380,17 +6365,23 @@ export function renderFillButton(target: {
  * against the pinned release, as this person, in the page's own company.
  * Every refusal happens here, before any file is read.
  */
-export const resolveFormFillTarget: FormFillTargetResolver = async (
-  options,
-  view,
-  claim,
-) => {
+export const resolveFormFillTarget = async (
+  options: Parameters<FormFillTargetResolver>[0],
+  view: RequestRuntimeView,
+  claim: URLSearchParams,
+  labelsOf: (
+    surface: CompiledSurfaceDefinition,
+    surfaces: readonly CompiledSurfaceDefinition[],
+    mode: FillMode,
+  ) => (fieldId: string) => string,
+): Promise<FormFillTarget> => {
   const refuse = (): never => {
     throw new FileReadRefusal(404, FORM_FILL_UNAVAILABLE);
   };
   const str = (key: string) => claim.get(key) ?? '';
   const mode = str('mode');
-  const surface = readCompiledSurfaceManifest(view).surfaces.find(
+  const { surfaces } = readCompiledSurfaceManifest(view);
+  const surface = surfaces.find(
     (s) => s.surfaceId === str('surface') && s.lifecycle === 'active',
   );
   if (!surface || (mode !== 'create' && mode !== 'edit')) return refuse();
@@ -6457,14 +6448,15 @@ export const resolveFormFillTarget: FormFillTargetResolver = async (
       403,
       'You cannot save this form, so it cannot be filled.',
     );
+  const labelOf = labelsOf(surface, surfaces, mode);
   return {
     formName: surface.label,
     fields: describeFillFields(
       view,
       surface,
       operation.operationId,
-      mode,
-      fillableFieldIds(view, surface, operation, mode),
+      labelOf,
+      fillableFieldIds(view, surface, operation, mode, labelOf),
     ),
   };
 };

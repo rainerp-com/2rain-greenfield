@@ -35,3 +35,12 @@ test('only the file-read core and the record import read CSV', () => {
     'packages/runtime/src/file-table.mjs',
   ]);
 });
+
+// The compiled start sends only TypeScript to dist: a plain module imported by
+// a relative path would be looked for beside the compiled file, where it is not.
+test('no compiled module imports a plain .mjs by a relative path', () => {
+  assert.deepEqual(
+    holders(/^(?:import|export)\s+(?!type\b)[^;]*?from\s+'\.[^']*\.mjs'/mu),
+    [],
+  );
+});

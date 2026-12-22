@@ -49,6 +49,15 @@ export const LayoutEditSchema = z.discriminatedUnion('kind', [
     position: positionSchema,
     expected: expect,
   }),
+  // FILL-FROM-FILE-2: the form's own button; id and parent are the slot's.
+  z.strictObject({
+    kind: z.literal('fillFromFile'),
+    schemaVersion: version,
+    id,
+    parent: id,
+    shown: z.boolean(),
+    expected: expect,
+  }),
 ]);
 export const LayoutRevisionSchema = z.strictObject({
   kind: z.literal('addLayoutRevision'),
@@ -220,6 +229,7 @@ function expectation(b: LayoutBody, e: LayoutIntent) {
     member: source(b, e.id),
     destination: dest === b.slotId ? b.order : source(b, dest),
     anchor: anchor ? source(b, anchor) : null,
+    ...(e.kind === 'fillFromFile' && { shown: b.fillFromFile !== false }),
   });
 }
 function insertAt(ids: string[], p: z.infer<typeof positionSchema>) {
@@ -233,6 +243,17 @@ function applyEdit(b: LayoutBody, e: Edit, verifyDigest = true) {
     throw new Error(
       'The source binding, placement or previous value has changed.',
     );
+  if (e.kind === 'fillFromFile') {
+    if (b.mode === 'detail' || e.id !== b.slotId || e.parent !== b.slotId)
+      throw new Error('Only a form can be filled from a file.');
+    if ((b.fillFromFile !== false) === e.shown)
+      throw new Error(
+        `Fill from file is already ${e.shown ? 'shown' : 'hidden'} on this form.`,
+      );
+    if (e.shown) delete b.fillFromFile;
+    else b.fillFromFile = false;
+    return;
+  }
   const at = locate(b, e.id);
   if (e.kind === 'createSection') {
     if (at || e.parent !== b.slotId)
@@ -620,6 +641,16 @@ export function layoutCommand(
         parent: b.slotId,
         position: { edge: 'last' },
         label: label(),
+      },
+    ]);
+  if (command.action === 'showFill' || command.action === 'hideFill')
+    return draftLayoutRevision(target, [
+      {
+        kind: 'fillFromFile',
+        schemaVersion: 'v6',
+        id: b.slotId,
+        parent: b.slotId,
+        shown: command.action === 'showFill',
       },
     ]);
   const member = command.member ?? '';

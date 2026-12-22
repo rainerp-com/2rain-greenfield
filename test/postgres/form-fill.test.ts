@@ -14,6 +14,7 @@ import type {
 } from '../../packages/runtime/src/file-read.js';
 import {
   fillFormApplication,
+  NOTE_FORM,
   visitField,
 } from '../helpers/fill-form-fixture.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -61,6 +62,7 @@ const documentText = (asked: Asked) =>
 test('a file fills an owner-built form for the signed-in person to check, and saves nothing', async (t) => {
   const asked: Asked[] = [];
   const scanned: string[] = [];
+  let saved = '';
   let reply: (request: Asked) => unknown[] = () => [];
   const installed = fillFormApplication();
   await withStaffBrowser(
@@ -116,7 +118,7 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
         const { rows } = await pool.query<{ n: string }>(
           `SELECT (SELECT count(*) FROM platform.document_upload_staging)
                 + (SELECT count(*) FROM platform.document_versions)
-                + (SELECT count(*) FROM platform.semantic_change_documents) AS n`,
+                + (SELECT count(*) FROM platform.semantic_operation_receipts) AS n`,
         );
         return Number(rows[0]!.n);
       };
@@ -248,7 +250,14 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
               'value:' + match[1]!,
               /code/u.test(match[1]!) ? 'OTHER' : '',
             );
-          form.set('value:' + NS + 'field.legal_entity_name', 'Other company');
+          for (const [name, text] of [
+            ['name', 'Other company'],
+            ['is_default', 'false'],
+            ['status', NS + 'option.legal_entity_status_archived'],
+          ] as const) {
+            form.delete('empty:' + NS + 'field.legal_entity_' + name);
+            form.set('value:' + NS + 'field.legal_entity_' + name, text);
+          }
           const saved = await visit(legal, form);
           assert.equal(saved.status, 200, saved.html.slice(-3000));
           const reads = scanned.length;
@@ -362,6 +371,9 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
               buffer: textPdf(['Roof check']),
             });
             await status.filter({ hasText: 'Filled 3 fields' }).waitFor();
+            saved = await tab
+              .locator('#surface-record-form [name=recordId]')
+              .inputValue();
             await box('name').fill('Roof check, corrected');
             await tab.locator('[data-record-form-save]').click();
             await tab.getByText('Roof check, corrected').first().waitFor();
@@ -372,6 +384,58 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
           } finally {
             await browser.close();
           }
+        },
+      );
+
+      await t.test(
+        'an edit fill reads the record as this person first',
+        async () => {
+          const edit = {
+            mode: 'edit',
+            operation: NS + 'operation.custom_site_visit_update',
+          };
+          const own = await post({ ...edit, record: saved }, [pdf('x')]);
+          assert.equal(own.status, 200, own.answer.message);
+          const reads = scanned.length;
+          assert.equal(
+            (await post({ ...edit, record: randomUUID() }, [pdf('x')])).status,
+            404,
+            'a record this person cannot read was filled for edit',
+          );
+          assert.equal(scanned.length, reads);
+        },
+      );
+
+      await t.test(
+        'a form whose owner hid the button shows none and reads nothing',
+        async () => {
+          const hidden =
+            '?' +
+            new URLSearchParams({
+              surface: NOTE_FORM,
+              [NS + 'parameter.custom_call_note_get_legal_entity_scope']:
+                company,
+            });
+          const opened = await visit('/' + hidden);
+          assert.equal(opened.status, 200);
+          assert.match(opened.html, /surface-record-form/u);
+          assert.doesNotMatch(
+            opened.html,
+            /data-form-fill=""/u,
+            'a hidden button was drawn',
+          );
+          const reads = scanned.length;
+          const claim = {
+            surface: NOTE_FORM,
+            operation: NS + 'operation.custom_call_note_create',
+            page: hidden,
+          };
+          assert.equal(
+            (await post(claim, [pdf('x')])).status,
+            404,
+            'a form its owner closed to files was filled',
+          );
+          assert.equal(scanned.length, reads);
         },
       );
 
