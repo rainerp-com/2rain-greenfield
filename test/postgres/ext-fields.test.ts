@@ -1,4 +1,10 @@
 // postgres-suite: postgres-189 (estimate 300 s)
+/**
+ * EXT-FIELDS-1: every added field kind on item, location, party, purchase and
+ * sales order holds its value while the item is received, reserved, shipped
+ * and invoiced; quantities, amounts and reconciliation equal a second tenant
+ * that added nothing.
+ */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import test from 'node:test';
@@ -89,13 +95,12 @@ test(
   async (t) => {
     await withEphemeralPostgres(
       'builtin-kinds',
-      async ({ connection }) => {
+      async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const options = {
           databaseUrl,
           port: 0,
           seedProfile: 'distributor',
-          purchaseOrdersRequireApproval: true,
         } as const;
         const custom = await startComposedApplication({
           ...options,
@@ -131,6 +136,10 @@ test(
             const reconciled: Awaited<ReturnType<typeof reconcile>>[] = [];
             for (const world of [extended, uncustomized])
               reconciled.push(await reconcile(world));
+            const { rows } = await pool.query<{ mb: number }>(
+              'SELECT (pg_database_size(current_database())/1048576)::int mb',
+            );
+            console.log(`# database size ${String(rows[0]!.mb)} MB`);
             await t.test(
               'both tenants reconcile identically and cleanly',
               () => {

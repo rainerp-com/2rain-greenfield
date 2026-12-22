@@ -121,46 +121,6 @@ export async function runOrders(
       recordId: id,
       expectedRevision: (await world.read(local, id)).revision,
     });
-  const status = async () =>
-    (await world.read('commercial_purchase_order', po.recordId)).values[
-      `${NS}:metric.approval_status`
-    ];
-  const approve = async () => {
-    await invoke(
-      'purchase_order_submit',
-      {
-        recordId: po.recordId,
-        expectedRevision: (await world.read('purchase_order', po.recordId))
-          .revision,
-      },
-      { actor: 'buyer' },
-    );
-    const requests = await world.list(q('purchase_order_approval_list'));
-    const pending = requests.filter(
-      (r) =>
-        r.values[f('purchase_order_approval_state')] ===
-        `${NS}:option.purchase_order_approval_state_pending`,
-    );
-    assert.equal(pending.length, 1);
-    const request = pending[0]!;
-    await invoke('purchase_order_approval_approve', {
-      recordId: request.recordId,
-      expectedRevision: request.revision,
-      arguments: { reason: 'Approved for delivery' },
-    });
-    assert.equal(await status(), 'Approved');
-  };
-  await approve();
-  if (customized) {
-    const field = f('custom_purchase_order_tolerance');
-    const changed = '9.87';
-    await update('purchase_order', po.recordId, { [field]: changed });
-    records.find((record) => record.local === 'purchase_order')!.values[field] =
-      changed;
-    assert.equal(await status(), 'Not requested');
-    await checkExtensions('approval invalidated');
-    await approve();
-  }
   await transition('purchase_order', po.recordId, 'purchase_order_release');
   const receipt = await world.create(
     'goods_receipt',

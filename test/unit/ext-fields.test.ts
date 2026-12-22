@@ -170,7 +170,7 @@ test('the compiler refuses a forged declaration on a posting record, on a built-
   );
   assert.match(
     forge((def) => {
-      own(def).fieldId = `${NS}:field.item_name`;
+      own(def).fieldId = `${NS}:field.item_standard_cost_cad`;
     }),
     only,
     'the compiler let a built-in field change meaning',
