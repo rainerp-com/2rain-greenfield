@@ -328,6 +328,7 @@ export const reachabilityProducers = [
     'test/unit/charge-so-far.test.ts',
     'test/unit/postgres-failure-log.test.ts',
     'test/unit/credit-note-draft.test.ts',
+    'test/unit/rate-start-lengths.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

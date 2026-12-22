@@ -1,4 +1,4 @@
-// postgres-suite: postgres-221 (estimate 150 s)
+// postgres-suite: postgres-221 (estimate 200 s)
 /**
  * RATE-START-1 on PostgreSQL: the price rule as the owner's form drafts it by
  * default, one stretch priced from the hand-over. The owner's three examples
@@ -109,8 +109,10 @@ test(
         await t.test(`${name}: billed every seven days`, async () => {
           const on = await hire(weekly, AGREED, 60);
           await on.out(out, 60, late);
+          // One press closes one week; the weeks before the hand-over bill
+          // nothing.
           let presses = 0;
-          for (let quiet = 0; quiet < 2 && presses < 14; presses++)
+          for (let quiet = 0; quiet < 3 && presses < 14; presses++)
             quiet = /Nothing new to charge\./u.test(await on.generate())
               ? quiet + 1
               : 0;
@@ -136,12 +138,13 @@ test(
       await t.test(
         'handed over at the agreed time in a short month: a week, two days and a month',
         async () => {
-          const on = await hire(FOUR_ONCE, '2026-03-10T09:00', 60);
-          await on.out(39 * DAY);
+          const on = await hire(FOUR_ONCE, '2026-02-20T09:00', 60);
+          // 39 days, one of them an hour short: the clocks change.
+          await on.out(39 * DAY - HOUR);
           await billed(
             on,
             '160000',
-            '39 days, counted from the hand-over on 10 Mar, 09:00: monthly rate 1,000.00 + weekly rate 400.00 + 2 x daily rate 100.00, cheaper than 5 x 400.00 + 4 x 100.00.',
+            '39 days, counted from the hand-over on 20 Feb, 09:00: monthly rate 1,000.00 + weekly rate 400.00 + 2 x daily rate 100.00, cheaper than 5 x 400.00 + 4 x 100.00.',
           );
         },
       );
