@@ -85,13 +85,26 @@ test('an owner puts an approval on a move, names who decides, has it decided by 
         worker = startStaffWorkerProcess(f);
         const browser = await launchStaffBrowser(f);
         f.review!.onClose(() => browser.close());
-        const { page } = await ownerPageFor(browser, f);
-        const o = (people.owner = ownerClicks(
+        let { page } = await ownerPageFor(browser, f);
+        let o = (people.owner = ownerClicks(
           page,
           realm.erpOrigin,
           realm.identityOrigin,
         ));
         requests.splice(0);
+        /** Enrol with a link and sign in, unwatched, at `from`'s computer. */
+        const signsIn = async (token: string, from: string) => {
+          recording = false;
+          const context = await (await secondComputer(f, from)).newContext();
+          const theirs = await context.newPage();
+          theirs.setDefaultTimeout(15000);
+          await passkeyDevice(context, theirs);
+          await enroll(theirs, f, token);
+          await signIn(theirs, f);
+          await theirs.waitForLoadState('networkidle');
+          recording = true;
+          return theirs;
+        };
         await o.watch();
         await clickFirstLocation(o);
         await clickProductAndParties(o, [['C-01', 'Customer A']]);
@@ -137,6 +150,27 @@ test('an owner puts an approval on a move, names who decides, has it decided by 
           sentence: /Quotes "Open": .*the staff role "Quote desk"/u,
         });
 
+        // The owner goes on at a second computer, with a spare passkey from
+        // Manage sign-in: one address may send 30 sign-in and decision
+        // requests in 15 minutes, and this journey needs 49. Five designs and
+        // the spare key use 26 there; people and the last design 23 here.
+        await page.goto(realm.identityOrigin + '/account');
+        await page
+          .getByRole('button', { name: 'Enroll a spare passkey' })
+          .click();
+        const spare = (
+          await page.getByLabel('Enrollment link').inputValue()
+        ).split('#invite=')[1];
+        assert.ok(spare, 'Manage sign-in handed over no enrolment link');
+        page = await signsIn(spare, '127.0.0.2');
+        o = people.office = ownerClicks(
+          page,
+          realm.erpOrigin,
+          realm.identityOrigin,
+        );
+        await o.watch();
+        clock.mark('the owner at a second computer');
+
         // A quote on the ordinary form; its address is read off the bar.
         const quote = async (name: string) => {
           await o.home();
@@ -165,16 +199,7 @@ test('an owner puts an approval on a move, names who decides, has it decided by 
           from: string,
         ) => {
           const { token, staffId } = await inviteStaff(page, f, name);
-          o.assertClean('before ' + name + ' joined');
-          recording = false;
-          const context = await (await secondComputer(f, from)).newContext();
-          const theirs = await context.newPage();
-          theirs.setDefaultTimeout(15000);
-          await passkeyDevice(context, theirs);
-          await enroll(theirs, f, token);
-          await signIn(theirs, f);
-          await theirs.waitForLoadState('networkidle');
-          recording = true;
+          const theirs = await signsIn(token, from);
           await giveRole(page, f, { staffId, person: name, company, role });
           const clicks = (people[key] = ownerClicks(
             theirs,

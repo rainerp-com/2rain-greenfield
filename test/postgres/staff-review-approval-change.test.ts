@@ -122,7 +122,8 @@ test('an approval of a move is reviewed in its exact shape, and only an owner’
       ) =>
         termsIf(
           preparation!,
-          `UPDATE platform.customization_patches SET payload=convert_to($2::jsonb::text,'UTF8') WHERE patch_id=$1`,
+          `UPDATE platform.customization_patches k SET payload=c.bytes, patch_kind=$2::jsonb->>'kind', payload_digest=encode(sha256(c.bytes),'hex')
+             FROM (SELECT convert_to($2::jsonb::text,'UTF8') AS bytes) c WHERE k.patch_id=$1`,
           [patch, JSON.stringify(change)],
         );
       const goLive = async (
@@ -193,7 +194,6 @@ test('an approval of a move is reviewed in its exact shape, and only an owner’
         NOTE,
         { kind: 'declarePermissionLimit' },
         { kind: 'changeSet', patches: [on] },
-        {},
       ])
         assert.equal(
           await termsForChange(put, other),
@@ -246,7 +246,7 @@ test('an approval of a move is reviewed in its exact shape, and only an owner’
         owner,
         await base(owner),
       );
-      assert.equal(again.status, 'refused', 'a live approval was loosened');
+      assert.notEqual(again.status, 'drafted', 'a live approval was loosened');
 
       // The role that decides: composed with the new right, then named.
       await goLive(

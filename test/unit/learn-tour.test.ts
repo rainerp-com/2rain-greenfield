@@ -193,9 +193,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
-    // same three for a staff role (ROLE-PUBLISH-SIGNED-1); preview and draft
-    // for the approval of a move (APPROVAL-FORM-1).
-    '<button type="submit">': 20,
+    // same three for a staff role (ROLE-PUBLISH-SIGNED-1) and for the
+    // approval of a move (APPROVAL-FORM-1, -2).
+    '<button type="submit">': 21,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
@@ -346,7 +346,7 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     ['Preview role', 'Save draft', 'Send for review'],
     'the Builder must list three distinct staff role decisions',
   );
-  // APPROVAL-FORM-1: preview and save; staff review does not admit it yet.
+  // APPROVAL-FORM-2: preview, save and review are separate decisions.
   const approval = registry.slice(
     registry.indexOf('export function approvalForm('),
     registry.indexOf('function refundForm('),
@@ -355,8 +355,8 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     [...approval.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
       (match) => match[1],
     ),
-    ['Preview approval', 'Save draft'],
-    'the Builder must list two distinct approval decisions',
+    ['Preview approval', 'Save draft', 'Send for review'],
+    'the Builder must list three distinct approval decisions',
   );
   assert.match(
     registry,
