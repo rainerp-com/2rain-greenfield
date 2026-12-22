@@ -1,64 +1,54 @@
 Verdict: ACCEPT
-2d908bb8941857cdb1e7af67064b5e0fe15bcb45
+dca943ee2de10fa6684d4f4a763b60dd2db1dfbc
 
-Range read: 1265824f4..2d908bb89, by reading only. No test, compiler or database was run.
+Round 2. Range read: 2d908bb89..dca943ee2 (six commits), by reading only. No test, compiler or database was run.
+Round 1 was ACCEPT with notes and no blocking defect; its text is in the previous commit of this branch.
 
 ## Blocking defects
 
 None found.
 
-## What was checked, and why it holds
+## Round 1 notes: closed or not
 
-- Migration 0222, line by line. A script compared each of the four replaced functions with its last earlier definition (`stock_check_document` 0165, `stock_book_document` 0169, `stock_movement_complete` 0169, `booking_stock_matches` 0221). Only the stated additions differ; every earlier rule is still there. `search_path` is pinned on all six functions. No table, no GRANT. The two new functions are revoked from PUBLIC; the replaced ones keep their existing rights.
-- Neutral transfer. `stock_check_document` opens an enrolled company only for this company's, this person's, unspent grant, on an operation the grant's release declares as a transfer. `stock_book_document` then asks for exactly two movements, one in and one out, one item, sum zero, no cost row, no cost digest, no journal flag. It writes one obligation and one `neutralTransfer` outcome and never calls the ledger writer.
-- Cost. `stock_ship_relief` (0169:279-325) already accepts neutral transfers and leaves them out of the running cost; `stock_books_reconcile` skips outcomes with no currency. A company can enrol only while it has no stock movement at all (0170), so no older undecided transfer can sit in its history.
-- Review binding. The three records are in the confirmed input, are compared before any approval is attested, and are compared again on the one re-read after the locks (`booking-capability-executor.ts:768` and `:1001-1011`). A retry reads the stored movements, so an edit after the hand-over does not break or repeat it. A missing review is refused.
-- One instant. With no stated time the kernel takes the booking event's instant, and the deferred pairing compares it at commit (0222:210-212).
-- Link removal while a unit is out. The trigger runs inside the pointer UPDATE. A hand-over holds that row FOR SHARE until it commits, so the two cannot pass each other: the hand-over is counted, or it fails on the changed fence. The trigger function is VOLATILE, so its count uses a fresh snapshot after the wait.
-- `packages/compiler/src/storage.ts`. For a release with no transfer, the new expression gives the same options as before. With a transfer only, it adds none; the transfer uses the authored transfer option.
-- `document-posting.ts`: a retired transfer skips the role check, but `booking.ts:810-827` still refuses a role that names a retired stock operation.
-- Every role that hands the same record over must be linked; the compiler refuses one left out (`document-posting.ts:681-694`).
-- Customize path. The Builder design is saved, reviewed and approved as before. `matchesLinkedDocument` rebuilds it from its names and requires equal bytes. Preview needs both permissions, and names are read under the person's own reads.
-- Generic: no industry word was found in the added runtime lines. The assistant's draft is compared with the Builder's in the parity test. No tax, variance or currency ruling is taken.
+- 1 and 2, first link: closed. The reviewer now reads that a unit already out is not moved and that its return moves no stock; "cannot go live" stays for a changed link only (`render.ts`). Both are tested.
+- 3, stale page: closed at the cause. `previewUnitStock` answers "moves nothing" only when the booking is `inUse`; a cancelled, returned or foreign booking with no movement is refused, and the page says to reload. For a Hand over an answer of "nothing" cannot arise, because the read gives a movement or refuses. The one true case (a unit out since before its link) keeps its answer, tested in `unit-stock-custody`, so its Return is not blocked.
+- 6, before the books start: closed. The new check in `stock_book_document` uses the same day function and comparison as 0164:492-495, runs before the obligation and the outcome are written, and fails closed when the ledger company row is missing. It applies to the custody branch only; receipts, issues and returns are untouched. Nothing else in the four replaced functions changed.
+- 7, other callers of the swap: closed. All three swaps in `selectBootRelease` go through its one catch. An operator rollback and a start-up both say that units are out; a start-up keeps the old release live and stores the named code.
+- 8, staff: closed. The worker asks before it stages any storage. The refusal has no closed code, so it is tried three times and then recorded with a sentence.
+- 9, header of 0221: done, but see the first join note.
+- 4 and 5: listed in the record, as ruled.
+- Weak controls: closed. `unit-stock-neutral-decision` now writes no outcome at all, and `unit-stock-instant-compared` removes the database's own comparison. Rollback has a test and a control.
 
-## Non-blocking notes
-
-1. `packages/customization/src/render.ts` (`unitStockSentences`): on a FIRST link the reviewer reads "This cannot go live while such a Tool is handed over under the old setting." There is no old setting, and it does go live (a link the old release did not declare never counts). Say it only when a link is changed.
-2. Same first link: a unit already out stays counted at its home place until it is returned, and its return moves nothing. That is the design, but the reviewer is not told. One sentence would do.
-3. `apps/web/src/booking-task.ts` (`stockReview`): the line "This moves no stock: the unit went out before its role moved stock" is also shown when the preview is null because the booking is no longer live (a stale page), and on a Hand over. It is untrue there. The press itself is still refused or decided by the engine.
-4. `booking-slot-stock.ts` (`draftSlotStock` with `applySlotStock`): once a role is linked, a second tracked role for the same record type is hard to add. The new role alone is refused by the compiler; linking both is refused because the first "already moves this stock". The way through is to return every unit, unlink, add, and link again. The refusals are loud but do not say this. Fix: leave out members whose link is unchanged.
-5. The kernel now takes `recordedAt` for these moves from the database clock, while every other family uses the application clock. If the application clock runs ahead, a hand-over right after a receipt of the same item can be refused by the recorded-time floor or the negative-stock check. It is loud, and a retry clears it.
-6. The document path has no "before books start" refusal for a backdated neutral transfer, as the legacy transfer has (0164:492-495). No wrong value follows: nothing is posted, and stock must exist at that instant. Worth one line for symmetry.
-7. `booking.stockUnitsOut` becomes a sentence only in `customization-service.ts`. The three other callers of the swap (`composed-application-runtime.ts:771, 927, 1056`) do not map it. At startup an existing tenant keeps the old release live and gets only the general `CUSTOMIZE_UPGRADE_FAILED` notice, which does not say that units are out.
-8. `staffReviewRefusalFor` (`customization-service.ts:1376`) has no arm for `CUSTOMIZE_STOCK_UNITS_OUT`. Today's staff designs only add, so I found no staff change that reaches it. Add it when the staff Builder can remove a link.
-9. The header of 0221 still says an enrolled company is refused; 0222 changes that.
+No grant, permission, table or limit changed. No older assertion was removed: the enrolled fixture in `unit-stock-custody` gained the books-start row that enrolment requires.
 
 ## Controls
 
-All 11 new controls: `original` occurs once in its file, and by reading each mutation does what it says. The ten re-pointed older controls: `original` occurs once in the new file, with the same mutation. No older control still points at a superseded copy of the four functions.
-Weak, not false:
-- `unit-stock-neutral-decision` goes red on a table CHECK (a `zeroValue` row needs a currency). It does not prove that a MISSING outcome is refused on the document path. The record admits a second check stands behind it.
-- `unit-stock-one-instant` mutates the TypeScript. No control removes the database comparison at 0222:211.
-- No control covers the new document arm of `stock_movement_complete` (0222:194-195).
-- Claim 4 says "rollback included". The trigger covers it by reading, but no test rolls back or races a hand-over against an activation.
+The four new and two changed controls: `original` occurs once in its file, each removes what it names, and the declared text fits the assertion that would fail. A script counted all 271 controls of the repository that aim at a file this round changed: every `original` occurs exactly once at this tip.
+`unit-stock-rollback-waits` has the same mutation as `unit-stock-release-waits`, with another test. That is honest: one check covers both.
 
-Changed older tests: slice 1's "enrolled company is refused" now expects a neutral outcome, as ruled. The link-removal test first expects the new refusal, then disables the trigger to keep its old assertion. Both are disclosed; I do not count them as weakened.
+## Non-blocking notes
 
-## Join notes
+1. A rollback pressed in Customize gets the ending "then publish this change again" (`refuseOnLiveRows` uses the default). It should say "then roll back again", as the operator path does. The publish test now pins the wrong ending for a rollback.
+2. The comment in the new books-start test says the setter refuses a move "once it has stock". It refuses once there are LEDGER ENTRIES (0074:162). A company enrolled with only zero-value receipts could still move its start day later while a unit is out; the Return is then refused in words until that day. Loud and very rare: list it.
+3. "Not tested: a hand-over racing an activation" is still true, and the record says so.
 
-- Number 0222 CLASHES: BATCH-251L (cacd284d7) already holds `0222_named_approver.sql`, so this file must be renumbered. STORAGE-ON-1 brings its own 0220, which clashes with `0220_labour_rate_lines`. The two 0222 files replace no function in common. The control files that name this file must follow the new number, and so must the comments and the kernel note that say 0222: UNIT-STOCK-1, UNIT-STOCK-2, BUILDER-ISSUE-BOOKS-1, X22-S1B-RAILS, X9-RECEIVE-BOOKS-1.
-- No other row's migration replaces a stock or activation function touched here.
-- `CLASSIFIED` is 1535 here; BATCH-251L holds 1541 and the other rows 1502, 1503, 1516 and 1530. Recount, do not pick one. Shards 184 to 186 are provisional.
-- `app-server.ts`, `component-registry.ts`, `surface-runtime.ts` and `staff-field-preview.ts` are also changed by OWNER-REPAIR-1, DEPOSIT-HOLD-1 and GO-LIVE-WAIT-1 (RENTAL-FORMS-1 the first three; STORAGE-ON-1 the registry and the preview). Keep `booking` in every "only one design at a time" list, or two designs could be sent together. `builder-charge-exclusive` and `header-link-epoch` match that exact text.
-- `linked-document-draft.ts` is also changed by OWNER-REPAIR-1 and RENTAL-FORMS-1: the booking branch must stay before the other shapes and return on its own.
-- `customization-service.ts` is also changed by STORAGE-ON-1, RENTAL-FORMS-1 and GO-LIVE-WAIT-1. `refuseStoredComputationOnRows` is now `refuseOnLiveRows`; both call sites must keep it.
-- `surface-composition.ts` is also changed by BATCH-251L, OWNER-REPAIR-1 and RENTAL-FORMS-1: the stock arguments must still be added to the confirmed step after a merge.
-- `semantic-operation-gateway.ts` and `serving-gateways.ts` are also changed by RENTAL-FORMS-1; OWNER-DISTRIBUTION-1 changes the second. If a held session is reused for reads there, `previewUnitStock` must stay outside the page snapshot.
+## Joining this tip into packet/BATCH-252 (d070f7484, holds 2d908bb89)
+
+I made a trial merge in a scratch object store. Four files conflict; git follows the rename 0222 -> 0224 by itself.
+
+1. `packages/postgres-provider/src/customization-service.ts`, the dangerous one. Only the old query is inside the conflict markers. The line that acted on its answer (`if (Number(stranded.rows[0]!.units) > 0) refuseStockUnitsOut(...)`) is already gone OUTSIDE them. Keeping the batch side would count the units and refuse nothing before approval. Take the packet's side, `await this.#refuseStrandedUnits(...)`, whole. Afterwards `refuseStockUnitsOut` and `const stranded` must not occur, and `#refuseStrandedUnits` must occur three times (staff preparation, approval, definition). Then run `unit-stock-release-said-first`.
+2. `test/evidence/UNIT-STOCK-2.expected-red.json`. Take the packet's text of `unit-stock-neutral-decision`, then change FOUR `file` values from `0222_unit_stock_books.sql` to `0224_unit_stock_books.sql`. One is in the conflict; the other three (`unit-stock-instant-compared`, `unit-stock-before-books`, `unit-stock-rollback-waits`) merge WITHOUT a conflict and point at a file that does not exist.
+3. `test/architecture/expected-red-live-target.test.ts`. Neither side is right (1555 and 1538). This round adds three, so 1558 is expected; recount.
+4. `docs/execution/packets/UNIT-STOCK-2.md`. Keep the packet's lines and write 0224 for 0222.
+5. One "(0222)" arrives without a conflict in the comment of `#refuseStrandedUnits`. In the batch 0222 is `named_approver`, so write 0224.
+6. `db/migrations/0221_unit_stock_custody.sql`: LEAVE THIS HUNK OUT if batch 251 lands first. It changes only a comment, but the runner compares each applied file's checksum (`migrations.ts:316`). 0221 is in PR 350 with its old bytes, so every database installed from batch 251 would refuse to start with "applied migration 0221 differs from its checked-in file". The header of 0224 already says what changed. If the edit is kept, call it a re-baseline in the record.
+7. `db/schema.snapshot.json` merges by itself: one function definition. Regenerate it once and expect no other difference.
+8. `render.ts`, `composed-application-runtime.ts`, `inventory-posting-service.ts`, `semantic-operation-gateway.ts` and `unit-stock-books.test.ts` merged cleanly, and I found no clash of meaning. In the trial tree every parsed control on these files still matches once (259; the conflicted manifest could not be parsed).
+9. New rule for the other rows: a hand-over or return in an enrolled company now needs a `ledger_companies` row whose books start on or before that day. In the batch only `unit-stock-custody` enrols by a direct insert and then hands over, and this tip repairs it. A later row that backdates a hand-over in an enrolled company, or enrols by insert, needs the same.
+10. Run after the join: `unit-stock-books`, `unit-stock-custody`, `unit-stock-costs`, `unit-stock-publish`, `owner-clicks-unit-stock`, the staff review tests, `migrations`, and all fifteen controls of the packet.
 
 ## Not verified
 
-- Nothing was run: no test, no control red, no typecheck, no schema snapshot regeneration. Gate results in the record are the packet's own.
-- That costs with and without the hand-over are equal was read in the SQL and in the test, not observed.
-- That a release whose link was removed and made again passes real storage activation (the unit test compiles it only).
-- Lock order and deadlocks under load, and the clock case in note 5.
-- The six accepted packets of the join under this branch (row BATCH-251L).
+- Nothing was run. The lane's counts (books 7/7, custody 17/17, six controls red and restored) are its own.
+- Three snapshot comparisons in `migrations` are said to fail on an en_US.UTF-8 cluster, before and after this round; I did not check this.
+- Whether any database that must be kept was already installed from batch 251 (join note 6).
