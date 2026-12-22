@@ -15,7 +15,6 @@ import {
   buy,
   handOver,
   invitePerson,
-  move,
   newFleetUnit,
   newItem,
   newParty,
@@ -87,10 +86,11 @@ export async function rentOut(shop: Shop, approver: OwnerClicks, name: string) {
   return rental;
 }
 
-/** One press on a line of the record on screen: chosen, then confirmed. */
+/** One press on the chosen line of the record on screen. */
 export async function answerLine(o: OwnerClicks, line: string, answer: string) {
   await o.openRow(line, 'Select');
-  await move(o, answer);
+  await o.press(answer);
+  assert.match(await o.text(), new RegExp(answer + ' complete\\.', 'u'));
 }
 
 /** A refused move of the record on screen, and what the page said. */

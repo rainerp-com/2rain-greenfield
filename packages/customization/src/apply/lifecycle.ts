@@ -80,10 +80,12 @@ export function extendLifecycle(
  * itself, is an open item, or that a customer signs or decides. A stage no
  * action leaves stays closed: finished work is not edited.
  */
-function editableStages(
+export function editableStages(
   authored: Json,
   entityId: string,
   labels: readonly string[],
+  /** The form asks first: nothing is changed. */
+  ask = false,
 ): Outcome | null {
   const namespace = namespaceOf(authored);
   const type = String(
@@ -159,6 +161,7 @@ function editableStages(
       );
     open.add(String(state.stateId));
   }
+  if (ask) return null;
   editor.editableStateIds = [...open];
   const stateFieldId = String(editor.stateFieldId);
   const terms = [...open].map((id) => statePrecondition(stateFieldId, id));

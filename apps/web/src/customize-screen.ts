@@ -52,6 +52,11 @@ import {
   moveKindSentences,
   type MoveKindTarget,
 } from '../../../packages/customization/src/move-kind.js';
+import {
+  draftEditStages,
+  editStageSentence,
+  type EditStageTarget,
+} from '../../../packages/customization/src/edit-stages.js';
 import { MOVE_KIND_SENTENCES } from '../../../packages/customization/src/apply/move-meaning.js';
 import {
   LINE_STOCK_ROLE_WORDS,
@@ -264,6 +269,7 @@ interface CustomizationTargets {
   readonly openedRecordRemovals?: ServiceTargets['openedRecordRemovals'];
   readonly lineStock?: ServiceTargets['lineStock'];
   readonly moveKinds?: ServiceTargets['moveKinds'];
+  readonly editStages?: ServiceTargets['editStages'];
   readonly lineStockEdits?: ServiceTargets['lineStockEdits'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly lineBilling?: ServiceTargets['lineBilling'];
@@ -1096,6 +1102,23 @@ export async function renderCustomizeScreen(
             )
               .map((line) => `<p>${escapeHtml(line)}</p>`)
               .join('')}</section>`,
+          );
+        }
+        if (submission.kind === 'openEditStages') {
+          const targets = (await loadTargets()).editStages ?? [];
+          const member = draftEditStages(
+            targets,
+            String(submission.entity ?? ''),
+            editStagesSubmission(submission),
+          );
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Where it can be edited preview"><p>${escapeHtml(
+              editStageSentence(
+                targets.find((t) => t.entity === member.entity)!.label,
+                member.editableIn,
+              ),
+            )}</p></section>`,
           );
         }
         if (submission.kind === 'editLineStock') {
@@ -2103,6 +2126,7 @@ function overviewGroups(
         bringInForm(service) +
         extendRecordTypeForm(targets) +
         moveKindForms(targets.moveKinds ?? []) +
+        editStageForms(targets.editStages ?? []) +
         laterLinkForm(targets) +
         timeEntriesForm(targets) +
         stageTotalPicker(targets) +
@@ -2333,6 +2357,34 @@ export function moveKindForms(targets: readonly MoveKindTarget[]): string {
     )
     .join('');
 }
+
+/** GREEN-TAG-1: "Where it can be edited", one form per record type. */
+export function editStageForms(targets: readonly EditStageTarget[]): string {
+  return targets
+    .map(
+      (t) =>
+        `<form method="post" data-customize-form="openEditStages"><fieldset class="panel"><legend>Where ${escapeHtml(t.label)} can be edited</legend><p>It can be edited while it is ${escapeHtml(t.open.join(' or '))}. Tick each further stage in which it and its lines may be edited.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="openEditStages"><input type="hidden" name="entity" value="${escapeHtml(t.entity)}">${t.stages
+          .map(
+            (stage) =>
+              `<label><input type="checkbox" name="edit:${escapeHtml(stage)}" value="1"> ${escapeHtml(stage)}</label>`,
+          )
+          .join(
+            '',
+          )}<button class="primary-action">Review where it can be edited</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+/** The stages ticked on a submitted "Where it can be edited" form. */
+export const editStagesSubmission = (
+  form: CustomizeScreenSubmission,
+): string[] =>
+  Object.keys(form)
+    .filter(
+      (key) =>
+        key.startsWith('edit:') && ['1', 'on'].includes(String(form[key])),
+    )
+    .map((key) => key.slice('edit:'.length));
 
 /** The ticked "cancels" boxes of a submitted "What a move means" form. */
 export function moveKindSubmission(form: CustomizeScreenSubmission): {

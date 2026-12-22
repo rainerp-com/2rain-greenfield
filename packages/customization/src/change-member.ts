@@ -239,13 +239,16 @@ function lifecyclePhrase(member: { readonly kind: string }): string | null {
     readonly transitions?: readonly unknown[];
     readonly meanings?: readonly unknown[];
     readonly stock?: unknown;
+    readonly editableIn?: readonly unknown[];
   };
   if ((m.states?.length ?? 0) + (m.transitions?.length ?? 0) > 0) return null;
   if (m.meanings?.length)
     return m.stock === undefined
       ? 'Says what actions mean'
       : 'Says what actions mean and what they do to held stock';
-  return m.stock === undefined ? null : 'Changes what actions do to held stock';
+  if (m.stock === undefined)
+    return m.editableIn ? 'Opens more stages for editing' : null;
+  return 'Changes what actions do to held stock';
 }
 
 /** UNIT-STOCK-2: a booking role's stock setting, or null for its Tasks. */

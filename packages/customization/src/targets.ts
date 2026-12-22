@@ -47,6 +47,7 @@ import {
 } from './linked-step.js';
 import { lineStockTargets, type LineStockTarget } from './line-stock-draft.js';
 import { moveKindTargets, type MoveKindTarget } from './move-kind.js';
+import { editStageTargets, type EditStageTarget } from './edit-stages.js';
 import {
   lineStockEditTargets,
   type LineStockEditTarget,
@@ -211,6 +212,8 @@ export interface CustomizationTargets {
   readonly lineStock?: readonly LineStockTarget[];
   /** MOVE-KIND-1: lifecycle moves whose meaning the owner may declare. */
   readonly moveKinds?: readonly MoveKindTarget[];
+  /** GREEN-TAG-1: the further stages a record can be opened for editing in. */
+  readonly editStages?: readonly EditStageTarget[];
   /** HOLD-EDIT-1: existing stock settings whose holds the owner may change. */
   readonly lineStockEdits?: readonly LineStockEditTarget[];
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
@@ -1888,6 +1891,11 @@ function formOffers(definition: unknown): {
   );
   const lineStock = safe('line stock', () => lineStockTargets(definition), []);
   const moveKinds = safe('move meaning', () => moveKindTargets(definition), []);
+  const editStages = safe(
+    'stages for editing',
+    () => editStageTargets(definition),
+    [],
+  );
   const lineStockEdits = safe(
     'line stock edit',
     () => lineStockEditTargets(definition),
@@ -1941,6 +1949,7 @@ function formOffers(definition: unknown): {
     ...(openedRemovals.length ? { openedRecordRemovals: openedRemovals } : {}),
     ...(lineStock.length ? { lineStock } : {}),
     ...(moveKinds.length ? { moveKinds } : {}),
+    ...(editStages.length ? { editStages } : {}),
     ...(lineStockEdits.length ? { lineStockEdits } : {}),
     ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
       ? { ratePlanBindings }
