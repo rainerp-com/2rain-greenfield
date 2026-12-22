@@ -106,6 +106,16 @@
           "file": "test/unit/signed-move.test.ts",
           "name": "a signature slot limits the record’s edits to its first state",
           "expected": "the terms can change past the first state"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the compiler allows a slot in a move guard only, and only where the terms are locked",
+          "expected": "must lead to a state where the record can no longer be edited"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "type, stages, document, slot and guard compile in one change set, above every older reader",
+          "expected": "must lead to a state where the record can no longer be edited"
         }
       ]
     },
