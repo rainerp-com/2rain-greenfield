@@ -102,7 +102,7 @@ test('a technician sees customers and parts by name only while the owner’s box
         await o.fill('Credit limit', LIMIT);
         await o.press('Save');
         await o.sidebar('Items');
-        await o.open('Seal kit');
+        await o.open('PART-AX19');
         const item = o.address();
         await o.press('Edit');
         await o.fill('Standard cost (CAD)', COST);
