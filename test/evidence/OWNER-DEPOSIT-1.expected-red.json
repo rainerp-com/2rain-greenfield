@@ -91,6 +91,24 @@
           "expected": "a record closes without a word about the money it holds"
         }
       ]
+    },
+    {
+      "name": "board-hides-held-money",
+      "file": "apps/web/src/board.ts",
+      "claim": "A move made from a board names the money still held for the record: were the warning dropped from the board's own review page, the owner would close the record from its card without a word.",
+      "original": "    const warning = await heldWarning();\n",
+      "replacement": "    const warning = '' as string | undefined;\n",
+      "test": {
+        "files": ["test/postgres/staff-held-money.test.ts"],
+        "namePattern": "money held for a record is owed back"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-held-money.test.ts",
+          "name": "money held for a record is owed back, used in parts, and never lost or doubled",
+          "expected": "the board closes a record without a word about the money it holds"
+        }
+      ]
     }
   ]
 }

@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
+import type { BoardSource } from '../../packages/canonical-model/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import {
+  boardTargets,
+  defaultBoardChoices,
+  draftBoardRevision,
+} from '../../packages/customization/src/board-revision.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { activateReviewed } from './staff-customer-credit.js';
 import { staffStartBooks } from './staff-books-start.js';
@@ -75,6 +81,91 @@ export async function publishCreditUse(
   return activateReviewed(session, token.split('.')[0]!);
 }
 
+/** The owner adds a board of the orders, with every move it can offer. */
+export async function publishOrderBoard(session: Session) {
+  const { review, actor } = session;
+  const before = await session.active();
+  const target = boardTargets(before.definition as unknown as BoardSource).find(
+    (offer) => offer.frame.entityId === ns + 'entity.' + ORDER,
+  );
+  assert.ok(target, 'the orders offer no board');
+  const board = draftBoardRevision(
+    target,
+    'Order board',
+    defaultBoardChoices(target),
+  );
+  const drafted = await review.draft(
+    { kind: 'changeSet', patches: [board] },
+    actor,
+    before.generation,
+  );
+  assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+  await review.prepare(drafted.patchId, actor, before.generation);
+  await activateReviewed(session, drafted.patchId);
+  return { surfaceId: board.surfaceId, target };
+}
+
+/** A move of one order's card: its review page, and the press on Confirm. */
+export async function boardMove(
+  f: BrowserStaffFixture,
+  session: Session,
+  { surfaceId, target }: Awaited<ReturnType<typeof publishOrderBoard>>,
+  order: { readonly id: string; readonly revision: number },
+  from: string,
+  move: string,
+) {
+  const stage = target.stages.find((s) => s.label === from);
+  const operation = target.moves.find(
+    (m) => m.label === move && m.fromStateId === stage?.stateId,
+  );
+  assert.ok(
+    stage && operation,
+    'the board offers no ' +
+      move +
+      ': ' +
+      JSON.stringify([target.stages, target.moves]),
+  );
+  const path =
+    '/?' +
+    new URLSearchParams({
+      surface: surfaceId,
+      [ns + 'parameter.' + ORDER + '_list_legal_entity_scope']: f.company,
+    });
+  const post = (action: string, more: Record<string, string>) =>
+    session.visit(
+      path,
+      new URLSearchParams({
+        _csrf: csrf(session.handle),
+        boardAction: action,
+        recordId: order.id,
+        expectedRevision: String(order.revision),
+        sourceState: stage.stateId,
+        ...more,
+      }),
+    );
+  const carried = (html: string) => ({
+    idempotencyKey: field(html, 'idempotencyKey'),
+    boardTicket: field(html, 'boardTicket'),
+    operationId: operation.operationId,
+  });
+  const opened = await post('open', {});
+  assert.equal(opened.status, 200, opened.html);
+  const reviewed = await post('choose', carried(opened.html));
+  assert.equal(reviewed.status, 200, reviewed.html);
+  assert.ok(reviewed.html.includes('Confirm ' + move), reviewed.html);
+  return {
+    /** What the page says about held money, or undefined. */
+    warning: /<p role="alert" data-held-money>([^<]*)<\/p>/u.exec(
+      reviewed.html,
+    )?.[1],
+    confirm: () =>
+      post('confirm', {
+        ...carried(reviewed.html),
+        confirmationGrant: field(reviewed.html, 'confirmationGrant'),
+      }),
+  };
+}
+
 /** Books, grants, commands and reads for the held-money cases. */
 export async function heldMoneyBench(
   f: BrowserStaffFixture,
@@ -99,6 +190,8 @@ export async function heldMoneyBench(
     BILL + '_lines_read',
     ORDER + '_create',
     ORDER + '_read',
+    ORDER + '_action_open',
+    ORDER + '_action_close',
   ])
     await grant(ns + 'permission.' + id);
   await staffStartBooks(
@@ -151,6 +244,13 @@ export async function heldMoneyBench(
       balance: string | null;
     };
   };
+  const revision = async (type: string, id: string) =>
+    (
+      await f.pool.query<{ revision: number }>(
+        `SELECT revision::int AS revision FROM ${table(type)} WHERE ${live} AND record_id=$4`,
+        [...scope, id],
+      )
+    ).rows[0]!.revision;
   /** Live application lines of one type: id and amount. */
   const applied = async (type: string) =>
     (
@@ -389,6 +489,7 @@ export async function heldMoneyBench(
     request,
     invoke,
     header,
+    revision,
     applied,
     net,
     agree,

@@ -3925,6 +3925,20 @@ async function submitSurfaceRuntimeIntentInContext(
       });
     }
   }
+  // OWNER-DEPOSIT-1: a move of a record that still holds money says so,
+  // on this page's confirmation, a capability's own review and the board's.
+  const heldWarning = () =>
+    moveHeldMoneyWarning(
+      view,
+      gateways,
+      binding,
+      selection.surfaces,
+      submission.recordId,
+      legalEntitySelectionForSurface(
+        binding,
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0],
+    );
   let boardOperation: CompiledSurfaceDataBinding['operations'][number] | null =
     null;
   if (selection.selected.board) {
@@ -3939,7 +3953,7 @@ async function submitSurfaceRuntimeIntentInContext(
         legalEntityScopeArguments(binding, url),
         gateways,
       );
-      const task = await boardTask(context, submission);
+      const task = await boardTask(context, submission, heldWarning);
       if ('html' in task)
         return {
           statusCode: task.statusCode,
@@ -4081,6 +4095,7 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         review,
         changed,
+        await heldWarning(),
       );
     } catch (error) {
       const guidance = issueAccountGuidance(error);
@@ -4144,19 +4159,6 @@ async function submitSurfaceRuntimeIntentInContext(
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
   };
-  // OWNER-DEPOSIT-1: a move of a record that still holds money says so.
-  const heldWarning = () =>
-    moveHeldMoneyWarning(
-      view,
-      gateways,
-      binding,
-      selection.surfaces,
-      submission.recordId,
-      legalEntitySelectionForSurface(
-        binding,
-        new URL(requestUrl, 'http://surface-runtime.local'),
-      )[0],
-    );
   // LINKED-STEP S1 (A6): a move that also does a linked step is reviewed by
   // prepareMoveReview, never by prepareIssueConfirmation (which serves
   // registered capability operations only); confirm posts the reviewed token.
@@ -6862,13 +6864,16 @@ export function heldMoneyWarning(
   if (!rows)
     return 'Money held for this record could not be shown. Check the held money list before you close or cancel it.';
   const booked = heldTotal(rows, (row) => row.held || !row.funded);
+  const first = rows.some((row) => row.held)
+    ? 'release the money from the receipt and void the hold'
+    : 'void the hold, whose money is already released';
   return booked
-    ? `Still booked as held for this record and owed back: ${booked}. If this closes or cancels it, first release the money from the receipt and void the hold. You can still confirm.`
+    ? `Still booked as held for this record and owed back: ${booked}. If this closes or cancels it, first ${first}. You can still confirm.`
     : undefined;
 }
 
-/** The warning for one move, read under this person's own access. The list
- * or board a move starts from carries no holds; its record page does. */
+/** The warning for one move, read under this person's own access. The page a
+ * move starts from may carry no holds (a board); the record page does. */
 async function moveHeldMoneyWarning(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: PaymentGateways,

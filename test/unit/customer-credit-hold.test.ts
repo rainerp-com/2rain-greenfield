@@ -423,7 +423,7 @@ test('the record shows issued holds only, and nothing when a figure is missing',
   );
   assert.match(
     heldMoneyWarning(heldMoneyRows(item, [row(open, '300.05')])) ?? '',
-    /^Still booked as held for this record and owed back: CAD 300\.05\./u,
+    /^Still booked as held for this record and owed back: CAD 300\.05\. .* first void the hold/u,
     'released money still booked as held is passed over in silence',
   );
   assert.equal(
