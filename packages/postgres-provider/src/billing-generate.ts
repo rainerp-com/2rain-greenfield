@@ -719,6 +719,19 @@ const reasonKey = (line: {
   readonly occurrence: string;
 }) => JSON.stringify([line.componentId, line.occurrence]);
 
+/** The fence a drafted line keeps: time of a continuous window also keeps the
+ * opening of the prices it was charged at. */
+function lineFence(
+  { plan, due, current }: Pick<ReviewedBinding, 'plan' | 'due' | 'current'>,
+  componentId: string,
+): BillingSourceFence {
+  const pricedAt =
+    plan.components.find((c) => c.id === componentId)?.kind === 'time'
+      ? due?.quote.pricedAt
+      : undefined;
+  return pricedAt ? { ...current, pricedAt } : current;
+}
+
 type ReviewedBinding = Omit<
   Awaited<ReturnType<typeof reviewChargeBinding>>,
   'against'
@@ -777,7 +790,7 @@ export function coverageAfter(review: ReviewedBinding): BillingCoverage | null {
         cents: line.cents,
         issued: false,
         released: false,
-        fence: current,
+        fence: lineFence(review, line.componentId),
       })),
     ],
   };
@@ -1273,7 +1286,7 @@ function generateExecutor(
                     cents: line.cents,
                     currency: line.currency,
                     taxClassification: line.taxClassification,
-                    fence: current,
+                    fence: lineFence({ plan, due, current }, line.componentId),
                   })),
                 };
               },

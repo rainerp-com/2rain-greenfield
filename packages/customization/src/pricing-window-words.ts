@@ -15,3 +15,20 @@ export const EACH_PERIOD_WORDS =
   'New prices then count from the next month, or the next 4 weeks, on; the total can be higher than the cheapest combination of the whole time.';
 export const PRICE_LENGTH_WORDS =
   'A day is the time to the same clock time on the next day; a month runs from the day it begins to the same date of the next month.';
+/** When a new price reaches time that is already charged, per rule: on the
+ * prices page and in each publish confirmation. */
+export const priceReachWords = (
+  window: string,
+  chargesTime: boolean,
+): string | null =>
+  !chargesTime
+    ? null
+    : window === 'serviceTerm'
+      ? 'Time that began before that day keeps the prices it started with until it ends, and so does time already billed. Time that begins on or after that day gets the new price.'
+      : `Time that opened before that day keeps the earlier price until its next pricing period opens: ${
+          window === 'month'
+            ? 'each month'
+            : window === 'fourWeek'
+              ? 'every 4 weeks'
+              : `every ${window}`
+        }.`;

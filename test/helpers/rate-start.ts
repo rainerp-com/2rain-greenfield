@@ -74,6 +74,8 @@ export interface Prior {
   readonly occurrence: string;
   readonly periodStart: string;
   readonly pins: Review['quote']['terms'];
+  /** The opening whose prices live lines were charged at. */
+  readonly pricedAt?: string | undefined;
 }
 /** One review of the actual time, as Generate makes it. */
 export function review(use: Use, asOf: number, prior?: Prior) {
@@ -157,6 +159,7 @@ export function review(use: Use, asOf: number, prior?: Prior) {
         ]
       : [],
     ...(prior && { termPins: prior.pins }),
+    ...(prior?.pricedAt && { pricedAt: prior.pricedAt }),
   } satisfies BillingQuoteEvidence;
   return reviewArrearsCharges(plan, evidence, undefined, {
     checkpoint: prior !== undefined,
@@ -187,6 +190,7 @@ export function inPieces(use: Use) {
       occurrence: line.occurrence,
       periodStart: result.cycle!.end,
       pins: result.quote.terms,
+      pricedAt: result.quote.pricedAt,
     };
   }
   return bills;
@@ -234,7 +238,7 @@ const monthDays = (local: number) => {
 };
 /**
  * The least cost in cents to cover `length` from a start, for lengths of
- * whole and started hours. A place is a local day and how far into it, as a
+ * whole and started hours, in order. A place is a local day and how far into it, as a
  * fraction; a block of days keeps the fraction, an hour is real time. The
  * places are visited in order of time and keep their least cost; no place is
  * dropped for being dominated, so it shares no shortcut with the engine.
@@ -253,6 +257,7 @@ export function cheapest(
   const whole = [
     ...(prices.day === undefined ? [] : [[1, prices.day] as const]),
     ...(prices.week === undefined ? [] : [[7, prices.week] as const]),
+    ...(prices.fourWeek === undefined ? [] : [[28, prices.fourWeek] as const]),
   ];
   // Places by day; within a day by instant (rounded to a millisecond).
   const places = new Map<number, Map<number, number>>();
@@ -262,6 +267,17 @@ export function cheapest(
     row.set(instant, Math.min(row.get(instant) ?? Infinity, cents));
   };
   const least = ends.map(() => Infinity);
+  /** The first of the ends, which are in order, after a place. */
+  const firstAfter = (place: number) => {
+    let low = 0,
+      high = ends.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (ends[middle]! > place) high = middle;
+      else low = middle + 1;
+    }
+    return low;
+  };
   reach(0, start, 0);
   for (let day = 0; day < dayStarts.length - 1; day++) {
     const row = places.get(day);
@@ -274,10 +290,8 @@ export function cheapest(
       const place = queue[k]!;
       const cost = row.get(place)!;
       const take = (to: number, cents: number, toDay: number) => {
-        ends.forEach((end, e) => {
-          if (place < end && to >= end)
-            least[e] = Math.min(least[e]!, cost + cents);
-        });
+        for (let e = firstAfter(place); e < ends.length && ends[e]! <= to; e++)
+          least[e] = Math.min(least[e]!, cost + cents);
         if (to >= last) return;
         if (toDay === day && !row.has(to)) {
           queue.push(to);
@@ -296,13 +310,17 @@ export function cheapest(
         const length = (dayStarts[target + 1] ?? next + DAY) - next;
         take(
           Math.round(next + ((place - from) / size) * length),
-          price * 100,
+          Math.round(price * 100),
           target,
         );
       }
       if (prices.hour !== undefined) {
         const to = place + HOUR;
-        take(to, prices.hour * 100, to >= dayStarts[day + 1]! ? day + 1 : day);
+        take(
+          to,
+          Math.round(prices.hour * 100),
+          to >= dayStarts[day + 1]! ? day + 1 : day,
+        );
       }
     }
     places.delete(day);

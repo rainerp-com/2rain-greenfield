@@ -144,5 +144,9 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
     )
     .max(8192)
     .optional(),
+  // RATE-START-1, only with one continuous window (`serviceTerm`): the opening
+  // whose pinned prices already billed this service's time. A corrected first
+  // charged moment moves the window, never the prices of what was billed.
+  pricedAt: time.optional(),
 });
 export type BillingQuoteEvidence = z.infer<typeof BillingQuoteEvidenceSchema>;
