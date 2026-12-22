@@ -5,9 +5,9 @@
     {
       "name": "repair-click-wrong-amount",
       "file": "test/postgres/owner-clicks-repair.test.ts",
-      "claim": "A wrong amount shown on a page is caught before it is confirmed: parts received at CAD 3 instead of CAD 2.50 show CAD -9.00 on the technician's Take from stock page, and the repair click-through fails there, before the job or the ledger is charged.",
-      "original": "          cost: '2.5',\n",
-      "replacement": "          cost: '3',\n",
+      "claim": "A wrong amount shown on a page is caught before it is confirmed: bench work entered at CAD 12 instead of CAD 120 shows a total of CAD 57.00 on the invoice's Issue page the owner reads, and the repair click-through fails there, before the ledger is posted.",
+      "original": "        await o.fill('Line 2 charge', '120');\n",
+      "replacement": "        await o.fill('Line 2 charge', '12');\n",
       "test": {
         "files": ["test/postgres/owner-clicks-repair.test.ts"],
         "namePattern": "an owner alone builds a repair job"
@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/owner-clicks-repair.test.ts",
           "name": "an owner alone builds a repair job by clicking and runs it with an invited technician",
-          "expected": "the slip did not show three parts at their received cost"
+          "expected": "the invoice is not CAD 45 of parts and CAD 120 of bench work"
         }
       ]
     },
