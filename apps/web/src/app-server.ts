@@ -582,14 +582,18 @@ async function handleRequest(
     const result = await readSnapshot(
       (finishReads) =>
         entry.run({ headers: request.headers }, (view) =>
-          renderSurfaceRuntimeWithData(view, url.href, gateways, null, {
+          renderSurfaceRuntimeWithData(seen(view), url.href, gateways, null, {
             finishReads,
             preview,
           }),
         ),
       { retry: save === undefined && review === undefined },
-    ).catch(() =>
-      renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' }),
+    ).catch((error: unknown) =>
+      failedPage(error, 'customize', () =>
+        renderApplicationDiagnostic(403, {
+          code: 'OPERATION_PERMISSION_DENIED',
+        }),
+      ),
     );
     writeHtml(response, result);
     return;

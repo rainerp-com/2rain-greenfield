@@ -28,6 +28,7 @@ async function open(
   failure: Error | 'signed out',
   pageFailed: SurfaceRuntimeServerOptions['pageFailed'],
   path = '/?surface=x&task=1',
+  form?: Readonly<Record<string, string>>,
 ) {
   const server = createSurfaceRuntimeServer(
     new AuthenticatedRequestRuntimeEntryAdapter(
@@ -46,15 +47,30 @@ async function open(
         readCurrentVersion: async () => ({ policyVersion: '1' }),
       },
     ),
+    form ? ({ fieldPreview: true, designDraft: true } as never) : undefined,
     undefined,
     undefined,
-    undefined,
-    pageFailed ? { pageFailed } : {},
+    {
+      ...(pageFailed && { pageFailed }),
+      ...(form && {
+        readSnapshot: (work) => work(async () => {}),
+        staffTransport: async () => ({
+          csrf: 'token',
+          identityOrigin: 'https://staff.invalid',
+        }),
+      }),
+    },
   );
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   try {
+    const origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
     const response = await fetch(
-      `http://127.0.0.1:${String((server.address() as AddressInfo).port)}${path}`,
+      origin + path,
+      form && {
+        method: 'POST',
+        headers: { origin },
+        body: new URLSearchParams({ ...form, _csrf: 'token' }),
+      },
     );
     return {
       status: response.status,
@@ -122,4 +138,40 @@ test('a failure no go-live caused keeps its own words, and a refusal is never ex
   assert.equal(signedOut.status, 401);
   assert.doesNotMatch(signedOut.html, /being updated/u);
   assert.equal(asked, 0);
+});
+
+// BATCH-252: the booked record and price rule forms (RENTAL-FORMS-1) answer on
+// their own branch, written without the probe; joined, they use it too.
+test('a booked record form a go-live interrupted says so, and a real refusal keeps its words', async () => {
+  const form = {
+    previewBase: 'a'.repeat(64),
+    designKind: 'bookedRecord',
+    previewLabel: 'Visit',
+    designParty: 'northstar.app:entity.party',
+    designPartyLabel: 'Customer',
+    designBooked: '',
+    designBookedLabel: 'Tool',
+  };
+  const told: string[] = [];
+  const updating = await open(
+    new RequestRuntimeViewRefusalError('POINTER_CHANGED_DURING_LOAD'),
+    async (failed) => {
+      told.push(failed.where);
+      return true;
+    },
+    '/?surface=x',
+    form,
+  );
+  assert.equal(updating.status, 503);
+  assert.match(updating.html, /This app is being updated/u);
+  assert.deepEqual(told, ['customize']);
+
+  const refused = await open(
+    new Error('refused'),
+    async () => false,
+    '/?surface=x',
+    form,
+  );
+  assert.equal(refused.status, 403);
+  assert.doesNotMatch(refused.html, /being updated/u);
 });
