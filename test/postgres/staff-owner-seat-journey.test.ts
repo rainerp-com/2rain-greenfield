@@ -9,6 +9,7 @@ import { bootstrapStaff } from '../../apps/api/src/staff-identity.js';
 import { csrf, type StaffRealm } from '../../apps/api/src/staff-protocol.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import { engineGrantsForDefinition } from '../../packages/canonical-model/src/capability-engine-grants.js';
+import { documentPermissionBindings } from '../../packages/postgres-provider/src/document-attachments.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   enroll,
@@ -91,7 +92,9 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
       // What the seat must hold, derived independently of the SQL: the three
       // runtime boundaries, every active permission of the verified design,
       // the engine grants their operations reach, the Customize author grant
-      // and books configuration (owner rulings 2 and 3).
+      // and books configuration (owner rulings 2 and 3), and the document
+      // rights for its active record types (DOC-GRANTS-1; this design has no
+      // customer link, so no contact or disclosure right).
       const verifiedDesign = async () => {
         const { rows } = await pool.query<{
           definition: {
@@ -102,6 +105,8 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
             }[];
             operations?: unknown[];
             queries?: unknown[];
+            entities: { entityId: string; lifecycle: string }[];
+            customerLinks?: unknown[];
           };
         }>(
           'SELECT definition FROM north_star_internal.staff_verified_app($1,$2)',
@@ -112,6 +117,7 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
         const active = definition.permissions.filter(
           (permission) => permission.lifecycle === 'active',
         );
+        assert.equal(definition.customerLinks, undefined);
         const pairs = new Map<string, [string, string]>();
         for (const pair of [
           [
@@ -136,6 +142,9 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
             'northstar.runtime:customization.application',
           ],
           [BOOKS_CONFIGURE, 'northstar.ledger:capability.books'],
+          ...documentPermissionBindings(
+            definition.entities.filter((e) => e.lifecycle === 'active'),
+          ).map((b) => [b.permissionId, b.resourceId]),
         ] as [string, string][])
           pairs.set(pair[0], pair);
         return sorted([...pairs.values()].map((pair) => ({ pair })));

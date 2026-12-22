@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "DOC-GRANTS-1",
+  "entries": [
+    {
+      "name": "owner-documents-owner-role-only",
+      "claim": "Only the owner seat receives the document and signing rights; a colleague holding the widest published role gets none (wider grant).",
+      "file": "db/migrations/0223_owner_document_grants.sql",
+      "original": "     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.role_key='staff-owner' AND r.revoked_at IS NULL\n",
+      "replacement": "     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.revoked_at IS NULL\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-document-grants.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-document-grants.test.ts",
+          "name": "the owner seat alone holds the document and signing rights of the live design",
+          "expected": "a colleague with a role received a document permission"
+        }
+      ]
+    },
+    {
+      "name": "owner-documents-listed-fields-only",
+      "claim": "The seat may disclose to a customer only the company name and the fields the live customer links print (wider grant).",
+      "file": "db/migrations/0223_owner_document_grants.sql",
+      "original": "SELECT disclosed FROM links\n             CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(link #> '{purpose,disclosedFieldIds}','[]')) disclosed\n",
+      "replacement": "SELECT declared->>'fieldId' FROM jsonb_array_elements(coalesce(definition->'fields','[]')) declared WHERE EXISTS (SELECT FROM links)\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-document-grants.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-document-grants.test.ts",
+          "name": "the owner seat alone holds the document and signing rights of the live design",
+          "expected": "a field no link prints was disclosed"
+        }
+      ]
+    },
+    {
+      "name": "owner-documents-links-only-when-declared",
+      "claim": "A design without a customer link gives nobody the right to invite a customer (wider grant).",
+      "file": "db/migrations/0223_owner_document_grants.sql",
+      "original": "FROM unnest(ARRAY['issue','enroll']) action WHERE EXISTS (SELECT FROM links)",
+      "replacement": "FROM unnest(ARRAY['issue','enroll']) action",
+      "test": {
+        "files": ["test/postgres/staff-owner-document-grants.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-document-grants.test.ts",
+          "name": "the owner seat alone holds the document and signing rights of the live design",
+          "expected": "a design without a customer link, with one retired record type"
+        }
+      ]
+    },
+    {
+      "name": "owner-documents-revoked-stays-revoked",
+      "claim": "A document right taken from the owner seat does not come back at the next go-live (wider grant).",
+      "file": "db/migrations/0223_owner_document_grants.sql",
+      "original": "    ON CONFLICT DO NOTHING;",
+      "replacement": "    ON CONFLICT (tenant_id,environment_id,role_id,permission_id) DO UPDATE SET revoked_at=NULL;",
+      "test": {
+        "files": ["test/postgres/staff-owner-document-grants.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-document-grants.test.ts",
+          "name": "the owner seat alone holds the document and signing rights of the live design",
+          "expected": "a revoked right came back"
+        }
+      ]
+    }
+  ]
+}
