@@ -45,6 +45,7 @@ const suiteDefinitions = [
       'test/unit/customization-upgrade.test.ts',
     ],
     expectedFiles: [
+      'test/unit/account-choice-review.test.ts',
       'test/unit/acct-doc-baseline.test.ts',
       'test/unit/address-connector.test.ts',
       'test/unit/ai-builder-parity.test.ts',

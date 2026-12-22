@@ -1,13 +1,21 @@
-// postgres-suite: postgres-39 (estimate 60 s)
+// postgres-suite: postgres-39 (estimate 150 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  openComposedApplicationRuntime,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
 import { confirmedChoiceToken } from '../../packages/postgres-provider/src/account-choice-review.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { worldOver } from '../agent/agent-world.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import { nameAccountChoiceForDemoManager } from '../helpers/account-choice-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 
 // ACCOUNT-MAP-1: "Choose account" on the company's Posting accounts page. The
 // permission is held by no role implicitly; the review shows the accounts by
@@ -60,26 +68,6 @@ test(
           const manager = await app.runtime.entry.run(headers, (view) =>
             Promise.resolve(view.principalId),
           );
-          /** A tenant-wide or one-company role holding exactly `grants`. */
-          const hold = async (
-            grants: readonly (readonly [string, string])[],
-            company: string | null = null,
-          ) => {
-            const id = randomUUID();
-            await pool.query(
-              'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
-              [...scope, id, `test-${id}`],
-            );
-            for (const grant of grants)
-              await pool.query(
-                'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
-                [...scope, id, ...grant],
-              );
-            await pool.query(
-              'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
-              [...scope, manager, id, company],
-            );
-          };
           const revisionOf = async (company: string) =>
             (await world.read('legal_entity', company)).revision;
           const run = async (
@@ -231,7 +219,11 @@ test(
             );
             assert.deepEqual(await stored(), []);
           });
-          await hold([[CHOOSE, `${NS}entity.legal_entity`]]);
+          await nameAccountChoiceForDemoManager(
+            pool,
+            { tenantId: tenant, environmentId: environment },
+            manager,
+          );
 
           await t.test(
             'the page refuses in words until its read is allowed',
@@ -266,15 +258,19 @@ test(
               const offered = await onPage((view, action) =>
                 app.runtime.taskInputReview.suggestions(view, action, a),
               );
-              assert.deepEqual(offered, {
-                [USE]: ['Cash', 'Revenue'],
-                [ACCOUNT]: [
-                  '1000 · Cash on hand · Cash',
-                  '1010 · Bank · Cash',
-                  '4000 · Sales · Revenue',
-                  '4010 · Services · Revenue',
-                ],
-              });
+              assert.deepEqual(
+                offered,
+                {
+                  [USE]: ['Cash', 'Revenue'],
+                  [ACCOUNT]: [
+                    '1000 · Cash on hand · Cash',
+                    '1010 · Bank · Cash',
+                    '4000 · Sales · Revenue',
+                    '4010 · Services · Revenue',
+                  ],
+                },
+                'the page offered an account outside this company and its uses',
+              );
               assert.match(
                 await refusal('Tax payable', '2200'),
                 /Choose one of these uses: Cash, Revenue/u,
@@ -364,7 +360,7 @@ test(
             assert.match(
               await direct(role('cash'), await accountId(b, '1010')),
               /ledger\.accountUnavailable/u,
-              "another company's account was accepted",
+              "another company's account passed the company check",
             );
             assert.deepEqual(await stored(), before);
           });
@@ -380,6 +376,153 @@ test(
           await app.close();
         }
       },
+    );
+  },
+);
+
+test(
+  'a company set up before this release keeps its books and gains the choice',
+  { timeout: 900_000 },
+  async () => {
+    await withEphemeralPostgres(
+      'account-choice-upgrade',
+      async ({ pool, connection: c }) => {
+        const databaseUrl = `postgresql://${c.user}@${c.host}:${c.port}/${c.database}`;
+        const slug = 'account-choice-upgrade';
+        const current = readCompiledRelease(
+          'apps/web/release/app.compiled',
+        ) as { applications: unknown[] };
+        const open = async (compiledApplication: unknown) => {
+          const runtime = await openComposedApplicationRuntime({
+            compiledApplication,
+            databaseUrl,
+            tenantSlug: slug,
+          });
+          return {
+            runtime,
+            world: worldOver(runtime, slug, databaseUrl, slug),
+          };
+        };
+        const facts = async () =>
+          (
+            await pool.query<{
+              release: string;
+              accounts: string;
+              choices: number;
+            }>(
+              `SELECT (SELECT p.release_id::text FROM platform.active_release_pointers p JOIN platform.tenants t ON t.id = p.tenant_id WHERE t.slug = $1) AS release,
+                 (SELECT string_agg(account_code || ' ' || label, ', ' ORDER BY account_code) FROM platform.ledger_accounts) AS accounts,
+                 (SELECT count(*)::int FROM platform.ledger_account_bindings) AS choices`,
+              [slug],
+            )
+          ).rows[0]!;
+        const company = randomUUID();
+        const before = await open({
+          ...current,
+          applications: current.applications.slice(0, -1),
+        });
+        try {
+          const has = await before.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              Promise.resolve(
+                readCompiledSurfaceManifest(view).surfaces.some(
+                  (s) => s.surfaceId === PAGE,
+                ),
+              ),
+          );
+          assert.equal(has, false, 'the earlier release already had the page');
+          const revision = async () =>
+            (await before.world.read('legal_entity', company)).revision;
+          await before.world.invoke('legal_entity_create', {
+            recordId: company,
+            relations: {},
+            values: {
+              [NS + 'field.legal_entity_name']: 'Earlier company',
+              [NS + 'field.legal_entity_code']: 'ACU',
+              [NS + 'field.legal_entity_is_default']: false,
+              [NS + 'field.legal_entity_status']:
+                NS + 'option.legal_entity_status_active',
+            },
+          });
+          await before.world.invoke('bookkeeping_books_start_set', {
+            recordId: company,
+            expectedRevision: await revision(),
+            arguments: { date: '2026-01-01', expectedPrior: '' },
+          });
+          for (const [code, label] of [
+            ['1000', 'Cash on hand'],
+            ['1010', 'Bank'],
+          ] as const)
+            await before.world.invoke('bookkeeping_account_put', {
+              recordId: company,
+              expectedRevision: await revision(),
+              arguments: {
+                code,
+                kind: 'cash',
+                label,
+                active: 'yes',
+                expectedLabel: '',
+                expectedActive: '',
+              },
+            });
+        } finally {
+          await before.runtime.close();
+        }
+        const earlier = await facts();
+        assert.equal(earlier.accounts, '1000 Cash on hand, 1010 Bank');
+        const after = await open(current);
+        try {
+          const upgraded = await facts();
+          assert.notEqual(upgraded.release, earlier.release);
+          assert.deepEqual(
+            { ...upgraded, release: earlier.release },
+            earlier,
+            'the upgrade changed the books',
+          );
+          const principal = await after.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) => Promise.resolve(view.principalId),
+          );
+          const realm = (
+            await pool.query<{ tenantId: string; environmentId: string }>(
+              `SELECT p.tenant_id AS "tenantId", p.environment_id AS "environmentId" FROM platform.active_release_pointers p
+                 JOIN platform.tenants t ON t.id = p.tenant_id WHERE t.slug = $1`,
+              [slug],
+            )
+          ).rows[0]!;
+          await nameAccountChoiceForDemoManager(pool, realm, principal);
+          await pool.query(PROPOSED_GRANT);
+          const bank = (
+            await pool.query<{ id: string }>(
+              "SELECT account_id AS id FROM platform.ledger_accounts WHERE account_code = '1010'",
+            )
+          ).rows[0]!.id;
+          const chosen = await after.world.invoke(
+            'bookkeeping_account_choose',
+            {
+              recordId: company,
+              expectedRevision: (
+                await after.world.read('legal_entity', company)
+              ).revision,
+              arguments: {
+                roleId: role('cash'),
+                accountId: confirmedChoiceToken({
+                  accountId: bank,
+                  code: '1010',
+                  name: 'Bank',
+                  version: '0',
+                }),
+              },
+            },
+          );
+          assert.equal(chosen.outcome, 'succeeded');
+          assert.equal((await facts()).choices, 1);
+        } finally {
+          await after.runtime.close();
+        }
+      },
+      { dataSizeMegabytes: LINEAGE_INSTALL_VOLUME },
     );
   },
 );

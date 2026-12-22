@@ -30,6 +30,7 @@ import {
   WEEKLY_PLAN,
   type BillingDraftsOptions,
 } from './billing-drafts-fixture.js';
+import { nameAccountChoiceForDemoManager } from './account-choice-fixture.js';
 import { migrationsDirectory } from './customization-fixture.js';
 import {
   line,
@@ -475,6 +476,15 @@ export async function withBillingDraftsWorld(
         };
         if (options.fees?.rates && !options.fees.publishLater)
           await publishFees();
+        if (options.tax && options.posting)
+          await nameAccountChoiceForDemoManager(
+            pool,
+            { tenantId: tenant, environmentId: environment },
+            await world.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) => Promise.resolve(view.principalId),
+            ),
+          );
         await body({
           pool,
           tenant,

@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "ACCOUNT-MAP-1",
+  "entries": [
+    {
+      "name": "account-choice-explicit-only",
+      "claim": "No role receives the choice of a posting account implicitly: with the engine grant row not explicit-only, the shipped all-permissions Admin holds the app permission.",
+      "file": "db/migrations/0223_ledger_account_choice.sql",
+      "original": "SET explicit_only = true",
+      "replacement": "SET explicit_only = false",
+      "test": {
+        "files": ["test/postgres/account-choice.test.ts"],
+        "namePattern": "the owner chooses which account a use posts to, and nothing else can be chosen"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/account-choice.test.ts",
+          "name": "no role holds the permission by \"all\"",
+          "expected": "an all-permissions role received Choose account"
+        }
+      ]
+    },
+    {
+      "name": "account-choice-read-company",
+      "claim": "The page lists only the accounts of the company it is open on: without the company in the read, another company's account is offered.",
+      "file": "db/migrations/0223_ledger_account_choice.sql",
+      "original": "WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company) AND a.active",
+      "replacement": "WHERE (a.tenant_id, a.environment_id) = (t, e) AND a.active",
+      "test": {
+        "files": ["test/postgres/account-choice.test.ts"],
+        "namePattern": "the owner chooses which account a use posts to, and nothing else can be chosen"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/account-choice.test.ts",
+          "name": "the page offers uses in words and active accounts, never tax",
+          "expected": "the page offered an account outside this company and its uses"
+        }
+      ]
+    },
+    {
+      "name": "account-choice-engine-company",
+      "claim": "The engine looks an account up within the company it writes for: without the company in the lookup, another company's account passes the check (only the table's foreign key is left behind it).",
+      "file": "db/migrations/0093_open_item_taxed_posting.sql",
+      "original": "WHERE (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,company,(args->>'accountId')::uuid) FOR SHARE;",
+      "replacement": "WHERE (a.tenant_id,a.environment_id,a.account_id)=(t,e,(args->>'accountId')::uuid) FOR SHARE;",
+      "test": {
+        "files": ["test/postgres/account-choice.test.ts"],
+        "namePattern": "the owner chooses which account a use posts to, and nothing else can be chosen"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/account-choice.test.ts",
+          "name": "another company's account is refused",
+          "expected": "another company's account passed the company check"
+        }
+      ]
+    },
+    {
+      "name": "account-choice-kind",
+      "claim": "A use never posts to an account of another kind: without the kind check, a revenue account is stored for cash.",
+      "file": "db/migrations/0093_open_item_taxed_posting.sql",
+      "original": "IF account.kind_role_id <> role_key THEN",
+      "replacement": "IF false AND account.kind_role_id <> role_key THEN",
+      "test": {
+        "files": ["test/postgres/account-choice.test.ts"],
+        "namePattern": "the owner chooses which account a use posts to, and nothing else can be chosen"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/account-choice.test.ts",
+          "name": "an account of another kind is refused",
+          "expected": "an account of another kind was accepted"
+        }
+      ]
+    },
+    {
+      "name": "account-choice-shown-is-stored",
+      "claim": "What the review showed is what is stored: without the second read in the write transaction, an account renamed after the review is stored although the person never saw it.",
+      "file": "packages/postgres-provider/src/ledger-capability-executor.ts",
+      "original": "  if (reason) return refused(reason);\n",
+      "replacement": "  if (reason === 'never') return refused(reason);\n",
+      "test": {
+        "files": ["test/postgres/account-choice.test.ts"],
+        "namePattern": "the owner chooses which account a use posts to, and nothing else can be chosen"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/account-choice.test.ts",
+          "name": "an account renamed after the review is refused",
+          "expected": "an account the review did not show was stored"
+        }
+      ]
+    }
+  ]
+}

@@ -300,6 +300,7 @@ export const reachabilityProducers = [
     'test/unit/label-key.test.ts',
     'test/unit/zone-data-guard.test.ts',
     'test/unit/billing-many-bindings.test.ts',
+    'test/unit/account-choice-review.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

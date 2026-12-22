@@ -621,6 +621,11 @@ function withPostingMap(
       ...base,
       operationId: NS + ':operation.bookkeeping_map_put',
       label: 'Bind account',
+      // The capability's own permission: explicit-only since ACCOUNT-MAP-1.
+      permission: ref(
+        'permissionReference',
+        NS + ':permission.bookkeeping_account_choose',
+      ),
       effect: {
         ...base.effect,
         capability: ref('capabilityReference', capability),
