@@ -1358,6 +1358,44 @@ export function lineStockHoldReliefAt(
 }
 
 /**
+ * UNIT-STOCK-1: the holding record's row of a slip or put-back, taken before
+ * the item's. A booked unit's Hand over locks its owner record, then the unit's
+ * item; a slip of that record taking the same item elsewhere shares no stock
+ * identity lock with it, so both must take the two rows in the one order. It
+ * locks only: the two plans below still read and check under the same lock.
+ */
+export async function lockLineStockHost(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  operationId: string,
+  company: string,
+  slipId: string,
+): Promise<void> {
+  const found = holdingBindings(catalog).find(
+    ({ binding }) =>
+      binding.slip.issueOperation === operationId ||
+      binding.return.returnOperation === operationId,
+  );
+  if (!found || !holdColumns(target)) return;
+  const { operationId: take, binding } = found;
+  const storage = new LineStockStorage(target);
+  const slip = storage.entity(
+    lineStockMachines(catalog, take, binding).slip.entityId,
+  );
+  const host = storage.entity(binding.host.entity);
+  await client.query(
+    `SELECT 1 FROM ${storage.table(host)}
+      WHERE ${storage.id(host)} = (SELECT ${storage.relation(slip, binding.slip.host)}
+              FROM ${storage.table(slip)}
+             WHERE ${storage.id(slip)} = $1 AND ${storage.company(slip)} = $2::uuid)
+        AND ${storage.company(host)} = $2::uuid
+      FOR UPDATE`,
+    [slipId, company],
+  );
+}
+
+/**
  * Inside the posting kernel's transaction, after its stock identity locks
  * and before its live-reservation check: the record's Active holds of the
  * lines this slip posts, each relieved by no more than the slip posts for

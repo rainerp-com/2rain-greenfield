@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test';
 import pg from 'pg';
 
 import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   COMPANY,
@@ -19,10 +20,12 @@ import {
   worldOver,
   type AgentWorld,
 } from '../agent/agent-world.js';
+import { openingStock } from '../agent/arrange.js';
 import { seedInventoryValuation } from '../helpers/inventory-valuation-fixture.js';
-import { costedUnitStock } from '../helpers/unit-stock-fixture.js';
+import { costedUnitStock, VISIT_LINES } from '../helpers/unit-stock-fixture.js';
 import {
   unitStockWorld,
+  type Booking,
   type UnitStockWorld,
 } from '../helpers/unit-stock-world.js';
 
@@ -88,10 +91,10 @@ const receive = (item: string, at: string) =>
       world.create(local, values, relations),
   });
 
-/** Review and post one costed document, as its Task page does. */
-async function post(operationId: string, record: string) {
+/** Review one stock document, as its Task page does; the answer confirms it. */
+async function reviewed(operationId: string, record: string) {
   const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
-  const reviewed = await world.runtime.entry.run(manager, (view) =>
+  const { review, grant } = await world.runtime.entry.run(manager, (view) =>
     world.runtime.operationGateway.prepareIssueConfirmation(
       view,
       operationId,
@@ -99,20 +102,27 @@ async function post(operationId: string, record: string) {
       COMPANY,
     ),
   );
-  const posted = await world.runtime.entry.run(manager, (view) =>
-    world.runtime.operationGateway.invoke(
-      view,
-      {
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId,
-        input: reviewed.review.input,
-        confirmationGrant: reviewed.grant,
-        idempotencyKey: randomUUID(),
-      },
-      world.runtime.operationMediation.issueInvocation(view, 'UI'),
-    ),
-  );
-  assert.equal(posted.outcome, 'succeeded');
+  return async () => {
+    const posted = await world.runtime.entry.run(manager, (view) =>
+      world.runtime.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input: review.input,
+          confirmationGrant: grant,
+          idempotencyKey: randomUUID(),
+        },
+        world.runtime.operationMediation.issueInvocation(view, 'UI'),
+      ),
+    );
+    assert.equal(posted.outcome, 'succeeded');
+  };
+}
+async function post(operationId: string, record: string) {
+  await (
+    await reviewed(operationId, record)
+  )();
   const { rows } = await admin.query<{ cost: string }>(
     `SELECT concat_ws(' ',m.effect,trim_scale(m.quantity_delta),m.disposition,c.currency,c.minor_delta) AS cost
        FROM platform.inventory_movement_facts m
@@ -360,12 +370,6 @@ test("a hand-over takes its item's row in the booking engine's own order, before
 });
 
 test(`hand-over against a Hold on the unit's own item by the same record, ${String(ROUNDS)} rounds: no deadlock`, async () => {
-  const deadlocks = async () =>
-    (
-      await admin.query<{ n: string }>(
-        'SELECT deadlocks::text AS n FROM pg_stat_database WHERE datname=current_database()',
-      )
-    ).rows[0]!.n;
   const start = await deadlocks();
   for (let round = 0; round < ROUNDS; round += 1) {
     const s = await u.stockedUnit();
@@ -396,6 +400,187 @@ test(`hand-over against a Hold on the unit's own item by the same record, ${Stri
     assert.deepEqual(await u.sides(s), [0, 1]);
   }
   assert.equal(await deadlocks(), start, 'a 40P01 was hidden by a retry');
+});
+
+const deadlocks = async () =>
+  (
+    await admin.query<{ n: string }>(
+      'SELECT deadlocks::text AS n FROM pg_stat_database WHERE datname=current_database()',
+    )
+  ).rows[0]!.n;
+
+/** Until `n` sessions of this database wait for a lock. */
+const queued = async (n: number) => {
+  const deadline = performance.now() + 10_000;
+  for (;;) {
+    const { rows } = await admin.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+    );
+    if (rows[0]!.n >= n) return;
+    assert.ok(performance.now() < deadline, `${String(n)} never waited`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
+
+/**
+ * One visit that holds stock of the unit's own item at another place, its
+ * "Take from stock" slip (or the slip's put-back) reviewed and ready to
+ * confirm, and its booked unit ready to hand over.
+ */
+async function visitWithSlip(kind: 'take' | 'put back') {
+  const s = await u.stockedUnit();
+  const shelf = await u.location('Shelf');
+  await openingStock(world, u.item, shelf, '5');
+  const v = await u.confirmedVisit(s.unit);
+  await world.invoke(`${VISIT_LINES}_create`, {
+    recordId: randomUUID(),
+    legalEntityId: COMPANY,
+    values: {
+      [field(`${VISIT_LINES}_line_number`)]: '1',
+      [field(`${VISIT_LINES}_qty`)]: '3',
+    },
+    relations: {
+      [`${NS}:relation.${VISIT_LINES}_parent`]: v.visit,
+      [`${NS}:relation.${VISIT_LINES}_item`]: u.item,
+      [`${NS}:relation.${VISIT_LINES}_take_from`]: shelf,
+    },
+  });
+  await world.invoke('custom_visit_action_begin', {
+    recordId: v.visit,
+    expectedRevision: (await world.read('custom_visit', v.visit)).revision,
+  });
+  const draft = async (verb: string, recordId: string) =>
+    (await world.invoke(`${VISIT_LINES}_stock_draft_${verb}`, { recordId }))
+      .readBack!.recordId;
+  const issue = `${NS}:operation.${VISIT_LINES}_stock_slip_take`;
+  const slip = await draft('take', v.visit);
+  if (kind === 'take')
+    return { s, shelf, v, left: 2, confirm: await reviewed(issue, slip) };
+  await (
+    await reviewed(issue, slip)
+  )();
+  assert.equal(await u.onHand(shelf), 2);
+  return {
+    s,
+    shelf,
+    v,
+    left: 5,
+    confirm: await reviewed(
+      `${NS}:operation.${VISIT_LINES}_stock_return_put_back`,
+      await draft('put_back', slip),
+    ),
+  };
+}
+
+// The item is held until both sides wait, so each round is one exact order:
+// whoever asked first gets the item first.
+for (const kind of ['take', 'put back'] as const)
+  for (const first of ['slip', 'hand-over'] as const)
+    test(`hand-over against confirming a "${kind}" slip of the same record and item elsewhere, ${first} first: both finish, no deadlock`, async () => {
+      const { s, shelf, v, left, confirm } = await visitWithSlip(kind);
+      const start = await deadlocks();
+      const holder = await admin.connect();
+      const running: Promise<unknown>[] = [];
+      try {
+        await holder.query('BEGIN');
+        await holder.query(
+          `SELECT FROM ${u.table('item')} WHERE record_id=$1 FOR UPDATE`,
+          [u.item],
+        );
+        const sides = [confirm, () => v.handOver()];
+        if (first === 'hand-over') sides.reverse();
+        for (const [index, side] of sides.entries()) {
+          const one = side();
+          one.catch(() => undefined);
+          running.push(one);
+          await queued(index + 1);
+        }
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
+      const settled = await Promise.allSettled(running);
+      assert.equal(await deadlocks(), start, 'the two undid each other: 40P01');
+      assert.deepEqual(
+        settled.map((one) =>
+          one.status === 'fulfilled' ? 'done' : String(one.reason),
+        ),
+        ['done', 'done'],
+      );
+      assert.deepEqual(await u.sides(s), [0, 1]);
+      assert.equal(await u.onHand(shelf), left);
+    });
+
+test('a hand-over time that is no time is refused on a stock-linked role exactly as on an unlinked one, with booking and stock unchanged', async () => {
+  const s = await u.stockedUnit();
+  const v = await u.confirmedVisit(s.unit);
+  // The same record's other tracked role, which moves no stock.
+  const other = async (
+    verb: string,
+    args: Record<string, ImmutableJsonValue>,
+  ) =>
+    (
+      await world.invoke(`custom_visit_spare_${verb}`, {
+        recordId: v.visit,
+        expectedRevision: (await world.read('custom_visit', v.visit)).revision,
+        arguments: args,
+      })
+    ).capabilityResult as unknown as Booking;
+  const held = await other('hold', {
+    resourceId: u.item,
+    quantity: '1',
+    interval: { kind: 'now', end: u.local(6) },
+  });
+  const spare = await other('confirm', {
+    bookingId: held.bookingId,
+    bookingRevision: held.revision,
+  });
+  const refusal = async (started: Promise<unknown>) =>
+    started.then(
+      () => 'accepted',
+      (error: { code?: unknown; message?: unknown }) =>
+        `${String(error.code)} ${String(error.message)}`,
+    );
+  // After both bookings began, so a reading of it would be accepted.
+  const at = new Date().toISOString();
+  for (const effectiveAt of [
+    at.replace('Z', ''),
+    at.slice(0, 16),
+    at.slice(0, 10),
+    '2026-02-30T10:00:00Z',
+    '',
+    'now',
+    Date.parse(at),
+    true,
+  ]) {
+    const press = { effectiveAt, reason: 'Written down later' };
+    const linked = await refusal(
+      v.press('start', {
+        ...press,
+        bookingId: v.bookingId,
+        bookingRevision: v.revision,
+      }),
+    );
+    const plain = await refusal(
+      other('start', {
+        ...press,
+        bookingId: spare.bookingId,
+        bookingRevision: spare.revision,
+      }),
+    );
+    const stated = JSON.stringify(effectiveAt);
+    assert.notEqual(linked, 'accepted', `${stated} was read as a time`);
+    assert.equal(linked, plain, stated);
+    if (effectiveAt !== '2026-02-30T10:00:00Z')
+      assert.match(linked, /booking\.invalidEffectiveTime$/u, stated);
+    assert.deepEqual(await u.booked(v.bookingId), {
+      state: 'confirmed',
+      revision: v.revision,
+    });
+    assert.deepEqual(await u.sides(s), [1, 0]);
+  }
+  await v.handOver();
+  assert.deepEqual(await u.sides(s), [0, 1]);
 });
 
 // Last: it moves this database to the next release.

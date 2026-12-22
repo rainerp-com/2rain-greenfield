@@ -24,6 +24,7 @@ import {
   visitId,
 } from './booking-rule-fixture.js';
 import { addFullReturn, addValuedIssue } from './document-stock-fixture.js';
+import { parse } from './line-stock-fixture.js';
 import type { Authored } from './open-item-fixture.js';
 
 const id = (kind: string, local: string) => `northstar.app:${kind}.${local}`;
@@ -37,8 +38,72 @@ export const UNIT_LINKS = {
   outLocation: id('relation', 'custom_equipment_out_at'),
 } as const;
 
+/**
+ * The Visit also takes stock on its own lines ("Take from stock" and "Put
+ * back") and holds it from Start on: the one record both sides of a lock order
+ * race on the same item.
+ */
+export const VISIT_LINES = 'custom_visit_lines';
+const visitTakesStock = (): CustomizationPatch[] =>
+  [
+    {
+      kind: 'addLineTable',
+      entity: visitId,
+      label: 'Lines',
+      fields: [
+        { label: 'Description', type: 'text' },
+        { label: 'Qty', type: 'decimal', scale: 2 },
+      ],
+    },
+    ...[
+      { label: 'Item', target: id('entity', 'item') },
+      { label: 'Take from', target: id('entity', 'location') },
+    ].map((link) => ({
+      kind: 'addLink',
+      entity: id('entity', VISIT_LINES),
+      ...link,
+    })),
+    {
+      kind: 'declareLifecycle',
+      entity: visitId,
+      initial: 'Planned',
+      states: [
+        { label: 'Planned' },
+        { label: 'Started', role: 'inProgress' },
+        { label: 'Cancelled', role: 'blocked' },
+      ],
+      transitions: [
+        { label: 'Begin', from: 'Planned', to: 'Started' },
+        { label: 'Cancel', from: 'Started', to: 'Cancelled' },
+      ],
+    },
+    {
+      kind: 'declareLineStock',
+      schemaVersion: 'v6',
+      recordType: visitId,
+      lines: id('relation', `${VISIT_LINES}_parent`),
+      noun: 'parts',
+      item: id('relation', `${VISIT_LINES}_item`),
+      quantity: id('field', `${VISIT_LINES}_qty`),
+      location: {
+        on: 'line',
+        link: id('relation', `${VISIT_LINES}_take_from`),
+      },
+      take: { when: 'button' },
+      costing: 'quantityOnly',
+      hold: {
+        on: [id('operation', 'custom_visit_action_begin')],
+        releaseOn: [id('operation', 'custom_visit_action_cancel')],
+      },
+    },
+  ].map(parse);
+
 /** The authored definition, before any mutation a compile test makes. */
-export function unitStockDefinition(linked = true, itemRole = false): Authored {
+export function unitStockDefinition(
+  linked = true,
+  itemRole = false,
+  takesStock = false,
+): Authored {
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Authored;
@@ -63,7 +128,8 @@ export function unitStockDefinition(linked = true, itemRole = false): Authored {
     },
     [chain.at(-2)],
   );
-  // The stocked item is itself bookable, by the same record.
+  // The stocked item is itself bookable, by the same record, in a role that is
+  // tracked as the unit's is and linked to no stock.
   const items = () => {
     const resource = draftBookableResource(bookableResourceTargets(a), {
       kind: 'declareBookableResource',
@@ -82,6 +148,8 @@ export function unitStockDefinition(linked = true, itemRole = false): Authored {
             resourceEntityId: id('entity', 'item'),
             role: 'spare',
             roleLabel: 'Spare part',
+            fulfilment: 'tracked',
+            maxBackdateDays: 1,
           },
         },
         [resource],
@@ -92,6 +160,7 @@ export function unitStockDefinition(linked = true, itemRole = false): Authored {
     ...chain,
     slot,
     ...(itemRole ? items() : []),
+    ...(takesStock ? visitTakesStock() : []),
   ] as CustomizationPatch[]);
   assert.equal(result.status, 'applied', JSON.stringify(result).slice(0, 600));
   const app = result.authored as Authored;
@@ -183,12 +252,13 @@ export function unitStockRelease(
 
 /**
  * The same link beside a costed "take from stock" and its full return, with the
- * item itself bookable by the same record. `after` is the release that follows:
+ * item itself bookable by the same record, whose own lines also take stock.
+ * `after` is the release that follows:
  * the same application with the unit's role no longer linked to stock.
  */
 export function costedUnitStock() {
   const definition = (linked: boolean) => {
-    const app = unitStockDefinition(linked, true);
+    const app = unitStockDefinition(linked, true, true);
     const take = addValuedIssue(app);
     const back = addFullReturn(
       { app, block: take.block, operation: take.operation },

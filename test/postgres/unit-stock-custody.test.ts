@@ -299,15 +299,29 @@ test('a unit that is not in stock where it should be stays booked and unspent; n
 
 test("a stated hand-over time is the stock movement's own time", async () => {
   // Stock keeps milliseconds and a booking microseconds; a caller may state
-  // either, and both halves then carry the same instant.
-  for (const finer of ['', '456']) {
+  // either, or neither, or a wall time with its offset. Both halves then carry
+  // the same instant.
+  const wall = (at: string) =>
+    new Date(Date.parse(at) + 330 * 60_000).toISOString();
+  for (const [form, whole] of [
+    [(at: string) => at],
+    [(at: string) => at.replace('Z', '456Z')],
+    [(at: string) => wall(at).replace('Z', '+05:30')],
+    [(at: string) => wall(at).replace('Z', '456+05:30')],
+    [(at: string) => at.replace('.000Z', 'Z'), true],
+  ] as const) {
     const s = await stockedUnit();
     const v = await confirmedVisit(s.unit);
-    const effectiveAt = new Date().toISOString();
+    // The last form has no fraction: its whole second must follow the booking.
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    const now = new Date();
+    if (whole) now.setUTCMilliseconds(0);
+    const expected = now.toISOString();
+    const stated = form(expected);
     await v.press('start', {
       bookingId: v.bookingId,
       bookingRevision: v.revision,
-      effectiveAt: effectiveAt.replace('Z', `${finer}Z`),
+      effectiveAt: stated,
       reason: 'Written down a moment later',
     });
     const { rows } = await admin.query<{
@@ -323,7 +337,8 @@ test("a stated hand-over time is the stock movement's own time", async () => {
     );
     assert.deepEqual(
       rows.map((r) => [r.at.toISOString(), r.booking.toISOString(), r.same]),
-      [[effectiveAt, effectiveAt, true]],
+      [[expected, expected, true]],
+      stated,
     );
   }
 });

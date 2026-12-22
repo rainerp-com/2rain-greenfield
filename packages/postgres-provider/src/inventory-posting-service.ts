@@ -43,6 +43,7 @@ import {
   lineStockHoldIdentityKey,
   lineStockHoldReadBackColumns,
   lineStockHoldReliefAt,
+  lockLineStockHost,
   planLineStockHoldRelief,
   planLineStockPutBackHold,
   type LineStockHoldRelief,
@@ -1989,6 +1990,17 @@ export class PostgresInventoryPostingService {
       // families refuse in the same order as before. Both stored replays have
       // already returned above, and nothing has been written yet.
       enforceForwardDate(posting.postingRole, businessPeriod, recordedPeriod);
+      // The record whose stock a slip or put-back moves, before the item rows:
+      // the order a unit's hand-over takes them in (UNIT-STOCK-1).
+      if (isDocumentPosting(posting) && this.#binding.fulfillment)
+        await lockLineStockHost(
+          client,
+          this.registration.storageTarget,
+          posting.binding.view.projections.operation.payload,
+          posting.request.operationId,
+          posting.request.company,
+          posting.request.image.original?.record ?? posting.request.recordId,
+        );
       await assertPostingMasters(
         client,
         this.#binding,

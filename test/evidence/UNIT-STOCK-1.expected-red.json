@@ -244,6 +244,47 @@
           "expected": "undefined"
         }
       ]
+    },
+    {
+      "name": "unit-stock-stated-time",
+      "claim": "A stated hand-over time is never reinterpreted: only digits finer than a millisecond are cut, and the booking engine judges the text. The mutant reads it with new Date(), so a time without a zone is taken in the server's zone and both halves are dated by it.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "    ? value.replace(FINER_THAN_MILLISECOND, '$1')\n",
+      "replacement": "    ? new Date(value).toISOString()\n",
+      "test": {
+        "files": ["test/postgres/unit-stock-costs.test.ts"],
+        "namePattern": "^(?:a\\ hand\\-over\\ time\\ that\\ is\\ no\\ time\\ is\\ refused\\ on\\ a\\ stock\\-linked\\ role\\ exactly\\ as\\ on\\ an\\ unlinked\\ one\\,\\ with\\ booking\\ and\\ stock\\ unchanged)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-costs.test.ts",
+          "name": "a hand-over time that is no time is refused on a stock-linked role exactly as on an unlinked one, with booking and stock unchanged",
+          "expected": "was read as a time"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-slip-lock-order",
+      "claim": "A slip and its put-back lock the record they belong to before the item, as a hand-over does. Without it, a hand-over and a slip of the same record and item at another place undo each other (40P01).",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      if (isDocumentPosting(posting) && this.#binding.fulfillment)\n        await lockLineStockHost(",
+      "replacement": "      if (isDocumentPosting(posting) && !this.#binding.fulfillment)\n        await lockLineStockHost(",
+      "test": {
+        "files": ["test/postgres/unit-stock-costs.test.ts"],
+        "namePattern": "^(?:hand\\-over\\ against\\ confirming\\ a\\ \\\"take\\\"\\ slip\\ of\\ the\\ same\\ record\\ and\\ item\\ elsewhere\\,\\ slip\\ first\\:\\ both\\ finish\\,\\ no\\ deadlock|hand\\-over\\ against\\ confirming\\ a\\ \\\"put\\ back\\\"\\ slip\\ of\\ the\\ same\\ record\\ and\\ item\\ elsewhere\\,\\ slip\\ first\\:\\ both\\ finish\\,\\ no\\ deadlock)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-costs.test.ts",
+          "name": "hand-over against confirming a \"take\" slip of the same record and item elsewhere, slip first: both finish, no deadlock",
+          "expected": "40P01"
+        },
+        {
+          "file": "test/postgres/unit-stock-costs.test.ts",
+          "name": "hand-over against confirming a \"put back\" slip of the same record and item elsewhere, slip first: both finish, no deadlock",
+          "expected": "40P01"
+        }
+      ]
     }
   ]
 }

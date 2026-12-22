@@ -461,13 +461,18 @@ interface UnitStock {
   readonly image: CustodyImage;
 }
 
-/** A stated hand-over time, at the platform's millisecond precision. */
-function statedInstant(value: ImmutableJsonValue | undefined): string | null {
-  if (value === undefined || value === null) return null;
-  const at = typeof value === 'string' ? new Date(value) : null;
-  return at && !Number.isNaN(at.getTime())
-    ? at.toISOString()
-    : refused('booking.invalidEffectiveTime');
+/**
+ * Stock keeps milliseconds and a booking microseconds, so a stated time is cut
+ * to three decimals of its seconds, as text. Everything else is passed on as it
+ * was written: the booking engine alone judges it (0059,
+ * `booking_effective_instant`), before anything moves.
+ */
+const FINER_THAN_MILLISECOND =
+  /(:\d{2}\.\d{3})\d{1,3}(?=(?:Z|[+-]\d{2}:\d{2})$)/u;
+function atMillisecond(value: ImmutableJsonValue): ImmutableJsonValue {
+  return typeof value === 'string'
+    ? value.replace(FINER_THAN_MILLISECOND, '$1')
+    : value;
 }
 
 class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
@@ -585,10 +590,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     await refuseSecondPossession(this.service, request);
     await refuseCancelledOwner(this.service, request);
     const unitStock = await this.#unitStock(request, command);
-    // The booking keeps microseconds and stock milliseconds: one stated time,
-    // at the coarser precision, for both halves.
-    if (unitStock?.subject.effectiveAt)
-      command = { ...command, effectiveAt: unitStock.subject.effectiveAt };
+    const { effectiveAt } = command;
+    if (unitStock && effectiveAt)
+      command = { ...command, effectiveAt: atMillisecond(effectiveAt) };
     const actor = await this.service.actorIssuer.issue(request.context);
     let verifiedGrantId: string | undefined;
     if (
@@ -726,6 +730,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     const binding = custodyBinding(storage, booking.stock.operationId);
     const unitId = await this.#bookedUnit(request, command.bookingId);
     if (!unitId) return undefined;
+    // A time that is none goes to the booking engine alone, which refuses it as
+    // it does on any other role; the pairing check stands behind that.
+    const effectiveAt = await this.#statedInstant(command.effectiveAt);
+    if (effectiveAt === undefined) return undefined;
     const transaction = storage.entities.find((e) =>
       e.entityId.endsWith(':entity.inventory_transaction'),
     );
@@ -738,11 +746,36 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       unitId,
       bookingId,
       phase: booking.operation === 'start' ? 'out' : 'back',
-      effectiveAt: statedInstant(command.effectiveAt),
+      effectiveAt,
       transactions: { out: of('out'), back: of('back') },
     };
     const image = await this.#readUnitImage(request, binding, subject);
     return image ? { binding, subject, image } : undefined;
+  }
+
+  /**
+   * The stock movement's instant, read by the database's own parser, so it is
+   * the one the booking engine reads from the same text. Null: none was stated.
+   * Undefined: this is no time.
+   */
+  async #statedInstant(
+    value: ImmutableJsonValue | undefined,
+  ): Promise<string | null | undefined> {
+    if (value === undefined || value === null) return null;
+    const text = atMillisecond(value);
+    if (typeof text !== 'string') return undefined;
+    try {
+      const { rows } = await this.service.pool.query<{ at: string }>(
+        `SELECT to_char($1::text::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at`,
+        [text],
+      );
+      return rows[0]!.at;
+    } catch (error) {
+      // Class 22: the text is not a time, or names a day that does not exist.
+      if (String((error as { code?: unknown }).code).startsWith('22'))
+        return undefined;
+      throw error;
+    }
   }
 
   #readUnitImage(
