@@ -1,7 +1,8 @@
 # NARROW-SCREENS-1 — the signed-in app is usable on a phone
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/NARROW-SCREENS-1` from `packet/BATCH-251L` `cacd284d7`. No migration, permission, grant or dependency. Stops: none.
+CI tier: pending full
+Branch `packet/NARROW-SCREENS-1` from `packet/BATCH-251L` `cacd284d7`, merged once more at `12b491d25` (billing only, no file in common but `ci.yml`). No migration, permission, grant or dependency. Stops: none.
 
 ## What exists, what was missing, the slice
 - **Exists.** One look for every page (`apps/web/src/ledger-styles.ts`) with compact layouts below 900 and 800 px: a menu drawer, lists as cards, Tasks as a sheet from the bottom. Several browser specs already check for no sideways scrolling at 390 px (`look.composed-application.spec.ts`, `order-entry.spec.ts` and others), on first-party pages.
@@ -24,7 +25,8 @@ Walked: Today, the menu, two lists, search and filters, a new record with lines,
 - Existing browser specs, run with a scratch config that points at the machine's Chromium: all 182 in the default test folder: 177 pass, 3 skip themselves (evidence screenshots), 2 fail. Both failures happen the same way on the untouched base: the `message-catalog` one below, and the `staff-signin` journey, which stops at `staff-browser-journey.ts:240` after its own 403 check. That journey was run by hand with `channel: 'chrome'`, on this branch and on the base, because its pinned Chromium is not on this machine.
 - Contract, styling ratchet, hygiene, CI architecture and shard-packer tests: 155 pass, 1 fails. The failure is hygiene's "matrix lock and legacy-process waits", which needs a real `docker ps`; it fails the same way on the base.
 - Not run: the full unit suite and the existing PostgreSQL files (none was edited).
-- typecheck, eslint and prettier on touched files, `regen-shared --check`, `pack-postgres-shards --check`, `check:app-release`, `check:boundaries`, `expected-red validate` (4877 entries): clean.
+- After the merge, run again: both new PostgreSQL files, typecheck and the checks below. The browser specs and the two controls ran before it.
+- typecheck, eslint and prettier on touched files, `regen-shared --check`, `pack-postgres-shards --check`, `check:app-release`, `check:boundaries`, `expected-red validate` (4881 entries): clean.
 - Stylesheet weight: 127,443 to 129,706 bytes (25,396 to 25,919 with gzip). No budget was changed.
 
 ## Controls
@@ -52,5 +54,5 @@ No claim here is about silent harm to data. Two controls show the checks bite; b
 - `message-catalog.spec.ts`, "the slot renderer resolves the same catalog as the page renderer", fails here and fails the same way on the untouched base.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"NARROW-SCREENS-1","base":"cacd284d75e0714d6a2b90c84a9d6dff62f288b3","head":"7598c78f67bd611b170b6bc57da20f2902e633e1","changedPaths":[".github/workflows/ci.yml","apps/api/src/staff-erp-transport.ts","apps/api/src/staff-identity-http.ts","apps/api/src/staff-protocol.ts","apps/web/src/ledger-styles.ts","apps/web/test/browser/measure-narrow.ts","package.json","scripts/run-matrix.sh","test/evidence/NARROW-SCREENS-1.expected-red.json","test/helpers/narrow-screens-fixture.ts","test/helpers/narrow-screens-walk.ts","test/helpers/narrow-screens-world.ts","test/postgres/narrow-screens-staff.test.ts","test/postgres/narrow-screens.test.ts"],"symbols":["measureNarrow","STAFF_STYLE","walkNarrowScreens"]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"NARROW-SCREENS-1","base":"12b491d256004e9f4fd028b28aaa3503a75188e3","head":"20103633df1e43fe09ec7f867bd5d10cb0fa4bda","changedPaths":[".github/workflows/ci.yml","apps/api/src/staff-erp-transport.ts","apps/api/src/staff-identity-http.ts","apps/api/src/staff-protocol.ts","apps/web/src/ledger-styles.ts","apps/web/test/browser/measure-narrow.ts","package.json","scripts/run-matrix.sh","test/evidence/NARROW-SCREENS-1.expected-red.json","test/helpers/narrow-screens-fixture.ts","test/helpers/narrow-screens-walk.ts","test/helpers/narrow-screens-world.ts","test/postgres/narrow-screens-staff.test.ts","test/postgres/narrow-screens.test.ts"],"symbols":[{"path":"apps/web/test/browser/measure-narrow.ts","name":"measureNarrow"},{"path":"apps/api/src/staff-protocol.ts","name":"STAFF_STYLE"},{"path":"test/helpers/narrow-screens-walk.ts","name":"walkNarrowScreens"}]}
 ```
