@@ -16,6 +16,7 @@ import {
   preparePatchForRecording,
   recordCostJournal,
   renderReleaseDiff,
+  type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 
@@ -31,7 +32,7 @@ const apply = (authored: Row, change: unknown) => {
   assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
   return applyCustomizationPatches(
     authored,
-    [preparePatchForRecording((parsed as { patch: never }).patch)],
+    [preparePatchForRecording((parsed as { patch: CustomizationPatch }).patch)],
     undefined,
     true,
   );
