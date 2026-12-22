@@ -230,30 +230,28 @@ test(
             'a person without the price permission sees no form, and a posted one changes nothing',
             async () => {
               // The buyer may read and edit service orders, and nothing more.
+              const buyer = await app.runtime.entry.run(
+                { headers: { cookie: cookie('buyer') } },
+                async (view) => view.principalId,
+              );
               await pool.query(
                 `INSERT INTO platform.current_policy_permission_grants
                  (tenant_id,environment_id,role_id,permission_id,resource_id)
-               SELECT r.tenant_id,r.environment_id,r.role_id,p.permission,$3
-                 FROM platform.current_policy_roles r
-                 JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
-                 CROSS JOIN unnest($2::text[]) AS p(permission)
-                WHERE r.tenant_id=$1 AND r.revoked_at IS NULL AND m.revoked_at IS NULL
-                  AND m.principal_id=$4
-                  AND NOT EXISTS (SELECT FROM platform.current_policy_permission_grants g
-                    WHERE (g.tenant_id,g.environment_id,g.role_id,g.permission_id,g.resource_id)
-                      =(r.tenant_id,r.environment_id,r.role_id,p.permission,$3) AND g.revoked_at IS NULL)`,
+               SELECT m.tenant_id,m.environment_id,m.role_id,p.permission,p.resource
+                 FROM (SELECT tenant_id,environment_id,role_id
+                         FROM platform.current_policy_memberships
+                        WHERE tenant_id=$1 AND principal_id=$2 AND revoked_at IS NULL
+                        ORDER BY role_id LIMIT 1) m
+                 CROSS JOIN (VALUES ($3::text,$4::text),($5,$4),($6,$7)) AS p(permission,resource)
+               ON CONFLICT DO NOTHING`,
                 [
                   app.runtime.identity.tenantId,
-                  [
-                    `${NS}permission.custom_service_order_read`,
-                    `${NS}permission.custom_service_order_update`,
-                    `${NS}permission.custom_client_read`,
-                  ],
+                  buyer,
+                  `${NS}permission.custom_service_order_read`,
                   ORDER,
-                  await app.runtime.entry.run(
-                    { headers: { cookie: cookie('buyer') } },
-                    async (view) => view.principalId,
-                  ),
+                  `${NS}permission.custom_service_order_update`,
+                  `${NS}permission.custom_client_read`,
+                  `${NS}entity.custom_client`,
                 ],
               );
               const page = words(await get('buyer'));
