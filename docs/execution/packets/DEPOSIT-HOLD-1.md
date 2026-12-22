@@ -1,6 +1,7 @@
 # DEPOSIT-HOLD-1 — Hold a customer's money against a record
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 
 ## What exists, what is missing, the slice
 
@@ -27,7 +28,9 @@ Another company's credit in the same combined issue is refused by the unchanged 
 
 ## Gates
 
-@@GATES@@
+Typecheck, eslint and prettier on touched files, `regen-shared --check` and expected-red `validate` pass. Unit: 213 of 214 in nine files; the one failure (`repository-hygiene`, "matrix lock and legacy-process waits") needs a real Docker and fails the same on `main` in this sandbox.
+PostgreSQL, sandbox, all pass: `staff-held-money`, `staff-refund-draft`, `staff-refund-preview`, `staff-refund-credit`, `staff-refund-settlement`, `staff-deposit-settlement`, `staff-refund-publication`, `staff-guided-refund-review`, `staff-return-refund`, `staff-receipt-payable`, `staff-supplier-settlement`, `open-item-issue-apply` (37), `owner-clicks-sale`. That last one first timed out while the machine was out of memory and passed when run alone.
+All seven controls ran red and restored. Run on Node 22.24.0, not the 22.22.2 pin.
 
 ## Test it yourself
 
@@ -42,7 +45,7 @@ Or run `node --import tsx --test test/postgres/staff-held-money.test.ts` (sandbo
 
 - Account: `other_current_liability`, because `customer_deposits` cannot post without a migration. A person can still post to it by manual journal; the control role would prevent that.
 - No tax or income choice was made: a hold is untaxed like the receipt, and income arises only from the invoice.
-- `staff-refund-draft.test.ts`: the "exposed the change" pattern skipped nothing real but matched the label "Dispatch orders". It now excludes only "dispatch" and ignores case.
+- `staff-refund-draft.test.ts`: the "exposed the change" pattern bans "patch" and so matched the newly listed label "Dispatch orders". It now excludes only "dispatch", and ignores case. One expected answer there also lists the hold targets.
 - Edits near other topics: the receipt's payment form (`surface-runtime.ts`, `surface-contract.ts`) and `open-item-role.ts` (the posted-credit rule now covers holds).
 
 ## Follow-ups
@@ -52,3 +55,7 @@ Or run `node --import tsx --test test/postgres/staff-held-money.test.ts` (sandbo
 - Closing or cancelling a record with held money warns on its page; it is not refused.
 - A hold may name a record of a different customer; the money stays its own customer's.
 - An owner-by-clicking journey, and a supplier-side mirror (money we leave with others).
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"DEPOSIT-HOLD-1","base":"817c849c77ad828ca59a619a2592d0365a972546","head":"cbf7705b6d39ccfc1b357084caef8372cd84e35a","changedPaths":[".github/workflows/ci.yml","apps/web/src/app-server.ts","apps/web/src/component-registry.ts","apps/web/src/staff-refund-screen.ts","apps/web/src/surface-contract.ts","apps/web/src/surface-runtime.ts","package.json","packages/canonical-model/src/open-item.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/apply/open-item-posting.ts","packages/customization/src/customer-credit-refund.ts","packages/customization/src/index.ts","packages/customization/src/open-item-posting.ts","packages/customization/src/open-item-role.ts","packages/customization/src/targets.ts","packages/postgres-provider/src/staff-field-preview.ts","packages/postgres-provider/src/staff-refund-draft.ts","test/architecture/repository-hygiene.test.ts","test/evidence/DEPOSIT-HOLD-1.expected-red.json","test/helpers/reachability-producers.ts","test/helpers/staff-held-money.ts","test/helpers/staff-payment-form.ts","test/postgres/staff-held-money.test.ts","test/postgres/staff-refund-draft.test.ts","test/unit/customer-credit-hold.test.ts"],"symbols":[{"path":"packages/customization/src/customer-credit-refund.ts","name":"heldRecordTargets"},{"path":"apps/web/src/surface-runtime.ts","name":"heldMoneyRows"}]}
+```
