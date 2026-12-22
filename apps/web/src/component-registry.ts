@@ -151,6 +151,23 @@ import type {
 } from './surface-contract.js';
 import type { StaffRefundScreen } from './staff-refund-screen.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
+import {
+  invoiceKey,
+  staffDesignControls,
+  type StaffDesignOffers,
+  type StaffDesignScreen,
+} from './staff-design-screen.js';
+import {
+  EARLY_RETURNS,
+  EARLY_RETURN_WORDS,
+  PRICE_CURRENCIES,
+  PRICE_SCHEDULES,
+  PRICE_SCHEDULE_WORDS,
+  PRICE_UNITS,
+  PRICE_UNIT_WORDS,
+  type PriceRuleTarget,
+} from '../../../packages/customization/src/booked-record-draft.js';
+import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 
 export interface SurfaceRelationPickerOption {
   readonly label: string;
@@ -407,6 +424,7 @@ export type SurfaceDataRenderState =
         readonly reviewWithheld?: string;
         readonly refund?: StaffRefundScreen;
         readonly role?: StaffRoleScreen;
+        readonly design?: StaffDesignScreen;
       };
       readonly importTask?: { company: string; state: ImportTaskState };
       readonly reportHtml?: string;
@@ -421,6 +439,8 @@ export type SurfaceDataRenderState =
       readonly addressMaps?: Readonly<Record<string, string>>;
       readonly hostedCardActions?: string;
       readonly openBalances?: string;
+      /** RENTAL-FORMS-1: the published prices and the price form. */
+      readonly ratePrices?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;
@@ -2069,6 +2089,224 @@ function referenceControls(
   );
 }
 
+// RENTAL-FORMS-1: two forms of the signed-in Builder. Each lists only what
+// the provider offers; preview, save and review repeat every check there.
+const designOptions = (
+  choices: readonly (readonly [value: string, label: string])[],
+  selected?: string,
+) =>
+  choices
+    .map(
+      ([value, label]) =>
+        `<option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+    )
+    .join('');
+
+type DesignValues = Readonly<Record<string, string | undefined>>;
+
+function bookedRecordForm(
+  base: string,
+  offers: StaffDesignOffers,
+  values: DesignValues,
+): string {
+  return (
+    '<p>Create a record type that books one named thing for an agreed time, with Hand over and Return. It belongs to your company.</p>' +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="designKind" value="bookedRecord">` +
+    `<label>Booking record name<input name="previewLabel" maxlength="80" required value="${escapeHtml(values.previewLabel ?? '')}"></label>` +
+    `<label>Customer record type<select name="designParty" required><option value="">Choose a record type</option>${designOptions(
+      offers.parties.map((p) => [p.target, p.label]),
+      values.designParty,
+    )}</select></label>` +
+    `<label>Customer link name<input name="designPartyLabel" maxlength="80" required value="${escapeHtml(values.designPartyLabel ?? 'Customer')}"></label>` +
+    `<label>What is booked<select name="designBooked"><option value="">A new record type, named below</option>${designOptions(
+      offers.bookable.map((p) => [p.target, p.label]),
+      values.designBooked,
+    )}</select></label>` +
+    `<label>Name of what is booked<input name="designBookedLabel" maxlength="80" value="${escapeHtml(values.designBookedLabel ?? '')}"></label>` +
+    '<button type="submit">Preview booking record</button></form>'
+  );
+}
+
+function priceRuleForm(
+  base: string,
+  rule: PriceRuleTarget,
+  values: DesignValues,
+): string {
+  // Start and end are chosen by what their labels say, never by order;
+  // when no label says it, the person chooses.
+  const byLabel = (words: RegExp) => {
+    const found = rule.dateTimes.filter((c) => words.test(c.label));
+    return found.length === 1 ? found[0]!.id : undefined;
+  };
+  const pick = (
+    label: string,
+    name: string,
+    choices: readonly { readonly id: string; readonly label: string }[],
+    selected = choices.length === 1 ? choices[0]!.id : undefined,
+  ) =>
+    `<label>${label}<select name="${name}" required><option value="">Choose a field</option>${designOptions(
+      choices.map((c) => [c.id, c.label]),
+      values[name] ?? selected,
+    )}</select></label>`;
+  return (
+    (rule.rules.length
+      ? `<p>Price rules it has already: <strong>${escapeHtml(rule.rules.join(', '))}</strong>. All of them go onto one invoice.</p>`
+      : '') +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="designKind" value="priceRule"><input type="hidden" name="designRecord" value="${escapeHtml(rule.record)}">` +
+    `<label>Price rule name<input name="previewLabel" maxlength="23" required value="${escapeHtml(values.previewLabel ?? '')}"></label>` +
+    `<label>The price is<select name="designUnit">${designOptions(
+      PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
+      values.designUnit ?? 'day',
+    )}</select></label>` +
+    `<label>Price currency<select name="designCurrency">${designOptions(
+      PRICE_CURRENCIES.map((code) => [code, code]),
+      values.designCurrency,
+    )}</select></label>` +
+    `<label>Which time counts<select name="designSource"><option value="">The agreed time, start to end</option>${designOptions(
+      rule.slots.map((slot) => [
+        slot.id,
+        `The actual time, hand-over to return of ${slot.label}`,
+      ]),
+      values.designSource,
+    )}</select></label>` +
+    (rule.slots.length
+      ? `<label>If it comes back early (actual time only)<select name="designEarly">${designOptions(
+          EARLY_RETURNS.map((key) => [key, EARLY_RETURN_WORDS[key]]),
+          values.designEarly,
+        )}</select></label>`
+      : '<input type="hidden" name="designEarly" value="actualEnd">') +
+    `<label>When it is billed<select name="designSchedule">${designOptions(
+      PRICE_SCHEDULES.map((key) => [key, PRICE_SCHEDULE_WORDS[key]]),
+      values.designSchedule,
+    )}</select></label>` +
+    pick('Who pays', 'designCustomer', rule.customers) +
+    pick('Record currency', 'designCurrencyField', rule.currencies) +
+    pick(
+      'Agreed start',
+      'designStart',
+      rule.dateTimes,
+      byLabel(/\b(?:starts?|begins?)\b/iu),
+    ) +
+    pick(
+      'Agreed end',
+      'designEnd',
+      rule.dateTimes,
+      byLabel(/\b(?:ends?|until)\b/iu),
+    ) +
+    `<label>Time zone<input name="designZone" maxlength="100" required placeholder="America/Edmonton" value="${escapeHtml(values.designZone ?? '')}"></label>` +
+    `<label>Invoice to use<select name="designInvoice">${rule.rules.length && rule.invoices.length ? '' : '<option value="">A new invoice, named below</option>'}${designOptions(
+      rule.invoices.map((i) => [
+        invoiceKey(i),
+        i.roleId
+          ? `${i.label}, posted as ${postingRoleLabel(i.roleId)}`
+          : i.label,
+      ]),
+      values.designInvoice,
+    )}</select></label>` +
+    `<label>New invoice name<input name="designInvoiceLabel" maxlength="80" value="${escapeHtml(values.designInvoiceLabel ?? '')}"></label>` +
+    `<label>New invoice number prefix<input name="designInvoicePrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${escapeHtml(values.designInvoicePrefix ?? '')}"></label>` +
+    '<p>This sets no amount. Publish the price on one of the records after this is live.</p>' +
+    '<button type="submit">Preview price rule</button></form>'
+  );
+}
+
+/** The folded sections on a plain Builder page. */
+function designForms(base: string, design: StaffDesignScreen): string {
+  const section = (title: string, content: string) =>
+    `<details class="draft-more"><summary>${escapeHtml(title)}</summary>${content}</details>`;
+  return (
+    (design.offers.parties.length
+      ? section(
+          'New record with a booked period',
+          bookedRecordForm(base, design.offers, {}),
+        )
+      : '') +
+    design.offers.rules
+      .map((rule) =>
+        section(`Price rule for ${rule.label}`, priceRuleForm(base, rule, {})),
+      )
+      .join('')
+  );
+}
+
+function renderDesignSlot(
+  slot: string,
+  base: string,
+  design: StaffDesignScreen,
+  reviewToken?: string,
+): string | undefined {
+  const { request, offers, sentences } = design;
+  if (!request) return undefined;
+  const controls = staffDesignControls(request);
+  const name = request.kind === 'priceRule' ? request.name : request.label;
+  const title =
+    request.kind === 'priceRule' ? 'Price rule' : 'Record with a booked period';
+  const terms = sentences
+    ? sentences.map((line) => `<p>${escapeHtml(line)}</p>`).join('')
+    : '';
+  const hidden = controls
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const decision = (
+    control: string,
+    token: string,
+    words: string,
+    button: string,
+  ) =>
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">${hidden}<input type="hidden" name="${control}" value="${escapeHtml(token)}"><p>${words} <strong>${escapeHtml(name)}</strong>.</p>${terms}<button type="submit">${button}</button></form>`;
+  switch (slot) {
+    case 'selection':
+      return terms
+        ? `<section class="panel"><h2>${title}</h2>${terms}</section>`
+        : '';
+    case 'properties': {
+      const values: DesignValues = Object.fromEntries(controls);
+      const rule =
+        request.kind === 'priceRule'
+          ? offers.rules.find((r) => r.record === request.record)
+          : undefined;
+      return (
+        '<aside class="panel">' +
+        (design.refusal
+          ? `<p role="alert" data-design-refusal>${escapeHtml(design.refusal)}</p>`
+          : '') +
+        `<h2>${title}</h2>` +
+        (request.kind === 'bookedRecord'
+          ? bookedRecordForm(base, offers, values)
+          : rule
+            ? priceRuleForm(base, rule, values)
+            : '') +
+        (design.offer && terms
+          ? decision(
+              'previewSave',
+              design.offer,
+              'Save the preview for',
+              'Save draft',
+            )
+          : '') +
+        (reviewToken && terms
+          ? decision(
+              'previewReview',
+              reviewToken,
+              'Ask for a review of',
+              'Send for review',
+            )
+          : '') +
+        '</aside>'
+      );
+    }
+    case 'publishDiff':
+      return terms
+        ? `<section class="panel"><h2>Proposed change</h2>${terms}</section>`
+        : '';
+    default:
+      return undefined;
+  }
+}
+
 // BUILDER-REFUND-SCREEN-1: a refund of a published customer credit. The
 // Builder offers only credits the provider found readable with their
 // customer; preview and save repeat every check on the server.
@@ -2328,6 +2566,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     refund,
     activationGiveUps = [],
     role,
+    design,
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
@@ -2625,6 +2864,17 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         : undefined,
     );
     if (roleSlot !== undefined) return roleSlot;
+  }
+  if (design?.request) {
+    const designSlot = renderDesignSlot(
+      context.slot.slot,
+      base,
+      design,
+      outcome === 'saved' || outcome === 'reused'
+        ? reviewOffer?.token
+        : undefined,
+    );
+    if (designSlot !== undefined) return designSlot;
   }
   if (refund?.request) {
     const refundSlot = renderRefundSlot(
@@ -3237,6 +3487,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             (chainForm
               ? `<details class="draft-more"><summary>Follow-up quantities</summary>${chainForm}</details>`
               : '') +
+            (design ? designForms(base, design) : '') +
             (refund?.choices.length
               ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
               : '') +

@@ -278,6 +278,10 @@ import type {
   StaffRefundChoice,
   StaffRefundResult,
 } from './staff-refund-screen.js';
+import type {
+  StaffDesignChoice,
+  StaffDesignResult,
+} from './staff-design-screen.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 
 /** Session transport for the forms emitted by the existing ERP renderer. */
@@ -419,6 +423,7 @@ type FieldPreviewRequest = {
   payable?: StaffPayableChoice;
   refund?: StaffRefundChoice;
   role?: StaffRoleChoice;
+  design?: StaffDesignChoice;
   base: string;
   label: string;
   save?: string;
@@ -458,6 +463,47 @@ export function savedPayablePrefill(result: {
   return Object.fromEntries(
     terms.map((key) => [key, saved[key] as string]),
   ) as unknown as StaffPayableChoice & { readonly label: string };
+}
+
+/**
+ * RENTAL-FORMS-1: what the price form needs beside the ordinary query and
+ * operation gateways. It publishes nothing: the plan's own Publish action
+ * does, under its own permission and confirmation.
+ */
+export interface RatePriceGateway {
+  plans(
+    view: RuntimeViewContract.RequestRuntimeView,
+    termsQueryId: string,
+  ): readonly {
+    readonly planId: string;
+    readonly publishOperationId: string;
+    readonly termsFieldId: string;
+    readonly slots: readonly { readonly id: string; readonly label: string }[];
+  }[];
+  published(
+    view: RuntimeViewContract.RequestRuntimeView,
+    termsQueryId: string,
+    planId: string,
+    company: string,
+  ): Promise<readonly RatePriceRow[] | null>;
+  propose(
+    view: RuntimeViewContract.RequestRuntimeView,
+    termsQueryId: string,
+    planId: string,
+    amounts: Readonly<Record<string, string>>,
+    from: string,
+    version: string,
+  ): { readonly text: string } | { readonly refusal: string };
+  stored(
+    view: RuntimeViewContract.RequestRuntimeView,
+    termsQueryId: string,
+    planId: string,
+    text: unknown,
+  ): RatePriceRow | null;
+}
+interface RatePriceRow {
+  readonly from: string;
+  readonly prices: readonly string[];
 }
 
 export interface SurfaceRuntimeGateways {
@@ -507,6 +553,17 @@ export interface SurfaceRuntimeGateways {
     },
     role?: StaffRoleChoice,
   ) => Promise<StaffRoleResult | null>;
+  // RENTAL-FORMS-1: the booked record and price rule draft provider.
+  readonly designDraft?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    target: {
+      recordSurfaceId: string;
+      builderSurfaceId: string;
+      queryId: string;
+      entityId: string;
+    },
+    design?: StaffDesignChoice,
+  ) => Promise<StaffDesignResult | null>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -638,6 +695,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordApprovals?: RecordApprovalGateway;
   /** STOCK-ACCOUNT-SETUP-1: a Task's optional input review step. */
   readonly taskInputReview?: TaskInputReviewGateway;
+  /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
+  readonly ratePrices?: RatePriceGateway;
   /** TASKS-SURVIVE-1: confirmed Tasks' journals, finished after a restart. */
   readonly taskJournal?: TaskJournalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
@@ -979,15 +1038,21 @@ async function renderSurfaceRuntimeWithDataInContext(
     return renderApplicationDiagnostic(422, {
       code: 'WORKSPACE_COMPANY_UNAVAILABLE',
     });
-  const offeredOperations = await offeredSurfaceOperations(
+  const offeredOperations = await withoutPricedCommands(
     view,
-    binding.operations,
-    selection.selected,
-    gateways.operationGateway,
+    gateways,
+    binding,
     legalEntitySelection,
-    selection.selected.surfaceRole === 'list' &&
-      !selection.selected.report &&
-      !selection.selected.openItemAccount,
+    await offeredSurfaceOperations(
+      view,
+      binding.operations,
+      selection.selected,
+      gateways.operationGateway,
+      legalEntitySelection,
+      selection.selected.surfaceRole === 'list' &&
+        !selection.selected.report &&
+        !selection.selected.openItemAccount,
+    ),
   );
   const queryParameterValues = queryParameterValuesForSurface(binding, url);
   const pageContext = await loadWorkspaceContextBar(
@@ -1806,6 +1871,18 @@ async function renderSurfaceRuntimeWithDataInContext(
                     url.searchParams.get('openBalances'),
                   )
                 : '',
+            ratePrices:
+              legalEntitySelection.length === 1
+                ? await ratePricePanel(
+                    view,
+                    gateways,
+                    data.records[0],
+                    company,
+                    binding,
+                    selection.selected.surfaceId,
+                    url.searchParams.get('prices'),
+                  )
+                : '',
             bookingSetActions: await bookingSetActions(
               view,
               entityLabel(selection.selected),
@@ -2138,6 +2215,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           // access only.
           ...(reads.preview &&
             !reads.preview.refund &&
+            !reads.preview.design &&
             !reads.preview.role && {
               label: reads.preview.label,
               ...(reads.preview.document && {
@@ -2368,7 +2446,10 @@ async function renderSurfaceRuntimeWithDataInContext(
               code: 'FIELD_PREVIEW_STALE',
             });
           const draft = result.status === 'preview' ? result.draft : undefined;
-          const own = reads.preview?.refund || reads.preview?.role;
+          const own =
+            reads.preview?.refund ||
+            reads.preview?.role ||
+            reads.preview?.design;
           const save = own ? undefined : reads.preview?.save;
           const review = own ? undefined : reads.preview?.review;
           if (review !== undefined) {
@@ -2627,6 +2708,76 @@ async function renderSurfaceRuntimeWithDataInContext(
               },
             };
           }
+        }
+        // RENTAL-FORMS-1: the two forms are rebuilt by their provider for
+        // this record's active Builder pair. Only its own token can save.
+        const designRequest = reads.preview?.design;
+        if (
+          gateways.designDraft &&
+          data.status === 'READY' &&
+          data.fieldPreview &&
+          (!reads.preview || designRequest)
+        ) {
+          const shown = await gateways.designDraft(
+            view,
+            {
+              recordSurfaceId: pair.record.surfaceId,
+              builderSurfaceId: pair.builder.surfaceId,
+              queryId: binding.query.queryId,
+              entityId: record.entityId,
+            },
+            designRequest,
+          );
+          if (
+            designRequest &&
+            (!shown ||
+              shown.status === 'ready' ||
+              (shown.status === 'preview' &&
+                JSON.stringify(shown.request) !==
+                  JSON.stringify(designRequest)))
+          )
+            return renderApplicationDiagnostic(409, {
+              code: 'FIELD_PREVIEW_STALE',
+            });
+          const draft = shown?.status === 'preview' ? shown.draft : undefined;
+          const designSave = designRequest && reads.preview?.save;
+          const designReview = designRequest && reads.preview?.review;
+          const submitDesign = draft?.submit;
+          if (designReview !== undefined) {
+            if (!submitDesign)
+              return renderApplicationDiagnostic(403, {
+                code: 'OPERATION_PERMISSION_DENIED',
+              });
+            writeDraft = () => submitDesign(designReview);
+          } else if (designSave !== undefined) {
+            if (!draft)
+              return renderApplicationDiagnostic(403, {
+                code: 'OPERATION_PERMISSION_DENIED',
+              });
+            writeDraft = () => draft.save(designSave);
+          }
+          if (shown)
+            data = {
+              ...data,
+              fieldPreview: {
+                ...data.fieldPreview,
+                ...(designRequest && { invalid: shown.status === 'invalid' }),
+                design: {
+                  offers: shown.offers,
+                  ...(designRequest && { request: designRequest }),
+                  ...(shown.status === 'preview' && {
+                    sentences: shown.sentences,
+                  }),
+                  ...(shown.status === 'invalid' && {
+                    refusal: shown.message,
+                  }),
+                  ...(draft &&
+                    designSave === undefined &&
+                    designReview === undefined && { offer: draft.token }),
+                },
+              },
+            };
+          if (shown?.status === 'invalid') statusCode = 422;
         }
       } else if ((await gateways.fieldPreview(view))?.status === 'eligible') {
         data = { ...data, customizeHref: link };
@@ -3388,6 +3539,18 @@ async function submitSurfaceRuntimeIntentInContext(
       binding,
       selection.selected,
       selection.surfaces,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
+  if (Object.hasOwn(submission, 'priceAction')) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    return submitRatePrice(
+      view,
+      gateways,
+      binding,
+      selection.selected,
       new URL(requestUrl, 'http://surface-runtime.local'),
       submission,
     );
@@ -5049,7 +5212,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.openBalances ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.openBalances ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.
@@ -7046,6 +7209,315 @@ async function submitPayment(
     // suggest another preview (and new line ID) for an unknown outcome.
     if (!confirm) return invalid();
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+  }
+}
+
+/**
+ * RENTAL-FORMS-1: the price form. A price rule on this record type is priced
+ * from any of its records: the typed amount is stored as the record's own
+ * proposal with its ordinary Edit action, read back, shown, and published by
+ * the plan's Publish action from exactly that record revision. The database
+ * publishes only the text stored at that revision, so the amount confirmed is
+ * the amount published. A published price is never edited; a later one
+ * follows it.
+ */
+function ratePriceRoute(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateway: RatePriceGateway,
+  detail: CompiledSurfaceDataBinding,
+) {
+  const get = detail.query;
+  if (
+    get.queryType !== 'get' ||
+    get.readModel ||
+    get.legalEntityScope?.cardinality !== 'exactlyOne'
+  )
+    return null;
+  const update = detail.operations.find((op) => op.intent === 'update');
+  const plans = gateway.plans(view, get.queryId);
+  if (!update || !plans.length) return null;
+  return {
+    get,
+    update,
+    plans,
+    scope: get.legalEntityScope.operand.parameterId,
+  };
+}
+type RatePricePlan = ReturnType<RatePriceGateway['plans']>[number];
+
+/** Both actions are the person's own: Edit stores it, Publish publishes it. */
+const mayPublishPrice = async (
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway'>,
+  update: { readonly operationId: string },
+  plan: RatePricePlan,
+  company: string,
+) =>
+  (await gateways.operationGateway.previewTaskEligibility(
+    view,
+    [update.operationId, plan.publishOperationId],
+    company,
+  )) === 'eligible';
+
+/**
+ * A person who has the price form is not also offered the bare Publish
+ * command beside it: that one publishes the stored proposal without showing
+ * its amount. Someone who may publish but not edit keeps it, as before.
+ */
+async function withoutPricedCommands(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  detail: CompiledSurfaceDataBinding,
+  companies: readonly string[],
+  operations: CompiledSurfaceDataBinding['operations'],
+): Promise<CompiledSurfaceDataBinding['operations']> {
+  const route =
+    gateways.ratePrices && ratePriceRoute(view, gateways.ratePrices, detail);
+  if (!route || companies.length !== 1) return operations;
+  const priced = new Set<string>();
+  for (const plan of route.plans)
+    if (
+      await mayPublishPrice(view, gateways, route.update, plan, companies[0]!)
+    )
+      priced.add(plan.publishOperationId);
+  return operations.filter((op) => !priced.has(op.operationId));
+}
+
+const pricePath = (
+  surface: string,
+  record: string,
+  scope: string,
+  company: string,
+) =>
+  '/?' +
+  new URLSearchParams({
+    surface,
+    record,
+    [scope]: company,
+    prices: '1',
+  }).toString();
+
+const priceTable = (rows: readonly RatePriceRow[]) =>
+  '<table><thead><tr><th scope="col">From</th><th scope="col">Price</th></tr></thead><tbody>' +
+  rows
+    .map(
+      (row) =>
+        `<tr><td>${escapeHtml(row.from)}</td><td>${escapeHtml(row.prices.join(', '))}</td></tr>`,
+    )
+    .join('') +
+  '</tbody></table>';
+
+async function ratePricePanel(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  record: SemanticRecordDto,
+  company: string,
+  detail: CompiledSurfaceDataBinding,
+  surfaceId: string,
+  show: string | null,
+): Promise<string> {
+  const gateway = gateways.ratePrices;
+  const route = gateway && ratePriceRoute(view, gateway, detail);
+  if (!gateway || !route) return '';
+  const path = pricePath(surfaceId, record.recordId, route.scope, company);
+  if (show !== '1') return `<a href="${escapeHtml(path)}">Show prices</a>`;
+  const sections: string[] = [];
+  for (const plan of route.plans) {
+    const published = await gateway
+      .published(view, route.get.queryId, plan.planId, company)
+      .catch(() => null);
+    const may = await mayPublishPrice(
+      view,
+      gateways,
+      route.update,
+      plan,
+      company,
+    );
+    const history =
+      published === null
+        ? '<p>You cannot see the published prices.</p>'
+        : published.length
+          ? priceTable(published)
+          : '<p>No price is published yet, so nothing can be charged by this rule.</p>';
+    const form = may
+      ? `<form method="post" action="${escapeHtml(path)}"><input type="hidden" name="priceAction" value="review"><input type="hidden" name="pricePlan" value="${escapeHtml(plan.planId)}"><input type="hidden" name="expectedRevision" value="${String(record.revision)}">` +
+        plan.slots
+          .map(
+            (slot, index) =>
+              `<label>${escapeHtml(plan.planId)} ${escapeHtml(slot.label)}<input name="priceAmount${String(index)}" inputmode="decimal" autocomplete="off" required></label>`,
+          )
+          .join('') +
+        `<label>${escapeHtml(plan.planId)} applies from<input type="date" name="priceFrom" required></label>` +
+        `<button type="submit">Review ${escapeHtml(plan.planId)} price</button></form>`
+      : '<p>Publishing a price needs a permission you do not have.</p>';
+    sections.push(
+      `<section data-price-rule><h3>${escapeHtml(plan.planId)}</h3>${history}${form}</section>`,
+    );
+  }
+  return (
+    '<section class="panel" aria-label="Prices"><h2>Prices</h2><p>These prices are used for every record of this type in this company, not only this one. A published price is never changed. Publish a new one to follow it.</p>' +
+    sections.join('') +
+    '</section>'
+  );
+}
+
+async function submitRatePrice(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  detail: CompiledSurfaceDataBinding,
+  surface: CompiledSurfaceDefinition,
+  url: URL,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const invalid = () => operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const denied = () => operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const stale = () => operationDiagnostic('OPERATION_CONFIRMATION_STALE', 422);
+  const gateway = gateways.ratePrices;
+  const route = gateway && ratePriceRoute(view, gateway, detail);
+  const companies = legalEntitySelectionForSurface(detail, url);
+  const company = companies.length === 1 ? companies[0] : null;
+  const [recordId, ...others] = url.searchParams.getAll('record');
+  const {
+    priceAction,
+    pricePlan,
+    priceFrom,
+    expectedRevision: revision,
+    confirmationGrant: grant,
+    idempotencyKey,
+  } = submission;
+  const confirm = priceAction === 'publish';
+  const plan = route?.plans.find((p) => p.planId === pricePlan);
+  const allowed = [
+    'priceAction',
+    'pricePlan',
+    'expectedRevision',
+    ...(confirm
+      ? ['confirmationGrant', 'idempotencyKey']
+      : ['priceFrom', ...(plan?.slots ?? []).map((_, i) => `priceAmount${i}`)]),
+  ];
+  if (
+    !gateway ||
+    !route ||
+    !plan ||
+    surface.surfaceRole !== 'record' ||
+    !company ||
+    !recordId ||
+    others.length ||
+    (priceAction !== 'review' && !confirm) ||
+    !revision ||
+    !/^[1-9]\d*$/u.test(revision) ||
+    !Number.isSafeInteger(Number(revision)) ||
+    Object.keys(submission).some((key) => !allowed.includes(key))
+  )
+    return invalid();
+  const publish = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((op) => op.operationId === plan.publishOperationId);
+  if (!publish) return invalid();
+  const path = pricePath(surface.surfaceId, recordId, route.scope, company);
+  const refusedPage = (message: string): SurfaceRuntimeResponse => ({
+    statusCode: 422,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Price not published · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"><h1>Price not published</h1><p role="alert">${escapeHtml(message)}</p><a class="secondary-action" href="${escapeHtml(path)}">Back to record</a></main></body></html>`,
+  });
+  try {
+    if (!(await mayPublishPrice(view, gateways, route.update, plan, company)))
+      return denied();
+    if (confirm) {
+      if (!grant || !idempotencyKey || !UUID_PATTERN.test(idempotencyKey))
+        return invalid();
+      const input = { recordId, expectedRevision: Number(revision) };
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
+      gateways.operationMediation.assertConfirmationGrant(
+        view,
+        publish,
+        input,
+        grant,
+      );
+      const result = await gateways.operationGateway.invoke(
+        view,
+        semanticOperationRequestFor(publish, input, grant, idempotencyKey),
+        gateways.operationMediation.issueInvocation(view, 'UI', company),
+      );
+      if (result.outcome !== 'succeeded')
+        return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+      return { statusCode: 303, location: path, html: '' };
+    }
+    const proposal = gateway.propose(
+      view,
+      route.get.queryId,
+      plan.planId,
+      Object.fromEntries(
+        plan.slots.map((slot, index) => [
+          slot.id,
+          submission[`priceAmount${index}`]?.trim() ?? '',
+        ]),
+      ),
+      priceFrom ?? '',
+      randomUUID(),
+    );
+    if ('refusal' in proposal) return refusedPage(proposal.refusal);
+    const saved = await gateways.operationGateway.invoke(
+      view,
+      semanticOperationRequestFor(
+        route.update,
+        {
+          recordId,
+          expectedRevision: Number(revision),
+          patch: { [plan.termsFieldId]: proposal.text },
+        },
+        null,
+        randomUUID(),
+      ),
+      gateways.operationMediation.issueInvocation(view, 'UI'),
+    );
+    const record = saved.readBack;
+    if (saved.outcome !== 'succeeded' || !record) return stale();
+    // The page shows what is stored, never what was typed.
+    const row = gateway.stored(
+      view,
+      route.get.queryId,
+      plan.planId,
+      record.values[plan.termsFieldId],
+    );
+    if (!row) return stale();
+    const input = { recordId, expectedRevision: record.revision };
+    const confirmation =
+      await gateways.operationMediation.renderConfirmationGrant(
+        view,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          publish.operationId,
+          input,
+        ),
+      );
+    return renderConfirmationTransition(
+      surface,
+      { label: 'price', capabilityId: null },
+      {
+        priceAction: 'publish',
+        pricePlan: plan.planId,
+        expectedRevision: String(record.revision),
+        idempotencyKey: randomUUID(),
+      },
+      confirmation,
+      path,
+      {
+        input,
+        summary: `Publish ${row.prices.join(', ')} for ${plan.planId}, from ${row.from}? It is used for every record of this type in this company. It cannot be changed afterwards, only followed by a new price. Issued charges stay as they are.`,
+        columns: ['Price rule', 'Price', 'Applies from'],
+        rows: [[plan.planId, row.prices.join(', '), row.from]],
+      },
+    );
+  } catch (error) {
+    const code = operationMessageRef(error).code;
+    if (code === 'OPERATION_PERMISSION_DENIED') return denied();
+    if (code === 'OPERATION_RELEASE_MOVED')
+      return operationDiagnostic(code, 409);
+    if (!confirm) return stale();
+    if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
+    // The price may have been published before its readback failed; the
+    // record's price list says so.
     return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
   }
 }

@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "packet": "RENTAL-FORMS-1",
+  "entries": [
+    {
+      "name": "rf1-price-unit-shown",
+      "claim": "The unit shown beside a price is the unit the plan charges in (silent harm: CAD 45.00 per week shown and confirmed, charged per day).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "    ? PRICE_UNIT_WORDS[unit]\n",
+      "replacement": "    ? PRICE_UNIT_WORDS.week\n",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "every unit is shown in the words of the price the plan charges",
+          "expected": "per week"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "the amount and unit shown are what one unit is charged",
+          "expected": "another unit than it is charged in"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "cents are shown as stored, never dropped or rounded",
+          "expected": "another amount is shown"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "an amount or day the engine would misread is refused in words",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "rf1-price-cents-shown",
+      "claim": "The amount a person confirms is the stored amount, cents included (silent harm: 45.50 stored and charged, 45.00 shown).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "${fraction.padEnd(Math.min(slot.scale, 2), '0')}",
+      "replacement": "${''.padEnd(Math.min(slot.scale, 2), '0')}",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "cents are shown as stored, never dropped or rounded",
+          "expected": "another amount is shown than the one stored"
+        }
+      ]
+    },
+    {
+      "name": "rf1-unbuilt-change-admitted",
+      "claim": "The staff worker admits only a price rule the form could have produced, rebuilt whole from its choices (silent harm: a release activated that should be refused, such as an invoice posted to another account role or a second hidden charge).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "return !!pinned && isDeepStrictEqual(pinned, patch);",
+      "replacement": "return !!pinned;",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the staff worker’s rebuild admits what the forms produce and nothing else",
+          "expected": "false"
+        }
+      ]
+    },
+    {
+      "name": "rf1-price-without-permission",
+      "claim": "The price form asks for the price permission itself: a person who may only edit the record is offered no form, and a posted one is refused before the record is touched (a wider grant). The Publish action and the database refuse the publication again.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    [update.operationId, plan.publishOperationId],\n",
+      "replacement": "    [update.operationId],\n",
+      "test": {
+        "files": ["test/postgres/rate-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-price-form.test.ts",
+          "name": "a person without the price permission sees no form, and a posted one changes nothing",
+          "expected": "needs a permission"
+        }
+      ]
+    },
+    {
+      "name": "rf1-preview-writes",
+      "claim": "The charge preview stops before the first business write and rolls back (silent harm: opening the review drafts the charges with nobody confirming).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "          if (previews.has(r)) throw new ChargesPreviewed(charges);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/rate-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-price-form.test.ts",
+          "name": "the preview writes nothing and is exactly what is drafted, once",
+          "expected": "Total CAD 90"
+        }
+      ]
+    },
+    {
+      "name": "rf1-period-charged-again",
+      "claim": "What is already charged counts: a second press on the page finds nothing new (silent harm: the same period billed twice). The mutation makes the review blind to the stored lines.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "              lines: stored.lines.map((line) => {",
+      "replacement": "              lines: stored.lines.slice(0, 0).map((line) => {",
+      "test": {
+        "files": ["test/postgres/rate-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-price-form.test.ts",
+          "name": "the preview writes nothing and is exactly what is drafted, once",
+          "expected": "Nothing new to charge"
+        }
+      ]
+    },
+    {
+      "name": "rf1-preview-amount-shown",
+      "claim": "The amount in the preview is the amount drafted (silent harm: another amount shown than charged).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "              `${line.currency} ${centsText(BigInt(line.cents))}`,",
+      "replacement": "              `${line.currency} ${centsText(BigInt(line.cents) / 2n)}`,",
+      "test": {
+        "files": ["test/postgres/rate-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-price-form.test.ts",
+          "name": "the preview writes nothing and is exactly what is drafted, once",
+          "expected": "Total CAD 90"
+        }
+      ]
+    },
+    {
+      "name": "rf1-click-request-beside-browser",
+      "claim": "Every step of the booked record journey is the owner’s browser: one signed-in request the test sends itself, with the owner’s own cookie, fails it on the one-for-one comparison.",
+      "file": "test/postgres/owner-clicks-rental.test.ts",
+      "original": "        clock.mark('company, customer and machine');\n",
+      "replacement": "        clock.mark('company, customer and machine');\n        await (\n          await import('../helpers/staff-preview-client.js')\n        ).transport(\n          f,\n          (await page.context().cookies(realm.erpOrigin)).find(\n            (cookie) => cookie.name === '__Host-erp-session',\n          )!.value,\n        )('/');\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-rental.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-rental.test.ts",
+          "name": "an owner alone builds, prices and bills a booked record by clicking",
+          "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    }
+  ]
+}

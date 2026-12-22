@@ -889,6 +889,15 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.previewUnitStock(...args));
   }
 
+  // RENTAL-FORMS-1: a preview runs a step's own write path and rolls it back,
+  // so, as an invocation, it runs outside the page's read snapshot.
+  override async previewTaskStep(
+    ...args: Parameters<SemanticOperationGateway['previewTaskStep']>
+  ): ReturnType<SemanticOperationGateway['previewTaskStep']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewTaskStep(...args));
+  }
+
   override async previewTaskEligibility(
     ...args: Parameters<SemanticOperationGateway['previewTaskEligibility']>
   ): ReturnType<SemanticOperationGateway['previewTaskEligibility']> {

@@ -54,7 +54,7 @@ export const designTitlePattern = (name: string) =>
   new RegExp(
     '^' +
       escaped(name) +
-      '(?:(?:, | and )[^:]+)?: new record types?(?: and \\d+ more changes?)?$',
+      '(?:(?:, | and )[^:]+)?: new (?:record types?|price rule)(?: and \\d+ more changes?)?$',
     'u',
   );
 
@@ -476,4 +476,37 @@ export async function assertOwnApprovals(
     })),
     "the approvals are not the owner's own",
   );
+}
+
+/**
+ * RENTAL-FORMS-1: one of the Builder's two booking forms, found by its folded
+ * section and its Preview button; every value is typed or picked by its
+ * words. The page then says what the change does (`says`), in order.
+ */
+export async function clickFormDesign(
+  o: OwnerClicks,
+  design: {
+    readonly name: string;
+    readonly title: string;
+    readonly section: string;
+    readonly button: string;
+    readonly fields: readonly (readonly [label: string, value: string])[];
+    readonly says: readonly string[];
+  },
+) {
+  await openBuilder(o);
+  await o.reveal(design.section);
+  const form = o.form(design.button);
+  // Several folded sections hold the same form: the one just opened.
+  const opened = form.filter({ visible: true });
+  for (const [label, value] of design.fields)
+    await o.fill(label, value, opened);
+  await o.press(design.button);
+  const shown = await o.text();
+  for (const line of design.says)
+    assert.ok(
+      shown.includes(line),
+      design.name + ': the preview does not say "' + line + '": ' + shown,
+    );
+  return saveAndSend(o, design.name, design.title);
 }
