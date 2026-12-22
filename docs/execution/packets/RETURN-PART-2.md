@@ -31,6 +31,7 @@ Older controls that follow their line, none dropped: `return-part-over-issued`, 
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
 - Typecheck, eslint and prettier over every changed file, `regen-shared --check`, boundaries, `check:app-release`, expected-red validate (5183 entries): clean. Unit, contract and compiler files on this topic: 159 files, 2494 pass, 0 fail.
+- Production build (`tsconfig.build.json`, gate added to the round 19:57Z): exit 0.
 - New PostgreSQL files, each alone: `put-back-part` 6/6 (155 s), `put-back-upgrade` 4/4 (167 s), `owner-clicks-put-back` 1/1 (140 s), `staff-part-returns` 1/1 (172 s), `staff-part-returns-new` 1/1 (122 s).
 - Older PostgreSQL files on the merged code: document-stock-part-return 10, -issue 13, -valued 3, line-stock 14, -offer 4, -hold-window 11, take-quantity 9, entered-units-posting 2, staff-stock-planning 1 + 1: 0 fail. Before the last merge and the page-words fix: part-return-rule 7, -books 10, document-stock-return 10, line-stock-part-return 4, line-stock-hold 8, reservation-live-read 1, staff-record-additions 1: 0 fail.
 - Migrations 10/10, trust-substrate 3/3, 237 applied with no schema drift (C.UTF-8); the full-replay snapshot is unchanged.
@@ -55,6 +56,7 @@ Hosted CI, the full matrix, and the run-token checks `check:reachability` and `c
 
 ## Follow-ups and join notes
 - **CREDIT-PART-1:** the place for "Credit this" is marked JOIN in `apps/web/src/line-position.ts` and in `owner-clicks-put-back.test.ts`.
+- **Next slice, owed once CREDIT-PART-1 is joined** (accepted at 6e8c72aab, on no batch branch when this was written; ruling in ROUND-254): a return of billed goods offers a filled-in credit draft that posts nothing, carries the warning about earlier credits and does not promise the goods can be billed again. With it CREDIT-USED-ELSEWHERE-1: one more sentence when a typed credit was used on another invoice.
 - **LOT-SERIAL-2:** one row per slip line is written in `draftPutBack`, one box per line is made in `offerPutBack`; add the number at both.
 - **THREE-IN-ONE-1:** rows D4 and D5 change; `put-back-clicks.ts` repeats a few of its small steps.
 - The assistant's daily tools send only the record, so it cannot prepare a part return (it is told what to answer); the same holds for typed Take quantities.
