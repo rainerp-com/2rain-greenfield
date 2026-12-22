@@ -1,4 +1,4 @@
-// postgres-suite: postgres-200 (estimate 200 s)
+// postgres-suite: postgres-242 (estimate 200 s)
 // STORAGE-ON-1 step 6: what past go-lives cost every storage check. Each past
 // go-live's generation stays READY_TO_SWAP for good, and every check reads them
 // all under the one storage lock. Here one company makes 100 real go-lives
