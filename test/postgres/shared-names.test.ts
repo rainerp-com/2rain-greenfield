@@ -322,7 +322,7 @@ test('a one-company role that sees shared names sees names, codes and units, and
         assert.ok(file.html.includes(name));
         const contacts = await page({ surface: `${ns}:surface.party_list` });
         const record = await page({
-          surface: `${ns}:surface.party_record`,
+          surface: `${ns}:surface.party_detail`,
           record: CUSTOMER,
         });
         for (const [at, opened] of [

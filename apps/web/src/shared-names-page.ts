@@ -1,6 +1,7 @@
 import type { ImmutableJsonValue } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
+  registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   type RegisteredSemanticQueryDefinition,
   type SemanticQueryGateway,
@@ -61,6 +62,36 @@ export interface SharedNamesPage {
   readonly body: string;
 }
 
+/**
+ * The type's own plain get, where its page reads one that adds figures (a
+ * contact's page adds what they owe): the names are the plain record's.
+ */
+function plainQuery(
+  view: RequestRuntimeView,
+  query: RegisteredSemanticQueryDefinition,
+): RegisteredSemanticQueryDefinition | null {
+  if (query.queryType === 'aggregate' || !query.readModel) return query;
+  const { queries } = view.projections.query.payload as unknown as {
+    queries: readonly {
+      readonly lifecycle: string;
+      readonly queryId: string;
+      readonly queryType: string;
+      readonly readModel?: unknown;
+      readonly sourceEntityId: string;
+    }[];
+  };
+  const plain = queries.find(
+    (other) =>
+      other.sourceEntityId === query.sourceEntityId &&
+      other.queryType === query.queryType &&
+      other.lifecycle === 'active' &&
+      !other.readModel,
+  );
+  return plain
+    ? (registeredSemanticQueryFromPinnedView(view, plain.queryId) ?? null)
+    : null;
+}
+
 /** Null when this page is not the one to show: the ordinary page answers. */
 export async function sharedNamesPage(
   view: RequestRuntimeView,
@@ -73,8 +104,11 @@ export async function sharedNamesPage(
     readonly recordHref: (recordId: string) => string | null;
   },
 ): Promise<SharedNamesPage | null> {
-  const { query, url } = page;
+  const { url } = page;
+  if (page.query.legalEntityScope !== undefined) return null;
+  const query = plainQuery(view, page.query);
   if (
+    !query ||
     (query.queryType !== 'get' && query.queryType !== 'list') ||
     query.legalEntityScope !== undefined ||
     // A file or a print shows the whole record or is refused.
