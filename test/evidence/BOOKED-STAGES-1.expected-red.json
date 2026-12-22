@@ -102,6 +102,11 @@
           "file": "test/unit/booked-record-draft.test.ts",
           "name": "parity: the AI drafter drafts the same booked record",
           "expected": "declareLifecycle"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the preview says what is charged, for which time and when, and that it sets no price",
+          "expected": "on one of the records"
         }
       ]
     },
@@ -202,7 +207,7 @@
     },
     {
       "name": "bs1-deposit-left-on-books",
-      "claim": "A deposit given back leaves the books: voiding its hold posts the reversal (silent harm: the company still owes in its books what it paid back).",
+      "claim": "A deposit given back leaves the books: voiding its hold posts the reversal (silent harm: the company still owes in its books what it paid back). Without the reversal the void itself is refused, so the hold stays and the page shows it.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "original": "          isOpenItemIssue(binding) ||\n          binding.bindingVersion === 'openItem.void/v1'\n        )\n          await this.#post(",
       "replacement": "          isOpenItemIssue(binding)\n        )\n          await this.#post(",
@@ -299,6 +304,11 @@
           "file": "test/unit/booked-record-draft.test.ts",
           "name": "a contract joins the same change: the customer signs it, and Contract waits",
           "expected": "state.custom_service_visits_approved"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "one design carries stock, stages, an approval, the booking limit and amounts, in ordinary members",
+          "expected": "that is still “Quote”"
         }
       ]
     },

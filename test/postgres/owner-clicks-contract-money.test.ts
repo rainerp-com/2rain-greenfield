@@ -330,7 +330,11 @@ test('an owner alone holds a deposit, books, bills the time once and gives the r
         await o.open('Held for the visit');
         await o.press('Void');
         await o.press('Confirm Void');
-        assert.match(await o.text(), /Void complete\./u);
+        assert.match(
+          await o.text(),
+          /Void complete\./u,
+          'the deposit is still on the books: its hold was not voided',
+        );
         await o.sidebar('Customer receipt');
         await o.open('Money received');
         await o.press('Show open balances');
