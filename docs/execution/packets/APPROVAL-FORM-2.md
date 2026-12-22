@@ -1,6 +1,6 @@
 # APPROVAL-FORM-2 — an approval of a move goes live by clicking
 
-Status: PARTIAL (slices 1 and 2 green in lane; slice 3, the three-person journey, and the controls are still running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Lane 2026-12-22, `packet/APPROVAL-FORM-2` from `packet/BATCH-251L`, joined with OWNER-REPAIR-1 and APPROVAL-FORM-1. Design: `designs/APPROVAL-ADMIT-1.md` (branch `claude/design-APPROVAL-ADMIT-1`), section 4, slices 1 to 3. Critical: migration 0223 (provisional number).
 
@@ -8,13 +8,14 @@ Lane 2026-12-22, `packet/APPROVAL-FORM-2` from `packet/BATCH-251L`, joined with 
 - Exists: the approval engine and named approver (0222); the form up to a saved draft (APPROVAL-FORM-1); asking on the record page (OWNER-REPAIR-1).
 - Missing: staff review refused every change without storage except a staff role (`customization-service.ts`, 0217 `staff_release_terms`), so an approval could not be sent.
 - Slice built: a named list with an exact shape per kind, "Send for review" on the form, and the journey with three people.
-- Left: slice 4 (on, off, on again) and the follow-ups below.
+- Left: slice 4 (see Found: probably not needed) and the follow-ups below.
 
 ## Built
 1. **Gate.** Migration 0223: `staff_reviewable_without_storage` (a staff role; `requireApproval` of a move with only the settings the reviewer is told) and `staff_release_terms` restated from 0217 with two edits. No table, permission or grant.
 2. **Replay.** The staff worker rebuilds the change with the form's own function from the live design and requires the same bytes (`matchesMoveApproval`). Entered values, edits, a line's own moves and a move the form does not offer are refused with `KIND_NOT_ADMITTED`.
 3. **Owner seat (rule 5).** A change that takes an approval off, or names who approves, is shown, signed and applied only while its author holds the owner seat.
 4. **Form.** Its own review token and "Send for review". A refused save shows the service's sentence. An approval that also collects values cannot be taken off here.
+5. **Journey.** `owner-clicks-approval-people`: blank company, deployed processes, two hosting debts, six own design approvals. The owner asks; Lee, outside the role, is offered nothing; Sam, in the named role, decides; Sam loses the role before it is used, the page says “No longer counts”, the owner replaces it and opens the quote. Then the approval is taken off and a second quote opens with no question.
 
 ## Questions the owner may still change (neither blocks)
 - **OWNER 1.** Who may take an approval off or change who approves? Built: (a) an owner writes the change and it is approved as any design. (b) Anybody who may write designs, with a second person. (c) An owner must be the one who approves it; a company with one owner and a second approver could then never take one off.
@@ -23,7 +24,36 @@ Lane 2026-12-22, `packet/APPROVAL-FORM-2` from `packet/BATCH-251L`, joined with 
 ## Found
 - No fourth gate waits behind the three the design names: the service test runs request, worker, decision and go-live for on, role named and off.
 - An approval of a **built-in** move compiles only where the platform already declares its Approve right ("Release order"). Elsewhere ("Mark ready") saving is refused by the compiler, though the form offers the move. APPROVAL-FORM-1's record says built-in moves work. Visible, not silent; follow-up.
-- One address may send 30 sign-in and decision requests in 15 minutes. The journey needs 49, so the owner goes on at a second computer with a spare passkey (OWNER-REPAIR-1 gap 8).
+- **Finding B of the design does not happen.** On, off, on again is saved and offered for review (last step of the journey): a release's root includes the release before it (`packages/compiler/src/compiler.ts:910`), so the same content after another release is another release. Approver A, then B, then A was not run; the same rule applies. Slice 4 looks unnecessary; the orchestrator decides.
+- One address may send 30 sign-in and decision requests in 15 minutes. The journey needs about 49 (counted from its steps), so the owner goes on at a second computer with a spare passkey (OWNER-REPAIR-1 gap 8). No limit was changed.
+- A role needs “legal_entity read” to open a company's record; without it the approver reads “Company access required”. The form does not say so.
+- A request still waiting when the approval is taken off disappears from the record's page without a word.
 
 ## Follow-ups
-Slice 4: the same approval put back is refused, "already recorded under a different parent". Approval of edits and of line moves. Entered values. Hide built-in moves that cannot compile. SHARED-LISTS-1: the approver gets the record's address from the owner. A role that lists a retired Approve right on the role form was not looked at.
+Hide built-in moves that cannot compile. Say on the form that the approver's role needs “legal_entity read”. Approval of edits and of line moves. Entered values. SHARED-LISTS-1: the approver gets the record's address from the owner. How a retired Approve right reads on the role form was not looked at.
+
+## Decisions
+- Controls for the reviewer's text and the author's seat change a prepared row in a rolled-back transaction, because the worker refuses such a change first.
+- Two moves of one record that read the same cannot be compiled, so the replay control uses entered values instead of the design's example.
+- Lee holds neither the right nor the role, and the database asks for the right first; `journey-outsider-offered` therefore removes both checks.
+- Files of other topics, minimal: `owner-clicks-repair.ts` (`takeRole` beside `giveRole`), shard numbers of `owner-clicks-repair` (191) and `owner-clicks-approval-form` (184) after the join, `learn-tour.test.ts` (one more button).
+
+## Controls (`test/evidence/APPROVAL-FORM-2.expected-red.json`, 9, each run red and restored)
+admit-only-listed-kinds, admit-approval-shape-sql, admit-approval-replay, admit-off-needs-owner, admit-approver-needs-owner, admit-approval-second-person, admit-off-keeps-values, journey-outsider-offered, journey-beside-browser.
+Re-pointed to 0223 (or new text) and run red and restored, 10: builder-review-direct-alias, builder-review-upgrade, lcr3-unmark-terms-author-holds, second-approver-replayed-patch-authored, staff-review-without-storage-any-kind, role-reviewable-after-author-lost-permission, role-without-storage-not-reviewable, storage-change-prepared-without-storage, lapsed-review-leaves-decisions, withdrawn-review-offered.
+
+## Gates
+Sandbox, Node 22.22.2, PostgreSQL 16 via fake-docker, vendored zone data.
+- PostgreSQL: staff-review-approval-change 1/1, owner-clicks-approval-form 1/1, owner-clicks-approval-people 1/1 (databases and write-ahead log 574 MB; the fixture uses `LINEAGE_INSTALL_VOLUME`, 1024). The tests of the 10 re-pointed controls passed restored.
+- Unit: the 161 files that reach the changed code, 2445/2445.
+- Architecture, all files: 394/401. Six reds are the sandbox-only ones APPROVAL-FORM-1 lists (container guard 3, lock deadline 1, lease 2); the shard budget was this packet's, fixed and re-run green.
+- Typecheck, eslint, prettier, `regen-shared --check`, `check-expected-red.sh` (4899 entries): clean. `db/schema.snapshot.json` regenerated; the replay snapshot was regenerated and did not change.
+- Not run: full CI, browser specs, `owner-clicks-repair` after its helper was split, other PostgreSQL files.
+
+## Test it yourself
+As the owner, on Customize: "Approval of a move", pick a move of your own record type, Preview approval, Save draft, Send for review; approve it on Decisions. Press the move on a record: it asks for an approval. Take it off the same way. Or run (about 10 min):
+`PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/owner-clicks-approval-people.test.ts`
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"APPROVAL-FORM-2","base":"ab53e5d412653925754dbac555c8266bdcfa0a69","head":"d1ff0aadab90189c6e95d41ba5c9298a6e0b9e26","changedPaths":[".github/workflows/ci.yml","apps/api/src/pilot-composition-root.ts","apps/web/src/app-server.ts","apps/web/src/component-registry.ts","apps/web/src/staff-approval-screen.ts","apps/web/src/surface-runtime.ts","db/migrations/0223_staff_review_approval_change.sql","db/schema.snapshot.json","package.json","packages/customization/src/index.ts","packages/customization/src/move-approval-draft.ts","packages/postgres-provider/src/customization-service.ts","packages/postgres-provider/src/staff-approval-draft.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/evidence/APPROVAL-FORM-2.expected-red.json","test/evidence/BUILDER-REVIEW-1.expected-red.json","test/evidence/LABOUR-COST-1.expected-red.json","test/evidence/OWNER-SEAT-2.expected-red.json","test/evidence/ROLE-PUBLISH-SIGNED-1.expected-red.json","test/evidence/STAFF-APPROVAL-MERGE-1.expected-red.json","test/evidence/STAFF-DRAFTS-1.expected-red.json","test/helpers/owner-clicks-designs.ts","test/helpers/owner-clicks-repair.ts","test/helpers/owner-clicks.ts","test/postgres/owner-clicks-approval-form.test.ts","test/postgres/owner-clicks-approval-people.test.ts","test/postgres/owner-clicks-repair.test.ts","test/postgres/staff-review-approval-change.test.ts","test/unit/learn-tour.test.ts","test/unit/move-approval-form.test.ts"],"symbols":[]}
+```
