@@ -650,6 +650,11 @@ test('the preview says the cheapest combination is charged, with an example the 
     /3 weeks: monthly rate 1,000\.00, cheaper than 3 x 400\.00\./u,
   );
   assert.match(words, /publish all its prices together/u);
+  // The example is worked out in the window the rule has.
+  assert.match(
+    priceRuleExample(rule({ eachPeriod: true })).join(' '),
+    /3 weeks: monthly rate 1,000\.00, cheaper than 3 x 400\.00\./u,
+  );
   assert.ok(words.includes(PRICING_WINDOW_WORDS.serviceTerm), words);
   assert.ok(!words.includes(PRICING_WINDOW_WORDS.month), words);
   assert.ok(words.includes(PRICE_LENGTH_WORDS), words);

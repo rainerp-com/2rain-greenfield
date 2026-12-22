@@ -144,7 +144,7 @@ test(
           await billed(
             on,
             '160000',
-            '39 days, counted from the hand-over on 20 Feb, 09:00: monthly rate 1,000.00 + weekly rate 400.00 + 2 x daily rate 100.00, cheaper than 5 x 400.00 + 4 x 100.00.',
+            '39 days, counted from the hand-over on 20 Feb, 09:00: monthly rate 1,000.00 + weekly rate 400.00 + 2 x daily rate 100.00, cheaper than 6 x 400.00.',
           );
         },
       );

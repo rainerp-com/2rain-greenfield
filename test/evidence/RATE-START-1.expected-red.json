@@ -165,6 +165,38 @@
           "expected": "2026-02-25T16:00:00\\.000Z"
         }
       ]
+    },
+    {
+      "name": "rs1-dearer-cover-wins",
+      "claim": "The search of the one stretch keeps the cheapest way to every day (silent harm: a hire charged a dearer combination than its prices allow).",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "  const cost = a.price.compare(b.price) || a.count - b.count;",
+      "replacement": "  const cost = b.price.compare(a.price) || a.count - b.count;",
+      "test": {
+        "files": ["test/unit/rate-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the owner’s examples: a late hand-over costs what the same time costs on time",
+          "expected": "380000 !== 200000"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the prices of the day the time begins stay to its end; month by month a new price arrives",
+          "expected": "evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the words say which start was used",
+          "expected": "20 x daily rate 100\\.00 \\+ 23 x hourly rate 25\\.00"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the one stretch combines with minimums, a cap, pauses, other combinations and allowances",
+          "expected": "160000 !== 40000"
+        }
+      ]
     }
   ]
 }

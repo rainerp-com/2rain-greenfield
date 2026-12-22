@@ -306,6 +306,11 @@
           "file": "test/unit/rate-card.test.ts",
           "name": "the approver and the assistant read the same words about the pricing window",
           "expected": "the approver does not read the pricing window"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the preview says the cheapest combination is charged, with an example the engine worked out",
+          "expected": "holds 3 CAD prices"
         }
       ]
     },
