@@ -17,6 +17,8 @@ import {
 import { moveConditionLines } from '../../packages/customization/src/guard-move.js';
 import { POSTING_RULE_LINKED_STEP_REFUSAL } from '../../packages/canonical-model/src/posting-rule.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/normalize.js';
+import { bindProgress } from '../../packages/canonical-model/src/progress.js';
 import { linkedStepProblem } from '../../packages/compiler/src/linked-step-admission.js';
 import {
   ordinaryMove,
@@ -207,6 +209,14 @@ test('a move the runtime does in place of a step’s own is one the compiler adm
     )
     .find((text) => text.includes('"kind":"operationCatalogPayload"'))!;
   const catalog = parsePinnedOperationCatalog(JSON.parse(payload) as never);
+  // As the compiler reads it: normalized, with its own list of the moves
+  // that record progress.
+  const read = normalizeApplicationPackage(design);
+  const progress = bindProgress(read);
+  assert.equal(progress.status, 'bound');
+  const recording = new Set(
+    progress.status === 'bound' ? progress.operations.keys() : [],
+  );
   type Revision = Parameters<typeof linkedStepProblem>[0];
   const NEEDS_STORAGE = 'A linked step needs stored record types.';
   /** What the compiler says of a step that does this move, up to the rules
@@ -215,12 +225,12 @@ test('a move the runtime does in place of a step’s own is one the compiler adm
     operationId: string,
     type: string,
     extra: Row = {},
-    progress = false,
+    records = recording.has(operationId),
   ) => {
     const revision = {
-      ...design,
+      ...read,
       stateMachines: [
-        ...(design.stateMachines as Row[]),
+        ...(read.stateMachines as unknown as Row[]),
         {
           entity: { targetId: 't:entity.holder' },
           transitions: [
@@ -239,7 +249,7 @@ test('a move the runtime does in place of a step’s own is one the compiler adm
         },
       ],
       relations: [
-        ...(design.relations as Row[]),
+        ...(read.relations as unknown as Row[]),
         {
           relationId: 't:relation.holder',
           ownership: 'reference',
@@ -248,7 +258,7 @@ test('a move the runtime does in place of a step’s own is one the compiler adm
         },
       ],
       operations: [
-        ...(design.operations as Row[]).map((one) =>
+        ...(read.operations as unknown as Row[]).map((one) =>
           one.operationId === operationId ? { ...one, ...extra } : one,
         ),
         {
@@ -262,7 +272,7 @@ test('a move the runtime does in place of a step’s own is one the compiler adm
       ],
     } as unknown as Revision;
     const rule = linkedStepProblem(revision, undefined, {
-      progressOperationIds: new Set(progress ? [operationId] : []),
+      progressOperationIds: new Set(records ? [operationId] : []),
       revision,
     })?.rule;
     // One that waits for an approval is admitted as a step of its own, whose
@@ -306,13 +316,13 @@ test('a move the runtime does in place of a step’s own is one the compiler adm
   const plain = catalog.find((one) =>
     one.operationId.endsWith(`${TYPES.unit}_action_back_in_service`),
   )!;
-  const both = (extra: Row, progress = false) => [
+  const both = (extra: Row, records = false) => [
     ordinaryMove({
       ...plain,
       ...extra,
-      ...(progress ? { progress: {} } : {}),
+      ...(records ? { progress: {} } : {}),
     } as never),
-    compiler(plain.operationId, unit, extra, progress) === null,
+    compiler(plain.operationId, unit, extra, records) === null,
   ];
   assert.deepEqual(both({}), [true, true]);
   assert.deepEqual(both({}, true), [false, false]);

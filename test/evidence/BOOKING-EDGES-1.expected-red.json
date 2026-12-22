@@ -485,6 +485,60 @@
           "expected": "the Task asked for a yes without the warning"
         }
       ]
+    },
+    {
+      "name": "be-return-to-a-check-is-no-give-back",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "A return that sends the unit to a check gives it back, though the check stops bookings too: read as an ordinary move, the rental would hold nothing, a job would free the unit under it, and the rental could not be ended.",
+      "original": "  const ends = between.filter((s) => into.some((one) => takesOut(s, one)));",
+      "replacement": "  const ends = between.filter(\n    (s) => into.length < 0 && into.some((one) => takesOut(s, one)),\n  );",
+      "test": {
+        "files": ["test/postgres/booking-edges-check.test.ts"],
+        "namePattern": "the job finishes first: the unit waits for the rental, whose return sends it to the check"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-check.test.ts",
+          "name": "the job finishes first: the unit waits for the rental, whose return sends it to the check",
+          "expected": "the job freed a unit that is still on hire"
+        }
+      ]
+    },
+    {
+      "name": "be-line-warning-silent",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "A warning on a line's action is read before the yes: were only a per-row step's selection looked at, the selected line would be moved without the owner's warning.",
+      "original": "          bound?.source === 'selected' ||\n          bound?.source === 'literal';",
+      "replacement": "          (step.each !== undefined && bound?.source === 'selected') ||\n          bound?.source === 'literal';",
+      "test": {
+        "files": ["test/postgres/booking-edges-check.test.ts"],
+        "namePattern": "a line’s action says the owner’s warning before the yes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-check.test.ts",
+          "name": "a line’s action says the owner’s warning before the yes",
+          "expected": "the line was handed over without the owner’s warning"
+        }
+      ]
+    },
+    {
+      "name": "be-created-record-silent",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "A Task that moves a record it makes itself says that nobody could look at it: without this the review would read as if nothing spoke against the move.",
+      "original": "        if (!known) unlooked.add(step.operation.targetId);",
+      "replacement": "        if (!known && !bound) unlooked.add(step.operation.targetId);",
+      "test": {
+        "files": ["test/postgres/booking-edges-check.test.ts"],
+        "namePattern": "a Task that moves a record it creates itself says that it could not look at it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-check.test.ts",
+          "name": "a Task that moves a record it creates itself says that it could not look at it",
+          "expected": "the Task was silent about a record nobody could look at"
+        }
+      ]
     }
   ]
 }
