@@ -5,7 +5,7 @@
     {
       "name": "pf2-price-of-another-customer",
       "claim": "A price stored for one customer is never selected for another (silent harm: another customer is charged it). The database’s own read filters it too.",
-      "file": "packages/domain/src/billing/terms.ts",
+      "file": "packages/canonical-model/src/billing-selection.ts",
       "original": "    if (s.kind === 'customer' && s.customerId !== customer) continue;\n",
       "replacement": "",
       "test": {
