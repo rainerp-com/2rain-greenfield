@@ -925,12 +925,36 @@ test(
         state('counting'),
       );
       await count.enter(await line(), '5');
-      await review();
+      const { readBack } = await review();
       const reviewed = await line();
       assert.deepEqual(
         [reviewed.expected, reviewed.counted, reviewed.variance],
         ['6', '5', '-1'],
         'the missing one is still a difference after the recount',
+      );
+
+      // Post pressed twice (two pages, two request keys): one posting.
+      const post = () =>
+        count.command('post', created.recordId, readBack!.revision);
+      const posted = await post();
+      const once = await read.movements(created.recordId);
+      const again = await post().catch((error: unknown) => {
+        assert.fail('the second Post was not answered: ' + String(error));
+      });
+      assert.equal(
+        again.trust?.changeDocumentId,
+        posted.trust?.changeDocumentId,
+        'the second Post is answered by the first posting',
+      );
+      assert.deepEqual(
+        await read.movements(created.recordId),
+        once,
+        'a count posted twice moved stock twice',
+      );
+      assert.equal(
+        (await read.onHand(VANCOUVER_WAREHOUSE)).get(fixture.item),
+        '5',
+        'on hand is what was counted',
       );
     });
   },

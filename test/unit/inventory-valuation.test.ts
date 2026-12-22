@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
+import { translateInventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-service.js';
+import { stockCountPostRefusal } from '../../packages/postgres-provider/src/stock-count-route.js';
 import { allocateLandedCharges } from '../../packages/postgres-provider/src/inventory-landed-cost.js';
 import {
   deriveShipmentCosts,
@@ -12,6 +15,7 @@ import {
 import {
   itemCostFigures,
   replayInventoryValue,
+  varianceValue,
   display,
   divide,
   type CostMovement,
@@ -1103,6 +1107,79 @@ test('stock issues reserve the last cent for an exhausted item before sharing th
     ['-1', '0', '-1', '0'],
     'open stock took the last cent of an exhausted item',
   );
+});
+
+test('OWNER-COUNT-1: a counted shortage is shown at exactly the value it then takes out of Inventory value', () => {
+  const lots = [movement('1', '10'), movement('2', '4')];
+  const prices = costs([
+    ['1', '2.5'],
+    ['2', '3.1'],
+  ]);
+  const item = (rows: readonly CostMovement[]) =>
+    replayInventoryValue(
+      rows,
+      prices,
+      new Map(),
+      frozenCostBook(new Map(), { CAD: 2 }),
+    ).items.get('item')!;
+  const before = item(lots);
+  // 37.40 for 14: a shortage of 3 is 8.0142..., of 1 is 2.6714...
+  for (const [short, value, left] of [
+    ['-1', 'CAD -2.67', 'CAD 34.73'],
+    ['-3', 'CAD -8.01', 'CAD 29.39'],
+    ['-14', 'CAD -37.40', '0.00'],
+    ['-0.5', 'CAD -1.34', 'CAD 36.06'],
+  ] as const) {
+    assert.equal(
+      varianceValue(short, before),
+      value,
+      'the difference is not shown at its cost',
+    );
+    const count = movement('3', short, { sourceType: 'stockCount' });
+    assert.equal(
+      itemCostFigures(item([...lots, count])).inventory_value,
+      left,
+      'posting the shortage takes out another value than was shown',
+    );
+  }
+  assert.equal(varianceValue('0', before), 'CAD 0.00');
+  // Found stock has no known cost: the value page states it as unvalued.
+  assert.equal(
+    varianceValue('2', before),
+    null,
+    'found stock was given a cost',
+  );
+  const found = item([
+    ...lots,
+    movement('3', '2', { sourceType: 'stockCount' }),
+  ]);
+  assert.equal(itemCostFigures(found).unvalued_quantity, '2');
+  // Then a shortage has no single cost either, and none is made up.
+  assert.equal(varianceValue('-1', found), null);
+  assert.equal(varianceValue('-1', undefined), null);
+});
+
+test('OWNER-COUNT-1: a count that cannot post says why, and an unworded refusal stays as it was', () => {
+  const refused = stockCountPostRefusal(
+    translateInventoryPostingError({
+      code: 'P0001',
+      message: 'stockAccounting.incomplete',
+    }),
+  );
+  assert.equal(
+    (refused as { code?: unknown }).code,
+    'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE',
+  );
+  assert.match(
+    plainRefusalSentence(refused) ?? '',
+    /^This count was not posted and stock did not change\. /u,
+  );
+  const other = new InventoryPostingError(
+    'INVENTORY_POSTING_INPUT_INVALID',
+    'the stock count is missing or archived.',
+  );
+  assert.equal(stockCountPostRefusal(other), other);
+  assert.equal(plainRefusalSentence(other), null);
 });
 
 test('OWNER-DISTRIBUTION-1: the value page reads the posted costs, so a returned slip is back at the cost it left at', () => {

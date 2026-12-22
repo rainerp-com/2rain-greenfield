@@ -246,7 +246,7 @@ export function inventoryDocumentWorkspace(
             presentation: {
               selection: 'none',
               description:
-                'Expected is what is posted at the location: now while counting, as of the counted instant once reviewed. Variance is the physical count less expected. Its value uses the average cost on Inventory value and shows from review until posting.',
+                'Expected is what is posted at the location: now while counting, as of the counted instant once reviewed. Variance is the physical count less expected. Once reviewed, a shortage shows its value at average cost; stock found has no known cost.',
             },
           },
           // What this count posted: the movements naming it as their source.

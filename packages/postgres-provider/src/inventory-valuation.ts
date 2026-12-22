@@ -313,21 +313,28 @@ export function itemCostFigures(
 }
 
 /**
- * OWNER-COUNT-1: what a counted difference is worth: its share of the item's
- * whole known value, rounded half up once to the cent. 1 of 14 units worth
- * CAD 37.40 is CAD 2.67; all 14 are exactly CAD 37.40. Null when any of the
- * stock has no known cost, when it is held in more than one currency, or when
- * there is none to take a cost from: never an estimate.
+ * OWNER-COUNT-1: what a counted shortage takes out of Inventory value: its
+ * share of the item's whole known value, rounded half up once to the cent as
+ * the replay above relieves it. 1 of 14 units worth CAD 37.40 is CAD 2.67; all
+ * 14 are exactly CAD 37.40. Null for stock found (the replay leaves it
+ * unvalued: nobody knows its cost), when any of the stock has no known cost,
+ * or when it is held in more than one currency: never an estimate.
  */
 export function varianceValue(
   variance: string,
   item: ItemValuation | undefined,
 ): string | null {
-  if (!item?.complete || item.landedComplete === false || item.unvalued.n)
+  const quantity = exact(variance);
+  if (
+    quantity.n > 0n ||
+    !item?.complete ||
+    item.landedComplete === false ||
+    item.unvalued.n
+  )
     return null;
   const pools = [...item.pools].filter(([, pool]) => positive(pool.quantity));
   const [held] = pools;
   if (!held || pools.length !== 1) return null;
   const [currency, pool] = held;
-  return `${currency} ${display(multiply(exact(variance), divide(pool.value, pool.quantity)), 2)}`;
+  return `${currency} ${display(multiply(quantity, divide(pool.value, pool.quantity)), 2)}`;
 }

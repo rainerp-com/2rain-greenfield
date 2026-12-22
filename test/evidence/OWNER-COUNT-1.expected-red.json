@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "OWNER-COUNT-1",
+  "entries": [
+    {
+      "name": "count-movement-lost",
+      "file": "packages/postgres-provider/src/stock-count-route.ts",
+      "claim": "Stock that moved after a product was counted is never absorbed by the review (a movement during the count lost): were it not noticed, 4 counted of 5, then 1 arriving, would be reviewed against 6 with nothing said, and in the clicked journey a missing unit would read as no difference.",
+      "original": "  if (rows.length === 0) return;\n",
+      "replacement": "  if (rows.length >= 0) return;\n",
+      "test": {
+        "files": ["test/postgres/inventory-stock-counts.test.ts"],
+        "namePattern": "OWNER-COUNT-1: Review refuses a product whose stock moved after it was counted, until it is counted again"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-stock-counts.test.ts",
+          "name": "OWNER-COUNT-1: Review refuses a product whose stock moved after it was counted, until it is counted again",
+          "expected": "Review must refuse a count its stock moved past"
+        }
+      ]
+    },
+    {
+      "name": "count-posted-twice",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "claim": "Post pressed on two pages under two request keys is one posting (a count posted twice): the second is answered by the first posting's own movements. Without that lookup the second is no longer recognised as the same posting (the count's posted state then still refuses it).",
+      "original": "  if (found.length === 0) return null;\n",
+      "replacement": "  if (found.length >= 0) return null;\n",
+      "test": {
+        "files": ["test/postgres/inventory-stock-counts.test.ts"],
+        "namePattern": "OWNER-COUNT-1: Review refuses a product whose stock moved after it was counted, until it is counted again"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-stock-counts.test.ts",
+          "name": "OWNER-COUNT-1: Review refuses a product whose stock moved after it was counted, until it is counted again",
+          "expected": "the second Post was not answered"
+        }
+      ]
+    },
+    {
+      "name": "shortage-at-the-wrong-cost",
+      "file": "packages/postgres-provider/src/inventory-valuation.ts",
+      "claim": "A counted shortage is shown at exactly the value it then takes out of Inventory value (a difference at the wrong cost): were the known value one dollar off, 1 of 14 units worth CAD 37.40 would no longer show CAD 2.67.",
+      "original": "divide(pool.value, pool.quantity)), 2)}`;",
+      "replacement": "divide(add(pool.value, fraction(1n)), pool.quantity)), 2)}`;",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "OWNER-COUNT-1: a counted shortage is shown at exactly the value it then takes out of Inventory value"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "OWNER-COUNT-1: a counted shortage is shown at exactly the value it then takes out of Inventory value",
+          "expected": "the difference is not shown at its cost"
+        }
+      ]
+    },
+    {
+      "name": "found-stock-given-a-cost",
+      "file": "packages/postgres-provider/src/inventory-valuation.ts",
+      "claim": "Stock found by a count shows no value, because nobody knows its cost and Inventory value states it as unvalued (a difference at the wrong cost).",
+      "original": "    quantity.n > 0n ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "OWNER-COUNT-1: a counted shortage is shown at exactly the value it then takes out of Inventory value"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "OWNER-COUNT-1: a counted shortage is shown at exactly the value it then takes out of Inventory value",
+          "expected": "found stock was given a cost"
+        }
+      ]
+    },
+    {
+      "name": "blind-count-shows-the-book",
+      "file": "packages/postgres-provider/src/inventory-count-read-model.ts",
+      "claim": "A blind count shows no expected quantity until it is reviewed, even to a person who may read stock.",
+      "original": "  if (counting && !blind && typeof location",
+      "replacement": "  if (counting && typeof location",
+      "test": {
+        "files": ["test/postgres/inventory-stock-counts.test.ts"],
+        "namePattern": "STOCK-COUNTS: a blind counter can enter counts but cannot read the book or supervise"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-stock-counts.test.ts",
+          "name": "STOCK-COUNTS: a blind counter can enter counts but cannot read the book or supervise",
+          "expected": "the blind projection hides the book even when stock read is granted"
+        }
+      ]
+    }
+  ]
+}
