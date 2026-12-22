@@ -5,10 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  savedChargeDifferences,
-  unbilledRemainder,
-} from '../../apps/web/src/saved-charge-differences.js';
+import { savedChargeDifferences } from '../../apps/web/src/saved-charge-differences.js';
 import {
   plainRefusalSentence,
   PROGRESS_EXCEEDED,
@@ -29,7 +26,10 @@ const line = (
 
 test('a bill that matches its arrival and the order says nothing', () => {
   assert.deepEqual(savedChargeDifferences(line('4', '2.5')), []);
-  assert.equal(unbilledRemainder(line('4', '2.5')), null);
+  assert.deepEqual(
+    savedChargeDifferences(line('4', '2.5', '4', '2.5', [])),
+    [],
+  );
 });
 
 test('a bill for more than arrived, at another price, says both', () => {
@@ -66,17 +66,18 @@ test('the same arrival billed twice names the bill that has it', () => {
   );
 });
 
-test('a bill for part of what is unbilled says how much it must take', () => {
-  assert.equal(
-    unbilledRemainder(line('2', '2.5')),
-    'This bill takes 2 EA of this receipt line. A bill must take all 4 EA still unbilled.',
-  );
-  assert.equal(
-    unbilledRemainder(
-      line('4', '2.5', '4', '2.5', [{ number: 'SB-000001', quantity: '4' }]),
+test('a bill for part of what is unbilled says what it leaves', () => {
+  assert.deepEqual(
+    savedChargeDifferences(
+      line('2', '2.5', '4', '2.5', [{ number: 'SB-000001', quantity: '1' }]),
     ),
-    null,
+    [
+      'Already billed on SB-000001: 1 EA of this receipt line. 3 EA left to bill.',
+      'This charge leaves 1 EA of this receipt line unbilled.',
+    ],
   );
+  // Other bills could not be read: nothing is said about what is left.
+  assert.deepEqual(savedChargeDifferences(line('2', '2.5')), []);
 });
 
 test('receiving more than the order has left is refused in words', () => {

@@ -318,7 +318,7 @@ export function staffChargeSources(
     const elsewhere = await issuedElsewhere().catch(() => undefined);
     return {
       otherQuantities,
-      ...(elsewhere?.length && { issuedElsewhere: elsewhere }),
+      ...(elsewhere && { issuedElsewhere: elsewhere }),
       order: {
         quantity: value(request, source.orderQuantityFieldId),
         unit: value(request, source.orderUnitFieldId),

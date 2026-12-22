@@ -284,7 +284,10 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
           'Off for two damaged kits',
           '5',
         );
-        assert.deepEqual(credit.rows, CREDIT_ROWS);
+        assert.deepEqual(credit.rows, [
+          ['6000 Operating expenses', 'expense', '', '', '5.00'],
+          ['2000 Accounts payable', 'payable', '', '5.00', ''],
+        ]);
         assert.deepEqual(
           await useOnBill(o, 'Bill 1 · SB-000001 · CAD 10.00', '5'),
           [['CAD 5.00', 'CAD 10.00', 'CAD 5']],
@@ -298,7 +301,12 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
         )!.rows;
         assert.deepEqual(
           accounts.map((row) => row.slice(1)),
-          TRIAL,
+          [
+            ['1000', 'Cash on hand', 'asset', '0.00', '19.50'],
+            ['1200', 'Inventory', 'asset', '29.50', '0.00'],
+            ['2000', 'Accounts payable', 'liability', '0.00', '5.00'],
+            ['6000', 'Operating expenses', 'expense', '0.00', '5.00'],
+          ],
           'the trial balance on the company page',
         );
         const inventory = accounts.find((row) => row[1] === '1200')!;

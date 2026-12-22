@@ -12,7 +12,7 @@ export function savedChargeDifferences({
   receipt,
   order,
   otherQuantities = [],
-  issuedElsewhere = [],
+  issuedElsewhere,
 }: ChargeSourceValues): string[] {
   const messages: string[] = [];
   const read = (value: string, scale: number) =>
@@ -111,7 +111,7 @@ export function savedChargeDifferences({
   }
   // OWNER-PURCHASE-2: the same arrival billed twice.
   let issued = 0n;
-  for (const other of issuedElsewhere) {
+  for (const other of issuedElsewhere ?? []) {
     const quantity = read(other.quantity, 9);
     if (quantity === null || quantity < 0n) return messages;
     issued += quantity;
@@ -120,7 +120,7 @@ export function savedChargeDifferences({
     const left = received > issued ? received - issued : 0n;
     messages.push(
       'Already billed on ' +
-        [...new Set(issuedElsewhere.map((other) => other.number))].join(', ') +
+        [...new Set(issuedElsewhere!.map((other) => other.number))].join(', ') +
         ': ' +
         decimalDisplayText(issued, 9) +
         ' ' +
@@ -132,44 +132,14 @@ export function savedChargeDifferences({
         ' left to bill.',
     );
   }
+  // Said only when every other issued bill of this line could be read.
+  if (issuedElsewhere && total + issued < received)
+    messages.push(
+      'This charge leaves ' +
+        decimalDisplayText(received - issued - total, 9) +
+        ' ' +
+        charge.unit +
+        ' of this receipt line unbilled.',
+    );
   return messages;
-}
-
-/**
- * OWNER-PURCHASE-2: a bill that takes less of a receipt line than is still
- * unbilled. Issuing bills received stock whole, so the refusal says so.
- */
-export function unbilledRemainder({
-  charge,
-  receipt,
-  otherQuantities = [],
-  issuedElsewhere = [],
-}: ChargeSourceValues): string | null {
-  if (charge.unit !== receipt.unit) return null;
-  const sum = (values: readonly string[]) =>
-    values.reduce<bigint | null>((total, value) => {
-      const quantity = decimalDisplayCoefficient(value, {
-        precision: 38,
-        scale: 9,
-        currency: null,
-        unit: null,
-      });
-      return total === null || quantity === null ? null : total + quantity;
-    }, 0n);
-  const received = sum([receipt.quantity]);
-  const issued = sum(issuedElsewhere.map((other) => other.quantity));
-  const billed = sum([charge.quantity, ...otherQuantities]);
-  if (received === null || issued === null || billed === null) return null;
-  const left = received - issued;
-  return left > 0n && billed < left
-    ? 'This bill takes ' +
-        decimalDisplayText(billed, 9) +
-        ' ' +
-        charge.unit +
-        ' of this receipt line. A bill must take all ' +
-        decimalDisplayText(left, 9) +
-        ' ' +
-        charge.unit +
-        ' still unbilled.'
-    : null;
 }

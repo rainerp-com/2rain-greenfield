@@ -42,7 +42,7 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
 ]);
 
 export const PROGRESS_EXCEEDED =
-  'A line counts more than its source line still has left. Nothing was changed. Lower the quantity to what is left, or raise it on a new source record.';
+  'A line has a larger quantity than its source line still has left. Nothing was changed. Lower the quantity to what is left, or raise it on a new source record.';
 
 const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;
 const MAXIMUM_SENTENCE = 600;
