@@ -783,7 +783,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     bookingId: string,
     company: string,
     effectiveAt: string | null,
-  ): Promise<(Omit<UnitStock, 'image'> & { image: CustodyImage | null }) | null> {
+  ): Promise<
+    (Omit<UnitStock, 'image'> & { image: CustodyImage | null }) | null
+  > {
     const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
       .payload as StorageTargetPayloadV1;
     const booking = request.definition.booking;

@@ -12,7 +12,6 @@ import pg from 'pg';
 
 import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   COMPANY,
   NS,
