@@ -152,6 +152,12 @@ export const declaresOwnWorkConditions = (revision: unknown): boolean =>
       ),
   );
 
+const stateFieldIdOf = (machine: Json) =>
+  String(
+    (machine.stateField as Json | undefined)?.fieldId ??
+      String(machine.machineId).replace(':', ':derived_state_field.'),
+  );
+
 const getOf = (revision: unknown, entityId: string) =>
   rows(revision, 'queries').find(
     (q) =>
@@ -201,8 +207,12 @@ export function lineAnswersOf(
       (f) => active(f) && target(f.entity) === lineEntityId,
     );
     const kindOf = (f: Json) => (f.fieldType as Json | undefined)?.kind;
+    // Normalized, the stage is also a field of the lines; it is added once.
+    const stages = new Set(rows(revision, 'stateMachines').map(stateFieldIdOf));
     const choices = fields
-      .filter((f) => kindOf(f) === 'enumFieldType')
+      .filter(
+        (f) => kindOf(f) === 'enumFieldType' && !stages.has(String(f.fieldId)),
+      )
       .map((f) => ({
         fieldId: String(f.fieldId),
         label: String(f.label),
@@ -211,6 +221,19 @@ export function lineAnswersOf(
           label: String(o.label),
         })),
       }));
+    // A line's own stages are an answer too, given by its moves.
+    const machine = rows(revision, 'stateMachines').find(
+      (m) => active(m) && target(m.entity) === lineEntityId,
+    );
+    if (machine)
+      choices.push({
+        fieldId: stateFieldIdOf(machine),
+        label: 'Stage',
+        options: rows(machine, 'states').map((s) => ({
+          id: String(s.stateId),
+          label: String(s.label),
+        })),
+      });
     const texts = fields.filter((f) => kindOf(f) === 'textFieldType');
     const title = texts.find((f) => f.presence === 'required') ?? texts[0];
     const number = fields.find((f) =>
@@ -298,10 +321,7 @@ export function linkedStateSource(
     return null;
   return {
     targetEntityId,
-    stateFieldId: String(
-      (machine.stateField as Json | undefined)?.fieldId ??
-        String(machine.machineId).replace(':', ':derived_state_field.'),
-    ),
+    stateFieldId: stateFieldIdOf(machine),
     stateIds: rows(machine, 'states').map((s) => String(s.stateId)),
     readQueryId: String(get.queryId),
   };

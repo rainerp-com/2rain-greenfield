@@ -59,11 +59,114 @@ export function extendLifecycle(
       ((o.lineStock as Json | undefined)?.host as Json | undefined)?.entity ===
         patch.entity,
   );
-  if (!takesStock && !patch.stock) return extendLifecycleShape(authored, patch);
+  const extend = () =>
+    extendLifecycleShape(authored, patch) ??
+    (patch.editableIn
+      ? editableStages(authored, patch.entity, patch.editableIn)
+      : null);
+  if (!takesStock && !patch.stock) return extend();
   const before = structuredClone(authored);
-  const shaped = extendLifecycleShape(authored, patch);
+  const shaped = extend();
   if (shaped) return shaped;
   return redeclareLineStock(authored, before, patch.entity, patch.stock);
+}
+
+/**
+ * GREEN-TAG-1: opens more stages of a record for editing: the edit's own
+ * precondition, which its lines' guards are read from, and the editor.
+ *
+ * Refused where a later edit would change something already settled: a record
+ * whose moves or edits need an approval, that posts to the books or to stock
+ * itself, is an open item, or that a customer signs or decides. A stage no
+ * action leaves stays closed: finished work is not edited.
+ */
+function editableStages(
+  authored: Json,
+  entityId: string,
+  labels: readonly string[],
+): Outcome | null {
+  const namespace = namespaceOf(authored);
+  const type = String(
+    list(authored, 'entities').find((e) => e.entityId === entityId)?.label,
+  );
+  const refused = (why: string) =>
+    unsupported('editing in more stages', `${type}: ${why}`);
+  const machine = list(authored, 'stateMachines').find(
+    (candidate) => (candidate.entity as Json).targetId === entityId,
+  )!;
+  const editor = list(authored, 'surfaces').find(
+    (surface) =>
+      surface.surfaceId === `${namespace}:surface.${localOf(entityId)}_form`,
+  )?.documentEditor as Json | undefined;
+  const update = list(authored, 'operations').find(
+    (operation) =>
+      operation.operationId ===
+      `${namespace}:operation.${localOf(entityId)}_update`,
+  );
+  if (!editor?.editableStateIds || !update)
+    return refused(
+      'it can be edited in every stage, or has no lines, so there is no stage to open.',
+    );
+  const own = new Set([
+    entityId,
+    ...list(authored, 'relations')
+      .filter(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          (r.targetEntity as Json).targetId === entityId,
+      )
+      .map((r) => String((r.sourceEntity as Json).targetId)),
+  ]);
+  const settled =
+    (machine.transitions as Json[]).some((t) => t.approval) ||
+    list(authored, 'operations').some((operation) => {
+      const effect = operation.effect as Json;
+      const target = String((effect.entity as Json | undefined)?.targetId);
+      const header = (
+        (operation.documentPosting as Json | undefined)?.header as
+          Json | undefined
+      )?.entity;
+      return (
+        (operation.changeApproval && own.has(target)) || header === entityId
+      );
+    }) ||
+    JSON.stringify([
+      authored.openItems ?? null,
+      authored.openItemPostings ?? null,
+      authored.postingRules ?? null,
+      authored.customerLinks ?? null,
+    ]).includes(`"${entityId}"`);
+  if (settled)
+    return refused(
+      'it needs an approval, posts to the books or to stock, or is signed or decided by a customer. An edit in a later stage would change what was settled.',
+    );
+  const states = machine.states as Json[];
+  const open = new Set(editor.editableStateIds as string[]);
+  for (const label of labels) {
+    const state = states.find((s) => slug(String(s.label)) === slug(label));
+    if (!state)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `${type} has no stage "${label}". Its stages are: ${states.map((s) => String(s.label)).join(', ')}.`,
+      );
+    if (
+      !(machine.transitions as Json[]).some(
+        (t) => (t.fromState as Json).targetId === state.stateId,
+      )
+    )
+      return refused(
+        `no action leaves "${String(state.label)}", so a record there is finished and is not edited.`,
+      );
+    open.add(String(state.stateId));
+  }
+  editor.editableStateIds = [...open];
+  const stateFieldId = String(editor.stateFieldId);
+  const terms = [...open].map((id) => statePrecondition(stateFieldId, id));
+  update.precondition =
+    terms.length === 1
+      ? terms[0]
+      : { kind: 'anyPredicate', schemaVersion: version, terms };
+  return null;
 }
 
 function extendLifecycleShape(

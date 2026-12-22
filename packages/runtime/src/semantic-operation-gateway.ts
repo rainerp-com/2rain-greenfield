@@ -2514,7 +2514,6 @@ export class SemanticOperationGateway {
             JSON.stringify(error) +
             String(((error as Error)?.cause as Error)?.stack) +
             '\n---\n',
-        ); // DEBUG-REMOVE
       if (this.executor)
         await this.#recordNonAccepted(
           view,

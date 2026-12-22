@@ -11,11 +11,10 @@ import { NS } from '../agent/agent-world.js';
 import { edgesWorld } from './booking-edges-world.js';
 import { CHECK_TYPES, composeUnstocked } from './returned-unit-setup.js';
 
-const line = {
+export const LINES = {
   question: `${CHECK_TYPES.kind}_lines`,
   answer: `${CHECK_TYPES.check}_lines`,
 } as const;
-export const LINES = line;
 const wall = (minutes: number) =>
   new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'America/Edmonton',
@@ -39,10 +38,14 @@ export async function returnedUnitWorld(name: string) {
   const linesOf = async (
     type: string,
     recordId: string,
-  ): Promise<readonly SemanticRecordDto[]> =>
-    world.list(`${NS}:query.${type}_list`, {
+  ): Promise<readonly SemanticRecordDto[]> => {
+    const rows = await world.list(`${NS}:query.${type}_list`, {
       parentScope: { recordId, relationId: `${NS}:relation.${type}_parent` },
     });
+    const number = (row: SemanticRecordDto) =>
+      Number(row.values[`${NS}:field.${type}_line_number`]);
+    return [...rows].sort((a, b) => number(a) - number(b));
+  };
   const kind = async (
     name: string,
     questions: readonly (readonly [string, boolean])[],
@@ -50,7 +53,7 @@ export async function returnedUnitWorld(name: string) {
     const made = await world.create(CHECK_TYPES.kind, { name });
     for (const [index, [question, must]] of questions.entries())
       await world.create(
-        line.question,
+        LINES.question,
         { line_number: String(index + 1), question, must_pass: must },
         { parent: made.recordId },
       );
@@ -104,36 +107,32 @@ export async function returnedUnitWorld(name: string) {
     const decided = result.capabilityResult as unknown as Booked;
     return { ...decided, opened: result.opened?.recordId ?? null };
   };
-  /** Every live record of a type that links to `recordId` by `link`. */
-  const linked = async (type: string, link: string, recordId: string) =>
-    (await world.list(`${NS}:query.${type}_list`)).filter((row) =>
-      JSON.stringify(row).includes(recordId) && link ? true : false,
+  /** Every live record of a type by its name. */
+  const named = async (type: string, name: string) =>
+    (await world.list(`${NS}:query.${type}_list`)).filter(
+      (row) => row.values[`${NS}:field.${type}_name`] === name,
     );
-  /** Answers a check's lines in order; undefined leaves one unanswered. */
+  /** Makes one move of each line in order; undefined leaves a line alone. */
   const answer = async (
-    check: string,
-    answers: readonly ('pass' | 'fail' | 'not_applicable' | undefined)[],
+    type: string,
+    record: string,
+    moves: readonly (string | undefined)[],
   ) => {
-    for (const [index, row] of (await linesOf(line.answer, check)).entries()) {
-      const given = answers[index];
-      if (given)
-        await world.invoke(`${line.answer}_update`, {
-          recordId: row.recordId,
-          expectedRevision: row.revision,
-          patch: {
-            [`${NS}:field.${line.answer}_answer`]: `${NS}:option.${line.answer}_answer_${given}`,
-          },
-        });
+    for (const [index, row] of (await linesOf(type, record)).entries()) {
+      const action = moves[index];
+      if (action) await w.move(type, row.recordId, action);
     }
   };
   return {
     ...w,
     CHECK: CHECK_TYPES.check,
+    LINES: LINES.answer,
+    FINDINGS: `${TYPES.job}_findings`,
     admin,
     answer,
     kind,
     linesOf,
-    linked,
+    named,
     press,
     rentOut,
   };

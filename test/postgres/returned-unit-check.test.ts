@@ -23,6 +23,7 @@ import {
   openIn,
   rentOut,
   UNIT,
+  unitIs,
   withReturnedUnits,
 } from '../helpers/returned-unit.js';
 import { APPROVER_ROLE } from '../helpers/three-in-one-setup.js';
@@ -58,10 +59,17 @@ test('a returned unit is checked before it can be booked again', async (t) => {
     await o.visit(rental.address);
     const reviewed = await task(o, 'Return Fleet unit');
     console.log('REVIEW', reviewed);
-    console.log('AFTER', await o.text());
-    console.log('UNIT', await openIn(o, 'Fleet units', UNIT));
-    console.log('CHECK', await openIn(o, 'Unit checks', 'Rental 1'));
+    await unitIs(o, 'In repair');
+    await openIn(o, 'Unit checks', 'Rental 1', 'Being checked');
     mark('back');
+    console.log('CHECK', await o.text());
+    console.log('TABLES', JSON.stringify(await o.tables()));
+    console.log(
+      'HTML',
+      (await shop.page.locator('main').innerHTML())
+        .replaceAll(/ (class|style|data-[a-z-]+)="[^"]*"/gu, '')
+        .slice(0, 14000),
+    );
     await o.press('Ready');
     console.log('READY', await o.text());
     assert.ok(false, 'explore');

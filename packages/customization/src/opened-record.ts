@@ -511,12 +511,11 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
     : '';
   const chosen =
     lines?.where &&
-    rows(source, 'fields').find((f) => f.fieldId === lines.where!.fieldId);
-  const answers = lines?.where?.values.map((value) =>
-    String(
-      rows(chosen?.fieldType, 'options').find((o) => o.optionId === value)
-        ?.label ?? value,
-    ),
+    lineAnswersOf(source, targetOf(from?.targetEntity))
+      .find((table) => table.relationId === lines.fromRelationId)
+      ?.choices.find((choice) => choice.fieldId === lines.where!.fieldId);
+  const answers = lines?.where?.values.map(
+    (value) => chosen?.options.find((o) => o.id === value)?.label ?? value,
   );
   const moves = (opens.moves ?? []).map(
     (move) =>
@@ -532,7 +531,7 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
       : []),
     ...(lines
       ? [
-          `It gets the lines of ${label(targetOf(from?.sourceEntity))} on ${holder}${chosen && answers ? ` whose ${String(chosen.label)} is ${stagesInWords(answers)}` : ''}.`,
+          `It gets the lines of ${label(targetOf(from?.sourceEntity))} on ${holder}${chosen && answers ? ` whose ${chosen.label} is ${stagesInWords(answers)}` : ''}.`,
         ]
       : []),
     ...(moves.length

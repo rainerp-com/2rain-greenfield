@@ -140,11 +140,30 @@ export const opening = (given: {
   },
 });
 
-const choice = (label: string, options: readonly string[]) => ({
-  label,
-  type: 'choice',
-  options,
+/** A line is answered by its own moves, one press each, while its record is
+ * in work; an answer can be changed until the record leaves that stage. */
+const answers = (lines: string, given: readonly string[]) => ({
+  kind: 'declareLifecycle',
+  entity: entity(lines),
+  initial: 'Open',
+  states: [
+    { label: 'Open' },
+    ...given.map((label) => ({
+      label,
+      role: label === 'Fail' ? 'blocked' : 'success',
+    })),
+  ],
+  transitions: ['Open', ...given].flatMap((from) =>
+    given
+      .filter((to) => to !== from)
+      .map((to) => ({
+        label: from === 'Open' ? to : `${to} after ${from.toLowerCase()}`,
+        from,
+        to,
+      })),
+  ),
 });
+
 const rule = (
   type: string,
   action: string,
@@ -253,9 +272,9 @@ export const RETURNED_UNIT_STEPS: readonly Step[] = [
           fields: [
             { label: 'Question', type: 'text', required: true },
             { label: 'Must pass', type: 'yesNo' },
-            choice('Answer', ['Pass', 'Fail', 'Not applicable']),
           ],
         },
+        answers(`${check}_lines`, ['Pass', 'Fail', 'Not applicable']),
         {
           kind: 'declareLifecycle',
           entity: entity(check),
@@ -293,7 +312,7 @@ export const RETURNED_UNIT_STEPS: readonly Step[] = [
     answered(check, action, {
       table: 'Answers',
       when: 'Must pass',
-      choice: 'Answer',
+      choice: 'Stage',
       answers: ['Pass', 'Not applicable'],
     }),
   ),
@@ -307,15 +326,15 @@ export const RETURNED_UNIT_STEPS: readonly Step[] = [
           kind: 'addLineTable',
           entity: entity(job),
           label: 'Findings',
-          fields: [
-            { label: 'Finding', type: 'text', required: true },
-            choice('Re-check', ['Pass', 'Fail']),
-          ],
+          fields: [{ label: 'Finding', type: 'text', required: true }],
         },
+        answers(`${job}_findings`, ['Pass', 'Fail']),
         {
           kind: 'extendLifecycle',
           entity: entity(job),
           states: [],
+          // The parts a repair needs are found while the unit is in.
+          editableIn: ['Unit in repair'],
           transitions: [
             {
               label: 'Open with the unit in',
@@ -343,7 +362,7 @@ export const RETURNED_UNIT_STEPS: readonly Step[] = [
   rule(job, 'Return unit to service', { kind: 'clocksStopped' }),
   answered(job, 'Return unit to service', {
     table: 'Findings',
-    choice: 'Re-check',
+    choice: 'Stage',
     answers: ['Pass'],
     whenNone: 'allow',
   }),
@@ -384,7 +403,7 @@ export const RETURNED_UNIT_STEPS: readonly Step[] = [
       lines: {
         table: /^Answers/u,
         copies: { Finding: 'Question' },
-        only: ['Answer', 'Fail'],
+        only: ['Stage', 'Fail'],
       },
       moves,
     }),

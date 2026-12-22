@@ -302,17 +302,28 @@ const extendLifecycle = z
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),
+    /**
+     * GREEN-TAG-1: further stages (labels) in which the record and its lines
+     * can be edited, beside its first stage. A repair is planned while its
+     * unit is already in.
+     */
+    editableIn: z
+      .array(label)
+      .min(1)
+      .max(MAXIMUM_LIFECYCLE_STATES - 1)
+      .optional(),
   })
   .refine(
     (value) =>
       value.states.length +
         value.transitions.length +
         (value.meanings?.length ?? 0) +
-        (value.stock ? 1 : 0) >
+        (value.stock ? 1 : 0) +
+        (value.editableIn ? 1 : 0) >
       0,
     {
       message:
-        'an extension adds at least one state or action, says what an action means, or changes how stock is held',
+        'an extension adds at least one state or action, says what an action means, says where the record can be edited, or changes how stock is held',
     },
   );
 

@@ -4,6 +4,7 @@ import {
   documentGenerationUnfilled,
   type DocumentGenerationHolder,
 } from './document-generation.js';
+import { lineAnswersOf } from './move-condition.js';
 import type { OpenedRecordDefinition } from './opened-record-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
@@ -265,15 +266,14 @@ export function openedRecordProblem(
     if (lines) return lines;
     const chosen =
       where &&
-      rows(revision, 'fields').find((f) => f.fieldId === where.fieldId);
+      lineAnswersOf(revision, parent!)
+        .find((table) => table.relationId === fromRelationId)
+        ?.choices.find((choice) => choice.fieldId === where.fieldId);
     if (
       where &&
-      (!active(chosen) ||
-        target(chosen.entity) !== from ||
-        !optionIds(revision, chosen).length ||
-        !where.values.every((value) =>
-          optionIds(revision, chosen).includes(value),
-        ))
+      !where.values.every((value) =>
+        chosen?.options.some((option) => option.id === value),
+      )
     )
       return 'Lines are chosen by the values of a choice on them.';
   }
@@ -287,20 +287,6 @@ export function openedRecordProblem(
   )
     return `${String(created.label)} makes a move of its own out of its first stage, one a person confirms, that asks for nothing and opens nothing.`;
   return null;
-}
-
-/** The option IDs of a choice field, read from its value set. */
-export function optionIds(revision: unknown, field: Json): string[] {
-  const type = field.fieldType as Json | undefined;
-  if (type?.kind !== 'enumFieldType') return [];
-  const inline = rows(type, 'options');
-  const set = rows(revision, 'enums').find(
-    (e) =>
-      e.enumId === target(type.enumeration) || e.enumId === target(type.enum),
-  );
-  return (inline.length ? inline : rows(set, 'options')).map((option) =>
-    String(option.optionId),
-  );
 }
 
 /** The first declaration that cannot be run, or a step that would skip one. */

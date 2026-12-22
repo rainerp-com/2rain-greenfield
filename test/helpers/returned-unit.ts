@@ -12,7 +12,6 @@ import {
   agreeRental,
   bookSinceEarlier,
   handOver,
-  move,
   quoteRental,
   withThreeInOne,
   type Shop,
@@ -55,17 +54,19 @@ export async function rentOut(shop: Shop, approver: OwnerClicks, name: string) {
   return rental;
 }
 
-/** The page of the one record of `list` that is called `name`. */
-export async function openIn(o: OwnerClicks, list: string, name: string) {
+/** The page of the one record of `list` in that stage. */
+export async function openIn(
+  o: OwnerClicks,
+  list: string,
+  name: string,
+  stage: string,
+) {
   await o.sidebar(list);
-  await o.open(name);
+  await o.openRow(name, stage);
   return o.text();
 }
 
-export async function unitIs(o: OwnerClicks, state: string) {
-  assert.match(
-    await openIn(o, 'Fleet units', UNIT),
-    new RegExp(`${UNIT} is ${state}\\.|\\b${state}\\b`, 'u'),
-  );
+export async function unitIs(o: OwnerClicks, stage: string) {
+  await o.sidebar('Fleet units');
+  await o.openRow(UNIT, stage);
 }
-export { move };

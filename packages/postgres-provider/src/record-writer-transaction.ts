@@ -98,8 +98,8 @@ export function writeTogether<T>(
 
 /**
  * GREEN-TAG-1: the connection a kernel that runs its own BEGIN and COMMIT
- * uses. Inside a host's transaction it is the host's, and those three words
- * become a savepoint, so what the kernel wrote commits only with the rest.
+ * uses. Inside a host's transaction it is the host's, and its
+ * transaction words become a savepoint, so what the kernel wrote commits only with the rest.
  */
 export async function writerConnection(
   pool: Pool,
@@ -123,6 +123,8 @@ export async function writerConnection(
       'ROLLBACK TO SAVEPOINT record_writer_kernel',
       'RELEASE SAVEPOINT record_writer_kernel',
     ],
+    // The host's identity settings stay; only the kernel's own wait ends.
+    'RESET ALL': ['SET LOCAL lock_timeout TO DEFAULT'],
   };
   const lent = new Proxy(client, {
     get(target, property) {
