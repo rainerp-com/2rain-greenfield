@@ -42,8 +42,6 @@ const parentColumn = (type: string) =>
     `${ns}relation.custom_${type}_lines_parent/target-record-id`,
   );
 const role = (name: string) => 'northstar.ledger:role.' + name;
-// Billed lines are earned on the day of the press: the company's calendar day.
-const COMPANY_DAY = 'SELECT platform.company_business_day($1,$2,$3)::text AS day';
 
 /** quantity x price, the typed gross, and what the rules leave. */
 const LINES = [
@@ -139,6 +137,14 @@ test(
               'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
               [...scope, code, account],
             );
+          // A billed line is earned on the day of the press, in the calendar
+          // the company keeps, so the invoice is dated that day.
+          const day = (
+            await pool.query<{ day: string }>(
+              'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
+              [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
+            )
+          ).rows[0]!.day;
           const party = randomUUID();
           const created = await world.invoke('party_create', {
             recordId: party,
@@ -162,7 +168,12 @@ test(
             );
             const lines = [];
             for (const [index, entry] of entries.entries()) {
-              const { gross, net: _net, ...values } = entry;
+              const { gross } = entry;
+              const values = Object.fromEntries(
+                Object.entries(entry).filter(
+                  ([name]) => name !== 'gross' && name !== 'net',
+                ),
+              );
               lines.push(
                 await world.create(
                   `custom_${kind}_lines`,
@@ -245,6 +256,11 @@ test(
               )
             ).rows.map((r) => [r.role, r.side, r.cents]);
 
+          // The install seeds example rows; only new ones are this test's.
+          const refusing = ['short_invoice', 'taxed_invoice', 'taxed_priced'];
+          const counts = () => Promise.all(refusing.map(drafts));
+          const seeded = await counts();
+
           // One priced source (its Amount is after discount) and one whose
           // Amount is typed before discount: the same invoice either way.
           for (const kind of ['priced_order', 'plain_order'] as const) {
@@ -321,7 +337,6 @@ test(
             /is 90(\.0+)? after its discount, but the invoice's own pricing gives 100;/u,
             'a missed discount is refused',
           );
-          assert.equal(await drafts('short_invoice'), 0);
           // A typed amount with the discount already off is refused as well.
           const typed = await order('plain_order', [
             { ...LINES[0], gross: '90' },
@@ -343,8 +358,11 @@ test(
             /has a discount, and how tax applies to a discount is not decided yet/u,
             'a discount copied onto a taxed priced invoice',
           );
-          assert.equal(await drafts('taxed_invoice'), 0);
-          assert.equal(await drafts('taxed_priced'), 0);
+          assert.deepEqual(
+            await counts(),
+            seeded,
+            'a refused press drafts nothing',
+          );
           // Without a discount the taxed invoices are billed as before.
           const full = await order('priced_order', [LINES[5]]);
           const onTaxed = await press('priced_order', 'taxed_invoice', full);

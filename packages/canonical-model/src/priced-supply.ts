@@ -300,7 +300,12 @@ export function priceSuppliedLine(
       if (field.fieldId === amountFieldId) {
         // The same value with no rule; a tie may have been rounded either
         // way where the source computed it.
-        const { pricing: _rules, ...plain } = field;
+        const plain = {
+          expression: field.expression,
+          precision: field.precision,
+          scale: field.scale,
+          ...(field.absentAs && { absentAs: field.absentAs }),
+        };
         gross = [plain, { ...plain, pricing: {} }].map((unpriced) =>
           text(evaluateDerivedField(unpriced, values)),
         );

@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "packet": "PRICED-SUPPLY-1",
+  "entries": [
+    {
+      "name": "priced-supply-bills-discounted-amount",
+      "claim": "A billed line on a priced document stores and posts the amount after its discount, never the gross.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "          if (documentAmount?.pricing && amount !== null) {",
+      "replacement": "          if (documentAmount === null && amount !== null) {",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(Bill takes a discount once onto a priced invoice, and the journal equals the page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "Bill takes a discount once onto a priced invoice, and the journal equals the page",
+          "expected": "plain_order: each billed line stores its discounted amount"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-amounts-must-agree",
+      "claim": "A source amount that does not agree with the document's own pricing is refused, so a discount is never missed or taken twice.",
+      "file": "packages/canonical-model/src/priced-supply.ts",
+      "original": "  if (source.discounted ? !same(amount) : !gross.some(same))",
+      "replacement": "  if (source.discounted ? !same : !gross)",
+      "test": {
+        "files": [
+          "test/postgres/priced-supply.test.ts",
+          "test/unit/priced-supply.test.ts"
+        ],
+        "namePattern": "^(Bill takes a discount once onto a priced invoice, and the journal equals the page|an amount that does not agree is refused, never billed at either figure)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "an amount that does not agree is refused, never billed at either figure",
+          "expected": "81 after its discount"
+        },
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "Bill takes a discount once onto a priced invoice, and the journal equals the page",
+          "expected": "a missed discount is refused"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-discounted-gross-refused",
+      "claim": "A button cannot copy an already discounted amount as the price a second discount is taken from.",
+      "file": "packages/canonical-model/src/priced-supply.ts",
+      "original": "      if (pricingBehind(source, from).length)",
+      "replacement": "      if (pricingBehind(source, from).length < 0)",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^(an already discounted amount is never the price a discount is taken from)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "an already discounted amount is never the price a discount is taken from",
+          "expected": "already has its discount taken off"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-taxed-discount-refused",
+      "claim": "A line with a discount is never taxed by a rule the owner has not chosen.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            issue.tax &&\n            (takesDiscount",
+      "replacement": "            issue.tax === null &&\n            (takesDiscount",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(Bill takes a discount once onto a priced invoice, and the journal equals the page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "Bill takes a discount once onto a priced invoice, and the journal equals the page",
+          "expected": "a priced order line on a taxed invoice"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-collect-refused",
+      "claim": "Collect, which writes quantity x price itself, never fills a priced document's lines without their rules.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (pricedLineEntities(def).has(docLines.entityId))\n    return `${invoice.label}",
+      "replacement": "  if (pricedLineEntities(def).has(docLines.relationId))\n    return `${invoice.label}",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^(collect writes quantity x price itself, so it refuses a priced document)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "collect writes quantity x price itself, so it refuses a priced document",
+          "expected": "Priced invoice"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-reader-rung",
+      "claim": "A runtime that would bill a priced line before its discount refuses the release.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "          ? DOCGEN_PRICED_SURFACE_READER",
+      "replacement": "          ? DOCGEN_SURFACE_READER",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^(a priced bill takes its own reader rung; another bill keeps its rung)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "a priced bill takes its own reader rung; another bill keeps its rung",
+          "expected": "declares the priced bill rung"
+        }
+      ]
+    }
+  ]
+}

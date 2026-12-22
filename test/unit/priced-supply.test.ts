@@ -120,6 +120,34 @@ test('an already discounted amount is never the price a discount is taken from',
   );
 });
 
+test('collect writes quantity x price itself, so it refuses a priced document', () => {
+  const at = (local: string) => field(`priced_invoice_${local}`);
+  assert.equal(
+    refusal({
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: 'Collect',
+      source: entity('priced_invoice'),
+      target: {
+        kind: 'collect',
+        period: { from: at('document_date'), to: at('document_date') },
+        sources: [
+          {
+            entity: entity('plain_order'),
+            counterparty: at('account'),
+            currency: { code: 'CAD' },
+            states: [at('state')],
+            earned: at('document_date'),
+            quantity: { fieldId: at('total') },
+            price: { fieldId: at('total') },
+          },
+        ],
+      },
+    }),
+    `Priced invoice: ${PRICED_LINES_NOT_SUPPLIED}`,
+  );
+});
+
 test('a priced bill takes its own reader rung; another bill keeps its rung', () => {
   assert.ok(DOCGEN_PRICED_SURFACE_READER > DOCGEN_BILL_SURFACE_READER);
   const text = JSON.stringify(supplyApplication());
