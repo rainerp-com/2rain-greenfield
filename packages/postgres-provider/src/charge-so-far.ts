@@ -1,0 +1,331 @@
+import {
+  PROJECTION_FAMILY_IDS,
+  type StorageTargetPayloadV1,
+} from '@north-star/compiler';
+import type { Pool } from 'pg';
+
+import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
+import { liveCoverage } from '../../canonical-model/src/billing-charge-set.js';
+import {
+  chargeSoFarOf,
+  type ChargeSoFar,
+  type ChargesSoFar,
+} from '../../canonical-model/src/billing-running-charge.js';
+import { RUNNING_CHARGE_PAGE_LIMIT } from '../../canonical-model/src/surface-list.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
+import {
+  bindingRefusal,
+  chargeGroup,
+  quoteBindings,
+  receivableIssue,
+  reviewChargeBinding,
+  type CoverageRow,
+  type StoredCoverage,
+} from './billing-generate.js';
+import { billingPlansIn } from './billing-quote.js';
+import { readPageRows } from './charge-page.js';
+import {
+  joinOrOpenReadSnapshot,
+  ReadSnapshotIntegrityError,
+  ReadSnapshotPolicyChangedError,
+  ReadSnapshotScopeError,
+  withTrustedRequestRead,
+} from './request-context.js';
+
+/**
+ * RUNNING-CHARGE-2: what each record on a page has been charged so far. Every
+ * row runs the review Generate charges runs (`reviewChargeBinding`), under the
+ * viewer's own grants, against the coverage Generate would read; this file
+ * works out no amount. It posts, drafts and locks nothing: the page is one
+ * read-only snapshot, so the billed part and the unbilled part of a row are
+ * of one moment and the same time is never in both.
+ *
+ * Who sees it: a person who may read every price rule's quote AND the invoice
+ * its charges are drafted onto, with its lines. Anyone else gets `withheld`.
+ */
+const CONCURRENCY = 4;
+
+interface CatalogQuery {
+  readonly queryId: string;
+  readonly queryType: string;
+  readonly lifecycle: string;
+  readonly sourceEntityId: string;
+  readonly readModel?: unknown;
+  readonly legalEntityScope?: unknown;
+}
+
+/** The storage plan of a release, by content hash: it never changes. */
+const storagePlans = new Map<string, Promise<StorageTargetPayloadV1>>();
+
+function storageOf(pool: Pool, view: RequestRuntimeView) {
+  const key = view.release.contentHash;
+  const known = storagePlans.get(key);
+  if (known) return known;
+  const load = withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) => {
+      const found = await client.query<{ body: string }>(
+        `SELECT convert_from(blob.canonical_bytes,'UTF8') AS body
+           FROM platform.tenant_release_projection_links p
+           JOIN platform.tenant_release_chunk_links l USING (tenant_id,environment_id,release_id,projection_instance_id)
+           JOIN platform.read_tenant_release_artifacts($1) blob
+             ON blob.content_hash=l.chunk_hash AND blob.artifact_kind='projectionChunk'
+          WHERE (p.tenant_id,p.environment_id,p.release_id,p.projection_family_id)=($2,$3,$1,$4)`,
+        [
+          view.release.releaseId,
+          view.tenantId,
+          view.environmentId,
+          PROJECTION_FAMILY_IDS.storageTarget,
+        ],
+      );
+      if (found.rows.length !== 1)
+        throw new Error('The release has no single storage plan');
+      return JSON.parse(found.rows[0]!.body) as StorageTargetPayloadV1;
+    },
+  );
+  if (storagePlans.size >= 8)
+    storagePlans.delete(storagePlans.keys().next().value!);
+  storagePlans.set(key, load);
+  load.catch(() => storagePlans.delete(key));
+  return load;
+}
+
+/** The one Generate that drafts the plan this quote belongs to. */
+function generateOf(view: RequestRuntimeView, quoteQueryId: string) {
+  const plan = billingPlansIn(view.projections.surface.payload).find(
+    (p) => p.bindings?.quoteQueryId === quoteQueryId,
+  );
+  const drafts = plan?.bindings?.drafts;
+  const quote = registeredSemanticQueryFromPinnedView(view, quoteQueryId);
+  return drafts && quote ? { drafts, quote } : null;
+}
+
+const refusedCell = (reason: string): ChargeSoFar => ({
+  status: 'refused',
+  reason,
+});
+
+/** A row's reason, in words a person can read; never an internal message. */
+function reasonOf(error: unknown, rule: string | null): string {
+  if (
+    error instanceof BillingReviewRefusal &&
+    error.code === 'billing.coverageUnknown' &&
+    error.sentence
+  )
+    return error.sentence.replace(/^Nothing was drafted\. /u, '');
+  const why = bindingRefusal(error);
+  if (why === null) return 'The charge could not be worked out.';
+  const sentence = `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/\.$/u, '')}.`;
+  return rule === null ? sentence : `Price rule “${rule}”: ${sentence}`;
+}
+
+export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
+  /** Every read the figure rests on must be the viewer's own to make. */
+  async function maySee(
+    view: RequestRuntimeView,
+    quotes: readonly string[],
+    documentTypes: readonly string[],
+    company: string,
+  ): Promise<boolean> {
+    const eligible = async (queryId: string) =>
+      (await queryGateway.previewEligibility(view, queryId, company)) ===
+      'eligible';
+    for (const quote of quotes) if (!(await eligible(quote))) return false;
+    const catalog = (
+      view.projections.query.payload as unknown as {
+        readonly queries: readonly CatalogQuery[];
+      }
+    ).queries;
+    for (const entityId of documentTypes) {
+      const reads = catalog.filter(
+        (q) =>
+          q.sourceEntityId === entityId &&
+          q.lifecycle === 'active' &&
+          !q.readModel &&
+          q.legalEntityScope &&
+          (q.queryType === 'get' || q.queryType === 'list'),
+      );
+      let readable = false;
+      for (const read of reads)
+        if (await eligible(read.queryId)) {
+          readable = true;
+          break;
+        }
+      if (!readable) return false;
+    }
+    return true;
+  }
+
+  async function readPage(
+    view: RequestRuntimeView,
+    input: {
+      readonly quoteQueryId: string;
+      readonly records: readonly {
+        readonly recordId: string;
+        readonly revision: number;
+      }[];
+      readonly company: string | null;
+    },
+  ): Promise<ChargesSoFar> {
+    const { company, records } = input;
+    const found = generateOf(view, input.quoteQueryId);
+    if (!found) throw new Error('A charge so far reads a drafting price rule');
+    const revisions = new Map(records.map((r) => [r.recordId, r.revision]));
+    if (
+      records.length > RUNNING_CHARGE_PAGE_LIMIT ||
+      revisions.size !== records.length
+    )
+      throw new Error(
+        `A page of charges is at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} distinct records`,
+      );
+    // Each quote and each invoice is one company's: a page of several shows
+    // no figure rather than one company's.
+    if (company === null) return { status: 'withheld' };
+    const plans = billingPlansIn(view.projections.surface.payload);
+    const issued = receivableIssue(view, found.drafts.documentEntityId);
+    const quotes = plans.flatMap((p) =>
+      p.bindings?.drafts?.generateOperationId ===
+      found.drafts.generateOperationId
+        ? [p.bindings.quoteQueryId]
+        : [],
+    );
+    if (
+      !(await maySee(
+        view,
+        quotes,
+        [found.drafts.documentEntityId, issued.item.lines!.entityId],
+        company,
+      ))
+    )
+      return { status: 'withheld' };
+    if (!records.length) return { status: 'read', cells: {} };
+    const storage = await storageOf(pool, view);
+    const { group, entity } = chargeGroup(
+      plans,
+      storage,
+      found.drafts.generateOperationId,
+      input.quoteQueryId,
+      found.quote.sourceEntityId,
+    );
+    const context = trustedContextForRequestRuntimeView(view);
+    const covered = await withTrustedRequestRead(
+      pool,
+      context,
+      async (client) =>
+        (
+          await client.query<
+            CoverageRow & {
+              record: string;
+              plan: string;
+              state: StoredCoverage;
+            }
+          >('SELECT * FROM platform.billing_charges_page($1,$2,$3,$4)', [
+            company,
+            entity.entityId,
+            [...revisions.keys()],
+            group.map(({ plan }) => plan.id),
+          ])
+        ).rows,
+    );
+    const coverageOf = new Map(
+      covered.map((row) => [`${row.record} ${row.plan}`, row]),
+    );
+    const draftedPlans = new Set(group.map(({ plan }) => plan.id));
+    const readRow = async (recordId: string): Promise<ChargeSoFar> => {
+      let rule: string | null = null;
+      try {
+        const reviews = [];
+        for (const binding of quoteBindings(view, group, recordId, company)) {
+          rule = group.length > 1 ? binding.plan.id : null;
+          const held = coverageOf.get(`${recordId} ${binding.plan.id}`);
+          if (!held) throw new Error('A record has no coverage read');
+          reviews.push(
+            await reviewChargeBinding(
+              {
+                pool,
+                queryGateway,
+                view,
+                storage,
+                issued,
+                entity,
+                company,
+                recordId,
+                expectedRevision: revisions.get(recordId)!,
+                tenantScope: {
+                  tenantId: view.tenantId,
+                  environmentId: view.environmentId,
+                },
+                draftedPlans,
+                onClient: (run) => withTrustedRequestRead(pool, context, run),
+              },
+              binding,
+              held,
+              held.state,
+            ),
+          );
+        }
+        const first = reviews[0]!;
+        if (
+          reviews.some(
+            (r) =>
+              r.customerId !== first.customerId ||
+              r.current.revision !== first.current.revision,
+          )
+        )
+          throw new Error('billing.sourceChanged');
+        return chargeSoFarOf(
+          reviews.map((r) => ({
+            live: liveCoverage(r.coverage, r.current).live,
+            drafting: r.set.status === 'draft' ? r.set.lines : [],
+            currency: r.plan.currency,
+            asOf: r.reviewed.evidence.asOf,
+            reviewStatus: r.reviewStatus,
+          })),
+        );
+      } catch (error) {
+        // A page that lost its snapshot has no figure at all.
+        if (
+          error instanceof ReadSnapshotPolicyChangedError ||
+          error instanceof ReadSnapshotIntegrityError ||
+          error instanceof ReadSnapshotScopeError
+        )
+          throw error;
+        return refusedCell(reasonOf(error, rule));
+      }
+    };
+    const rows = await readPageRows(
+      [...revisions.keys()],
+      CONCURRENCY,
+      readRow,
+    );
+    return { status: 'read', cells: Object.fromEntries(rows) };
+  }
+
+  return {
+    /** The quote that names the Generate billing this record type, if any. */
+    quoteFor(view: RequestRuntimeView, entityId: string): string | null {
+      for (const plan of billingPlansIn(view.projections.surface.payload)) {
+        const quoteQueryId = plan.bindings?.quoteQueryId;
+        if (
+          quoteQueryId !== undefined &&
+          generateOf(view, quoteQueryId)?.quote.sourceEntityId === entityId
+        )
+          return quoteQueryId;
+      }
+      return null;
+    },
+    read: (
+      view: RequestRuntimeView,
+      input: Parameters<typeof readPage>[1],
+    ): Promise<ChargesSoFar> =>
+      joinOrOpenReadSnapshot(pool, () => readPage(view, input)),
+  };
+}
