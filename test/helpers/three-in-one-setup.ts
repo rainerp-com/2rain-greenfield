@@ -537,13 +537,17 @@ export const STEPS: readonly Step[] = [
  * from stock at cost and names the unit it is for. That link is required, so
  * no rental is missing from its unit's figures; a required link can only come
  * with the type itself. The quote's approval, which `three-in-one-rental`
- * proves, is left out: the owner agrees the quote.
+ * proves, is left out with the two roles that need it: the owner agrees.
  */
 const supplies = `${TYPES.rental}_lines`;
 export const COST_STEPS: readonly Step[] = [
   ...STEPS.filter(
     (step) =>
-      ![`Staff role ${APPROVER_ROLE.name}`, APPROVER_STEP].includes(step.name),
+      ![
+        `Staff role ${APPROVER_ROLE.name}`,
+        `Staff role ${CLERK_ROLE.name}`,
+        APPROVER_STEP,
+      ].includes(step.name),
   ).map((step) =>
     step.name === 'Rental orders'
       ? {

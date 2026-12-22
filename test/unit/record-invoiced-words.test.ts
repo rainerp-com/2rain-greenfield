@@ -129,7 +129,7 @@ const wordsOf = (
   types: Figures['types'],
   leftOut: Figures['leftOut'] = [],
   beside: Parameters<typeof linkedFiguresWords>[0] = own,
-) => linkedFiguresWords(beside, { types, leftOut }, label, linkLabel);
+) => linkedFiguresWords(beside, { types, leftOut }, label, linkLabel, 'Units');
 const lastOf = (words: ReturnType<typeof wordsOf>) => words.rows.at(-1)?.[0];
 const COUNTED_HERE = 'Together, of the records counted here';
 
@@ -185,6 +185,11 @@ test('COST-MANY-1: the page always says which records count', () => {
     /only books this one, names it on a line, or links to/u,
     'the page does not say what it leaves out',
   );
+  assert.match(
+    notes,
+    /Records that name another record of Units are counted there\./u,
+    'the page does not say where a record that names another is counted',
+  );
   assert.match(notes, /an invoice typed by hand is not counted/u);
 });
 
@@ -215,8 +220,16 @@ test('COST-MANY-1: a booking that names no link here is counted in words, or not
       true,
       /names this record; 1 booking of this record names no such link/u,
     ],
-    [2, false, /; at least 2 bookings of this record name no such link\./u],
-    [0, false, /Rented unit names this record\.(?: |$)/u],
+    [
+      2,
+      false,
+      /; at least 2 bookings of this record name no such link; some bookings could not be checked\./u,
+    ],
+    [
+      0,
+      false,
+      /Rented unit names this record; some bookings could not be checked\./u,
+    ],
   ] as const) {
     const said = booked(known, certain);
     assert.equal(

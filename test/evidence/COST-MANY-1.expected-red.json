@@ -159,15 +159,23 @@
       "name": "cost-many-ended-booking-called-none",
       "claim": "An ended booking does not say what it booked, so the answer is not certain. The mutant calls it none.",
       "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
-      "original": "            certain: said.every((id) => !!id),\n",
-      "replacement": "            certain: true,\n",
+      "original": "              (unsaid === ended.length && (await namesAnother(recordId))),\n",
+      "replacement": "              unsaid === ended.length,\n",
       "test": {
-        "files": ["test/postgres/cost-many-left-out.test.ts"]
+        "files": [
+          "test/postgres/cost-many-left-out.test.ts",
+          "test/postgres/cost-many-fleet.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/cost-many-left-out.test.ts",
           "name": "COST-MANY-1: a unit names what its linked figures leave out, and adds up 50 records or none",
+          "expected": "an ended booking with an empty link is said to be none"
+        },
+        {
+          "file": "test/postgres/cost-many-fleet.test.ts",
+          "name": "COST-MANY-1: rentals of another unit that have ended leave a plain Together",
           "expected": "an ended booking with an empty link is said to be none"
         }
       ]
@@ -186,6 +194,57 @@
           "file": "test/postgres/cost-many-left-out.test.ts",
           "name": "COST-MANY-1: a unit names what its linked figures leave out, and adds up 50 records or none",
           "expected": "more linked records than are read give a figure"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-billed-chain-in-silence",
+      "claim": "A type reached only through a linked record is named as left out when something bills it. The mutant asks only whether it collects cost.",
+      "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
+      "original": "        (collecting.has(from) || billedTo(view, from).size) &&\n",
+      "replacement": "        collecting.has(from) &&\n",
+      "test": {
+        "files": ["test/postgres/cost-many-left-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-many-left-out.test.ts",
+          "name": "COST-MANY-1: a unit names what its linked figures leave out, and adds up 50 records or none",
+          "expected": "a linked type is left out without being named"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-line-chain-in-silence",
+      "claim": "A type whose lines name a linked record is named by its own name. The mutant looks at the line table alone.",
+      "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
+      "original": "    posts ? from : (headerOf.get(from) ?? from);\n",
+      "replacement": "    from;\n",
+      "test": {
+        "files": ["test/postgres/cost-many-left-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-many-left-out.test.ts",
+          "name": "COST-MANY-1: a unit names what its linked figures leave out, and adds up 50 records or none",
+          "expected": "a linked type is left out without being named"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-live-booking-counted-there",
+      "claim": "A live booking of this record is said also when its record names another one. The mutant takes a record that names another as settled.",
+      "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
+      "original": "          if (!could.length) return { known: 0, certain: true };\n",
+      "replacement": "          if (!could.length || (await namesAnother(recordId)))\n            return { known: 0, certain: true };\n",
+      "test": {
+        "files": ["test/postgres/cost-many-fleet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-many-fleet.test.ts",
+          "name": "COST-MANY-1: rentals of another unit that have ended leave a plain Together",
+          "expected": "a live booking by a let that names another unit is not said"
         }
       ]
     }

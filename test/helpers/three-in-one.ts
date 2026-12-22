@@ -359,12 +359,14 @@ export async function newFleetUnit(
   assert.equal(await o.heading(), 'Edit ' + name);
 }
 
-/** A rental quote for Customer A, on screen: from now for two days unless
- * `agreed` says from when until when. */
+/** From now for two days: what a quote is given and its booking repeats. */
+export const twoDays = () => [wall(-1), wall(2 * 24 * 60)] as const;
+
+/** A rental quote for Customer A, on screen, for the `agreed` time. */
 export async function quoteRental(
   o: OwnerClicks,
   name: string,
-  agreed = [wall(-1), wall(2 * 24 * 60)] as const,
+  agreed: readonly [from: string, until: string],
 ) {
   await o.sidebar('Rental orders');
   await o.press('New');
@@ -436,13 +438,22 @@ export async function agreeRental(
   await move(o, 'Agree');
 }
 
-/** Book `unit` from the next minute; returns the minute it opens. */
-export async function bookUnit(o: OwnerClicks, unit: string, address: string) {
+/**
+ * Book `unit` from the next minute until `until`: the very end the quote was
+ * given, for a rental billed to its agreed end is refused when the two differ.
+ * Returns the minute it opens.
+ */
+export async function bookUnit(
+  o: OwnerClicks,
+  unit: string,
+  address: string,
+  until: string,
+) {
   await o.visit(address);
   const opens = wall(new Date().getSeconds() > 45 ? 2 : 1);
   await task(o, 'Hold Fleet unit', {
     Start: opens,
-    End: wall(2 * 24 * 60),
+    End: until,
     'Which Fleet units': unit,
   });
   await task(o, 'Confirm Fleet unit');
@@ -465,13 +476,14 @@ export async function bookSinceEarlier(
   shop: Shop,
   unit: string,
   address: string,
+  until: string,
 ) {
   const { o } = shop;
   await o.visit(address);
   await bookingClockBack(shop, 1, async () => {
     await task(o, 'Hold Fleet unit', {
       Start: wall(-30),
-      End: wall(2 * 24 * 60),
+      End: until,
       'Which Fleet units': unit,
     });
     await task(o, 'Confirm Fleet unit');

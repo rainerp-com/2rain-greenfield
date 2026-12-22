@@ -230,7 +230,10 @@ const lineEntityOf = (relationId: string) =>
   relationId.replace(':relation.', ':entity.').replace(/_parent$/u, '');
 
 /** The document types a button or a price rule of this release bills it to. */
-function billedTo(view: RequestRuntimeView, entityId: string): Set<string> {
+export function billedTo(
+  view: RequestRuntimeView,
+  entityId: string,
+): Set<string> {
   const payload = view.projections.surface.payload as SurfacePayload;
   return new Set([
     ...(payload.documentGenerations ?? []).flatMap(

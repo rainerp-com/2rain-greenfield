@@ -27,6 +27,7 @@ import {
   setUpCompany,
   shipWhole,
   stockOf,
+  twoDays,
   withThreeInOne,
 } from '../helpers/three-in-one.js';
 import { APPROVER_ROLE } from '../helpers/three-in-one-setup.js';
@@ -60,9 +61,10 @@ test('one unit, two jobs, a booking and a sale: what each record says today', as
         company,
       });
       await approver.home();
+      const agreed = twoDays();
       const rental = {
         name: 'Rental 1',
-        address: await quoteRental(o, 'Rental 1'),
+        address: await quoteRental(o, 'Rental 1', agreed),
       };
       await agreeRental(o, approver, rental);
       mark('company, stock, unit and an agreed rental');
@@ -90,7 +92,7 @@ test('one unit, two jobs, a booking and a sale: what each record says today', as
       await move(o, 'Return unit to service');
       await o.visit(jobB.address);
       assert.match(await o.text(), /Job B is Unit in repair\./u);
-      await bookSinceEarlier(shop, UNIT, rental.address);
+      await bookSinceEarlier(shop, UNIT, rental.address, agreed[1]);
       mark('gap: booked while job B still has it');
 
       // 2. The booked unit is the only loader in stock, and a sale ships it.

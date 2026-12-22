@@ -140,6 +140,7 @@ function countedWords(
   { types, leftOut }: LinkedFigures,
   label: (entityId: string) => string,
   linkLabel: (relationId: string) => string,
+  ownLabel: string,
 ): string[] {
   const reasons = [...new Set(leftOut.map(({ reason }) => reason))].sort();
   return [
@@ -150,10 +151,14 @@ function countedWords(
         (known
           ? `; ${type.unlinkedBookings!.certain ? '' : 'at least '}${String(known)} ${known === 1 ? 'booking' : 'bookings'} of this record ${known === 1 ? 'names' : 'name'} no such link`
           : '') +
+        (type.status === 'ready' && type.unlinkedBookings?.certain === false
+          ? '; some bookings could not be checked'
+          : '') +
         '.'
       );
     }),
     'A record that only books this one, names it on a line, or links to one of these records is not counted.',
+    `Records that name another record of ${ownLabel} are counted there.`,
     ...reasons.map(
       (reason) =>
         `Left out: ${[
@@ -189,6 +194,8 @@ export function linkedFiguresWords(
   figures: LinkedFigures,
   label: (entityId: string) => string,
   linkLabel: (relationId: string) => string,
+  /** What this record's own type is called. */
+  ownLabel: string,
 ): {
   readonly rows: readonly (readonly string[])[];
   readonly notes: readonly string[];
@@ -306,7 +313,7 @@ export function linkedFiguresWords(
           : [
               'Nothing is invoiced or posted on this record or on the linked records counted here.',
             ]),
-      ...countedWords(figures, label, linkLabel),
+      ...countedWords(figures, label, linkLabel, ownLabel),
       ...(unread
         ? [
             'Some figures of this record or of records that can link to it are not shown to you: you may not read all of them, or they could not be read just now.',

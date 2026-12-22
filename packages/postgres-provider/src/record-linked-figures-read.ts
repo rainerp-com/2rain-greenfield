@@ -27,13 +27,18 @@ import type {
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  MAXIMUM_RELATION_TARGETS,
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { inBatches } from './line-stock-position-read.js';
-import { money, type recordInvoicedRead } from './record-invoiced-read.js';
+import {
+  billedTo,
+  money,
+  type recordInvoicedRead,
+} from './record-invoiced-read.js';
 
 /**
  * More linked records of one type are said to be too many, never cut off; and
@@ -67,8 +72,14 @@ interface Link {
   readonly posts: boolean;
 }
 
-/** The links people make between records, read from the release. */
-function linksOf(view: RequestRuntimeView): readonly Link[] {
+/**
+ * The links people make between records, read from the release, and the type
+ * each line table belongs to.
+ */
+function linksOf(view: RequestRuntimeView): {
+  readonly links: readonly Link[];
+  readonly headerOf: ReadonlyMap<string, string>;
+} {
   const operations =
     (
       view.projections.operation.payload as {
@@ -122,11 +133,14 @@ function linksOf(view: RequestRuntimeView): readonly Link[] {
   };
   posting(operations);
   const links = new Map<string, Link>();
+  const headerOf = new Map<string, string>();
   for (const { effect, inputContract } of operations) {
     const from = effect?.entity?.targetId;
     if (effect?.kind !== 'createRecordEffect' || !from) continue;
     for (const relation of inputContract?.relationInputs ?? [])
-      if (relation.targetEntityId && !own.has(relation.relationId))
+      if (relation.targetEntityId && own.has(relation.relationId))
+        headerOf.set(from, relation.targetEntityId);
+      else if (relation.targetEntityId)
         links.set(relation.relationId, {
           from,
           to: relation.targetEntityId,
@@ -137,7 +151,7 @@ function linksOf(view: RequestRuntimeView): readonly Link[] {
             relation.archiveBehavior === 'retainReference',
         });
   }
-  return [...links.values()];
+  return { links: [...links.values()], headerOf };
 }
 
 interface BookingSlot {
@@ -195,7 +209,7 @@ export function linkingCostTypes(
   );
   if (collecting.size < 2 || !collecting.has(entityId))
     return { types: [], leftOut: [] };
-  const links = linksOf(view);
+  const { links, headerOf } = linksOf(view);
   const direct = links.filter((link) => link.to === entityId);
   const types = [...collecting].flatMap(([from, getQueryId]) => {
     const relationIds = direct
@@ -212,17 +226,30 @@ export function linkingCostTypes(
   for (const { from, posts } of direct)
     if (from === entityId) leftOut.set(from, 'itself');
     else if (!collecting.has(from) && !posts) leftOut.set(from, 'noCost');
-  const reached = new Set([entityId, ...direct.map((link) => link.from)]);
+  // Lines that name a record belong to their own record, and that is the type
+  // people know. What is only posted for a record (an invoice line, a slip)
+  // does not make its document a linked record.
+  const typeOf = ({ from, posts }: Link) =>
+    posts ? from : (headerOf.get(from) ?? from);
+  const reached = new Set([
+    entityId,
+    ...direct.flatMap((link) => [link.from, typeOf(link)]),
+  ]);
   for (const slot of bookingSlots(view))
     if (books(slot, entityId) && !reached.has(slot.owner))
       leftOut.set(slot.owner, 'booksOnly');
   for (const at of reached)
-    for (const { from, to } of links)
-      if (to === at && !reached.has(from)) {
-        reached.add(from);
-        if (collecting.has(from) && !leftOut.has(from))
-          leftOut.set(from, 'chain');
-      }
+    for (const link of links) {
+      const from = typeOf(link);
+      if (link.to !== at || reached.has(from)) continue;
+      reached.add(from);
+      // A type that neither collects cost nor is billed holds no figure.
+      if (
+        (collecting.has(from) || billedTo(view, from).size) &&
+        !leftOut.has(from)
+      )
+        leftOut.set(from, 'chain');
+    }
   return {
     types,
     leftOut: [...leftOut]
@@ -360,8 +387,9 @@ export function recordLinkedFiguresRead(
   /**
    * Bookings of this record by records of one type that do not link to it,
    * through the bookings read the person may use on those records' own pages.
-   * A live booking says what it booked; an ended one does not, so it is never
-   * guessed: the answer is then not certain.
+   * A live booking says what it booked. An ended one does not, so it is never
+   * guessed: the answer is then not certain, unless its record names another
+   * record of this type, where it is counted by the rule the page states.
    */
   const unlinkedBookings = async (
     view: RequestRuntimeView,
@@ -416,6 +444,33 @@ export function recordLinkedFiguresRead(
           return unavailable();
         return answer.bookings;
       };
+      const namesAnother = async (recordId: string) => {
+        if (!type.getQueryId) return false;
+        const scope = registeredSemanticQueryFromPinnedView(
+          view,
+          type.getQueryId,
+        )?.legalEntityScope;
+        const relations = type.relationIds.slice(0, MAXIMUM_RELATION_TARGETS);
+        const [row] = (
+          await queries.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: type.getQueryId,
+            arguments: {
+              recordId,
+              includeArchived: true,
+              relationTargets: relations,
+              ...(scope && { [scope.operand.parameterId]: company }),
+            },
+          })
+        ).records;
+        if (row?.recordId !== recordId) return unavailable();
+        const named = relations.map(
+          (relationId) => row.relationLabels?.[relationId]?.recordId,
+        );
+        return (
+          !named.includes(record.recordId) && named.some((id) => id != null)
+        );
+      };
       const found = await inBatches(ids, async (recordId) => {
         try {
           const could = (await read(recordId, EVER)).filter(
@@ -439,9 +494,14 @@ export function recordLinkedFiguresRead(
               ? live.get(bookingId)?.resourceId
               : undefined,
           );
+          const known = said.filter((id) => id === record.recordId).length;
+          const ended = could.filter(({ bookingId }) => !live.has(bookingId));
+          const unsaid = said.filter((id) => !id).length;
           return {
-            known: said.filter((id) => id === record.recordId).length,
-            certain: said.every((id) => !!id),
+            known,
+            certain:
+              !unsaid ||
+              (unsaid === ended.length && (await namesAnother(recordId))),
           };
         } catch {
           return unknown;

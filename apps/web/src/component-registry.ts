@@ -4792,6 +4792,7 @@ export function renderLinkedFigures(context: SurfaceComponentContext): string {
       return page ? entityLabel(page) : 'Linked records';
     },
     (relationId) => relationLabel(context, relationId) ?? 'link',
+    entityLabel(context.surface),
   );
   return (
     '<div data-linked-figures><h3>With linked records</h3>' +

@@ -25,7 +25,8 @@ export interface LinkedTypeFigures {
   /**
    * Bookings of this record by records of this type that do not link to it.
    * Absent where this type cannot book this record. Not `certain`: some could
-   * not be read, or a past booking does not say what it booked.
+   * not be read, or a past booking of a record whose link is empty does not
+   * say what it booked. One of a record that names another is counted there.
    */
   readonly unlinkedBookings?: {
     readonly known: number;
@@ -37,7 +38,8 @@ export interface LeftOutType {
   readonly entityId: string;
   /**
    * `noCost`: links here and does not collect cost. `itself`: the record's own
-   * type. `chain`: collects cost, reached only through another record.
+   * type. `chain`: collects cost or is billed, reached only through another
+   * record, by a link of its own or of its lines.
    * `booksOnly`: books this record and has no link to it.
    */
   readonly reason: 'noCost' | 'itself' | 'chain' | 'booksOnly';
