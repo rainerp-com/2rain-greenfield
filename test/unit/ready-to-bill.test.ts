@@ -7,9 +7,9 @@ import test from 'node:test';
 import {
   pressKey,
   pressRefusal,
-  renderReadyPage,
   type ReadyRow,
 } from '../../apps/web/src/ready-to-bill.js';
+import { renderReadyPage } from '../../apps/web/src/surface-runtime.js';
 import type {
   ChargeSoFar,
   DueNow,
