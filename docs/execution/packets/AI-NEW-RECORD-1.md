@@ -33,6 +33,12 @@ Matrix gaps 16 to 4; measured 15 to 30. Left: `staff charge`, `staff chargeWithR
 - Web: `surface-runtime-contract` and `surface-data-binding` 259/259. `tsc` (5120 MB) 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red validate OK (4807 entries).
 - Architecture files touched or near (8 files, 96 tests): 92 green. The 4 red (three `matrix pre-lock guard` and `matrix lock and legacy-process waits`) stop at `docker ps failed`: they need real docker, absent here.
 
+## Review round 1 (ACCEPT with notes; `claude/review-AI-NEW-RECORD-1`)
+- Note 1, fixed: beside the box the page says "What you type here is sent to the AI provider this company uses, with the names of the record types you can link to, never your records."
+- Note 3, fixed: staff-signin.md says that with `STAFF_ERP_DRAFTING=off` the assistant is left out and no key is asked for. Note 9: the pending tests had been filled in by the building lane.
+- Listed as a gap, note 2: nothing records that the assistant helped with a saved change (it reads `visualBuilder`). Also listed: a closed page does not stop its model calls (4); a "receive against lines" proposal can be refused at preview without the model getting a second try (5); the guidance does not say that receive actions need the form opened on a stock location (6); the model's own reason for "unsupported" is not shown (7); no test covers the queue in `staff-assistant.ts` or the setting in `staff-main.ts` (8).
+- Run again: `staff-assistant-record` 1/1 (145 s), `surface-runtime-contract` 89/89 (now also checks that sentence), typecheck, eslint, prettier, `regen-shared --check`, expected-red validate (4807 entries). No control was added or changed, and none was run again.
+
 ## Not verified
 - Full CI; the browser spec suites; the deployed `staff-main.ts` process with the setting on (type-checked only; the journey composes the same `createPilotApplication` with a scripted model); what a real model answers to real sentences.
 - No design was sent for review or made live here: from Save on, the path is the typed form's, with the same stored bytes.
