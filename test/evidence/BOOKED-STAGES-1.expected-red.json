@@ -248,10 +248,10 @@
     },
     {
       "name": "bs1-old-approval-counts",
-      "claim": "After Revise the approval given before does not count (silent harm: 1,000 goes out on the approval of 1,450).",
+      "claim": "After Revise an approval counts only for the version it was given on (silent harm: 1,000 goes out on the approval of 1,450).",
       "file": "db/migrations/0222_named_approver.sql",
-      "original": "          AND c.approval_kind = 'move' AND c.status = 'APPROVED'\n          AND c.record_type = p_record_type AND c.record_id = p_record\n          AND c.image_digest = p_digest\n",
-      "replacement": "          AND c.approval_kind = 'move' AND c.status IN ('APPROVED', 'CONSUMED')\n          AND c.record_type = p_record_type AND c.record_id = p_record\n",
+      "original": "          AND c.record_type = p_record_type AND c.record_id = p_record\n          AND c.image_digest = p_digest\n",
+      "replacement": "          AND c.record_type = p_record_type AND c.record_id = p_record\n",
       "test": {
         "files": ["test/postgres/booked-stages-lock.test.ts"]
       },
@@ -259,7 +259,7 @@
         {
           "file": "test/postgres/booked-stages-lock.test.ts",
           "name": "Revise ends the approval: Contract and sending wait for a new one",
-          "expected": "the old approval counts"
+          "expected": "the approval of 1,450 counts for 1,000"
         }
       ]
     },

@@ -197,7 +197,7 @@ test(
         return response.text();
       };
       /** Ask for the approval and give it, on the record as it is now. */
-      const approve = async (record: string) => {
+      const decide = async (record: string) => {
         const login = new URL(f.databaseUrl);
         login.username = 'north_star_runtime';
         const pool = new pg.Pool({ connectionString: login.href });
@@ -230,6 +230,9 @@ test(
         } finally {
           await pool.end();
         }
+      };
+      const approve = async (record: string) => {
+        await decide(record);
         assert.equal(await move(record, 'approve'), 'succeeded');
       };
       /** The documents the record's page offers to send for signature. */
@@ -336,6 +339,8 @@ test(
           assert.deepEqual(await offered(record), [version]);
           const open = await request(definition, record, version);
           assert.equal(await move(record, 'revise'), 'succeeded');
+          // Approved once more at 1,450, and only then changed.
+          await decide(record);
           assert.equal(await price(record, '1000'), 'succeeded');
           await assert.rejects(sign(open), 'the old request is signed');
           // The page offers nothing to send; a request made by hand for the old
@@ -350,7 +355,7 @@ test(
           assert.match(
             await move(record, 'approve'),
             /MODULE_MOVE_APPROVAL_REQUIRED/u,
-            'the old approval counts',
+            'the approval of 1,450 counts for 1,000',
           );
           await approve(record);
           await sign(await request(definition, record, await print(record)));
