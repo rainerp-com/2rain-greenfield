@@ -1,4 +1,4 @@
-// postgres-suite: postgres-190 (estimate 200 s)
+// postgres-suite: postgres-190 (estimate 250 s)
 /**
  * EXT-FIELDS-1 slice 3: the shared built-in item and location link to a
  * shared record type the owner built. The create form offers the choice, the
@@ -14,7 +14,10 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { worldOver } from '../agent/agent-world.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 
 const NS = 'northstar.app';
 const entity = (local: string) => `${NS}:entity.${local}`;
@@ -167,7 +170,7 @@ test(
           await app.close();
         }
       },
-      { dataSizeMegabytes: 1024 },
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );

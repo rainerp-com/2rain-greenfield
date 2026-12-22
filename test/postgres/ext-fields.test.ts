@@ -21,7 +21,10 @@ import {
   extensionPatches,
 } from '../helpers/builtin-extension-kinds.js';
 import { runOrders } from '../helpers/builtin-order-journey.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 
 async function installExtensions(databaseUrl: string, tenantSlug: string) {
   const opened = await openCustomizeService({ databaseUrl, tenantSlug });
@@ -157,7 +160,7 @@ test(
           await custom.close();
         }
       },
-      { dataSizeMegabytes: 2048 },
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );
