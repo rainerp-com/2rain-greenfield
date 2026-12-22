@@ -1033,6 +1033,20 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
             error.details.sqlstate === '40001'))
       )
         return refused('booking.tryAgain');
+      // BOOKING-TIMES-1: stock refuses the time itself. The booking engine has
+      // the same words for a time that is still to come.
+      if (error instanceof InventoryPostingError) {
+        if (error.code === 'INVENTORY_PERIOD_CLOSED')
+          return refused('booking.stockPeriodClosed');
+        if (subject.effectiveAt !== null) {
+          if (error.code === 'INVENTORY_FORWARD_DATE_REFUSED')
+            return refused('booking.effectiveTimeOutsideBound');
+          if (error.code === 'INVENTORY_STOCK_NEGATIVE')
+            return refused('booking.stockShortThen');
+          if (error.details.reason === 'beforeBooks')
+            return refused('booking.beforeBooksStart');
+        }
+      }
       throw error;
     }
   }

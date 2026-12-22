@@ -1,4 +1,4 @@
-// postgres-suite: postgres-190 (estimate 480 s)
+// postgres-suite: postgres-190 (estimate 560 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
@@ -50,10 +50,16 @@ import {
 // what will move, see it at its out place on "Stock by location" (four and
 // one, five in all on "Stock by item" and "Inventory value"), and take it
 // back. The company's books never move after the receipt.
+//
+// BOOKING-TIMES-1: a second one went out two days ago and came back yesterday,
+// and nobody wrote it down. The owner states both times on the confirmations;
+// the booking and its stock keep them. Only the booking engine's clock is set
+// back, while that booking is held and confirmed: nobody can wait two days.
 const BOOKING = {
   name: 'Visit',
   booked: 'Tool',
   title: 'Tool and Visit: new record types and 6 more changes',
+  lateDays: '3',
 };
 const UNIT = 'Pressure tester 1';
 const [HOME, OUT] = ['North depot', 'Out with customers'];
@@ -143,6 +149,7 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
           amount: '35',
           arrival: 'First delivery',
           cost: '4',
+          receivedDaysAgo: 5,
         });
         await o.press('Receive stock');
         await o.press('Confirm Receive stock');
@@ -267,6 +274,113 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
           outcomes.rows.find((row) => row.outcome === 'neutralTransfer'),
           { outcome: 'neutralTransfer', n: 2 },
         );
+        // The second one, recorded late.
+        const SECOND = 'Pressure tester 2';
+        await o.sidebar('Tool');
+        await o.press('New');
+        await o.fill('Name', SECOND);
+        await o.fill('Stock item', 'Seal kit');
+        await o.fill('Kept at', HOME);
+        await o.fill('Out at', OUT);
+        await o.press('Save');
+        await o.sidebar('Visit');
+        await o.press('New');
+        await o.fill('Name', 'Second visit');
+        await o.press('Save');
+        const day = (back: number) => {
+          const at = new Date(wallTime(Date.now()).slice(0, 10) + 'T00:00Z');
+          at.setUTCDate(at.getUTCDate() - back);
+          return at.toISOString().slice(0, 10);
+        };
+        const { rows: engineClock } = await f.pool.query<{ sql: string }>(
+          "SELECT pg_get_functiondef('north_star_internal.booking_now()'::regprocedure) AS sql",
+        );
+        await f.pool.query(
+          "CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT clock_timestamp() - interval '3 days' $$",
+        );
+        try {
+          await o.sidebar('Visit');
+          await o.open('Second visit');
+          await o.press('Hold Tool');
+          await o.fill('Start', day(2) + 'T09:00');
+          await o.fill('End', day(-2) + 'T09:00');
+          await o.fill('Which Tool', SECOND);
+          await o.press('Review Hold Tool');
+          await o.press('Confirm Hold Tool');
+          assert.match(await o.text(), /Hold Tool: done/u);
+          await o.press('Back to order');
+          await o.press('Confirm Tool');
+          await o.press('Review Confirm Tool');
+          await o.press('Confirm Confirm Tool');
+          assert.match(await o.text(), /Confirm Tool: done/u);
+        } finally {
+          await f.pool.query(engineClock[0]!.sql);
+        }
+        const inWords = (at: string) =>
+          new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'UTC',
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          })
+            .format(new Date(at + 'Z'))
+            .replace(',', '') + ` at ${at.slice(11)} (America/Edmonton).`;
+        const [wentOut, cameBack] = [day(2) + 'T10:00', day(1) + 'T16:00'];
+        await o.sidebar('Visit');
+        await o.open('Second visit');
+        await o.press('Hand over Tool');
+        await o.fill('When it was handed over', day(-1) + 'T10:00');
+        await o.fill('Note', 'Collected while the office was closed');
+        await o.press('Review Hand over Tool');
+        await o.press('Confirm Hand over Tool');
+        assert.match(await o.text(), /too far back for this role, or in the/u);
+        assert.deepEqual((await byLocation(o)).NORTH, '5', 'it moved');
+        await o.sidebar('Visit');
+        await o.open('Second visit');
+        await o.press('Hand over Tool');
+        await o.fill('When it was handed over', wentOut);
+        await o.fill('Note', 'Collected while the office was closed');
+        await o.press('Review Hand over Tool');
+        assert.ok(
+          (await o.text()).includes('Handed over on ' + inWords(wentOut)),
+          await o.text(),
+        );
+        await o.press('Confirm Hand over Tool');
+        assert.match(await o.text(), /Hand over Tool: done/u);
+        assert.deepEqual(await byLocation(o), { NORTH: '4', OUT: '1' });
+        await o.sidebar('Visit');
+        await o.open('Second visit');
+        await o.press('Return Tool');
+        await o.fill('When it came back', cameBack);
+        await o.fill('Note', 'Left at the gate');
+        await o.press('Review Return Tool');
+        assert.ok(
+          (await o.text()).includes('Came back on ' + inWords(cameBack)),
+          await o.text(),
+        );
+        await o.press('Confirm Return Tool');
+        assert.match(await o.text(), /Return Tool: done/u);
+        assert.equal((await byLocation(o)).NORTH, '5');
+        assert.deepEqual(await booksOnScreen(o, 'Seal kit'), books);
+        assert.deepEqual(await netByRole(f), ledger);
+        // Read only: the times in the booking and in its stock.
+        const { rows: times } = await f.pool.query<{
+          booking: string;
+          stock: string;
+        }>(
+          `SELECT DISTINCT to_char(h.effective_at AT TIME ZONE 'America/Edmonton','YYYY-MM-DD"T"HH24:MI') AS booking,
+                  to_char(m.effective_at AT TIME ZONE 'America/Edmonton','YYYY-MM-DD"T"HH24:MI') AS stock
+             FROM platform.inventory_document_grants g JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,transaction_id)
+             JOIN platform.booking_history h ON h.booking_id::text=g.reviewed#>>'{custody,bookingId}'
+              AND h.after_fact->>'state'=CASE g.reviewed#>>'{custody,phase}' WHEN 'out' THEN 'inUse' ELSE 'returned' END
+            WHERE g.reviewed->>'effectiveAt' IS NOT NULL ORDER BY 1`,
+        );
+        assert.deepEqual(times, [
+          { booking: wentOut, stock: wentOut },
+          { booking: cameBack, stock: cameBack },
+        ]);
+        clock.mark('recorded late');
         o.assertClean('during the booking');
         assertBrowserOnly(requests, o.takeRequests(), o.aborted());
         o.stop();

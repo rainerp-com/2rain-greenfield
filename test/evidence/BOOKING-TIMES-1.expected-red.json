@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "BOOKING-TIMES-1",
+  "entries": [
+    {
+      "name": "booking-times-one-instant",
+      "claim": "A stated time is the booking's and its stock's. With the stock taking the moment of the press instead, the two differ, and the database refuses the pair at commit.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "    if (effectiveAt === undefined) return undefined;\n    const found = await this.#stockOf(\n      request,\n      (request.input as { readonly recordId: string }).recordId,\n      command.bookingId,\n      company,\n      effectiveAt,",
+      "replacement": "    if (effectiveAt === undefined) return undefined;\n    const found = await this.#stockOf(\n      request,\n      (request.input as { readonly recordId: string }).recordId,\n      command.bookingId,\n      company,\n      null,",
+      "test": {
+        "files": ["test/postgres/booking-times.test.ts"],
+        "namePattern": "^(?:a\\ hand\\-over\\ and\\ a\\ return\\ stated\\ for\\ yesterday\\:\\ the\\ confirmation\\,\\ the\\ booking\\,\\ the\\ stock\\ and\\ the\\ time\\ in\\ use\\ say\\ one\\ thing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-times.test.ts",
+          "name": "a hand-over and a return stated for yesterday: the confirmation, the booking, the stock and the time in use say one thing",
+          "expected": "data-task-result"
+        }
+      ]
+    },
+    {
+      "name": "booking-times-shown-is-stored",
+      "claim": "The instant that is sent is the one the confirmation was drawn from. An hour off, the booking and its stock agree with each other but not with what the person confirmed.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "          effectiveAt: statedAt,",
+      "replacement": "          effectiveAt: new Date(Date.parse(statedAt) + 3_600_000).toISOString(),",
+      "test": {
+        "files": ["test/postgres/booking-times.test.ts"],
+        "namePattern": "^(?:a\\ hand\\-over\\ and\\ a\\ return\\ stated\\ for\\ yesterday\\:\\ the\\ confirmation\\,\\ the\\ booking\\,\\ the\\ stock\\ and\\ the\\ time\\ in\\ use\\ say\\ one\\ thing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-times.test.ts",
+          "name": "a hand-over and a return stated for yesterday: the confirmation, the booking, the stock and the time in use say one thing",
+          "expected": "at another instant than the one confirmed"
+        }
+      ]
+    },
+    {
+      "name": "booking-times-words-in-zone",
+      "claim": "The confirmation reads the time in the business calendar's zone. In another zone it shows another time than the one that is stored.",
+      "file": "apps/web/src/booking-task.ts",
+      "original": "  const at = zoned(instant, zone);",
+      "replacement": "  const at = zoned(instant, 'Asia/Tokyo');",
+      "test": {
+        "files": ["test/postgres/booking-times.test.ts"],
+        "namePattern": "^(?:a\\ hand\\-over\\ and\\ a\\ return\\ stated\\ for\\ yesterday\\:\\ the\\ confirmation\\,\\ the\\ booking\\,\\ the\\ stock\\ and\\ the\\ time\\ in\\ use\\ say\\ one\\ thing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-times.test.ts",
+          "name": "a hand-over and a return stated for yesterday: the confirmation, the booking, the stock and the time in use say one thing",
+          "expected": "reads another time than the one typed"
+        }
+      ]
+    },
+    {
+      "name": "booking-times-future-refused",
+      "claim": "A stated time that is still to come is refused. Without the engine's bound the person is not told so beside the field. The table's own CHECK still refuses the row, so this proves the sentence, not the harm.",
+      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "original": "NOT isfinite(instant) OR instant>decision OR days IS NULL",
+      "replacement": "NOT isfinite(instant) OR days IS NULL",
+      "test": {
+        "files": ["test/postgres/booking-times.test.ts"],
+        "namePattern": "^(?:every\\ refusal\\ of\\ a\\ stated\\ time\\ is\\ a\\ sentence\\ beside\\ the\\ field\\,\\ keeps\\ what\\ was\\ typed\\ and\\ moves\\ nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-times.test.ts",
+          "name": "every refusal of a stated time is a sentence beside the field, keeps what was typed and moves nothing",
+          "expected": "^was not refused beside the field: too far back"
+        }
+      ]
+    },
+    {
+      "name": "booking-times-before-hand-over",
+      "claim": "A return is never recorded before its hand-over. Without the comparison the person is not told that the unit went out after that time. The table's own CHECK still refuses the row, so this proves the sentence, not the harm.",
+      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "original": "    IF effective<ev.effective_start THEN RAISE EXCEPTION 'booking.inconsistentTimeline'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-times.test.ts"],
+        "namePattern": "^(?:every\\ refusal\\ of\\ a\\ stated\\ time\\ is\\ a\\ sentence\\ beside\\ the\\ field\\,\\ keeps\\ what\\ was\\ typed\\ and\\ moves\\ nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-times.test.ts",
+          "name": "every refusal of a stated time is a sentence beside the field, keeps what was typed and moves nothing",
+          "expected": "^was not refused beside the field: went out after"
+        }
+      ]
+    },
+    {
+      "name": "booking-times-late-days-as-chosen",
+      "claim": "The role takes as many days late as the owner chose, not the most there can be.",
+      "file": "packages/customization/src/stocked-booking-draft.ts",
+      "original": "maxBackdateDays: choice.lateDays",
+      "replacement": "maxBackdateDays: 31",
+      "test": {
+        "files": ["test/unit/unit-stock-customize.test.ts"],
+        "namePattern": "^(?:the\\ Builder\\ design\\ \\\"Bookings\\ that\\ move\\ stock\\\"\\ makes\\ the\\ whole\\ booking\\,\\ compiles\\,\\ and\\ is\\ read\\ back\\ only\\ as\\ drafted)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-stock-customize.test.ts",
+          "name": "the Builder design \"Bookings that move stock\" makes the whole booking, compiles, and is read back only as drafted",
+          "expected": "31 !== 3"
+        }
+      ]
+    }
+  ]
+}

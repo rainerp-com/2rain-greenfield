@@ -75,18 +75,26 @@ import {
   bookingVerbWords,
   bookingNotices,
   bookingValue,
+  firstStepBooking,
   intervalEntry,
   intervalField,
   intervalValue,
   type IntervalEntry,
+  LATE_RECORD_NOTE,
   type LiveBookings,
   loadLiveBookings,
+  repeatedOffsets,
   resolveInterval,
+  resolveWhen,
   shownInterval,
   slotBinding,
+  statableMove,
   stockReview,
   type StockReview,
   usesBookingValues,
+  WHEN_AT,
+  WHEN_OFFSET,
+  whenWords,
 } from './booking-task.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import {
@@ -2986,12 +2994,17 @@ interface TaskSession {
     readonly shown: Readonly<Record<string, string>> | null;
     /** UNIT-STOCK-2: the stock a hand-over moves, as shown and confirmed. */
     readonly stock?: StockReview;
+    /** BOOKING-TIMES-1: the one instant the booking and its stock take, and
+     * the words it was confirmed in. */
+    readonly when?: { readonly instant: string | null; readonly words: string };
     /** The rows the plan includes, in order, with their canonical values. */
     readonly rows: readonly string[];
     readonly rowInputs: Readonly<
       Record<string, Readonly<Record<string, string>>>
     >;
   } | null;
+  /** BOOKING-TIMES-1: when it happened, as typed. */
+  when?: { readonly at: string; readonly offset: string };
   receipt: string | null;
   /** Reviewed reference inputs by their labels, for a refusal sentence. */
   labels?: Readonly<Record<string, string>>;
@@ -4318,7 +4331,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -4364,6 +4377,12 @@ async function submitTaskStage(
   > = {};
   // T6: a booking refusal of step 1 that returns to the entry step.
   let bookingNotice = '';
+  // BOOKING-TIMES-1: a hand-over or return may say when it happened.
+  const move = statableMove(
+    current.action,
+    firstStepBooking(view, current.action),
+  );
+  let whenProblem = '';
   /** The unit a booking sentence names: the booking's, or the one chosen. */
   const bookingUnitWords = (slot: string) => {
     try {
@@ -4498,6 +4517,25 @@ async function submitTaskStage(
         fieldErrors.set(input.inputId, 'Required.');
       collected[input.inputId] = value;
     }
+    let statedAt: string | null = null;
+    if (move) {
+      const typed = (name: string) => (submission[name] ?? '').trim();
+      current.when = { at: typed(WHEN_AT), offset: typed(WHEN_OFFSET) };
+      const outcome = resolveWhen(
+        current.when.at,
+        current.when.offset,
+        bookingZone(current.data),
+      );
+      if (outcome.kind === 'value') statedAt = outcome.instant;
+      else if (outcome.kind === 'problem') whenProblem = outcome.problem;
+      // Said before the engine does: a time already past needs its note.
+      if (
+        statedAt &&
+        !collected[move.noteInputId] &&
+        Date.parse(statedAt) < Date.now()
+      )
+        fieldErrors.set(move.noteInputId, LATE_RECORD_NOTE);
+    }
     // Without quantity selectors, preserve the ordinary all-empty-row rule.
     // Without inputs to type, every row is included.
     const includedRows: string[] = [];
@@ -4556,7 +4594,7 @@ async function submitTaskStage(
     }
     const inputs = Object.freeze(collected);
     const referenceLabels: Record<string, string> = { ...inputs };
-    if (fieldErrors.size || rowErrors.size || rowsError)
+    if (fieldErrors.size || rowErrors.size || rowsError || whenProblem)
       error = 'Complete the required inputs.';
     try {
       for (const input of current.action.inputs.filter(
@@ -4721,6 +4759,18 @@ async function submitTaskStage(
             ? Object.freeze({ ...reviewed.shown })
             : null,
         ...(stock ? { stock } : {}),
+        ...(move
+          ? {
+              when: {
+                instant: statedAt,
+                words: whenWords(
+                  move.operation,
+                  statedAt,
+                  bookingZone(current.data),
+                ),
+              },
+            }
+          : {}),
         presentation,
         rows: Object.freeze(includedRows),
         rowInputs: Object.freeze(
@@ -4888,6 +4938,13 @@ async function submitTaskStage(
         object.arguments = {
           ...(object.arguments as Record<string, ImmutableJsonValue>),
           ...stock,
+        };
+      // BOOKING-TIMES-1: the instant that was shown, for this move alone.
+      const statedAt = current.prepared?.when?.instant;
+      if (statedAt && move?.stepId === step.stepId)
+        object.arguments = {
+          ...(object.arguments as Record<string, ImmutableJsonValue>),
+          effectiveAt: statedAt,
         };
       return object;
     };
@@ -5407,6 +5464,7 @@ async function submitTaskStage(
                 ),
                 handedOverAt: bookingHandedOverAt(failure),
                 states: limit?.words ?? null,
+                stated: Boolean(current.prepared?.when?.instant),
               },
               Date.now(),
             )
@@ -5428,7 +5486,9 @@ async function submitTaskStage(
         current.next = 0;
         current.prepared = null;
         ++current.preparation;
-        bookingNotice = refusal.sentence;
+        if ('besideTime' in refusal && refusal.besideTime)
+          whenProblem = refusal.sentence;
+        else bookingNotice = refusal.sentence;
       } else if (refusal)
         return taskDocument(
           () =>
@@ -5528,6 +5588,16 @@ async function submitTaskStage(
       const utc = utcInstantInput(view, current.action, input) ? ' (UTC)' : '';
       return `<div class="composition-input"><label class="field">${h(input.label)}${utc}${control}</label>${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
     });
+    if (move)
+      controls.unshift(
+        renderWhenInput(
+          move.operation,
+          current.when ?? { at: '', offset: '' },
+          bookingZone(current.data),
+          whenProblem,
+          focus(whenProblem),
+        ),
+      );
     // A multi-row Task's rows: one line each, its figures for context and an
     // input for each value asked per row, named with the line it belongs to.
     // Rows start empty; the fill control fills them on the server, so it works
@@ -5585,6 +5655,27 @@ async function submitTaskStage(
     const liveReview = !direct;
     return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
   });
+}
+
+/** BOOKING-TIMES-1: one optional time, the zone named under it. */
+function renderWhenInput(
+  operation: 'start' | 'return',
+  typed: { readonly at: string; readonly offset: string },
+  zone: string | null,
+  problem: string,
+  focus: boolean,
+): string {
+  const label =
+    operation === 'start' ? 'When it was handed over' : 'When it came back';
+  const errorId = `${WHEN_AT}-error`;
+  const offsets = repeatedOffsets(typed.at, zone);
+  const invalid = problem
+    ? ` aria-invalid="true" aria-describedby="${errorId}"${focus ? ' data-task-initial-focus autofocus' : ''}`
+    : '';
+  const which = offsets.length
+    ? `<label class="field">Which ${h(typed.at.slice(11, 16))}?<select name="${WHEN_OFFSET}" required><option value="">Choose the offset</option>${offsets.map((o) => `<option value="${String(o)}"${typed.offset === String(o) ? ' selected' : ''}>${h(offsetLabel(o))}</option>`).join('')}</select></label>`
+    : '';
+  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${WHEN_AT}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">Leave this empty if it happens now.${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''} An earlier time needs a note.</small></div>`;
 }
 
 /** T1's control. */
