@@ -1,6 +1,6 @@
 // postgres-suite: postgres-inventory
 /**
- * LOT-SERIAL-1 (ADR-0016 v2, Proposed; review "upgrade is unproven"). A
+ * LOT-SERIAL-1 (ADR-0016 v2; review "upgrade is unproven"). A
  * database that posted stock under the release before the tracking member is
  * moved onto this release the way a deploy moves it: the server restarts on
  * the same database with the longer lineage and advances the active release.
@@ -11,23 +11,18 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import { STOCK_TRACKING_SETTING } from '../../packages/domain/src/inventory/contracts.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
   fulfillmentColumn,
   fulfillmentTable,
 } from '../../packages/postgres-provider/src/fulfillment.js';
 import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
-import {
-  enableStockTracking,
-  STOCK_TRACKING_ENABLE_BINDING,
-} from '../../packages/postgres-provider/src/stock-tracking-switch.js';
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -36,6 +31,10 @@ import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runt
 import { closeFixtureApp } from '../helpers/close-fixture-app.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from '../helpers/stock-tracking-owner.js';
 
 const ns = 'northstar.app';
 const ITEM = '71000000-0000-4000-8000-000000000011';
@@ -157,20 +156,22 @@ test(
   'LOT-SERIAL-1 upgrade: stock posted before the tracking member reads exactly as before, as Not tracked',
   { timeout: 900_000 },
   async () => {
-    const compiled = JSON.parse(
-      readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-    ) as { applications: { normalizedDefinitionBytesBase64: string }[] };
+    const compiled = readCompiledRelease('apps/web/release/app.compiled') as {
+      applications: { normalizedDefinitionBytesBase64: string }[];
+    };
     const declaresTracking = (release: {
       normalizedDefinitionBytesBase64: string;
     }) =>
       Buffer.from(release.normalizedDefinitionBytesBase64, 'base64')
         .toString('utf8')
         .includes('inventory_movement_tracking_number');
-    // The previous release is the lineage without its tip, and it is the
-    // release from before the tracking member.
+    // The lineage up to the last release from before the tracking member.
     const previous = {
       ...compiled,
-      applications: compiled.applications.slice(0, -1),
+      applications: compiled.applications.slice(
+        0,
+        compiled.applications.findIndex(declaresTracking),
+      ),
     };
     assert.equal(declaresTracking(previous.applications.at(-1)!), false);
     assert.equal(declaresTracking(compiled.applications.at(-1)!), true);
@@ -180,6 +181,7 @@ test(
       target.entities.find(
         (value) => value.entityId === `${ns}:entity.${local}`,
       )!;
+    const item = entity('item');
     const movement = entity('inventory_movement');
     const balance = entity('posted_stock_balance');
     const trackingColumn = fulfillmentColumn(
@@ -302,7 +304,7 @@ test(
           assert.deepEqual(await onHand(tenant), onHandBefore);
 
           // Untracked stock still posts v1, with no number.
-          const { create, post } = operations(after);
+          const { create, invoke, post } = operations(after);
           const plain = await post('adjustment', ITEM, [[null, MAIN, '1']]);
           const stamped = await pool.query<{
             version: string;
@@ -316,6 +318,26 @@ test(
           assert.equal(stamped.rows.length, 1);
           assert.match(stamped.rows[0]!.version, /_v1$/u);
           assert.equal(stamped.rows[0]!.number, null);
+
+          // LOT-SERIAL-2: the older item reads as "Not tracked", so an edit
+          // whose form sends that choice saves although the item has stock.
+          const older = (
+            await pool.query<{ revision: string; tracking: string | null }>(
+              `SELECT revision::text AS revision, ${fulfillmentColumn(item, 'item_tracking')} AS tracking
+                 FROM ${fulfillmentTable(item)} WHERE tenant_id = $1 AND record_id = $2`,
+              [tenant, ITEM],
+            )
+          ).rows[0]!;
+          assert.equal(older.tracking, `${ns}:option.item_tracking_none`);
+          const edited = await invoke('item_update', {
+            recordId: ITEM,
+            expectedRevision: Number(older.revision),
+            patch: {
+              [`${ns}:field.item_name`]: 'Older item, renamed',
+              [`${ns}:field.item_tracking`]: `${ns}:option.item_tracking_none`,
+            },
+          });
+          assert.equal(edited.outcome, 'succeeded');
 
           // Only once the owner opens the door does a tracked movement post.
           await assert.rejects(
@@ -332,43 +354,13 @@ test(
             ),
             /Track lots and serial numbers/u,
           );
-          const owner = randomUUID();
-          const role = randomUUID();
-          await pool.query(
-            'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
-            [tenant, environment, role, 'upgrade-owner'],
+          const staff = { tenantId: tenant, environmentId: environment };
+          await switchStockTracking(
+            pool,
+            staff,
+            await seatStaffAccount(pool, staff, 'staff-owner'),
+            company,
           );
-          await pool.query(
-            'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
-            [
-              tenant,
-              environment,
-              role,
-              STOCK_TRACKING_ENABLE_BINDING.permissionId,
-              STOCK_TRACKING_ENABLE_BINDING.resourceId,
-            ],
-          );
-          await pool.query(
-            'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)',
-            [tenant, environment, owner, role],
-          );
-          const client = await pool.connect();
-          try {
-            await client.query('BEGIN');
-            await client.query('SET LOCAL ROLE north_star_runtime');
-            await client.query(
-              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
-              [tenant, environment, owner],
-            );
-            await enableStockTracking(
-              client,
-              company,
-              STOCK_TRACKING_SETTING.confirmation,
-            );
-            await client.query('COMMIT');
-          } finally {
-            client.release();
-          }
           const lot = await create(
             'item',
             {

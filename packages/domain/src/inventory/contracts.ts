@@ -25,13 +25,16 @@ export const STOCK_TRACKING_NUMBER_MAX_LENGTH = 80;
  * case (upper case is the stored key). `S-001`, `s-001`, `S-0<U+200B>01` and
  * ` S-001 ` are one stock. The form as typed stays on the
  * document line for display only. An empty result is not a tracking number:
- * the caller refuses it.
+ * the caller refuses it. A character this Unicode version does not know is
+ * refused the same way, never dropped: a later version could read it, and the
+ * permanent key must not depend on which one wrote it.
  */
 export function canonicalStockTrackingNumber(entered: string): string {
+  if (/\p{Cn}/u.test(entered)) return '';
   return entered
     .normalize('NFKC')
     .replaceAll(
-      /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\u034F\u115F\u1160\u3164\uFFA0]/gu,
+      /[\p{Cc}\p{Cf}\p{Co}\p{Variation_Selector}\u034F\u115F\u1160\u3164\uFFA0]/gu,
       '',
     )
     .replaceAll(/\s+/gu, ' ')
@@ -642,7 +645,7 @@ export interface InventoryContractDefinitionV1 {
       readonly unspecifiedMembers: 'structurallyUnreachable';
     };
     /**
-     * LOT-SERIAL-1, ADR-0016 v2 (Proposed, awaiting owner): one added member.
+     * LOT-SERIAL-1, ADR-0016 v2 (accepted 2026-12-22): one added member.
      * A v1 movement resolves the tracking number to the declared unspecified
      * member by its stamp; a v2 movement carries a real number.
      */

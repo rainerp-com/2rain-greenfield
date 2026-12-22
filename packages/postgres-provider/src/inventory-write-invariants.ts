@@ -53,10 +53,11 @@ export const STOCK_COUNT_COUNTING_INVARIANT = Object.freeze({
 
 const ITEM_ENTITY_SUFFIX = ':entity.item';
 const MOVEMENT_ENTITY_SUFFIX = ':entity.inventory_movement';
+const HOLD_ENTITY_SUFFIX = ':entity.reservation';
 
 export const ITEM_TRACKING_SWITCH_OFF_REFUSAL = `Turn on "${STOCK_TRACKING_SETTING.label}" for a company before giving an item a lot or serial tracking mode.`;
 export const ITEM_TRACKING_FIXED_REFUSAL =
-  'Tracking cannot change once the item has stock movements, balances, holds or open document lines.';
+  'Tracking cannot change once the item has stock movements, a live hold, or a line on a stock document or stock count.';
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
@@ -68,9 +69,14 @@ const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
  *    has turned on "Track lots and serial numbers" (items are shared by every
  *    company; each company's postings still need their own switch);
  *  - cannot change at all once the item has any stock movement (and so any
- *    balance) in any company, or any live record that refers to it -- a hold,
- *    a stock document line, an order line. A later packet may add a guarded
+ *    balance) in any company, a live hold, or a live record whose declared
+ *    link names it (a stock document line, a stock count line, a line an owner
+ *    built). An order line is NOT checked: it moves nothing, and the slip that
+ *    does is asked for the number then. A later packet may add a guarded
  *    conversion ("assign tracking numbers"); until then this refuses.
+ *
+ * Empty and "Not tracked" are one mode: an edit that spells an older item's
+ * empty mode out changes nothing and is not refused.
  *
  * The item row is locked FOR UPDATE before the history is read, so a posting
  * (which takes the same row FOR NO KEY UPDATE) either committed before and is
@@ -104,6 +110,12 @@ export const ITEM_TRACKING_FIXED_INVARIANT = Object.freeze({
           const movementItem =
             movement &&
             column(movement, `${namespace}:field.inventory_movement_item_id`);
+          // A hold names its item as text, so no declared relation finds it.
+          const hold = storage.entities.find((entity) =>
+            entity.entityId.endsWith(HOLD_ENTITY_SUFFIX),
+          );
+          const holdItem =
+            hold && column(hold, `${namespace}:field.reservation_item_id`);
           const referrers = storage.relations
             .filter(
               (relation) =>
@@ -131,7 +143,16 @@ export const ITEM_TRACKING_FIXED_INVARIANT = Object.freeze({
                   `SELECT FROM north_star_module.${quoted(movement.physicalTableName)}
                     WHERE tenant_id = north_star_internal.trusted_tenant_id()
                       AND environment_id = north_star_internal.trusted_environment_id()
-                      AND ${quoted(movementItem)}::text = $1::text`,
+                      AND ${quoted(movementItem)} = $1::uuid`,
+                ]
+              : []),
+            ...(hold && holdItem
+              ? [
+                  `SELECT FROM north_star_module.${quoted(hold.physicalTableName)}
+                    WHERE tenant_id = north_star_internal.trusted_tenant_id()
+                      AND environment_id = north_star_internal.trusted_environment_id()
+                      AND lower(${quoted(holdItem)}::text) = lower($1::text)
+                      AND ${quoted(hold.archive.archivedAtColumn)} IS NULL`,
                 ]
               : []),
             ...referrers,
@@ -143,6 +164,8 @@ export const ITEM_TRACKING_FIXED_INVARIANT = Object.freeze({
           const invariant: HistoryDependentWriteInvariant = {
             entityId: item.entityId,
             fieldId,
+            meaning: (value) =>
+              typeof value === 'string' && tracked.has(value) ? value : 'none',
             async check(client, write) {
               if (typeof write.value === 'string' && tracked.has(write.value)) {
                 const open = await client.query<{ enabled: boolean }>(

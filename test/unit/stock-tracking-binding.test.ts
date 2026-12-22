@@ -1,5 +1,5 @@
 /**
- * LOT-SERIAL-1 (ADR-0016 v2, Proposed). Two pure rules of the tracking member:
+ * LOT-SERIAL-1 (ADR-0016 v2). Two pure rules of the tracking member:
  *
  *  - the canonical form of a tracking number (orchestrator ruling b), the one
  *    form stock identity and uniqueness compare;
@@ -31,11 +31,45 @@ test('LOT-SERIAL-1: one canonical form per tracking number', () => {
     '\uFEFF S-001 ',
     'ｓ－００１',
     'S-001\u0007',
+    // Variation selectors are invisible: one number, not two stocks.
+    'S-001\uFE0F',
+    'S\uFE00-001',
+    'S-001\u{E0100}',
   ])
     assert.equal(canonicalStockTrackingNumber(spelling), 'S-001', spelling);
   assert.equal(canonicalStockTrackingNumber('Lot \u00A0 17'), 'LOT 17');
   for (const invisible of ['', '   ', '\u200B\u200D', '\u2060\uFEFF'])
     assert.equal(canonicalStockTrackingNumber(invisible), '');
+  // A character this Unicode version does not know refuses the whole number:
+  // dropping it would make the key depend on the version that read it.
+  for (const unassigned of ['S-001\u0378', 'S\u{E0080}1', 'S-1\uFFFF'])
+    assert.equal(canonicalStockTrackingNumber(unassigned), '', unassigned);
+});
+
+test('LOT-SERIAL-2: the canonical form is pinned, character by character', () => {
+  // The key is permanent. A Node or Unicode upgrade that changes any of these
+  // would split one stock into two: stop and convert, never re-pin.
+  const vector: readonly (readonly [string, string])[] = [
+    ['abc-123', 'ABC-123'],
+    ['straße 9', 'STRASSE 9'],
+    ['ﬁn-²', 'FIN-2'],
+    ['e\u0301-7', '\u00C9-7'],
+    ['ΐ5', '\u03AA\u03015'],
+    ['ıstanbul', 'ISTANBUL'],
+    ['ＬＯＴ　１７', 'LOT 17'],
+    ['Ⅷ/ⅷ', 'VIII/VIII'],
+    ['批次-７', '批次-7'],
+    ['ك\u0640ت', 'ك\u0640ت'],
+    ['№ 5', 'NO 5'],
+    ['a\u00ADb', 'AB'],
+  ];
+  assert.deepEqual(
+    vector.map(([typed]) => canonicalStockTrackingNumber(typed)),
+    vector.map(([, key]) => key),
+  );
+  // Reading a key again never changes it.
+  for (const [, key] of vector)
+    assert.equal(canonicalStockTrackingNumber(key), key);
 });
 
 /** The target with one tracking column taken out of one entity. */

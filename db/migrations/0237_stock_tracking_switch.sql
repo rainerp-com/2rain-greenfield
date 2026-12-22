@@ -1,4 +1,4 @@
--- LOT-SERIAL-1 (ADR-0016 v2, Proposed; orchestrator ruling d). THE DOOR: a
+-- LOT-SERIAL-1/2 (ADR-0016 v2, accepted: owner's yes of 2026-12-22). THE DOOR: a
 -- company's setting "Track lots and serial numbers". Until the owner turns it
 -- on for a company, no item can be set to a tracking mode and no movement that
 -- carries a tracking number posts there; the posting kernel and the item write
@@ -7,10 +7,10 @@
 -- one-way: one row per company, no UPDATE, DELETE or TRUNCATE. The row keeps
 -- who turned it on, when, and the exact sentence they confirmed.
 --
--- Only the owner seat turns it on: the enable permission is a fixed platform ID
--- that no release declares and no seed grants (the card-merchant and document
--- tolerance pattern). The runtime role has no table grant and reaches the rows
--- only through the functions below.
+-- Only the owner seat turns it on: a signed-in staff owner, as in 0194. There
+-- is no permission for it, so no role, not even one with "all" permissions, can
+-- be given it; an AI employee is refused outright. The runtime role has no
+-- table grant and reaches the rows only through the functions below.
 CREATE TABLE platform.stock_tracking_switches (
   tenant_id uuid NOT NULL,
   environment_id uuid NOT NULL,
@@ -32,19 +32,14 @@ CREATE TRIGGER stock_tracking_switches_one_way BEFORE UPDATE OR DELETE OR TRUNCA
   ON platform.stock_tracking_switches FOR EACH STATEMENT
   EXECUTE FUNCTION north_star_internal.stock_tracking_switch_one_way();
 
--- Live authority, on ONE membership that covers the company, whose role holds
--- the fixed enable grant.
-CREATE FUNCTION north_star_internal.stock_tracking_owner(company uuid) RETURNS boolean
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT company IS NOT NULL AND EXISTS (SELECT FROM platform.current_policy_memberships m
-    JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
-    JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
-    WHERE (m.tenant_id, m.environment_id, m.principal_id) = (north_star_internal.trusted_tenant_id(),
-          north_star_internal.trusted_environment_id(), nullif(current_setting('north_star.principal_id', true), '')::uuid)
-      AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
-      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)
-      AND (g.permission_id, g.resource_id) = ('northstar.runtime:permission.stock_tracking_enable',
-           'northstar.runtime:settings.stock_tracking'))
+-- Whether the signed-in person holds the owner seat (0045: an active staff
+-- account in the 'staff-owner' role over the whole environment), and is a
+-- person.
+CREATE FUNCTION platform.stock_tracking_owner() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(platform.staff_has_role(t, e, p, 'staff-owner') AND NOT platform.is_ai_employee(t, e, p), false)
+    FROM (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e,
+                 nullif(current_setting('north_star.principal_id', true), '')::uuid AS p) who
 $$;
 
 -- Is the door open for this company? Read by the posting kernel before it
@@ -66,8 +61,17 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
          north_star_internal.trusted_environment_id()))
 $$;
 
--- The one governed write. The caller must hold the enable grant on a
--- membership covering the company and send the exact confirmation sentence
+-- Which companies have it on, and since when, for the settings screen and the
+-- item page. Facts only: who may see a company's name is the reader's own right.
+CREATE FUNCTION platform.stock_tracking_companies() RETURNS TABLE (company uuid, enabled_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT s.company_id, s.enabled_at FROM platform.stock_tracking_switches s
+   WHERE (s.tenant_id, s.environment_id) = (north_star_internal.trusted_tenant_id(),
+         north_star_internal.trusted_environment_id())
+$$;
+
+-- The one governed write. The caller must hold the owner seat, name an active
+-- company of this environment, and send the exact confirmation sentence
 -- (`STOCK_TRACKING_SETTING.confirmation`). A second call changes nothing and
 -- returns the first enable time.
 CREATE FUNCTION platform.stock_tracking_enable(scope_company uuid, confirmed text) RETURNS timestamptz
@@ -78,8 +82,10 @@ DECLARE
   principal uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid;
   enabled timestamptz; BEGIN
   IF tenant IS NULL OR environment IS NULL OR principal IS NULL
-     OR NOT north_star_internal.stock_tracking_owner(scope_company) THEN
+     OR NOT platform.stock_tracking_owner() THEN
     RAISE EXCEPTION 'STOCK_TRACKING_DENIED' USING ERRCODE = '42501'; END IF;
+  IF NOT north_star_internal.tax_company_live(scope_company, false) THEN
+    RAISE EXCEPTION 'STOCK_TRACKING_COMPANY_UNKNOWN' USING ERRCODE = '22023'; END IF;
   IF confirmed IS DISTINCT FROM 'I understand: once the first movement with a lot or serial number posts, the tracking part of stock identity can never be removed from this database. This setting cannot be turned off.' THEN
     RAISE EXCEPTION 'STOCK_TRACKING_CONFIRMATION_REQUIRED' USING ERRCODE = '22023'; END IF;
   INSERT INTO platform.stock_tracking_switches(tenant_id, environment_id, company_id, principal_id, confirmation)
@@ -91,7 +97,7 @@ DECLARE
 
 DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY['north_star_internal.stock_tracking_switch_one_way()',
-      'north_star_internal.stock_tracking_owner(uuid)', 'north_star_internal.stock_tracking_enabled(uuid)',
+      'platform.stock_tracking_owner()', 'platform.stock_tracking_companies()', 'north_star_internal.stock_tracking_enabled(uuid)',
       'north_star_internal.stock_tracking_enabled_anywhere()', 'platform.stock_tracking_enable(uuid,text)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine); END LOOP; END $access$;
 -- The posting kernel reads under the module runtime role (it sets it after
@@ -99,4 +105,5 @@ DO $access$ DECLARE routine text; BEGIN
 GRANT EXECUTE ON FUNCTION north_star_internal.stock_tracking_enabled(uuid),
   north_star_internal.stock_tracking_enabled_anywhere()
   TO north_star_runtime, north_star_module_runtime;
-GRANT EXECUTE ON FUNCTION platform.stock_tracking_enable(uuid,text) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.stock_tracking_enable(uuid,text), platform.stock_tracking_owner(),
+  platform.stock_tracking_companies() TO north_star_runtime;

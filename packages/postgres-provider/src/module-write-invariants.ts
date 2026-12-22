@@ -45,6 +45,11 @@ export interface StateDependentWriteInvariant {
 export interface HistoryDependentWriteInvariant {
   readonly entityId: string;
   readonly fieldId: string;
+  /**
+   * What a stored or sent value means, when two values mean the same (an
+   * unset choice and its explicit default). Absent: the values themselves.
+   */
+  readonly meaning?: (value: ImmutableJsonValue | undefined) => unknown;
   readonly check: (
     client: PoolClient,
     write: Readonly<{
@@ -193,7 +198,11 @@ export async function historyWriteInvariantRefusal(
 ): Promise<string | null> {
   for (const invariant of invariants) {
     if (!Object.hasOwn(patch, invariant.fieldId)) continue;
-    if (prior !== null && patch[invariant.fieldId] === prior[invariant.fieldId])
+    const meaning = invariant.meaning ?? ((value) => value);
+    if (
+      prior !== null &&
+      meaning(patch[invariant.fieldId]) === meaning(prior[invariant.fieldId])
+    )
       continue;
     const refusal = await invariant.check(client, {
       recordId,

@@ -1,7 +1,6 @@
 import type { PoolClient } from 'pg';
 
 import { STOCK_TRACKING_SETTING } from '../../domain/src/inventory/contracts.js';
-import type { CurrentPolicyPermissionBinding } from './current-policy.js';
 
 /**
  * LOT-SERIAL-1 (ADR-0016 v2, orchestrator ruling d): the company setting
@@ -10,36 +9,48 @@ import type { CurrentPolicyPermissionBinding } from './current-policy.js';
  * number there, and the item write path refuses setting an item to a tracking
  * mode while no company of the environment has it on. It is one-way.
  *
- * Only the owner seat turns it on: the enable permission is a fixed platform ID
- * that no release declares and no seed grants; the SQL checks the live grant on
- * a membership covering the company.
+ * Only the owner seat turns it on. There is no permission for it, so no role
+ * can be given it, whatever else the role holds; an AI employee is refused.
  *
  * The client is a runtime-role client inside a trusted request transaction.
  */
-export const STOCK_TRACKING_RESOURCE_ID =
-  'northstar.runtime:settings.stock_tracking';
-
-export const STOCK_TRACKING_ENABLE_BINDING = Object.freeze({
-  action: 'configure',
-  permissionId: 'northstar.runtime:permission.stock_tracking_enable',
-  resourceId: STOCK_TRACKING_RESOURCE_ID,
-  scopeMode: 'resource',
-} as const satisfies CurrentPolicyPermissionBinding);
-
 export { STOCK_TRACKING_SETTING };
 
 export type StockTrackingSwitchRefusalCode =
-  'STOCK_TRACKING_DENIED' | 'STOCK_TRACKING_CONFIRMATION_REQUIRED';
+  | 'STOCK_TRACKING_COMPANY_UNKNOWN'
+  | 'STOCK_TRACKING_CONFIRMATION_REQUIRED'
+  | 'STOCK_TRACKING_DENIED';
+
+const REFUSALS: Readonly<Record<StockTrackingSwitchRefusalCode, string>> = {
+  STOCK_TRACKING_COMPANY_UNKNOWN: `"${STOCK_TRACKING_SETTING.label}" is turned on for one of your own active companies.`,
+  STOCK_TRACKING_CONFIRMATION_REQUIRED: `Turning on "${STOCK_TRACKING_SETTING.label}" needs its confirmation, word for word.`,
+  STOCK_TRACKING_DENIED: `Only the owner can turn on "${STOCK_TRACKING_SETTING.label}".`,
+};
 
 export class StockTrackingSwitchRefusal extends Error {
   override readonly name = 'StockTrackingSwitchRefusal';
   constructor(readonly code: StockTrackingSwitchRefusalCode) {
-    super(
-      code === 'STOCK_TRACKING_DENIED'
-        ? `Only the owner can turn on "${STOCK_TRACKING_SETTING.label}".`
-        : `Turning on "${STOCK_TRACKING_SETTING.label}" needs its confirmation, word for word.`,
-    );
+    super(REFUSALS[code]);
   }
+}
+
+/** Every company that has it on, and whether the reader holds the owner seat. */
+export async function readStockTrackingState(client: PoolClient): Promise<{
+  readonly owner: boolean;
+  readonly enabledAt: ReadonlyMap<string, string>;
+}> {
+  const owner = await client.query<{ owner: boolean }>(
+    'SELECT platform.stock_tracking_owner() AS owner',
+  );
+  const companies = await client.query<{ company: string; at: Date }>(
+    'SELECT company::text AS company, enabled_at AS at FROM platform.stock_tracking_companies()',
+  );
+  return {
+    owner: owner.rows[0]?.owner === true,
+    enabledAt: new Map(
+      companies.rows.map((row) => [row.company, row.at.toISOString()]),
+    ),
+  };
 }
 
 /** Is the door open for this company? */
@@ -73,11 +84,10 @@ export async function enableStockTracking(
   } catch (error) {
     const message =
       error instanceof Error && 'code' in error ? error.message : '';
-    if (
-      message === 'STOCK_TRACKING_DENIED' ||
-      message === 'STOCK_TRACKING_CONFIRMATION_REQUIRED'
-    )
-      throw new StockTrackingSwitchRefusal(message);
+    if (Object.hasOwn(REFUSALS, message))
+      throw new StockTrackingSwitchRefusal(
+        message as StockTrackingSwitchRefusalCode,
+      );
     throw error;
   }
 }

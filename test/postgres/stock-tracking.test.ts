@@ -1,6 +1,6 @@
 // postgres-suite: postgres-inventory
 /**
- * LOT-SERIAL-1 (ADR-0016 v2, Proposed): the tracking number is the fourth
+ * LOT-SERIAL-1 (ADR-0016 v2): the tracking number is the fourth
  * member of stock identity, and the posting kernel refuses it in-transaction:
  * a number on an untracked item, a missing number on a tracked one, a lot that
  * is not at the place, a serial received twice or shipped twice, and a serial
@@ -21,6 +21,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import pg from 'pg';
+
 import { STOCK_TRACKING_SETTING } from '../../packages/domain/src/inventory/contracts.js';
 import {
   fulfillmentColumn,
@@ -31,14 +33,16 @@ import {
   ITEM_TRACKING_FIXED_REFUSAL,
   ITEM_TRACKING_SWITCH_OFF_REFUSAL,
 } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { PostgresInventoryReconciliationService } from '../../packages/postgres-provider/src/inventory-reconciliation-service.js';
 import { ModuleRuntimeInterpreterError } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
-import {
-  enableStockTracking,
-  STOCK_TRACKING_ENABLE_BINDING,
-  StockTrackingSwitchRefusal,
-} from '../../packages/postgres-provider/src/stock-tracking-switch.js';
+import { StockTrackingSwitchRefusal } from '../../packages/postgres-provider/src/stock-tracking-switch.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from '../helpers/stock-tracking-owner.js';
 
 const ns = 'northstar.app';
 const OTHER_PLACE = '71000000-0000-4000-8000-000000000023';
@@ -270,55 +274,12 @@ async function world(fixture: Fixture) {
     assert.fail(`${label} was not refused`);
   };
 
-  /** Policy rows, seeded directly: the enable grant is a fixed platform ID. */
-  const principal = async (enableGrant: boolean) => {
-    const id = randomUUID();
-    const role = randomUUID();
-    await fixture.pool.query(
-      'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
-      [tenant, environment, role, `tracking-${role}`],
-    );
-    if (enableGrant)
-      await fixture.pool.query(
-        'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
-        [
-          tenant,
-          environment,
-          role,
-          STOCK_TRACKING_ENABLE_BINDING.permissionId,
-          STOCK_TRACKING_ENABLE_BINDING.resourceId,
-        ],
-      );
-    await fixture.pool.query(
-      'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)',
-      [tenant, environment, id, role],
-    );
-    return id;
-  };
-  /** The switch, through the runtime role exactly as the API would call it. */
-  const enable = async (who: string, company: string, confirmation: string) => {
-    const client = await fixture.pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('SET LOCAL ROLE north_star_runtime');
-      await client.query(
-        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
-        [tenant, environment, who],
-      );
-      const enabledAt = await enableStockTracking(
-        client,
-        company,
-        confirmation,
-      );
-      await client.query('COMMIT');
-      return enabledAt;
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
-  };
+  const staffScope = { tenantId: tenant, environmentId: environment };
+  /** An active staff account: the owner seat, or a colleague with every grant. */
+  const principal = (roleKey: string) =>
+    seatStaffAccount(fixture.pool, staffScope, roleKey);
+  const enable = (who: string, company: string, confirmation: string) =>
+    switchStockTracking(fixture.pool, staffScope, who, company, confirmation);
   const setNegativeStock = (mode: 'reject' | 'allow' | 'allowWithFlag') =>
     fixture.pool.query(
       'UPDATE platform.inventory_posting_configurations SET negative_stock=$4,revision=revision+1 WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)',
@@ -337,6 +298,7 @@ async function world(fixture: Fixture) {
     itemRefused,
     itemTable,
     itemTracking,
+    lineItem: fulfillmentColumn(line, 'inventory_transaction_line_item_id'),
     lineTable,
     lineTracking,
     movementCount,
@@ -345,9 +307,11 @@ async function world(fixture: Fixture) {
     posted,
     principal,
     refused,
+    scope: [tenant, environment] as const,
     setNegativeStock,
     setTracking,
     stamps,
+    target,
   };
 }
 
@@ -355,8 +319,8 @@ test('LOT-SERIAL-1 tracked stock', { timeout: 900_000 }, async (t) => {
   await withOrderEntryFixture(async (fixture) => {
     const w = await world(fixture);
     const main = fixture.location;
-    const owner = await w.principal(true);
-    const clerk = await w.principal(false);
+    const owner = await w.principal('staff-owner');
+    const clerk = await w.principal('everything');
 
     await t.test(
       'LOT-SERIAL-1 door, items: no item takes a tracking mode until the owner turns tracking on',
@@ -367,7 +331,33 @@ test('LOT-SERIAL-1 tracked stock', { timeout: 900_000 }, async (t) => {
           () => w.newItem('batch', 'DOOR-OFF'),
           'item set to By batch while the switch is off',
         );
-        // Only the owner seat, and only with the sentence word for word.
+        // Only the owner seat: not a colleague whose role holds every
+        // permission there is, not an AI employee put in the owner's role.
+        const robot = randomUUID();
+        await fixture.pool.query(
+          `INSERT INTO platform.ai_employee_accounts(tenant_id,environment_id,principal_id,display_name,created_by) VALUES ($1,$2,$3,'Assistant',$4)`,
+          [...w.scope, robot, owner],
+        );
+        await fixture.pool.query(
+          `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+           SELECT tenant_id,environment_id,gen_random_uuid(),$3,role_id,NULL FROM platform.current_policy_memberships
+            WHERE (tenant_id,environment_id,principal_id)=($1,$2,$4)`,
+          [...w.scope, robot, owner],
+        );
+        await assert.rejects(
+          w.enable(robot, fixture.scope, STOCK_TRACKING_SETTING.confirmation),
+          (error) =>
+            error instanceof StockTrackingSwitchRefusal &&
+            error.code === 'STOCK_TRACKING_DENIED',
+        );
+        // Only for a company of this environment.
+        await assert.rejects(
+          w.enable(owner, randomUUID(), STOCK_TRACKING_SETTING.confirmation),
+          (error) =>
+            error instanceof StockTrackingSwitchRefusal &&
+            error.code === 'STOCK_TRACKING_COMPANY_UNKNOWN',
+        );
+        // And only with the sentence word for word.
         await assert.rejects(
           w.enable(clerk, fixture.scope, STOCK_TRACKING_SETTING.confirmation),
           (error) =>
@@ -388,9 +378,20 @@ test('LOT-SERIAL-1 tracked stock', { timeout: 900_000 }, async (t) => {
       async () => {
         // On for ANOTHER company: items may now be tracked, but this
         // company's postings still refuse a number.
+        const other = await fixture.create(
+          'legal_entity',
+          {
+            code: 'TRACK-OTHER',
+            name: 'Another company',
+            status: `${ns}:option.legal_entity_status_active`,
+            is_default: false,
+          },
+          {},
+          false,
+        );
         await w.enable(
           owner,
-          randomUUID(),
+          other.recordId,
           STOCK_TRACKING_SETTING.confirmation,
         );
         const batch = await w.newItem('batch', 'DOOR-A');
@@ -656,13 +657,51 @@ test('LOT-SERIAL-1 tracked stock', { timeout: 900_000 }, async (t) => {
           () => w.setTracking(plain.recordId, plain.revision, 'batch'),
           'Not tracked with stock to By batch',
         );
-        // A draft line is history too: an open document refers to the item.
+        // The same item named in upper case is the same item.
+        await w.itemRefused(
+          ITEM_TRACKING_FIXED_REFUSAL,
+          () =>
+            w.setTracking(
+              plain.recordId.toUpperCase(),
+              plain.revision,
+              'batch',
+            ),
+          'Not tracked with stock to By batch, by its upper-case id',
+        );
+        // A line on a stock document counts, even while it is a draft. (An
+        // order line does not: it moves nothing.)
         const drafted = await w.newItem('none', 'FIX-C');
         await w.post('adjustment', drafted.recordId, [[null, main, '1']]);
         await w.itemRefused(
           ITEM_TRACKING_FIXED_REFUSAL,
           () => w.setTracking(drafted.recordId, drafted.revision, 'unit'),
-          'Not tracked with an open line to By unit',
+          'Not tracked with a drafted stock line to By unit',
+        );
+        // A live hold counts: it names the item as text, not by a link.
+        const held = await w.newItem('none', 'FIX-E');
+        await fixture.create('reservation', {
+          item_id: held.recordId,
+          location_id: main,
+          number: `RSV-${randomUUID()}`,
+          quantity: '1',
+          reason: 'LOT-SERIAL-2 hold',
+          state: `${ns}:option.reservation_state_draft`,
+          unit_id: 'EA',
+        });
+        await w.itemRefused(
+          ITEM_TRACKING_FIXED_REFUSAL,
+          () => w.setTracking(held.recordId, held.revision, 'unit'),
+          'Not tracked with a hold to By unit',
+        );
+        // Empty and "Not tracked" are one mode: spelling an empty one out on
+        // an item with stock changes nothing, so the edit saves.
+        await fixture.pool.query(
+          `UPDATE ${w.itemTable} SET ${w.itemTracking} = NULL WHERE record_id = $1`,
+          [plain.recordId],
+        );
+        assert.equal(
+          (await w.setTracking(plain.recordId, plain.revision, 'none')).outcome,
+          'succeeded',
         );
         // No history yet: the mode may still change.
         const fresh = await w.newItem('none', 'FIX-D');
@@ -702,6 +741,61 @@ test('LOT-SERIAL-1 tracked stock', { timeout: 900_000 }, async (t) => {
           plain,
           [[null, main, '1', 'L-1']],
         );
+      },
+    );
+
+    await t.test(
+      'LOT-SERIAL-2 reconciliation: a movement under another number than its line is found',
+      async () => {
+        const batch = (await w.newItem('batch', 'REC-A')).recordId;
+        await w.posted('adjustment', batch, [[null, main, '4', ' l-rec ']]);
+        const { host, port, database } = fixture.pool.options;
+        const runtimePool = new pg.Pool({
+          host,
+          port,
+          database,
+          user: 'north_star_runtime',
+          max: 2,
+        });
+        runtimePool.on('error', () => undefined);
+        t.after(() => runtimePool.end());
+        const reconcile = () =>
+          fixture.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=buyer' } },
+            (view) =>
+              new PostgresInventoryReconciliationService(runtimePool, {
+                storageTarget: w.target,
+                aggregateQueryId: `${ns}:query.inventory_movement_on_hand`,
+                aggregateParameterIds: {
+                  atTime: `${ns}:parameter.on_hand_at_time`,
+                  recordedAtHorizon: `${ns}:parameter.on_hand_recorded_at_horizon`,
+                  itemId: `${ns}:parameter.on_hand_item_id`,
+                  locationId: `${ns}:parameter.on_hand_location_id`,
+                  legalEntityId: `${ns}:parameter.on_hand_legal_entity_id`,
+                },
+              }).reconcile(trustedContextForRequestRuntimeView(view), {
+                legalEntityIds: [fixture.scope],
+                scopeId: `tracking-${randomUUID()}`,
+              }),
+          );
+        const diverged = async () =>
+          (await reconcile()).findings.filter(
+            (finding) =>
+              finding.code === 'SOURCE_DOCUMENT_TRACKING_NUMBER_DIVERGED',
+          );
+        assert.deepEqual(await diverged(), [], 'the typed form is the same');
+        await fixture.pool.query(
+          `UPDATE ${w.lineTable} SET ${w.lineTracking} = 'L-OTHER' WHERE ${w.lineItem} = $1`,
+          [batch],
+        );
+        const found = await diverged();
+        assert.equal(
+          found.length,
+          1,
+          'a line whose number is not its movement was not found',
+        );
+        assert.equal(found[0]!.declaredValue, 'L-OTHER');
+        assert.equal(found[0]!.observedValue, 'L-REC');
       },
     );
 
@@ -837,7 +931,7 @@ test(
       const w = await world(fixture);
       const main = fixture.location;
       await w.enable(
-        await w.principal(true),
+        await w.principal('staff-owner'),
         fixture.scope,
         STOCK_TRACKING_SETTING.confirmation,
       );

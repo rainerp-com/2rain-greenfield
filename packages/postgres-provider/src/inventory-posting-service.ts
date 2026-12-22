@@ -5104,6 +5104,12 @@ async function assertPostingMasters(
  * item has stock history; this is the kernel's own check that nothing got
  * past it: an untracked item with a numbered movement anywhere, or a tracked
  * item with an unnumbered one, posts nothing. Read under the item row locks.
+ *
+ * ONE earlier movement answers for all of them (LOT-SERIAL-2): every posting
+ * of the item passes here first, so its history is all numbered or all not.
+ * The lookup stops at the first row of the movement's own item index and never
+ * reads the item's whole history. A batch-to-unit change leaves every number
+ * in place, so only the item write path can refuse that one.
  */
 async function enforceTrackingHistory(
   client: PoolClient,
@@ -5120,24 +5126,20 @@ async function enforceTrackingHistory(
   const number = quoted(tracking.movementTrackingColumn);
   const history = await client.query<{
     itemId: string;
-    numbered: boolean;
-    unnumbered: boolean;
+    numbered: boolean | null;
   }>(
-    `SELECT ids.item_id AS "itemId",
-            EXISTS (SELECT FROM ${table(binding, binding.movement)} AS movement
-                     WHERE movement.tenant_id = $1 AND movement.environment_id = $2
-                       AND movement.${item}::text = ids.item_id
-                       AND movement.${number} IS NOT NULL) AS numbered,
-            EXISTS (SELECT FROM ${table(binding, binding.movement)} AS movement
-                     WHERE movement.tenant_id = $1 AND movement.environment_id = $2
-                       AND movement.${item}::text = ids.item_id
-                       AND movement.${number} IS NULL) AS unnumbered
-       FROM unnest($3::text[]) AS ids(item_id)`,
+    `SELECT ids.item_id::text AS "itemId",
+            (SELECT movement.${number} IS NOT NULL
+               FROM ${table(binding, binding.movement)} AS movement
+              WHERE movement.tenant_id = $1 AND movement.environment_id = $2
+                AND movement.${item} = ids.item_id
+              LIMIT 1) AS numbered
+       FROM unnest($3::uuid[]) AS ids(item_id)`,
     [context.tenantId, context.environmentId, itemIds],
   );
   for (const row of history.rows) {
     const mode = modes.get(row.itemId)!;
-    if (mode === 'none' ? row.numbered : row.unnumbered)
+    if (row.numbered !== null && row.numbered !== (mode !== 'none'))
       throw postingError(
         'INVENTORY_TRACKING_HISTORY_MISMATCH',
         mode === 'none'
