@@ -1,6 +1,7 @@
 # MENU-VISIBILITY-1 — hide a list from the menu with a Customize change
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Lane 2026-12-22, `packet/MENU-VISIBILITY-1` from `origin/packet/BATCH-251L` `cacd284d7`. Tier: Critical (`db/migrations/**`): one read is owed.
 Migration `0223_staff_review_menu_change` and reader rung 120 are provisional (BATCH-252 also has a 0223). No permission, role, grant or table added or widened. Slice 5 (starter) is not built.
 
@@ -37,9 +38,9 @@ Older controls re-pointed to 0223, same mutation, NOT run here (orchestrator): B
 
 ## Gates
 - Typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (4889 entries, 438 manifests), language-coverage preflight: green.
-- PostgreSQL, sandbox 16.16 through `fake-docker.sh`, Node 22.22.2, all green: `owner-clicks-menu` 1/1 (340 s beside other runs: three changes hidden, hidden, shown, each approved by passkey and live, deployed processes), `staff-menu-review` 1/1 (153 s), and because 0223 restates `staff_release_terms`: `staff-published-assignment-part-3` 1/1, `staff-review-requests` 1/1, `staff-storage-refusal` 2/2, `by-name-narrows-holders` 1/1, `staff-second-approver` 1/1. The first two ran at the final code; the other five ran before the last edits, which touch only the Menu panel's provider, the tests and this record.
+- PostgreSQL, sandbox 16.16 through `fake-docker.sh`, Node 22.22.2, all green: `owner-clicks-menu` 1/1 (263 s: three changes hidden, hidden, shown, each approved by passkey and live, deployed processes), `staff-menu-review` 1/1 (129 s), and because 0223 restates `staff_release_terms`: `staff-published-assignment-part-3` 1/1, `staff-review-requests` 1/1, `staff-storage-refusal` 2/2, `by-name-narrows-holders` 1/1, `staff-second-approver` 1/1. The first two ran again at the final merged code. The other five ran before the last edits (the Menu panel's provider, tests, this record) and before the merge below.
 - `migrations.test.ts` 7/10 here with the committed snapshot. The same three fail on the untouched base: this sandbox orders two `attest_booking_approval` overloads differently. With a snapshot generated here it is 10/10. Those reorderings are not committed; the committed snapshot adds the new function and the new body only. CI should regenerate it.
-- `origin/packet/BATCH-251L` gained three billing commits and was merged once before the final gates (conflict in the derived ci.yml only, regenerated); after it, typecheck, `menu-visibility`, reachability, live-target, `--check` and `validate` were run again, the PostgreSQL files were not.
+- `origin/packet/BATCH-251L` gained three billing commits and was merged once before the final gates (conflict in the derived ci.yml only, regenerated); after it, typecheck, `menu-visibility`, reachability, live-target, `--check` and `validate` and the two menu PostgreSQL files were run again.
 - Unit and contract: `menu-visibility` 10/10, `customization` 78, `customization-upgrade` 112, `surface-runtime-contract` 87, `ai-builder-parity` 22, `change-kind-descriptors` 52, `customization-ai-draft-gates` 11, `change-title` 5, `learn-tour` 8, architecture (grammar 28, seam 8, reachability 25, live-target 13), all `test/compiler`. `repository-hygiene` 12/13: its lock test needs a real `docker ps`. `performance-budget` missed its time budget beside three other runs and passes alone (976 ms of 5000).
 - NOT verified: full CI; the Playwright suites; the re-pointed older controls; case MV01 against a real model; a real platform update that removes a hidden list (replayed in unit tests only); the peak test-database size (the fixture uses `LINEAGE_INSTALL_VOLUME`).
 
