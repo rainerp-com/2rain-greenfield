@@ -599,13 +599,49 @@ test('PKG-CHAIN-1 the same record member can be authored by an owner only in the
       f.fieldId.startsWith('northstar.app:field.custom_depot_'),
     ),
   );
-  const unauthorized = applyCustomizationPatches(result.authored, [
-    {
-      kind: 'addLink',
-      entity: 'northstar.app:entity.location',
-      target: entityId,
-      label: 'Parent',
-    },
+  // EXT-FIELDS-1: an owner may link the shared built-in location to a shared
+  // record type of their own. The link is the owner's too: it takes a custom ID
+  // beside the module's own "parent", and leaves every module member as it was.
+  const link = {
+    kind: 'addLink' as const,
+    entity: 'northstar.app:entity.location',
+    target: entityId,
+    label: 'Parent',
+  };
+  const linked = applyCustomizationPatches(result.authored, [link]);
+  assert.equal(linked.status, 'applied', JSON.stringify(linked));
+  const relations = (definition: unknown) =>
+    (definition as { relations: Array<{ relationId: string }> }).relations;
+  const before = relations(result.authored);
+  assert.ok(
+    before.some(
+      (r) => r.relationId === 'northstar.app:relation.location_parent',
+    ),
+  );
+  const added = relations(linked.authored).filter(
+    (r) => !before.some((b) => b.relationId === r.relationId),
+  );
+  assert.deepEqual(
+    added.map((r) => r.relationId),
+    ['northstar.app:relation.custom_location_parent'],
+  );
+  for (const r of before)
+    assert.deepEqual(
+      relations(linked.authored).find((l) => l.relationId === r.relationId),
+      r,
+    );
+  // A link that belongs to one company, or that is required, stays refused.
+  assert.notEqual(
+    applyCustomizationPatches(result.authored, [{ ...link, required: true }])
+      .status,
+    'applied',
+  );
+  const companyDepot = applyCustomizationPatches(base, [
+    { ...record, companyOwnership: 'entityOwned' as const },
   ]);
-  assert.notEqual(unauthorized.status, 'applied');
+  assert.equal(companyDepot.status, 'applied');
+  assert.notEqual(
+    applyCustomizationPatches(companyDepot.authored, [link]).status,
+    'applied',
+  );
 });
