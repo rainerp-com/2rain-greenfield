@@ -464,11 +464,18 @@ export function recordFileImport(
           field.currency ?? (typeof named === 'string' && named ? named : null);
         records.set(currency, add(records.get(currency) ?? ZERO, number));
       }
-      const file = new Map(
+      const file = new Map<string | null, ExactDecimal>(
         inFile.flatMap((sum) =>
           sum.fieldId === fieldId ? [[sum.currency, sum.sum] as const] : [],
         ),
       );
+      // A file that names no currency: the one the records were given is shown.
+      const unnamed = file.get(null);
+      const [given, ...others] = records.keys();
+      if (unnamed && file.size === 1 && given && !others.length) {
+        file.delete(null);
+        file.set(given, unnamed);
+      }
       const currencies = new Set([...file.keys(), ...records.keys()]);
       if (!currencies.size) currencies.add(field.currency ?? null);
       // One line for each currency: a sum over two of them says nothing.
