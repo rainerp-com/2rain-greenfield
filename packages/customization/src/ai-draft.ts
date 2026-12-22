@@ -640,7 +640,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.bookingSlotStock?.length
       ? [
-          'Booking roles that track hand-over and return, for the stock each moves (addBookingSlotTasks with action linkStock or unlinkStock): the required Item links (items) and Location links (locations) of the booked record, the roles changed with it (together), what it moves today (linked), and why it cannot be linked as the app is now (problem):',
+          'Booking roles that track hand-over and return, for the stock each moves (addBookingSlotTasks with action linkStock or unlinkStock): the Item links (items) and Location links (locations) of the booked record (mayBeEmpty: a record that leaves it empty cannot be handed over), the roles changed with it (together), what it moves today (linked), and why it cannot be linked as the app is now (problem):',
           ...targets.bookingSlotStock.map((o) => JSON.stringify(o)),
         ]
       : []),

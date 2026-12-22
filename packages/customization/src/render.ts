@@ -10,6 +10,7 @@ import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
+import { emptyStockLinks } from './booking-slot-stock.js';
 import { relationLabels } from './relation-labels.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
@@ -3130,7 +3131,21 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
       def.entities.find((e) => e.entityId === (block.header as Json).entity)
         ?.label,
     );
-    return { role, unit, link: (key: string) => `“${label(roles[key]!)}”` };
+    const empty = emptyStockLinks(
+      unit,
+      Object.values(roles)
+        .filter(
+          (id) =>
+            def.relations?.find((r) => r.relationId === id)?.required !== true,
+        )
+        .map(label),
+    );
+    return {
+      role,
+      unit,
+      empty,
+      link: (key: string) => `“${label(roles[key]!)}”`,
+    };
   };
   const out: string[] = [];
   for (const [id, block] of after) {
@@ -3139,7 +3154,7 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
       continue;
     const s = said(to, block);
     out.push(
-      `${old ? 'Changes what' : 'From now on,'} “${s.role}” ${old ? 'moves in stock: it' : 'also'} moves one of the ${s.unit}'s ${s.link('item')} from ${s.link('location')} to ${s.link('outLocation')}, and its return moves it back to where it left from. A person confirms the item and both places, and needs the permission to move this stock too. The value of stock does not change. ${old ? `This cannot go live while such a ${s.unit} is handed over under the old setting.` : `A ${s.unit} already handed over when this goes live is not moved: stock keeps counting it where it was, and its return moves no stock.`}`,
+      `${old ? 'Changes what' : 'From now on,'} “${s.role}” ${old ? 'moves in stock: it' : 'also'} moves one of the ${s.unit}'s ${s.link('item')} from ${s.link('location')} to ${s.link('outLocation')}, and its return moves it back to where it left from. A person confirms the item and both places, and needs the permission to move this stock too. The value of stock does not change.${s.empty} ${old ? `This cannot go live while such a ${s.unit} is handed over under the old setting.` : `A ${s.unit} already handed over when this goes live is not moved: stock keeps counting it where it was, and its return moves no stock.`}`,
     );
   }
   for (const [id, block] of before)

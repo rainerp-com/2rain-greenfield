@@ -34,7 +34,7 @@ export const slotStockDraft = [
   z.strictObject({
     action: z.literal('linkStock'),
     slotId: z.string().max(200),
-    /** Listed required links of the booked record. */
+    /** Listed links of the booked record. */
     item: id,
     location: id,
     outLocation: id,
@@ -123,8 +123,19 @@ const labelOf = (source: unknown, entityId: string) =>
 const roleLabel = (role: TrackedRole) =>
   String(role.start.label ?? role.slotId).replace(/^Hand over /u, '');
 
-/** The booked record's own required links to an item, or to a place. */
-function requiredLinks(source: unknown, resource: string, family: string) {
+interface StockLink {
+  readonly id: string;
+  readonly label: string;
+  /** UNIT-LINK-LATER-1: a record may leave it empty, and then cannot be handed
+   * over. Absent for a required link, which is never empty. */
+  readonly mayBeEmpty?: true;
+}
+/** The booked record's own links to one item, or to one place. */
+function stockLinks(
+  source: unknown,
+  resource: string,
+  family: string,
+): StockLink[] {
   const label = relationLabels(source);
   return rows(source, 'relations')
     .filter(
@@ -132,13 +143,13 @@ function requiredLinks(source: unknown, resource: string, family: string) {
         active(r) &&
         r.ownership === 'reference' &&
         r.cardinality === 'manyToOne' &&
-        r.required === true &&
         target(r.sourceEntity) === resource &&
         target(r.targetEntity) === `${ns(resource)}:entity.${family}`,
     )
     .map((r) => ({
       id: String(r.relationId),
       label: label(String(r.relationId)),
+      ...(r.required === true ? {} : { mayBeEmpty: true as const }),
     }));
 }
 
@@ -148,9 +159,9 @@ export const SLOT_STOCK_SENTENCES = Object.freeze({
   company: (resource: string) =>
     `${resource} is shared by every company, and stock belongs to one. Choose a record type whose records belong to one company.`,
   item: (resource: string) =>
-    `${resource} needs a required link to an Item, so every one says what it is in stock. A required link is made with its record type.`,
+    `${resource} needs a link to an Item, so each one can say what it is in stock. Add that link first.`,
   places: (resource: string) =>
-    `${resource} needs two required links to Locations: where it sits when it is available, and where it is when it is out. Required links are made with their record type.`,
+    `${resource} needs two links to Locations: where it sits when it is available, and where it is when it is out. Add them first.`,
   samePlace:
     'Choose two different links: where it sits when it is available, and where it is when it is out.',
   notItem: (resource: string, labels: readonly string[]) =>
@@ -216,9 +227,9 @@ function roleProblem(source: unknown, role: TrackedRole): string | null {
       .some((step) => own.has(String(step.operationId)))
   )
     return SLOT_STOCK_SENTENCES.linkedStep(name);
-  if (!requiredLinks(source, role.resource, 'item').length)
+  if (!stockLinks(source, role.resource, 'item').length)
     return SLOT_STOCK_SENTENCES.item(resource);
-  if (requiredLinks(source, role.resource, 'location').length < 2)
+  if (stockLinks(source, role.resource, 'location').length < 2)
     return SLOT_STOCK_SENTENCES.places(resource);
   return null;
 }
@@ -229,11 +240,8 @@ export interface SlotStockTarget {
   readonly ownerLabel: string;
   readonly resource: string;
   readonly resourceLabel: string;
-  readonly items: readonly { readonly id: string; readonly label: string }[];
-  readonly locations: readonly {
-    readonly id: string;
-    readonly label: string;
-  }[];
+  readonly items: readonly StockLink[];
+  readonly locations: readonly StockLink[];
   /**
    * Other roles that also hand this record over. One of them left out would
    * hand it over with no stock moved, so they are linked and unlinked together.
@@ -283,8 +291,8 @@ export function slotStockTargets(source: unknown): SlotStockTarget[] {
         ...about(role),
         resource: role.resource,
         resourceLabel: labelOf(source, role.resource),
-        items: requiredLinks(source, role.resource, 'item'),
-        locations: requiredLinks(source, role.resource, 'location'),
+        items: stockLinks(source, role.resource, 'item'),
+        locations: stockLinks(source, role.resource, 'location'),
         together: others.map(about),
         ...(linked ? { linked } : {}),
         ...(problem ? { problem } : {}),
@@ -295,12 +303,26 @@ export function slotStockTargets(source: unknown): SlotStockTarget[] {
     );
 }
 
+/** UNIT-LINK-LATER-1: what an empty link means, for the form and the reviewer. */
+export const emptyStockLinks = (
+  resource: string,
+  labels: readonly string[],
+): string =>
+  labels.length
+    ? ` A ${resource} with an empty ${labels.map((l) => `“${l}”`).join(' or ')} cannot be handed over until it is filled in. Records of ${resource} that exist already and have one empty cannot be handed over at all for now: no page can fill it in on them yet.`
+    : '';
+
 /** The sentence the form shows: what the owner turns on, in full. */
 export function slotStockSentence(t: SlotStockTarget): string {
   const also = t.together.length
     ? ` ${t.together.map((r) => `“${r.role}” on ${r.ownerLabel}`).join(' and ')} also ${t.together.length === 1 ? 'hands' : 'hand'} a ${t.resourceLabel} over, so ${t.together.length === 1 ? 'it is' : 'they are'} changed with it.`
     : '';
-  return `When a person confirms Hand over for “${t.role}” on a ${t.ownerLabel}, one of the ${t.resourceLabel}'s item moves in stock from where it sits to where it is when it is out; Return moves it back to where it left from. The confirmation shows the item and both places. The person needs the permission to move this stock as well as the one to hand over. The value of stock does not change.${also}`;
+  return `When a person confirms Hand over for “${t.role}” on a ${t.ownerLabel}, one of the ${t.resourceLabel}'s item moves in stock from where it sits to where it is when it is out; Return moves it back to where it left from. The confirmation shows the item and both places. The person needs the permission to move this stock as well as the one to hand over. The value of stock does not change.${emptyStockLinks(
+    t.resourceLabel,
+    [...t.items, ...t.locations]
+      .filter((l) => l.mayBeEmpty)
+      .map((l) => l.label),
+  )} A ${t.resourceLabel} already handed over when its role is first linked is not moved, and its return moves no stock.${also}`;
 }
 
 /** The members for a listed role: it, and every role that hands the same
@@ -400,8 +422,8 @@ export function applySlotStock(
   const problem = roleProblem(authored, role);
   if (problem) return refuse(problem);
   const resource = labelOf(authored, role.resource);
-  const items = requiredLinks(authored, role.resource, 'item');
-  const places = requiredLinks(authored, role.resource, 'location');
+  const items = stockLinks(authored, role.resource, 'item');
+  const places = stockLinks(authored, role.resource, 'location');
   if (!items.some((l) => l.id === stock.item))
     return refuse(
       SLOT_STOCK_SENTENCES.notItem(

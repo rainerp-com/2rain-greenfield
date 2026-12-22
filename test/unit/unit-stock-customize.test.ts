@@ -30,12 +30,15 @@ import {
   renderReleaseDiff,
   SLOT_STOCK_SENTENCES,
   slotStockRevision,
+  slotStockSentence,
   slotStockTargets,
   type CustomizationPatch,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
 import { changeMemberKindEffects } from '../../packages/customization/src/change-member.js';
+import { describeDrafterKind } from '../../packages/customization/src/ai-draft-kinds.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { personFacingRefusal } from '../../packages/runtime/src/refusal-sentences.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
@@ -270,9 +273,12 @@ test('what cannot be linked says why, in the form and again when applied', () =>
     ]);
   };
   const cases: [readonly unknown[], string][] = [
-    // Optional links: some tools would have no item or place.
     [
-      role([record('Tool'), ...links(false), record('Visit')], visit, 'Tool'),
+      role(
+        [record('Tool'), ...links().slice(1), record('Visit')],
+        visit,
+        'Tool',
+      ),
       SLOT_STOCK_SENTENCES.item('Tool'),
     ],
     [
@@ -305,6 +311,97 @@ test('what cannot be linked says why, in the form and again when applied', () =>
   ] as const) {
     assert.throws(() => draftSlotStock(targets, { ...LINK, ...choice }), words);
     assert.match(sent(chain, choice), words);
+  }
+});
+
+test('UNIT-LINK-LATER-1: a type already in use, whose links may be empty, is linked and says what an empty one means', async () => {
+  // The links are added after the type and its booking exist, so the change
+  // that makes them cannot require them.
+  const existing = [
+    ...role([record('Tool'), record('Visit')], visit, 'Tool'),
+    ...links(false),
+  ];
+  const app = apply(existing);
+  const targets = slotStockTargets(app);
+  assert.equal(targets[0]!.problem, undefined);
+  assert.deepEqual(
+    [...targets[0]!.items, ...targets[0]!.locations].map((l) => [
+      l.label,
+      l.mayBeEmpty,
+    ]),
+    [
+      ['Stock item', true],
+      ['Kept at', true],
+      ['Out at', true],
+    ],
+  );
+  const { drafted, page } = screen(app);
+  const words =
+    /A Tool with an empty “Stock item” or “Kept at” or “Out at” cannot be handed over until it is filled in\./u;
+  assert.match(slotStockSentence(targets[0]!), words);
+  await page({
+    action: 'draft',
+    kind: 'addBookingSlotTasks',
+    slotId: SLOT,
+    stockAction: 'linkStock',
+    stockItem: item,
+    stockLocation: home,
+    stockOutLocation: away,
+  });
+  const members = draftSlotStock(targets, LINK);
+  assert.deepEqual(drafted, members);
+  const on = apply([...existing, ...members]);
+  assert.ok(release(on));
+  // Not a storage change: the links stay optional.
+  for (const id of [item, home, away])
+    assert.equal(
+      (on.relations as Authored[]).find((r) => r.relationId === id)!.required,
+      false,
+    );
+  const said = (from: Authored, to: Authored) =>
+    JSON.stringify(
+      renderReleaseDiff({
+        diff: { changes: [] },
+        storage: [],
+        from: normalizeApplicationPackage(from),
+        to: normalizeApplicationPackage(to),
+      } as never),
+    );
+  assert.match(said(app, on), words);
+  assert.match(
+    said(app, on),
+    /A Tool already handed over when this goes live is not moved/u,
+  );
+  // BATCH-253: the approver learns what it means for the units there are.
+  const already =
+    /Records of Tool that exist already and have one empty cannot be handed over at all for now: no page can fill it in on them yet\./u;
+  assert.match(slotStockSentence(targets[0]!), already);
+  assert.match(said(app, on), already);
+  // Links that are never empty need no such warning.
+  assert.doesNotMatch(said(apply(chain), apply(linked)), /with an empty/u);
+});
+
+test('UNIT-LINK-LATER-1: the assistant reads that a listed link may be left empty', () => {
+  const guidance = describeDrafterKind('addBookingSlotTasks');
+  assert.doesNotMatch(guidance, /must be required|listed required link/u);
+  assert.match(
+    guidance,
+    /may be one a record can leave empty; such a record cannot be handed over/u,
+  );
+  assert.match(guidance, /exists already a new link must be optional/u);
+});
+
+test('UNIT-LINK-LATER-1: each empty link has its own words for the person', () => {
+  for (const [code, words] of [
+    ['stockItemEmpty', /does not say which item it is in stock/u],
+    ['stockLocationEmpty', /does not say where it sits when it is available/u],
+    ['stockOutLocationEmpty', /does not say where it is when it is out/u],
+  ] as const) {
+    const said = personFacingRefusal(new Error(`booking.${code}`), {
+      operation: 'start',
+    });
+    assert.match(String(said?.sentence), words);
+    assert.match(String(said?.sentence), /Nothing was changed\./u);
   }
 });
 

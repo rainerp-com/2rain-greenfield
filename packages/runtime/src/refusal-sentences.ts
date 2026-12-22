@@ -257,6 +257,22 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} has the same location for when it is available and when it is out. Give it two different locations first.`,
       returnsToEntry: false,
     },
+    // UNIT-LINK-LATER-1: a link of the unit that its hand-over reads is empty.
+    'booking.stockItemEmpty': {
+      sentence: (w) =>
+        `${w.unit} does not say which item it is in stock. Nothing was changed. It can be handed over once its link to an Item is filled in.`,
+      returnsToEntry: false,
+    },
+    'booking.stockLocationEmpty': {
+      sentence: (w) =>
+        `${w.unit} does not say where it sits when it is available. Nothing was changed. It can be handed over once that link to a Location is filled in.`,
+      returnsToEntry: false,
+    },
+    'booking.stockOutLocationEmpty': {
+      sentence: (w) =>
+        `${w.unit} does not say where it is when it is out. Nothing was changed. It can be handed over once that link to a Location is filled in.`,
+      returnsToEntry: false,
+    },
     'booking.stockTransferRequired': {
       sentence: (w) =>
         `${w.unit} is stock, and this step would not have moved its stock. Nothing was changed. Use Hand over or Return on the booking.`,
