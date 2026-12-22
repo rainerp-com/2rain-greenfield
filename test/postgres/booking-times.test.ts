@@ -10,7 +10,7 @@
  * booking can be held yesterday. Stock keeps the real clock.
  */
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { test } from 'node:test';
 import pg from 'pg';
 
 import { resolveTypedEntry } from '../../packages/canonical-model/src/date-time-field.js';
@@ -32,27 +32,31 @@ let world!: World;
 let admin!: pg.Pool;
 let u!: UnitStockWorld;
 let zone!: string;
-before(async () => {
-  ({ world } = await visitWorld('booking-times', unitStockRelease()));
+const release = unitStockRelease();
+/** Runs one test in its own world (closed whatever happens). */
+const inWorld = (name: string, run: () => Promise<void>) => async () => {
+  ({ world } = await visitWorld(name, release));
   admin = new pg.Pool({ connectionString: world.databaseUrl });
-  u = await unitStockWorld(world, admin);
-  zone = (
-    await admin.query<{ time_zone: string }>(
-      'SELECT time_zone FROM platform.inventory_tenant_calendars',
-    )
-  ).rows[0]!.time_zone;
-  await admin.query(
-    'CREATE TABLE public.booking_test_clock(instant timestamptz)',
-  );
-  await admin.query('INSERT INTO public.booking_test_clock VALUES (NULL)');
-  await admin.query(
-    'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT coalesce(instant,clock_timestamp()) FROM public.booking_test_clock $$',
-  );
-});
-after(async () => {
-  await admin?.end();
-  await world?.close();
-});
+  try {
+    u = await unitStockWorld(world, admin);
+    zone = (
+      await admin.query<{ time_zone: string }>(
+        'SELECT time_zone FROM platform.inventory_tenant_calendars',
+      )
+    ).rows[0]!.time_zone;
+    await admin.query(
+      'CREATE TABLE public.booking_test_clock(instant timestamptz)',
+    );
+    await admin.query('INSERT INTO public.booking_test_clock VALUES (NULL)');
+    await admin.query(
+      'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT coalesce(instant,clock_timestamp()) FROM public.booking_test_clock $$',
+    );
+    await run();
+  } finally {
+    await admin.end();
+    await world.close();
+  }
+};
 
 /** The booking engine's clock; null is the real one. */
 const clock = (at: string | null) =>
@@ -165,135 +169,161 @@ const longDay = (day: string) =>
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-  }).format(new Date(day + 'T00:00:00Z'));
+  })
+    .format(new Date(day + 'T00:00:00Z'))
+    .replace(',', '');
 
-test('a hand-over and a return stated for yesterday: the confirmation, the booking, the stock and the time in use say one thing', async () => {
-  const b = await booked();
-  const start = b.act('start');
-  const opened = await start.open();
-  assert.match(opened, /When it was handed over<input type="datetime-local"/u);
-  assert.ok(opened.includes(`Times are in ${zone}`), 'the zone is not named');
-  // A past time needs its note, said beside the note before anything is sent.
-  const bare = await start.review(YESTERDAY() + 'T12:00', '');
-  assert.equal(preparedId(bare), '');
-  assert.match(bare, /Recording this late needs a note saying why\./u);
-  const reviewed = await start.review(YESTERDAY() + 'T12:00');
-  assert.equal(
-    words(reviewed),
-    `Handed over on ${longDay(YESTERDAY())} at 12:00 (${zone}).`,
-    'the confirmation reads another time than the one typed',
-  );
-  assert.deepEqual(await b.sides(), [1, 0], 'the review moved stock');
-  assert.match(await start.confirm(reviewed), /data-task-result/u);
-  const noon = instantOf(YESTERDAY() + 'T12:00');
-  assert.deepEqual(
-    await kept(b.bookingId),
-    [['out', noon, noon, 2]],
-    'the booking or its stock is at another instant than the one confirmed',
-  );
-  assert.deepEqual(await b.sides(), [0, 1]);
-
-  const back = b.act('return');
-  assert.match(await back.open(), /When it came back<input/u);
-  const home = await back.review(YESTERDAY() + 'T15:30');
-  assert.equal(
-    words(home),
-    `Came back on ${longDay(YESTERDAY())} at 15:30 (${zone}).`,
-  );
-  assert.match(await back.confirm(home), /data-task-result/u);
-  const later = instantOf(YESTERDAY() + 'T15:30');
-  assert.deepEqual(await kept(b.bookingId), [
-    ['out', noon, noon, 2],
-    ['back', later, later, 2],
-  ]);
-  assert.deepEqual(await b.sides(), [1, 0]);
-  // The time in use, which billing by possession reads.
-  const legs = await admin.query<{ from: Date; until: Date }>(
-    `SELECT DISTINCT ON (evidence_id) effective_start AS from, effective_end AS until FROM platform.booking_use_revisions
-      WHERE booking_id=$1 AND evidence_kind='use' ORDER BY evidence_id, revision DESC`,
-    [b.bookingId],
-  );
-  assert.deepEqual(
-    legs.rows.map((r) => [r.from.toISOString(), r.until.toISOString()]),
-    [[noon, later]],
-  );
-});
-
-test('with no time stated the confirmation says so, and the move is recorded as it is confirmed', async () => {
-  const b = await booked();
-  const start = b.act('start');
-  await start.open();
-  const reviewed = await start.review('', '');
-  assert.equal(words(reviewed), 'Handed over at the moment this is confirmed.');
-  const before = Date.now();
-  assert.match(await start.confirm(reviewed), /data-task-result/u);
-  const [[, booking, stock] = []] = await kept(b.bookingId);
-  assert.equal(Math.abs(Date.parse(String(booking)) - before) < 60_000, true);
-  assert.ok(String(booking).startsWith(String(stock).slice(0, 19)));
-});
-
-test('every refusal of a stated time is a sentence beside the field, keeps what was typed and moves nothing', async () => {
-  const b = await booked();
-  const start = b.act('start');
-  await start.open();
-  const refused = async (
-    of: ReturnType<typeof b.act>,
-    when: string,
-    sentence: RegExp,
-  ) => {
-    const before = [await b.state(), await b.sides()];
-    const html = await of.confirm(await of.review(when));
-    assert.match(beside(html) ?? html, sentence, when);
-    assert.ok(html.includes(`value="${when}"`), 'the typed time was lost');
-    assert.ok(html.includes('Written down later'), 'the note was lost');
-    assert.deepEqual([await b.state(), await b.sides()], before, when);
-  };
-  const bound = /too far back for this role, or in the future/u;
-  // Later today or tomorrow, whichever engine is asked first.
-  await refused(start, u.local(1).slice(0, 16), bound);
-  await refused(start, dayBefore(-1) + 'T12:00', bound);
-  // This role takes one day late.
-  await refused(start, dayBefore(2) + 'T12:00', bound);
-  // Before its booked hours.
-  await refused(start, YESTERDAY() + 'T08:30', /only during its booked hours/u);
-  // A closed stock period.
-  const lock = u.storage.entities.find((e) =>
-    e.entityId.endsWith(':entity.inventory_period_lock'),
-  )!;
-  const through = lock.periodLock!.closedThroughColumn;
-  const close = (at: string | null) =>
-    admin.query(
-      `UPDATE ${u.table('inventory_period_lock')} SET ${pg.escapeIdentifier(through)}=$1 WHERE legal_entity_id=$2`,
-      [at, COMPANY],
+test(
+  'a hand-over and a return stated for yesterday: the confirmation, the booking, the stock and the time in use say one thing',
+  inWorld('booking-times-1', async () => {
+    const b = await booked();
+    const start = b.act('start');
+    const opened = await start.open();
+    assert.match(
+      opened,
+      /When it was handed over<input type="datetime-local"/u,
     );
-  assert.equal((await close(instantOf(YESTERDAY() + 'T13:00'))).rowCount, 1);
-  try {
+    assert.ok(opened.includes(`Times are in ${zone}`), 'the zone is not named');
+    // A past time needs its note, said beside the note before anything is sent.
+    const bare = await start.review(YESTERDAY() + 'T12:00', '');
+    assert.equal(preparedId(bare), '');
+    assert.match(bare, /Recording this late needs a note saying why\./u);
+    const reviewed = await start.review(YESTERDAY() + 'T12:00');
+    assert.equal(
+      words(reviewed),
+      `Handed over on ${longDay(YESTERDAY())} at 12:00 (${zone}).`,
+      'the confirmation reads another time than the one typed',
+    );
+    assert.deepEqual(await b.sides(), [1, 0], 'the review moved stock');
+    assert.match(await start.confirm(reviewed), /data-task-result/u);
+    const noon = instantOf(YESTERDAY() + 'T12:00');
+    assert.deepEqual(
+      await kept(b.bookingId),
+      [['out', noon, noon, 2]],
+      'the booking or its stock is at another instant than the one confirmed',
+    );
+    assert.deepEqual(await b.sides(), [0, 1]);
+
+    const back = b.act('return');
+    assert.match(await back.open(), /When it came back<input/u);
+    const home = await back.review(YESTERDAY() + 'T15:30');
+    assert.equal(
+      words(home),
+      `Came back on ${longDay(YESTERDAY())} at 15:30 (${zone}).`,
+    );
+    assert.match(await back.confirm(home), /data-task-result/u);
+    const later = instantOf(YESTERDAY() + 'T15:30');
+    assert.deepEqual(await kept(b.bookingId), [
+      ['out', noon, noon, 2],
+      ['back', later, later, 2],
+    ]);
+    assert.deepEqual(await b.sides(), [1, 0]);
+    // The time in use, which billing by possession reads.
+    const legs = await admin.query<{ from: Date; until: Date }>(
+      `SELECT DISTINCT ON (evidence_id) effective_start AS from, effective_end AS until FROM platform.booking_use_revisions
+      WHERE booking_id=$1 AND evidence_kind='use' ORDER BY evidence_id, revision DESC`,
+      [b.bookingId],
+    );
+    assert.deepEqual(
+      legs.rows.map((r) => [r.from.toISOString(), r.until.toISOString()]),
+      [[noon, later]],
+    );
+  }),
+);
+
+test(
+  'with no time stated the confirmation says so, and the move is recorded as it is confirmed',
+  inWorld('booking-times-2', async () => {
+    const b = await booked();
+    const start = b.act('start');
+    await start.open();
+    const reviewed = await start.review('', '');
+    assert.equal(
+      words(reviewed),
+      'Handed over at the moment this is confirmed.',
+    );
+    const before = Date.now();
+    assert.match(await start.confirm(reviewed), /data-task-result/u);
+    const [[, booking, stock] = []] = await kept(b.bookingId);
+    assert.equal(Math.abs(Date.parse(String(booking)) - before) < 60_000, true);
+    assert.ok(String(booking).startsWith(String(stock).slice(0, 19)));
+  }),
+);
+
+test(
+  'every refusal of a stated time is a sentence beside the field, keeps what was typed and moves nothing',
+  inWorld('booking-times-3', async () => {
+    const b = await booked();
+    const start = b.act('start');
+    await start.open();
+    const refused = async (
+      of: ReturnType<typeof b.act>,
+      when: string,
+      sentence: RegExp,
+    ) => {
+      const before = [await b.state(), await b.sides()];
+      const html = await of.confirm(await of.review(when));
+      assert.match(beside(html) ?? html, sentence, when);
+      assert.ok(html.includes(`value="${when}"`), 'the typed time was lost');
+      assert.ok(html.includes('Written down later'), 'the note was lost');
+      assert.deepEqual([await b.state(), await b.sides()], before, when);
+    };
+    const bound = /too far back for this role, or in the future/u;
+    // Later today or tomorrow, whichever engine is asked first.
+    await refused(start, u.local(1).slice(0, 16), bound);
+    await refused(start, dayBefore(-1) + 'T12:00', bound);
+    // This role takes one day late.
+    await refused(start, dayBefore(2) + 'T12:00', bound);
+    // Before its booked hours.
     await refused(
       start,
-      YESTERDAY() + 'T12:00',
-      /Stock is closed for that time/u,
+      YESTERDAY() + 'T08:30',
+      /only during its booked hours/u,
     );
-  } finally {
-    await close(null);
-  }
-  // Corrected in the same Task, it is recorded once.
-  assert.match(
-    await start.confirm(await start.review(YESTERDAY() + 'T12:00')),
-    /data-task-result/u,
-  );
-  // A return before the hand-over.
-  const back = b.act('return');
-  await back.open();
-  await refused(back, YESTERDAY() + 'T11:00', /went out after that time/u);
-  assert.equal((await kept(b.bookingId)).length, 1);
-});
+    // A closed stock period.
+    const lock = u.storage.entities.find((e) =>
+      e.entityId.endsWith(':entity.inventory_period_lock'),
+    )!;
+    const through = lock.periodLock!.closedThroughColumn;
+    const close = (at: string | null) =>
+      admin.query(
+        `UPDATE ${u.table('inventory_period_lock')} SET ${pg.escapeIdentifier(through)}=$1 WHERE legal_entity_id=$2`,
+        [at, COMPANY],
+      );
+    assert.equal((await close(instantOf(YESTERDAY() + 'T13:00'))).rowCount, 1);
+    try {
+      await refused(
+        start,
+        YESTERDAY() + 'T12:00',
+        /Stock is closed for that time/u,
+      );
+    } finally {
+      await close(null);
+    }
+    // Corrected in the same Task, it is recorded once.
+    assert.match(
+      await start.confirm(await start.review(YESTERDAY() + 'T12:00')),
+      /data-task-result/u,
+    );
+    // A return before the hand-over.
+    const back = b.act('return');
+    await back.open();
+    await refused(back, YESTERDAY() + 'T11:00', /went out after that time/u);
+    assert.equal((await kept(b.bookingId)).length, 1);
+  }),
+);
 
-test('a time before the stock was there is refused beside the field', async () => {
-  // Counted in an hour after the time the person states.
-  const b = await booked(instantOf(YESTERDAY() + 'T13:00'));
-  const start = b.act('start');
-  await start.open();
-  const html = await start.confirm(await start.review(YESTERDAY() + 'T12:00'));
-  assert.match(beside(html) ?? html, /would leave less than nothing/u);
-  assert.deepEqual([await b.state(), await b.sides()], ['confirmed', [1, 0]]);
-});
+test(
+  'a time before the stock was there is refused beside the field',
+  inWorld('booking-times-4', async () => {
+    // Counted in an hour after the time the person states.
+    const b = await booked(instantOf(YESTERDAY() + 'T13:00'));
+    const start = b.act('start');
+    await start.open();
+    const html = await start.confirm(
+      await start.review(YESTERDAY() + 'T12:00'),
+    );
+    assert.match(beside(html) ?? html, /would leave less than nothing/u);
+    assert.deepEqual([await b.state(), await b.sides()], ['confirmed', [1, 0]]);
+  }),
+);

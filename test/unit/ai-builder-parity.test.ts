@@ -988,6 +988,7 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
         itemLink: 'Stock item',
         homeLink: 'Kept at',
         outLink: 'Out at',
+        lateDays: 3,
       });
       assert.ok(design?.kind === 'changeSet');
       const [tool, item, home, out, visit] = design.patches;
@@ -1022,6 +1023,7 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
                   role: 'tool',
                   roleLabel: 'Tool',
                   fulfilment: 'tracked',
+                  maxBackdateDays: 3,
                 },
               },
               {

@@ -770,7 +770,10 @@ export function whenWords(
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-  }).format(new Date(instant));
+  })
+    .format(new Date(instant))
+    // Some ICU versions write a comma after the weekday; the words do not vary.
+    .replace(',', '');
   const civil = at.replace(' ', 'T');
   const which = repeatedOffsets(civil, zone).find((o) => {
     const one = resolveTypedEntry(civil, zone, o);

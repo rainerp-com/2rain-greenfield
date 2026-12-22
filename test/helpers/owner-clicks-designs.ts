@@ -236,6 +236,7 @@ export async function clickBookingDesign(
     readonly name: string;
     readonly booked: string;
     readonly title: string;
+    readonly lateDays?: string;
   },
 ) {
   await openBuilder(o);
@@ -243,6 +244,12 @@ export async function clickBookingDesign(
   await o.reveal('Bookings that move stock');
   await o.fill('Record type that is booked', design.booked, form());
   await o.fill('Record type that books it', design.name, form());
+  if (design.lateDays)
+    await o.fill(
+      'Days a hand-over or return may be recorded late',
+      design.lateDays,
+      form(),
+    );
   await o.press('Preview booking');
   return saveAndSend(o, design.booked, design.title);
 }

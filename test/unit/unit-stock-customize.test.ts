@@ -453,6 +453,24 @@ test('the Builder design "Bookings that move stock" makes the whole booking, com
       false,
       'another change passed as the design',
     );
+  // BOOKING-TIMES-1: the owner also says how late a move may be recorded. The
+  // number is the role's own, is read back with the design, and leaves every
+  // other byte as it was; none is the design as it was before.
+  const late = draftStockedBooking(base, 'Visit', { ...names, lateDays: 3 });
+  assert.ok(late?.kind === 'changeSet');
+  const slotOf = (patches: readonly unknown[]) =>
+    (patches[6] as { choices: { maxBackdateDays: number } }).choices;
+  assert.equal(slotOf(late.patches).maxBackdateDays, 3);
+  assert.equal(slotOf(design.patches).maxBackdateDays, 0);
+  assert.ok(matchesLinkedDocument(base, preparePatchForRecording(late)));
+  assert.deepEqual(
+    draftStockedBooking(base, 'Visit', { ...names, lateDays: 0 }),
+    design,
+  );
+  assert.equal(
+    draftStockedBooking(base, 'Visit', { ...names, lateDays: 32 }),
+    null,
+  );
   // Names that are blank, too long, repeated or taken make no design.
   for (const [label, wrong] of [
     [' ', {}],

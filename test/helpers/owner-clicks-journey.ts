@@ -228,6 +228,8 @@ export async function clickSupply(
     amount: string;
     arrival: string;
     cost: string;
+    /** Whole days before today; one unless said. */
+    receivedDaysAgo?: number;
   },
 ) {
   await o.sidebar('Source requests');
@@ -269,9 +271,9 @@ export async function clickSupply(
   await o.press('New');
   await o.fill('Name', spec.arrival);
   await o.fill('Currency', 'CAD');
-  const yesterday = new Date();
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  await o.fill('Received at', yesterday.toISOString().slice(0, 10) + 'T12:00');
+  const received = new Date();
+  received.setUTCDate(received.getUTCDate() - (spec.receivedDaysAgo ?? 1));
+  await o.fill('Received at', received.toISOString().slice(0, 10) + 'T12:00');
   await o.choose('Location', 'North', 'North depot');
   await o.choose('Source', spec.request.split(' ')[0]!, spec.request);
   await o.fill('Line 1 description', spec.line);
