@@ -301,8 +301,60 @@ CREATE CONSTRAINT TRIGGER supplier_credit_complete AFTER INSERT ON platform.supp
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.reason_code IN ('credit.issue','credit.void'))
   EXECUTE FUNCTION north_star_internal.supplier_credit_complete();
 
+-- "Returned, credit expected": every returned line of this return, arrival, order
+-- or supplier that no credit has taken yet, for a person who may read all that
+-- the return reads (inventory_valued_route). Reached through the one cost read
+-- the runtime may already execute (0101), asked for by this name.
+CREATE FUNCTION north_star_internal.supplier_credits_waiting(entity text,c uuid,r uuid,record uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  storage jsonb; types jsonb; bills uuid[]; one record; found uuid[]; result jsonb; BEGIN
+  storage:=north_star_internal.inventory_stock_plan(t,e,r);
+  SELECT jsonb_agg(v#>>'{block,header,entity}') INTO types FROM jsonb_array_elements(storage#>'{documentStock,operations}') v
+    WHERE v#>>'{block,effect}'='sendBack' AND north_star_internal.inventory_valued_route(v->>'operationId',c,r) IS NOT NULL;
+  IF types IS NULL THEN RETURN NULL; END IF;
+  -- A supplier's page: the bills of that supplier.
+  FOR one IN SELECT DISTINCT op#>>'{openItem,item,entityId}' AS bill,rel#>>'{relationColumn,physicalName}' AS party
+      FROM jsonb_array_elements(north_star_internal.ledger_release_projection(r,'northstar.compiler:projection-family.operation-catalog')->'operations') op
+      JOIN jsonb_array_elements(storage->'relations') rel ON rel->>'relationId'=op#>>'{openItem,item,counterpartyRelationId}'
+      WHERE op#>>'{openItem,item,direction}'='payable' AND op#>>'{openItem,item,side}'='debit' AND rel->>'targetEntityId'=entity LOOP
+    EXECUTE format('SELECT array_agg(record_id) FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3) AND %I::text=$4',
+      north_star_internal.bill_issue_storage_table(storage,one.bill),one.party) INTO found USING t,e,c,record::text;
+    bills:=coalesce(bills,'{}')||coalesce(found,'{}'); END LOOP;
+  SELECT jsonb_agg(jsonb_build_object('entity',m.source_entity_id,'record',m.source_record_id,'unit',m.base_unit_id,
+      'sentBack',trim_scale(d.quantity)::text,'quantity',trim_scale(d.quantity-coalesce(u.units,0))::text,'currency',d.currency_code,
+      'amountMinor',(d.amount_minor-coalesce(u.minor,0))::text,'minorUnit',k.minor_unit) ORDER BY m.effective_at,m.movement_id) INTO result
+    FROM platform.stock_return_credits_due d JOIN platform.inventory_movement_facts m USING(tenant_id,environment_id,company_id,movement_id)
+    JOIN platform.inventory_movement_facts o ON (o.tenant_id,o.environment_id,o.company_id,o.movement_id)=(t,e,c,d.receipt_movement_id)
+    JOIN platform.bill_clearing_claims h ON (h.tenant_id,h.environment_id,h.company_id,h.claim_id)=(t,e,c,d.bill_claim_id)
+    JOIN platform.ledger_currencies k ON k.currency_code=d.currency_code
+    LEFT JOIN LATERAL (SELECT sum(x.quantity) AS units,sum(x.clearing_minor) AS minor FROM platform.stock_return_credit_uses x
+      WHERE (x.tenant_id,x.environment_id,x.company_id,x.movement_id)=(t,e,c,d.movement_id)) u ON true
+    WHERE (d.tenant_id,d.environment_id,d.company_id)=(t,e,c) AND types ? m.source_entity_id AND d.quantity>coalesce(u.units,0)
+      AND ((m.source_entity_id,m.source_record_id)=(entity,record) OR (o.source_entity_id,o.source_record_id)=(entity,record)
+        OR (o.cost_object_entity_id,o.cost_object_record_id)=(entity,record) OR h.record_id=ANY(bills));
+  RETURN result; END $$;
+
+-- 0101 whole, plus the question above.
+CREATE OR REPLACE FUNCTION north_star_internal.inventory_document_cost_read(entity text,c uuid,r uuid,q text,record uuid,revision bigint) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  a platform.inventory_document_grants; route jsonb; result jsonb; BEGIN
+  IF q='northstar.stock:question.credits_waiting' THEN RETURN north_star_internal.supplier_credits_waiting(entity,c,r,record); END IF;
+  SELECT * INTO a FROM platform.inventory_document_grants g WHERE
+    (g.tenant_id,g.environment_id,g.company_id,g.source_entity_id,g.source_record_id)=(t,e,c,entity,record)
+    AND g.consumed_at IS NOT NULL AND g.source_revision<$6;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  route:=north_star_internal.inventory_valued_route(a.operation_id,c,r);
+  IF (route->>'factReadQueryId') IS DISTINCT FROM q OR q IS NULL OR route#>>'{block,header,entity}' IS DISTINCT FROM entity THEN RETURN NULL; END IF;
+  SELECT CASE WHEN count(*)=jsonb_array_length(a.reviewed->'lines') AND bool_and(north_star_internal.inventory_cost_matches(a,m))
+    THEN jsonb_agg(to_jsonb(m)||jsonb_build_object('quantity_delta',trim_scale(m.quantity_delta)::text,'source_revision',m.source_revision::text,
+      'components',north_star_internal.inventory_frozen_cost(m)->'components') ORDER BY m.source_line_id) END INTO result
+    FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,a.transaction_id);
+  RETURN result; END $$;
+
 DO $access$ DECLARE routine text; BEGIN
-  FOREACH routine IN ARRAY ARRAY['ledger_price_difference_origin()','supplier_open_credits(jsonb,jsonb,uuid,text,uuid)',
+  FOREACH routine IN ARRAY ARRAY['ledger_price_difference_origin()','supplier_open_credits(jsonb,jsonb,uuid,text,uuid)','supplier_credits_waiting(text,uuid,uuid,uuid)',
       'open_item_post_facts(jsonb,jsonb,uuid,uuid)','open_item_post_plan(jsonb,uuid,uuid,jsonb,jsonb)','open_item_post_scheduled(uuid,uuid,text,uuid)',
       'supplier_credit_void(uuid,uuid,text,uuid,jsonb)','supplier_credit_complete()'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION north_star_internal.%s FROM PUBLIC,north_star_runtime,north_star_module_runtime',routine); END LOOP; END $access$;

@@ -1,3 +1,4 @@
+import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
@@ -301,6 +302,8 @@ export interface ComposedApplicationRuntime {
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
+  /** SUPPLIER-CREDIT-1: billed goods that went back and are not credited. */
+  readonly creditsWaiting: ReturnType<typeof supplierCreditsWaiting>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
   readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
@@ -632,6 +635,7 @@ export async function createComposedApplicationRuntime(
         storedInvoiceLinks(runtimePool),
       ),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
+      creditsWaiting: supplierCreditsWaiting(runtimePool, queryGateway),
       taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:

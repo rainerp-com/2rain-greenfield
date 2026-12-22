@@ -1,3 +1,4 @@
+import type { CreditsWaiting } from '../../../packages/postgres-provider/src/supplier-credits-waiting.js';
 import type {
   RecordAdditionOffers,
   RecordAdditions,
@@ -413,6 +414,7 @@ export type SurfaceDataRenderState =
       /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
       readonly invoiced?: RecordInvoiced;
       readonly raisedFrom?: RaisedFromRecords;
+      readonly creditsWaiting?: CreditsWaiting | 'unread';
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -4764,6 +4766,30 @@ export function renderRaisedFrom(context: SurfaceComponentContext): string {
   return `<section class="panel" data-raised-from><h2>Raised from</h2><ul>${items.join('')}</ul>${raised.more ? `<p>And ${String(raised.more)} more.</p>` : ''}</section>`;
 }
 
+/** SUPPLIER-CREDIT-1: billed goods that went back and wait for a credit. */
+export function renderCreditsWaiting(context: SurfaceComponentContext): string {
+  const waiting =
+    context.data?.status === 'READY' ? context.data.creditsWaiting : undefined;
+  if (!waiting) return '';
+  return (
+    '<section class="panel" data-credits-waiting><h2>Returned, credit expected</h2>' +
+    (waiting === 'unread'
+      ? '<p>This could not be read now. Open the page again.</p>'
+      : htmlTable(
+          'Goods the supplier billed that went back and are not credited yet',
+          ['Return', 'Not credited yet', 'Went back', 'Credit expected'],
+          waiting.rows.map((row) => [
+            row.name,
+            `${row.quantity} ${row.unit}`,
+            `${row.sentBack} ${row.unit}`,
+            row.amount,
+          ]),
+        ) +
+        `<p>Credit expected in all: ${escapeHtml(waiting.totals.join(', '))}. Enter the supplier’s credit against the goods sent back, or take the goods in again.</p>`) +
+    '</section>'
+  );
+}
+
 /** REPAIR-EDGES-1: what was invoiced from the record, beside its costs. */
 export function renderInvoiced(context: SurfaceComponentContext): string {
   const data = context.data?.status === 'READY' ? context.data : undefined;
@@ -5191,6 +5217,7 @@ function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
       ? renderRaisedFrom(context) +
+        renderCreditsWaiting(context) +
         renderLinePosition(context.data.linePosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +

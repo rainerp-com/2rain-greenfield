@@ -1188,6 +1188,58 @@ test('fixed assets and depreciation', async (t) => {
       );
 
       await t.test(
+        'SUPPLIER-CREDIT-1: neither depreciation nor an opening entry reaches Price difference',
+        async () => {
+          const c = await company();
+          const difference = randomUUID();
+          await admin.query(
+            'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
+            [
+              c.id,
+              difference,
+              '5100',
+              role('purchase_price_variance'),
+              'Price difference',
+            ],
+          );
+          const cost = await newPurchase(c, '2026-03-10', 30_000);
+          const before = await entryCount(c);
+          // An asset cannot even be set up to depreciate there.
+          await assert.rejects(
+            register(
+              c,
+              randomUUID(),
+              terms(c, cost, { expenseAccountId: difference }),
+            ),
+            /fixedAsset\.accountRefused/u,
+            'depreciation may reach Price difference',
+          );
+          await assert.rejects(
+            admin.query(
+              "SELECT north_star_internal.ledger_write_entry($1,$2,'opening',$3,'CAD',$4,$5,NULL)",
+              [
+                releaseId,
+                c.id,
+                JSON.stringify({ civil: '2025-12-31' }),
+                JSON.stringify([
+                  { accountId: difference, side: 'D', amount: 500 },
+                  { accountId: c.cash, side: 'C', amount: 500 },
+                ]),
+                JSON.stringify({
+                  operationReceiptId: randomUUID(),
+                  entryOrdinal: 1,
+                }),
+              ],
+            ),
+            /ledger\.originClaimRequired/u,
+            'an opening entry reached Price difference',
+          );
+          assert.equal(await entryCount(c), before);
+          assert.equal(await balance(c, difference), 0);
+        },
+      );
+
+      await t.test(
         'the canonical schedule matches the posted history',
         async () => {
           const posted = (

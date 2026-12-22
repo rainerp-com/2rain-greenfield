@@ -32,6 +32,8 @@ export const T = {
   sent: 'custom_sent_back_to_supplier',
   again: 'custom_taken_in_again',
   credit: 'custom_supplier_credit',
+  plain: 'custom_agreed_credit',
+  sale: 'custom_sales_orders',
 } as const;
 type Values = Record<string, ImmutableJsonValue>;
 
@@ -177,6 +179,8 @@ async function prepare(
     takeBack: `${NS}operation.${T.again}_action_move_goods`,
     issueBill: `${NS}operation.${T.bill}_action_issue`,
     issueCredit: `${NS}operation.${T.credit}_action_issue`,
+    issuePlain: `${NS}operation.${T.plain}_action_issue`,
+    takeOut: `${NS}operation.${T.sale}_lines_stock_slip_take`,
   } as const;
   if (setup) {
     await account('2000', 'payable');
@@ -435,6 +439,56 @@ async function prepare(
     return id;
   };
 
+  /** An ordinary typed credit: an amount against Expense, no goods. */
+  const plainCredit = async (supplierId: string, amount: string) => {
+    const id = await create(
+      T.plain,
+      { name: 'Agreed', currency: 'CAD', document_date: dayOf() },
+      { supplier: supplierId },
+    );
+    await create(
+      T.plain + '_lines',
+      { line_number: '1', item: 'Goods used', amount },
+      { parent: id },
+    );
+    return id;
+  };
+  /** Sold and taken from stock, at the average stock holds. */
+  const takeOut = async (itemId: string, quantity: string) => {
+    const order = await create(
+      T.sale,
+      { name: 'Sale', currency: 'CAD' },
+      { location, customer: await supplier('C-' + randomUUID().slice(0, 8)) },
+    );
+    await create(
+      T.sale + '_lines',
+      {
+        line_number: '1',
+        description: 'Goods',
+        ordered: quantity,
+        unit_price: '1',
+        amount: quantity,
+      },
+      { parent: order, product: itemId },
+    );
+    await move(T.sale, order, 'open');
+    const drafted = succeeded(
+      await world.invoke(T.sale + '_lines_stock_draft_take', {
+        recordId: order,
+      }),
+      'take',
+    );
+    return confirm(drafted.readBack!.recordId, operation.takeOut);
+  };
+  /** "Returned, credit expected" as a record's page reads it. */
+  const waiting = (entity: string, recordId: string) =>
+    runtime.entry.run(manager, async (view) =>
+      runtime.creditsWaiting(view, COMPANY, {
+        entityId: `${NS}entity.${entity}`,
+        recordId,
+      }),
+    );
+
   /** Every account's balance in cents, debit above zero, zero left out. */
   const balances = async () =>
     Object.fromEntries(
@@ -498,6 +552,9 @@ async function prepare(
     draftReturn,
     draftAgain,
     draftCredit,
+    plainCredit,
+    takeOut,
+    waiting,
     balances,
     agree,
     setup,

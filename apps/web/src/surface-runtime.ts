@@ -1,3 +1,4 @@
+import type { CreditsWaiting } from '../../../packages/postgres-provider/src/supplier-credits-waiting.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RecordAdditionOffers,
@@ -671,6 +672,12 @@ export interface SurfaceRuntimeGateways {
   readonly recordInvoiced?: RecordInvoicedGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
   readonly raisedFrom?: RaisedFromGateway;
+  /** SUPPLIER-CREDIT-1: "Returned, credit expected" for this record. */
+  readonly creditsWaiting?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+    record: SemanticRecordDto,
+  ) => Promise<CreditsWaiting | null>;
   readonly chargeSources?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
@@ -2126,9 +2133,21 @@ async function renderSurfaceRuntimeWithDataInContext(
           legalEntitySelection[0] ??
           entry?.selected ??
           workspaceContext?.selectedRecordId;
+        // A supplier belongs to every company, so its page asks for the one
+        // company chosen; with several chosen there is none to answer for.
+        const waitingFor =
+          compositionScope ??
+          (legalEntitySelection.length <= 1 ? company : undefined);
+        const creditsWaiting =
+          waitingFor && !url.searchParams.has('print')
+            ? await gateways
+                .creditsWaiting?.(view, waitingFor, data.records[0])
+                .catch(() => 'unread' as const)
+            : undefined;
         if (company)
           data = {
             ...data,
+            ...(creditsWaiting && { creditsWaiting }),
             openBalances:
               legalEntitySelection.length === 1
                 ? (await openBalances(
