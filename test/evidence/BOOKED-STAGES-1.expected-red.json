@@ -153,6 +153,11 @@
           "file": "test/postgres/booked-stages-lock.test.ts",
           "name": "a document signed before Revise no longer lets Contract through",
           "expected": "Contract waits for the customer's signature"
+        },
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "Change the contract ends the approval and the signature it was made on",
+          "expected": "the first signature counts for the second contract"
         }
       ]
     },
@@ -260,6 +265,11 @@
           "file": "test/postgres/booked-stages-lock.test.ts",
           "name": "Revise ends the approval: Contract and sending wait for a new one",
           "expected": "the approval of 1,450 counts for 1,000"
+        },
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "Change the contract ends the approval and the signature it was made on",
+          "expected": "the approval of the first contract counts for the second"
         }
       ]
     },

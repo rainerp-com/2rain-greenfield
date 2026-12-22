@@ -1,10 +1,11 @@
-// postgres-suite: postgres-196 (estimate 150 s)
+// postgres-suite: postgres-196 (estimate 180 s)
 /**
  * BOOKED-STAGES-1 on PostgreSQL: a stage in which records cannot be edited.
  * What was approved stays as it was approved, on the page, by a direct request
  * and by the assistant, and so do the lines of a record. Revise takes it back
  * to Quote: then the approval no longer counts, a document sent before can no
  * longer be signed, and one signed before no longer lets Contract through.
+ * Change the contract does the same to a contracted record.
  * The passkey result is supplied, as in signed-move.test.ts.
  */
 import assert from 'node:assert/strict';
@@ -389,6 +390,35 @@ test(
           await voidSignature(definition, record, outcome);
           await sign(await request(definition, record, await print(record)));
           assert.equal(await move(record, 'contract'), 'succeeded');
+        },
+      );
+
+      await t.test(
+        'Change the contract ends the approval and the signature it was made on',
+        async () => {
+          const record = await quote('Fourth');
+          await approve(record);
+          const outcome = await sign(
+            await request(definition, record, await print(record)),
+          );
+          assert.equal(await move(record, 'contract'), 'succeeded');
+          assert.equal(await move(record, 'change_the_contract'), 'succeeded');
+          assert.equal(await price(record, '1200'), 'succeeded');
+          assert.match(
+            await move(record, 'approve'),
+            /MODULE_MOVE_APPROVAL_REQUIRED/u,
+            'the approval of the first contract counts for the second',
+          );
+          await approve(record);
+          assert.match(
+            await move(record, 'contract'),
+            /Contract waits for the customer's signature on this version/u,
+            'the first signature counts for the second contract',
+          );
+          await voidSignature(definition, record, outcome);
+          await sign(await request(definition, record, await print(record)));
+          assert.equal(await move(record, 'contract'), 'succeeded');
+          assert.equal(await stored(record), 1200);
         },
       );
     });
