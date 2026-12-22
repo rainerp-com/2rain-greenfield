@@ -400,7 +400,8 @@ export const RUNNING_CHARGE_LABEL = 'Charge so far (before tax)';
  */
 export function draftingQuotes(authored: Json, entityId: string): string[] {
   const queries = list(authored, 'queries');
-  return list(authored, 'billingPlans')
+  // A package with no price rule has no `billingPlans` key at all.
+  return ((authored.billingPlans as Json[] | undefined) ?? [])
     .filter((plan) => (plan.bindings as Json | undefined)?.drafts)
     .map((plan) => ({
       id: String(plan.id),

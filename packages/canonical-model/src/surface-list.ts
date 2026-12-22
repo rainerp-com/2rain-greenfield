@@ -87,7 +87,7 @@ export function listNeedsRunningChargeReader(list: unknown): boolean {
 }
 
 /** The most rows a page of a List with a running charge column shows. */
-export const RUNNING_CHARGE_PAGE_LIMIT = 50;
+export const RUNNING_CHARGE_PAGE_LIMIT = 25;
 
 /**
  * A running charge column reads one bound rate plan's quote query for each

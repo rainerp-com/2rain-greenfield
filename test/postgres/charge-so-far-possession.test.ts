@@ -1,9 +1,9 @@
-// postgres-suite: postgres-96 (estimate 120 s)
+// postgres-suite: postgres-96 (estimate 90 s)
 /**
  * RUNNING-CHARGE-2 on PostgreSQL, a record billed from its unit's hand-over to
  * its return: before the hand-over the page says why there is no figure, a
  * corrected return shows at the next look, a drafted charge that the
- * correction made stale is owed again and not counted twice, and 50 such
+ * correction made stale is owed again and not counted twice, and 25 such
  * rows read within the page's time.
  *
  * Agreements and fee notes are a test case only (rule 17).
@@ -115,7 +115,11 @@ test(
             const id = s.hire.recordId;
             // Out for 20 days: two whole weeks have closed.
             const out = await charge(id);
-            assert.deepEqual([out.billed, out.unbilled], ['0.00', '420.00']);
+            assert.deepEqual(
+              [out.billed, out.unbilled],
+              ['0.00', '420.00'],
+              'every closed week must be in the part not yet billed',
+            );
             // One press drafts one closed week; the total never moves.
             for (const [billed, unbilled] of [
               ['210.00', '210.00'],
@@ -155,9 +159,9 @@ test(
           },
         );
 
-        await t.test('50 rows read within 3 seconds', async () => {
+        await t.test('25 rows read within 3 seconds', async () => {
           const ids: string[] = [];
-          while (ids.length < 50) {
+          while (ids.length < 25) {
             const { s, start, back } = await rental(
               `Row ${String(ids.length)}`,
               6,
@@ -179,7 +183,7 @@ test(
             }
           }
           t.diagnostic(
-            `50 charges from use: ${timings.map((ms) => ms.toFixed(0)).join(', ')} ms`,
+            `25 charges from use: ${timings.map((ms) => ms.toFixed(0)).join(', ')} ms`,
           );
           assert.ok(Math.max(...timings) < 3_000, timings.join(', '));
         });

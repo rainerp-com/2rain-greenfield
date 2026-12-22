@@ -838,7 +838,6 @@ function generateExecutor(
       const recordId = i.recordId,
         expectedRevision = i.expectedRevision;
       const issued = receivableIssue(r.view, documentEntityId);
-      const item = issued.item;
       // Fix round 2 (B1) and its review's N4: known coverage is that of a
       // plan THIS Generate drafts, whose charges are quoted against it below.
       // Never one merely declared (a binding rolled back leaves its plan

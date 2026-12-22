@@ -164,12 +164,31 @@ export function billingQuoteReadModel(
 }
 
 /**
+ * RUNNING-CHARGE-2: on a page, a row's first review is the one its quote just
+ * made (no prior coverage, the same evidence), so it is made once. Outside a
+ * page every review is made, as before.
+ */
+export function billingServiceReview(
+  ...input: Parameters<typeof reviewService>
+): Promise<BillingServiceReview> {
+  const [, { view, definition, result, arguments: args }, prior, issued] =
+    input;
+  const review = () => reviewService(...input);
+  return prior === undefined && issued === undefined
+    ? rowRead(
+        `review:${view.requestId}:${definition.queryId}:${String(result.records[0]?.recordId)}:${canonicalize(args)}`,
+        review,
+      )
+    : review();
+}
+
+/**
  * The quote read model's work for one billed record, shared with Generate
  * charges (s3b), which passes the service's prior coverage. Without `prior`
  * the evidence, the review and the serialized result are exactly the read
  * model's (periodStart at the anchor, no allocations, no pins).
  */
-export async function billingServiceReview(
+async function reviewService(
   pool: Pool,
   { view, definition, result, arguments: args, gateway }: ReadModelRequest,
   prior?: BillingPriorCoverage,

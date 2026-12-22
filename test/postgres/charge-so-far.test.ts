@@ -1,4 +1,4 @@
-// postgres-suite: postgres-96 (estimate 120 s)
+// postgres-suite: postgres-96 (estimate 90 s)
 /**
  * RUNNING-CHARGE-2 on PostgreSQL: a list and a record page show what a record
  * has been charged so far, split into billed and not yet billed. Two price
@@ -204,7 +204,11 @@ test(
               const cells = cellsOf(
                 await read([aspen.hire.recordId, moved.hire.recordId]),
               );
-              assert.equal(cells[moved.hire.recordId]!.status, 'refused');
+              assert.equal(
+                cells[moved.hire.recordId]!.status,
+                'refused',
+                'a record of another company must show no figure',
+              );
               assert.equal(cells[aspen.hire.recordId]!.status, 'charge');
               // A page of several companies has no single figure to show.
               assert.deepEqual(await read([aspen.hire.recordId], null), {
@@ -302,7 +306,7 @@ test(
           );
 
           await t.test(
-            'a list of 1,000 records shows a page of 50 within 3 seconds; a 51st record is refused',
+            'a list of 1,000 records shows a page of 25 within 3 seconds; a 26th record is refused',
             async () => {
               const columns = (
                 await w.pool.query<{ name: string }>(
@@ -321,7 +325,7 @@ test(
               const ids = (
                 await w.pool.query<{ id: string }>(
                   `SELECT record_id::text AS id FROM ${table.table}
-                    WHERE ${table.relation(`${NS}relation.custom_agreement_customer`)} = $1 LIMIT 50`,
+                    WHERE ${table.relation(`${NS}relation.custom_agreement_customer`)} = $1 LIMIT 25`,
                   [model.customer],
                 )
               ).rows.map((row) => row.id);
@@ -330,7 +334,7 @@ test(
                 const started = performance.now();
                 const cells = cellsOf(await read(ids));
                 timings.push(performance.now() - started);
-                assert.equal(Object.keys(cells).length, 50);
+                assert.equal(Object.keys(cells).length, 25);
                 for (const cell of Object.values(cells))
                   assert.ok(
                     cell.status === 'charge' && cell.total === '210.00',
@@ -342,15 +346,15 @@ test(
               const whole = performance.now() - started;
               assert.equal(
                 [...html.matchAll(/data-charge-split/gu)].length,
-                50,
+                25,
               );
               t.diagnostic(
-                `50 charges: ${timings.map((ms) => ms.toFixed(0)).join(', ')} ms; whole list page over 1,000 records: ${whole.toFixed(0)} ms`,
+                `25 charges: ${timings.map((ms) => ms.toFixed(0)).join(', ')} ms; whole list page over 1,000 records: ${whole.toFixed(0)} ms`,
               );
               assert.ok(Math.max(...timings) < 3_000, timings.join(', '));
               await assert.rejects(
                 read([...ids, randomUUID()]),
-                /at most 50 distinct records/u,
+                /at most 25 distinct records/u,
               );
             },
           );
