@@ -2371,7 +2371,7 @@ function bookedRecordForm(
       ],
       values.designAsker ?? '',
     )}</select></label>` +
-    '<p>If you work alone, choose Yes, or name a staff role that nobody holds yet: the owner then decides until somebody else may approve. To let a colleague approve, add the Approve permission to their role after this is live, and give them the role again.</p>' +
+    '<p>If you work alone, choose Yes, or name a staff role that nobody holds: the owner then decides until somebody else may approve. Only a role with all permissions can be named here. To let another role approve, make this live first, add its Approve permission and the permissions to read the record and its company to that role, name the role with “Approval of a move”, and give the role again to everyone who has it.</p>' +
     // BOOKED-STAGES-1: amounts a person types; a price rule charges on its own.
     [1, 2, 3]
       .map(

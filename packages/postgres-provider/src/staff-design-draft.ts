@@ -5,6 +5,7 @@ import {
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
 import {
+  bookedApproverRoles,
   bookedConsentId,
   bookedRecordSentences,
   CONSENT_REVISION_UNREAD,
@@ -194,10 +195,7 @@ export function staffDesignDraft(
       ...(['item', 'location'].every((family) =>
         readable.some((c) => c.target.endsWith(`:entity.${family}`)),
       ) && { stock: true as const }),
-      roles: (definition.languageVersion === 'v6'
-        ? (definition.staffRoles ?? [])
-        : []
-      ).map(({ roleKey, label }) => ({ roleKey, label })),
+      roles: bookedApproverRoles(authored),
       rules: priceRuleTargets(authored, readableIds),
     };
     const entityLabel = paired.label;
