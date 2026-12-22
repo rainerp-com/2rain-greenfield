@@ -67,10 +67,10 @@ test('every unit is shown in the words of the price the plan charges', () => {
 test('the amount and unit shown are what one unit is charged', () => {
   // Three agreed days, or the once-only fee, quoted by the billing engine
   // from the very text the form stores.
-  for (const [unit, days, cents] of [
-    ['day', 3, '13500'],
-    ['week', 7, '4500'],
-    ['atEnd', 3, '4500'],
+  for (const [unit, days, cents, words] of [
+    ['day', 3, '13500', 'CAD 45.00 per day'],
+    ['week', 7, '4500', 'CAD 45.00 per week'],
+    ['atEnd', 3, '4500', 'CAD 45.00 once, at the end'],
   ] as const) {
     const plan = planOf(unit);
     const proposal = propose(viewOf(plan), '45.00', '2026-01-01');
@@ -81,7 +81,11 @@ test('the amount and unit shown are what one unit is charged', () => {
       'Daily rate',
       proposal.text,
     )!;
-    assert.deepEqual(shown.prices, [`CAD 45.00 ${PRICE_UNIT_WORDS[unit]}`]);
+    assert.deepEqual(
+      shown.prices,
+      [words],
+      'shown in another unit than it is charged in',
+    );
     // After the March clock change, so seven days are one civil week.
     const anchor = '2026-03-10T16:00:00.000Z';
     const end = new Date(Date.parse(anchor) + days * 86_400_000).toISOString();
@@ -129,6 +133,23 @@ test('the amount and unit shown are what one unit is charged', () => {
       quote.lines.map((line) => line.differenceCents),
       [cents],
       `${unit}: charged otherwise than ${shown.prices.join()}`,
+    );
+  }
+});
+
+test('cents are shown as stored, never dropped or rounded', () => {
+  const view = viewOf(planOf('day'));
+  for (const [typed, shown] of [
+    ['45.5', 'CAD 45.50 per day'],
+    ['0.99', 'CAD 0.99 per day'],
+    ['1200', 'CAD 1200.00 per day'],
+  ] as const) {
+    const proposal = propose(view, typed);
+    assert.ok('text' in proposal);
+    assert.deepEqual(
+      prices.stored(view, TERMS, 'Daily rate', proposal.text)!.prices,
+      [shown],
+      'another amount is shown than the one stored',
     );
   }
 });

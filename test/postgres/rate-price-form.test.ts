@@ -27,7 +27,6 @@ import {
 
 const NS = 'northstar.app:';
 const SURFACE = `${NS}surface.custom_service_order_detail`;
-const ORDER = `${NS}entity.custom_service_order`;
 const field = (local: string) => `${NS}field.custom_${local}`;
 const ZONE = 'America/Edmonton';
 const example = JSON.parse(
@@ -229,30 +228,42 @@ test(
           await t.test(
             'a person without the price permission sees no form, and a posted one changes nothing',
             async () => {
-              // The buyer may read and edit service orders, and nothing more.
               const buyer = await app.runtime.entry.run(
                 { headers: { cookie: cookie('buyer') } },
                 async (view) => view.principalId,
               );
+              // A role with everything the buyer holds but the price permission.
+              const role = randomUUID();
+              const scope = [
+                app.runtime.identity.tenantId,
+                app.runtime.identity.environmentId,
+                role,
+              ];
+              await pool.query(
+                'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+                [...scope, 'no-prices'],
+              );
               await pool.query(
                 `INSERT INTO platform.current_policy_permission_grants
                  (tenant_id,environment_id,role_id,permission_id,resource_id)
-               SELECT m.tenant_id,m.environment_id,m.role_id,p.permission,p.resource
-                 FROM (SELECT tenant_id,environment_id,role_id
-                         FROM platform.current_policy_memberships
-                        WHERE tenant_id=$1 AND principal_id=$2 AND revoked_at IS NULL
-                        ORDER BY role_id LIMIT 1) m
-                 CROSS JOIN (VALUES ($3::text,$4::text),($5,$4),($6,$7)) AS p(permission,resource)
-               ON CONFLICT DO NOTHING`,
+               SELECT DISTINCT $1::uuid,$2::uuid,$3::uuid,g.permission_id,g.resource_id
+                 FROM platform.current_policy_memberships m
+                 JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+                WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$4)
+                  AND m.revoked_at IS NULL AND g.revoked_at IS NULL AND g.permission_id<>$5`,
                 [
-                  app.runtime.identity.tenantId,
+                  ...scope,
                   buyer,
-                  `${NS}permission.custom_service_order_read`,
-                  ORDER,
-                  `${NS}permission.custom_service_order_update`,
-                  `${NS}permission.custom_client_read`,
-                  `${NS}entity.custom_client`,
+                  `${NS}permission.custom_service_order_billing_publish`,
                 ],
+              );
+              await pool.query(
+                'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL',
+                [scope[0], scope[1], buyer],
+              );
+              await pool.query(
+                'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$4,$3,NULL)',
+                [...scope, buyer],
               );
               const page = words(await get('buyer'));
               assert.match(page, /Call-out/u, 'the buyer can open the order');
@@ -264,6 +275,11 @@ test(
                   order,
                 )) as unknown;
               const before = JSON.stringify(await revision());
+              assert.doesNotMatch(
+                words(await get()),
+                /Publish prices/u,
+                'the bare command beside the form publishes an amount it does not show',
+              );
               const form = controls(await get(), 'name="priceAmount0"');
               const refused = await post(
                 { ...form, priceAmount0: '1.00', priceFrom: '2026-01-01' },

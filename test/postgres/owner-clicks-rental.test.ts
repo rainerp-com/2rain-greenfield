@@ -130,11 +130,9 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         await o.fill('Starts at', from);
         await o.fill('Ends at', until);
         await o.press('Save');
-        t.diagnostic('order page: ' + (await o.text()));
         await o.sidebar('Rental orders');
         await o.open('Order 1');
         const order = o.record();
-        t.diagnostic('order record: ' + (await o.text()));
 
         // Prices, from the order's own page.
         const today = companyToday();
@@ -183,34 +181,38 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         ]);
         clock.mark('prices');
 
-        // Before any hand-over the time cannot be worked out: the review
-        // says why, names the rule, and offers nothing to confirm.
-        await o.press('Generate charges');
-        await o.press('Review Generate charges');
-        const early = await o.text();
-        t.diagnostic('early: ' + early);
-        assert.match(
-          early,
-          /Nothing was drafted\. The charges under rate plan “Daily rate” cannot be drafted: no hand-over is recorded/u,
-        );
-        await o.press('Back to order');
-
-        // Hold, confirm, hand over and take back the one machine: each a
-        // task on the order's page, reviewed and confirmed.
+        // A task on the order's page shows its review by itself once its
+        // fields are filled (surface-client.ts); the owner waits for it,
+        // reads it and confirms.
+        const reviewed = async (label: string) => {
+          await page
+            .locator('[data-task-inline-review] button')
+            .filter({ hasText: new RegExp(`^Confirm ${label}$`, 'u') })
+            .waitFor({ state: 'visible', timeout: 20_000 });
+          return o.text();
+        };
         const task = async (
           label: string,
           fields: readonly (readonly [string, string])[] = [],
         ) => {
           await o.press(label);
           for (const [name, value] of fields) await o.fill(name, value);
-          await o.press('Review ' + label);
-          t.diagnostic(label + ' review: ' + (await o.text()));
+          await reviewed(label);
           await o.press('Confirm ' + label);
-          const done = await o.text();
-          t.diagnostic(label + ' done: ' + done);
-          assert.match(done, new RegExp(label + ': done', 'u'));
+          assert.match(await o.text(), new RegExp(label + ': done', 'u'));
           await o.press('Back to order');
         };
+
+        // Before any hand-over nothing is due, and the review says so.
+        await o.press('Generate charges');
+        assert.match(
+          await reviewed('Generate charges'),
+          /Nothing new to charge\./u,
+        );
+        await o.press('Back to order');
+        assert.deepEqual(await chargesOf(f, order), []);
+
+        // Hold, confirm, hand over and take back the one machine.
         await task('Hold Machines', [
           ['Start', from],
           ['End', until],
@@ -223,9 +225,7 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
 
         // Generate charges: its review is the preview, amount by amount.
         await o.press('Generate charges');
-        await o.press('Review Generate charges');
-        const preview = await o.text();
-        t.diagnostic('preview: ' + preview);
+        const preview = await reviewed('Generate charges');
         assert.match(
           preview,
           new RegExp(
@@ -264,8 +264,10 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         // A second press adds nothing, and its review says so.
         await o.press('Back to order');
         await o.press('Generate charges');
-        await o.press('Review Generate charges');
-        assert.match(await o.text(), /Nothing new to charge\./u);
+        assert.match(
+          await reviewed('Generate charges'),
+          /Nothing new to charge\./u,
+        );
         await o.press('Confirm Generate charges');
         assert.match(await o.text(), /Generate charges: done/u);
         assert.deepEqual(
@@ -278,7 +280,6 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         // The invoice: found by its customer, dated, issued.
         await o.sidebar('Rental invoice');
         await o.openRow('Customer A', 'Draft');
-        t.diagnostic('invoice: ' + (await o.text()));
         const invoice = o.record();
         assert.equal(invoice, drafted[0]!.invoice);
         await o.press('Edit');
@@ -305,8 +306,10 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         await o.sidebar('Rental orders');
         await o.open('Order 1');
         await o.press('Generate charges');
-        await o.press('Review Generate charges');
-        assert.match(await o.text(), /Nothing new to charge\./u);
+        assert.match(
+          await reviewed('Generate charges'),
+          /Nothing new to charge\./u,
+        );
         await o.press('Confirm Generate charges');
         assert.equal((await chargesOf(f, order)).length, 2);
 

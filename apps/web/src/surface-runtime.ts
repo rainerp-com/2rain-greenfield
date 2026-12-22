@@ -1027,15 +1027,21 @@ async function renderSurfaceRuntimeWithDataInContext(
     return renderApplicationDiagnostic(422, {
       code: 'WORKSPACE_COMPANY_UNAVAILABLE',
     });
-  const offeredOperations = await offeredSurfaceOperations(
+  const offeredOperations = await withoutPricedCommands(
     view,
-    binding.operations,
-    selection.selected,
-    gateways.operationGateway,
+    gateways,
+    binding,
     legalEntitySelection,
-    selection.selected.surfaceRole === 'list' &&
-      !selection.selected.report &&
-      !selection.selected.openItemAccount,
+    await offeredSurfaceOperations(
+      view,
+      binding.operations,
+      selection.selected,
+      gateways.operationGateway,
+      legalEntitySelection,
+      selection.selected.surfaceRole === 'list' &&
+        !selection.selected.report &&
+        !selection.selected.openItemAccount,
+    ),
   );
   const queryParameterValues = queryParameterValuesForSurface(binding, url);
   const pageContext = await loadWorkspaceContextBar(
@@ -7223,6 +7229,30 @@ const mayPublishPrice = async (
     [update.operationId, plan.publishOperationId],
     company,
   )) === 'eligible';
+
+/**
+ * A person who has the price form is not also offered the bare Publish
+ * command beside it: that one publishes the stored proposal without showing
+ * its amount. Someone who may publish but not edit keeps it, as before.
+ */
+async function withoutPricedCommands(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  detail: CompiledSurfaceDataBinding,
+  companies: readonly string[],
+  operations: CompiledSurfaceDataBinding['operations'],
+): Promise<CompiledSurfaceDataBinding['operations']> {
+  const route =
+    gateways.ratePrices && ratePriceRoute(view, gateways.ratePrices, detail);
+  if (!route || companies.length !== 1) return operations;
+  const priced = new Set<string>();
+  for (const plan of route.plans)
+    if (
+      await mayPublishPrice(view, gateways, route.update, plan, companies[0]!)
+    )
+      priced.add(plan.publishOperationId);
+  return operations.filter((op) => !priced.has(op.operationId));
+}
 
 const pricePath = (
   surface: string,
