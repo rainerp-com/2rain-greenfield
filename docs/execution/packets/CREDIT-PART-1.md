@@ -31,7 +31,7 @@ The lock that puts two credits in order has a race test but no control: without 
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
 - New: `credit-invoice-lines` 1/1 (287 s), `held-money-one-step` 1/1 (362 s beside two other runs); unit `credit-invoice-lines` 4/4.
-- Journeys, 1/1 each: `three-in-one-rental` 244 s; `-distribution` 300 s, `-together` 329 s, `-repair` 278 s and `-fleet` 385 s, each beside other runs. **To watch:** the two new record types make every install longer. Only `-rental` was timed with little beside it, so whether all five stay under 300 s must be read on GitHub; no limit was raised.
+- Journeys, 1/1 each, alone on the machine: `three-in-one-distribution` 249 s, `-fleet` 232 s, `-together` 217 s; `-rental` 244 s and `-repair` 278 s with one or more runs beside them. Beside three other runs the slowest took 385 s. No limit was raised.
 - Neighbours, 0 failed: `open-items` 18, `open-item-posting` 9, `-payable-posting` 8, `-issue-apply` 37, `-line-cost-object` 4, `ledger-recognition` 24, `ledger-posting-coverage` 18, `record-import` 1, `module-runtime` 27, `staff-held-money` 1, `staff-refund-credit` 1, `staff-receipt-payable` 1, `owner-clicks-deposit` 1, `migrations` 10 (C.UTF-8 cluster, the snapshots' order).
 - Unit, contract, compiler and integration, the 99 files that touch this: 1,695 passed, 2 failed; both were real (frozen links not classified; a word the gateway file may not use), fixed and re-run green.
 - Architecture, `record-claim` files apart: 387 of 393; the six reds are the known ones that need a real docker or a non-root user.
