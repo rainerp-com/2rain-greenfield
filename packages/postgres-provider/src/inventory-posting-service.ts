@@ -2682,7 +2682,16 @@ export class PostgresInventoryPostingService {
         )
           return unavailable();
       }
-      throw translateInventoryPostingError(error);
+      const refusal = translateInventoryPostingError(error);
+      // SUPPLIER-RETURN-1: the general sentence would not say what to do.
+      throw posting.postingRole === 'supplierReturn' &&
+        refusal instanceof InventoryPostingError &&
+        refusal.code.startsWith('INVENTORY_STOCK_ACCOUNTING_')
+        ? postingError(
+            refusal.code,
+            'This company keeps its stock in the books. Goods cannot be sent back to a supplier here yet; nothing was changed.',
+          )
+        : refusal;
     } finally {
       try {
         await client.query('RESET ROLE');

@@ -21,7 +21,11 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { actualReceiptBooks } from '../helpers/actual-receipt-books.js';
+import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import { stockReceipts } from '../helpers/stock-books-fixture.js';
 
 const ns = 'northstar.app';
 type Fixture = Parameters<Parameters<typeof withOrderEntryFixture>[0]>[0];
@@ -523,5 +527,59 @@ test(
         },
       );
     });
+  },
+);
+
+test(
+  'SUPPLIER-RETURN-1: a company that keeps stock in the books refuses a return in plain words',
+  { timeout: 600_000 },
+  async () => {
+    await withStockDocuments(
+      false,
+      async (w) => {
+        await actualReceiptBooks(w.pool, w.scope);
+        const books = stockReceipts(w, await w.master('party'));
+        const received = await books.receive(
+          [{ quantity: '5', unitCost: '4' }],
+          COMPANY,
+        );
+        const facts = async () =>
+          (
+            await w.pool.query<{ movement_id: string }>(
+              'SELECT movement_id FROM platform.inventory_movement_facts WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
+              [w.scope.t, w.scope.e, COMPANY],
+            )
+          ).rows;
+        const before = await facts();
+        const [source] = (
+          await w.pool.query<{ movement_id: string }>(
+            'SELECT movement_id FROM platform.inventory_movement_facts WHERE source_record_id=$1',
+            [received.receipt],
+          )
+        ).rows;
+        const draft = await books.supplierReturn(
+          received,
+          [
+            {
+              orderLine: 0,
+              movement: source!.movement_id,
+              quantity: '2',
+              unitCost: '4',
+            },
+          ],
+          COMPANY,
+        );
+        await assert.rejects(
+          w.world.invoke('goods_receipt_return', draft),
+          refused(
+            'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+            /keeps its stock in the books/u,
+          ),
+        );
+        assert.deepEqual(await facts(), before);
+      },
+      false,
+      'enrol',
+    );
   },
 );
