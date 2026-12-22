@@ -1,7 +1,7 @@
 # OWNER-REPAIR-1 — An owner alone builds a repair job by clicking and runs it with one invited technician
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51031091816
 Branch `packet/OWNER-REPAIR-1` from `origin/main` `817c849c7`. No migration, no permission, no grant, no limit or timeout changed, no workflow dispatched. No §4 Critical path edited; one change touches what a design may be approved as (`matchesLinkedDocument`), so read it.
 
 ## Slice

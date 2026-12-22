@@ -1,7 +1,7 @@
 # STORAGE-ON-1 — an owner's added field goes live without the hosting company switching anything on
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51031091816
 Critical paths touched: `module-storage-materializer.ts`, `db/migrations/0223` (0220 in the lane) (the only new migration; provisional number). No permission, role grant or table grant added or widened. Stops: none.
 
 ## Start (what exists, what is missing, the slice)
@@ -54,7 +54,7 @@ Full CI, `test:integration` as a whole, `test:architecture` as a whole, `test:ag
 - On the laptop: the four touched PostgreSQL files before the last test edits (28 tests + 1), tsc 0, eslint, prettier, `regen-shared --check`, manifests valid (4834 entries, 433 manifests). `check:schema` was RED here: the committed snapshot listed the two `attest_booking_approval` overloads in another order than the pinned PostgreSQL image (and `main`) gives; it was regenerated, order only, and GitHub regenerates both snapshots identical (51001402177). Web surface-runtime-contract and the unit and architecture tests that read the web wording or the manifests: green.
 
 ## Follow-ups
-1. A failed go-live that wrote default values (backfill) or tightened a live column still refuses every company until an operator acts; only a platform upgrade can do either today. 2. Steps inside an attempt, other than the search-key rebuild, still wait for table locks without limit. The review asks for 5 s there too; that is not a few safe lines: a lock timeout inside an attempt comes back as RECONCILING, which the worker counts as one of a go-live's three failures (not as a wait), so three busy moments would end an approved change. It needs a wait outcome first. 3. An operator's own preparation whose approval ended without an outcome is never settled (cost above). 4. A record type refused after its tables held probe rows still needs another label. 5. Line tables, links and options keep their label's identity (FIELD-ID-CHOICE-1).
+1. A failed go-live that wrote default values (backfill) or tightened a live column still refuses every company until an operator acts; only a platform upgrade can do either today. 2. Steps inside an attempt, other than the search-key rebuild, still wait for table locks without limit. The review asks for 5 s there too; that is not a few safe lines: a lock timeout inside an attempt comes back as RECONCILING, which the worker counts as one of a go-live's five failures (not as a wait), so five busy moments would end an approved change. It needs a wait outcome first. 3. An operator's own preparation whose approval ended without an outcome is never settled (cost above). 4. A record type refused after its tables held probe rows still needs another label. 5. Line tables, links and options keep their label's identity (FIELD-ID-CHOICE-1).
 
 ## Test it yourself
 PostgreSQL via Docker, `ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu`, then `node --import tsx --test <file>`:
