@@ -504,6 +504,7 @@ const role = (given: {
   },
 });
 
+const APPROVER_STEP = 'The named role approves a rental quote';
 export const STEPS: readonly Step[] = [
   ...goodsSteps(),
   fleetStep,
@@ -512,7 +513,7 @@ export const STEPS: readonly Step[] = [
   role(TECHNICIAN_ROLE),
   role(APPROVER_ROLE),
   {
-    name: 'The named role approves a rental quote',
+    name: APPROVER_STEP,
     draft: () => ({
       kind: 'requireApproval',
       entity: entity(TYPES.rental),
@@ -527,18 +528,22 @@ export const STEPS: readonly Step[] = [
  * it: rentals and units collect cost beside the jobs. A rental takes supplies
  * from stock at cost and names the unit it is for. That link is required, so
  * no rental is missing from its unit's figures; a required link can only come
- * with the type itself.
+ * with the type itself. The quote's approval, which `three-in-one-rental`
+ * proves, is left out: the owner agrees the quote.
  */
 const supplies = `${TYPES.rental}_lines`;
 export const COST_STEPS: readonly Step[] = [
-  ...STEPS.map((step) =>
+  ...STEPS.filter(
+    (step) =>
+      ![`Staff role ${APPROVER_ROLE.name}`, APPROVER_STEP].includes(step.name),
+  ).map((step) =>
     step.name === 'Rental orders'
       ? {
           name: step.name,
           draft: (authored: Row) => {
-            const made = step.draft(authored) as { patches: unknown[] };
+            const made = step.draft(authored) as { patches: Row[] };
             return set([
-              ...made.patches,
+              ...made.patches.filter((p) => p.kind !== 'requireApproval'),
               link(entity(TYPES.rental), 'Rented unit', entity(TYPES.unit)),
             ]);
           },

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-208 (estimate 100 s)
+// postgres-suite: postgres-208 (estimate 130 s)
 /**
  * COST-MANY-1, review round 1: what a unit's linked figures leave out.
  *

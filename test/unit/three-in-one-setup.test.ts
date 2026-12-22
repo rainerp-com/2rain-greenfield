@@ -117,6 +117,13 @@ test('gap R5: rentals and units collect cost beside the jobs, and no type loses 
     )?.required,
     true,
   );
+  // Only the approval of the quote is left out of the usual steps.
+  assert.deepEqual(
+    STEPS.map((step) => step.name).filter(
+      (name) => !COST_STEPS.some((step) => step.name === name),
+    ),
+    ['Staff role Rental approver', 'The named role approves a rental quote'],
+  );
   // The manual journal still names the type it named.
   const journal = (of: Row) =>
     list(of, 'operations').filter(

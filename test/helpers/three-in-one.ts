@@ -177,10 +177,18 @@ const TAKES = {
 
 /** The first warehouse, the books, one cash account and the stock accounts. */
 export async function setUpCompany(
+  shop: Shop,
+  takes: readonly (keyof typeof TAKES)[],
+) {
+  await clickFirstLocation(shop.o);
+  return setUpBooks(shop, takes);
+}
+
+/** The same without the warehouse, for a company that already has one. */
+export async function setUpBooks(
   { o }: Shop,
   takes: readonly (keyof typeof TAKES)[],
 ) {
-  await clickFirstLocation(o);
   await o.sidebar('Companies');
   await o.open('DEFAULT');
   const company = o.record();
