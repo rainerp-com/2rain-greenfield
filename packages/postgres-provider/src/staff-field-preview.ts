@@ -47,7 +47,7 @@ import {
   readableAdditionOffers,
   recordAdditionOffers,
   savedRecordAdditions,
-  type RecordAdditions,
+  type StaffRecordAdditions,
   recordCostJournal,
   receiptLineSource,
   linkedDocumentStock,
@@ -522,8 +522,8 @@ export function staffFieldPreview(
       readonly chain?: { readonly target: string; readonly nextLabel: string };
       readonly charge?: StaffChargeChoice;
       readonly payable?: StaffPayableChoice;
-      /** BUILDER-EXISTING-1: boxes added to this record's own type. */
-      readonly additions?: RecordAdditions;
+      /** BUILDER-EXISTING-1: boxes added to a type that exists already. */
+      readonly additions?: StaffRecordAdditions;
       readonly receipt?: {
         readonly target: string;
         readonly prefix: string;
@@ -698,21 +698,35 @@ export function staffFieldPreview(
             sourceLabel: pick.sourceLabel,
           });
       }
-      // BUILDER-EXISTING-1: what this record's own type does not have yet. An
-      // invoice goes to a customer type this author can read, or to none.
-      const additionOffers = readableAdditionOffers(
-        recordAdditionOffers(authored, entity.entityId),
-        referenceChoices,
-      );
-      const billable = (additions?: RecordAdditions) =>
-        additions?.invoice === undefined ||
-        additionOffers?.invoice.choices.some(
+      // BUILDER-EXISTING-1: what the record types the owner built do not have
+      // yet: all this author can open on a plain open, the chosen one after.
+      // An invoice goes to a customer type this author can read, or to none.
+      const additionOffers = distinctStaffReferences(referenceChoices)
+        .filter(
           (c) =>
-            c.amount === additions.invoice?.amount &&
-            c.customer === additions.invoice.customer,
-        ) === true;
+            target.label === undefined || c.target === target.additions?.target,
+        )
+        .flatMap((c) => {
+          const offer = readableAdditionOffers(
+            recordAdditionOffers(authored, c.target),
+            referenceChoices,
+          );
+          return offer ? [offer] : [];
+        });
+      const addable = ({ target: type, boxes }: StaffRecordAdditions) => {
+        const offer = additionOffers.find((o) => o.entityId === type);
+        return (
+          !!offer &&
+          (boxes.invoice === undefined ||
+            offer.invoice.choices.some(
+              (c) =>
+                c.amount === boxes.invoice?.amount &&
+                c.customer === boxes.invoice.customer,
+            ))
+        );
+      };
       const choices = {
-        ...(additionOffers && { additionOffers }),
+        ...(additionOffers.length && { additionOffers }),
         ...(source.givenUp.length && { activationGiveUps: source.givenUp }),
         referenceChoices,
         ...(chargeChoices.length && { chargeChoices }),
@@ -739,14 +753,11 @@ export function staffFieldPreview(
           // BUILDER-EXISTING-1: an unsent proposal (the drafter's included)
           // fills the form. Only its choices cross; nothing is offered to
           // save or send before this author previews it.
-          const savedAdditions = additionOffers
+          const savedAdditions = additionOffers.length
             ? savedRecordAdditions(authored, patch)
             : undefined;
-          if (
-            savedAdditions?.entityId === entity.entityId &&
-            billable(savedAdditions.additions)
-          )
-            return { ...ready, savedAdditions: savedAdditions.additions };
+          if (savedAdditions && addable(savedAdditions))
+            return { ...ready, savedAdditions };
         }
         return ready;
       }
@@ -792,15 +803,14 @@ export function staffFieldPreview(
         !isStaffLineValueType(fieldType) ||
         (target.additions !== undefined &&
           (!target.additions ||
-            !additionOffers ||
+            !addable(target.additions) ||
             target.charge !== undefined ||
             target.chain !== undefined ||
             target.document !== undefined ||
             target.receipt !== undefined ||
             target.payable !== undefined ||
             fieldType !== 'text' ||
-            target.label !== entityLabel ||
-            !billable(target.additions))) ||
+            target.label !== additionOffers[0]?.label)) ||
         (target.charge !== undefined &&
           (!target.charge ||
             target.chain !== undefined ||
@@ -865,7 +875,11 @@ export function staffFieldPreview(
         return { status: 'invalid' as const, entityLabel, ...choices };
       const parsed = parseCustomizationPatch(
         target.additions
-          ? draftRecordAdditions(authored, entity.entityId, target.additions)
+          ? draftRecordAdditions(
+              authored,
+              target.additions.target,
+              target.additions.boxes,
+            )
           : target.charge
             ? target.charge.prefix !== undefined
               ? draftReceiptPayable(authored, target.label.trim(), {

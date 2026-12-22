@@ -195,8 +195,13 @@ test('only what the type does not have is offered; anything else says why', () =
     [unread.invoice.state, unread.invoice.choices],
     ['unavailable', []],
   );
-  // A built-in type and a line table are not the owner's to add to.
-  for (const id of [ns + 'entity.location', ns + 'entity.custom_jobs_lines'])
+  // A built-in type, a line table, and the slips the take step makes are
+  // not where an owner adds these.
+  for (const id of [
+    ns + 'entity.location',
+    ns + 'entity.custom_jobs_lines',
+    ns + 'entity.custom_jobs_lines_slip',
+  ])
     assert.equal(recordAdditionOffers(existing, id), null, id);
 
   const bare = recordAdditionOffers(
@@ -271,6 +276,12 @@ test('a box that is already there cannot be added twice', () => {
       null,
       'added twice: ' + JSON.stringify(again),
     );
+  // The invoice, the payment and its application are not offered either.
+  for (const id of ['bill', 'receipt'])
+    assert.equal(
+      recordAdditionOffers(authored, ns + 'entity.custom_customer_' + id),
+      null,
+    );
   const offers = recordAdditionOffers(authored, JOBS)!;
   assert.deepEqual(
     [offers.timeEntries.state, offers.recordCost.state, offers.invoice.state],
@@ -307,14 +318,15 @@ test('the boxes add the very members a new record type gets', () => {
   const kinds = (boxes: Partial<LinkedDocumentChoice>) =>
     KINDS(plain('Jobs', boxes) as { patches: Row[] })!;
   const left = kinds({});
-  const invoiceOf = ({ amount: _a, customer: _c, ...rest }: typeof PAID) => ({
-    ...rest,
-    amountLabel: 'Charge',
-  });
   const added = kinds({
     timeEntries: true,
     recordCost: true,
-    invoice: invoiceOf(PAID),
+    invoice: {
+      label: PAID.label,
+      prefix: PAID.prefix,
+      amountLabel: 'Charge',
+      receipt: PAID.receipt,
+    },
   }).filter((kind) => {
     const at = left.indexOf(kind);
     if (at < 0) return true;
@@ -338,8 +350,8 @@ test('the replay rebuilds every choice, and a design of its boxes only', () => {
     const { saved, storage } = stored(choice);
     assert.ok(storage.length > 0, 'nothing for a review to prepare');
     assert.deepEqual(savedRecordAdditions(authored, saved), {
-      entityId: JOBS,
-      additions: choice,
+      target: JOBS,
+      boxes: choice,
     });
     assert.equal(matchesLinkedDocument(authored, saved), false);
   }

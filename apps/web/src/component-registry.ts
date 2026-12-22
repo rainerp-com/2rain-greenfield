@@ -1,6 +1,7 @@
 import type {
   RecordAdditionOffers,
   RecordAdditions,
+  StaffRecordAdditions,
 } from '../../../packages/customization/src/record-additions.js';
 import type {
   StatementEdition,
@@ -338,10 +339,10 @@ export type SurfaceDataRenderState =
         readonly receipt?: StaffReceiptChoice;
         readonly payableChoices?: readonly StaffLineReference[];
         readonly payable?: StaffPayableChoice;
-        /** BUILDER-EXISTING-1: "Add to" this record's own type. */
-        readonly additionOffers?: RecordAdditionOffers;
-        readonly additions?: RecordAdditions;
-        readonly savedAdditions?: RecordAdditions;
+        /** BUILDER-EXISTING-1: "Add to" each type the owner built. */
+        readonly additionOffers?: readonly RecordAdditionOffers[];
+        readonly additions?: StaffRecordAdditions;
+        readonly savedAdditions?: StaffRecordAdditions;
         /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
         readonly activationGiveUps?: readonly {
           readonly reason: string;
@@ -2396,7 +2397,7 @@ function recordAdditionForm(
     ([time, cost, bill].some((offer) => offer.state === 'offered')
       ? '<form method="post">'
       : '<div>') +
-    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="yes">` +
+    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="${escapeHtml(offers.entityId)}">` +
     box(
       time,
       'previewAddTime',
@@ -2458,7 +2459,6 @@ function recordAdditionControls(additions: RecordAdditions): string {
   const { invoice } = additions;
   const receipt = invoice?.receipt;
   return Object.entries({
-    previewAdd: 'yes',
     previewAddTime: additions.timeEntries && 'yes',
     previewAddCost: additions.recordCost && 'yes',
     previewAddBill: invoice?.label,
@@ -2494,7 +2494,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     payableChoices = [],
     payable,
     savedPayable,
-    additionOffers,
+    additionOffers = [],
     additions,
     savedAdditions,
     receiptChoices = [],
@@ -2662,9 +2662,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : '') +
         (charge.prefix ? billTerms : chargeLimit)
       : '';
+  const additionOffer = additionOffers.find(
+    (offer) => offer.entityId === additions?.target,
+  );
+  const addedTo = escapeHtml(additionOffer?.label ?? '');
   const additionTerms =
-    additions && additionOffers && !invalid
-      ? recordAdditionTerms(additionOffers, additions)
+    additionOffer && additions && !invalid
+      ? recordAdditionTerms(additionOffer, additions.boxes)
       : '';
   const standalone = charge || chain || payable || receipt || additions;
   const standaloneTerms = additions
@@ -2987,7 +2991,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     case 'selection':
       if (standalone)
         return standaloneTerms
-          ? `<section class="panel"><h2>${additions ? `Add to ${target}` : charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
+          ? `<section class="panel"><h2>${additions ? `Add to ${addedTo}` : charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
           : '';
       if (document && label && !invalid)
         return (
@@ -3269,10 +3273,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? '<p>Preview the record to see whether its lines can take from stock. To receive stock, link a company record in the header and an item on each line, then choose a required decimal quantity.</p>'
             : '') +
         '<button type="submit">Preview record</button></form>';
-      const additionForm = (given?: RecordAdditions) =>
-        additionOffers ? recordAdditionForm(base, additionOffers, given) : '';
       const reviewedType =
-        (additions ? recordAdditionControls(additions) : '') +
+        (additions
+          ? `<input type="hidden" name="previewAdd" value="${escapeHtml(additions.target)}">` +
+            recordAdditionControls(additions.boxes)
+          : '') +
         (charge
           ? `<input type="hidden" name="chargeTarget" value="${escapeHtml(charge.target)}"><input type="hidden" name="chargeAccount" value="${escapeHtml(charge.account)}">` +
             (charge.prefix
@@ -3350,7 +3355,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           .join('') +
         `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
       const summary = additions
-        ? `the additions to <strong>${target}</strong>`
+        ? `the additions to <strong>${addedTo}</strong>`
         : charge
           ? `the charge draft <strong>${name}</strong>`
           : chain
@@ -3397,7 +3402,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? '<p>Check the record type and line table names too. Choose a new record type name and give each field a different name. Description and Line number are already in use.</p>'
           : '') +
         (additions
-          ? `<h2>Add to ${target}</h2>` + additionForm(additions)
+          ? `<h2>Add to ${addedTo}</h2>` +
+            (additionOffer
+              ? recordAdditionForm(base, additionOffer, additions.boxes)
+              : '')
           : charge
             ? '<h2>New charge draft</h2>' + chargeForm
             : chain
@@ -3410,9 +3418,15 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                     ? '<h2>New record with lines</h2>' + documentForm
                     : fieldForm) +
         (!standalone && !document && !label
-          ? (additionOffers
-              ? `<details class="draft-more"${savedAdditions ? ' open' : ''}><summary>${savedAdditions ? `Saved additions to ${target}` : `Add to ${target}`}</summary>${additionForm(savedAdditions)}</details>`
-              : '') +
+          ? additionOffers
+              .map((offer) => {
+                const saved =
+                  savedAdditions?.target === offer.entityId
+                    ? savedAdditions.boxes
+                    : undefined;
+                return `<details class="draft-more"${saved ? ' open' : ''}><summary>${saved ? 'Saved additions to' : 'Add to'} ${escapeHtml(offer.label)}</summary>${recordAdditionForm(base, offer, saved)}</details>`;
+              })
+              .join('') +
             `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
             (payableForm
               ? `<details class="draft-more"${reopened ? ' open' : ''}><summary>${reopened ? 'Saved supplier bills and payments' : 'New supplier bills and payments'}</summary>${reopened ? payableFormFor(reopened) : payableForm}</details>`

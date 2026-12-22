@@ -274,15 +274,17 @@ export interface ClickedAdditions {
 }
 
 /**
- * BUILDER-EXISTING-1: on the page of a record that exists already, More and
- * Customize, then "Add to <its type>": tick, fill in, preview, read what
+ * BUILDER-EXISTING-1: on the Builder, "Add to <record type>": tick, fill in, preview, read what
  * happens to existing records, save and send.
  */
 export async function clickAdditions(o: OwnerClicks, design: ClickedAdditions) {
-  await o.press('Customize');
-  assert.equal(await o.heading(), 'Customize');
-  const form = () => o.form('Preview additions');
+  await openBuilder(o);
   await o.reveal('Add to ' + design.type);
+  // Every type the owner built has its own section and button.
+  const form = () =>
+    o
+      .form('Preview additions')
+      .filter({ has: o.valued('previewLabel', design.type) });
   for (const box of design.boxes) await o.tick(box, form());
   await o.reveal('Customer invoice for its lines', form());
   const { invoice } = design;

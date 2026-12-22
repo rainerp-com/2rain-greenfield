@@ -20,18 +20,16 @@ import {
   planningSession,
 } from '../helpers/staff-planning-session.js';
 import { field } from '../helpers/staff-preview-client.js';
-import { staffPages } from '../helpers/staff-record-pages.js';
 
-// BUILDER-EXISTING-1: a record type published without the boxes, with a
-// record in it. The assistant (a scripted model, never a live one) proposes
-// clocked time and stock cost for it; the proposal opens in "Add to Jobs" on
-// that record's Builder, filled in and with nothing to save or send; the
+// BUILDER-EXISTING-1: a record type published without the boxes. The
+// assistant (a scripted model, never a live one) proposes clocked time and
+// stock cost for it; the proposal opens in "Add to Jobs" on the Builder, filled in and with nothing to save or send; the
 // author previews and saves it (the assistant's own patch, byte for byte) and
 // sends it with the Builder's confirmation; another person approves it.
 const ns = 'northstar.app:';
 const JOBS = ns + 'entity.custom_jobs';
 
-test('an assistant’s additions to a record type in use open in the form, and go live only as previewed', async () => {
+test('an assistant’s additions to an existing record type open in the form, and go live only as previewed', async () => {
   await withStaffBrowser(
     async (f) => {
       const session = await planningSession(f);
@@ -52,41 +50,13 @@ test('an assistant’s additions to a record type in use open in the form, and g
         }),
         'plain record type',
       );
-      const grant = planGrant(f, made.permissions);
-      for (const name of ['read', 'create', 'update'])
-        await grant(ns + 'permission.custom_jobs_' + name);
-      const pages = await staffPages(f, visit);
-      let job: string;
-      try {
-        const item = await pages.createItem();
-        job = await pages.enterDocument(
-          'Jobs',
-          'custom_jobs',
-          {
-            values: { name: 'Job 1' },
-            links: { location: { search: 'North depot', id: f.locationId } },
-          },
-          [
-            {
-              values: { description: 'Seals', quantity: '2' },
-              links: { product: { search: 'Seal kit', id: item } },
-            },
-          ],
-        );
-      } finally {
-        await pages.close();
-      }
-      const jobBuilder =
-        '/?' +
-        new URLSearchParams({
-          surface: ns + 'surface.custom_jobs_detail_preview',
-          record: job,
-        });
+      // The author reads the type, as whoever built it does.
+      await planGrant(f, made.permissions)(ns + 'permission.custom_jobs_read');
 
       // By hand: time alone stores nothing new, so it is not sent for review
       // by itself, and the page says so; nothing can be saved from it.
-      const plain = await visit(jobBuilder);
-      assert.equal(plain.status, 200, 'no Builder on the job');
+      const plain = await visit(builder);
+      assert.equal(plain.status, 200, 'no Builder');
       assert.match(plain.html, /<summary>Add to Jobs<\/summary>/u);
       assert.match(
         plain.html,
@@ -101,10 +71,10 @@ test('an assistant’s additions to a record type in use open in the form, and g
           _csrf: csrf(handle),
           previewBase: field(plain.html, 'previewBase'),
           previewLabel: 'Jobs',
-          previewAdd: 'yes',
+          previewAdd: JOBS,
           ...Object.fromEntries(boxes.map((box) => [box, 'yes'])),
         });
-      const alone = await visit(jobBuilder, ticked('previewAddTime'));
+      const alone = await visit(builder, ticked('previewAddTime'));
       assert.equal(alone.status, 422);
       assert.doesNotMatch(alone.html, /name="previewSave"/u);
 
@@ -158,7 +128,7 @@ test('an assistant’s additions to a record type in use open in the form, and g
       }
 
       // It opens filled in; opening offers nothing to save or send.
-      const filled = await visit(jobBuilder);
+      const filled = await visit(builder);
       const section =
         /<summary>Saved additions to Jobs<\/summary>([\s\S]*?)<\/form>/u.exec(
           filled.html,
@@ -174,7 +144,7 @@ test('an assistant’s additions to a record type in use open in the form, and g
 
       // Preview, then Save: the token stands for these two boxes only.
       const form = ticked('previewAddTime', 'previewAddCost');
-      const previewed = await visit(jobBuilder, form);
+      const previewed = await visit(builder, form);
       assert.equal(previewed.status, 200, 'no preview');
       assert.match(
         previewed.html,
@@ -184,12 +154,12 @@ test('an assistant’s additions to a record type in use open in the form, and g
       const other = ticked('previewAddCost');
       other.set('previewSave', token);
       assert.doesNotMatch(
-        (await visit(jobBuilder, other)).html,
+        (await visit(builder, other)).html,
         /Draft (?:already )?saved/u,
         'a token saved other choices than those previewed',
       );
       form.set('previewSave', token);
-      const saved = await visit(jobBuilder, form);
+      const saved = await visit(builder, form);
       assert.match(saved.html, /Draft already saved/u);
       const review = field(saved.html, 'previewReview');
       assert.equal(review.split('.')[0], proposal, 'not the assistant’s patch');
@@ -199,13 +169,13 @@ test('an assistant’s additions to a record type in use open in the form, and g
       other.delete('previewSave');
       other.set('previewReview', review);
       assert.doesNotMatch(
-        (await visit(jobBuilder, other)).html,
+        (await visit(builder, other)).html,
         /Sent for review/u,
         'a review token sent other choices than those shown',
       );
       form.delete('previewSave');
       form.set('previewReview', review);
-      const sent = await visit(jobBuilder, form);
+      const sent = await visit(builder, form);
       assert.match(sent.html, /Sent for review/u);
       const live = await activateReviewed(session, proposal);
       assert.equal((await active()).release, live.release);
@@ -218,8 +188,8 @@ test('an assistant’s additions to a record type in use open in the form, and g
         { channel: 'conversationalAi', authored_by: actor.principalId },
       ]);
 
-      // Live: both are there on the old job's page, and not offered again.
-      const after = await visit(jobBuilder);
+      // Live: both are there, and not offered again.
+      const after = await visit(builder);
       assert.equal(after.status, 200);
       assert.match(
         after.html,

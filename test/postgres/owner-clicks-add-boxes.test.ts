@@ -22,6 +22,7 @@ import {
   assertOwnApprovals,
   clickAdditions,
   clickRecordDesign,
+  openBuilder,
   openDecisionsFromCustomize,
   waitUntilLive,
 } from '../helpers/owner-clicks-designs.js';
@@ -47,7 +48,7 @@ import {
 
 // BUILDER-EXISTING-1. An owner alone makes a record type without clocked
 // time, stock cost or an invoice, and works with it: Job 1 takes two parts,
-// Job 2 waits. Then, on Job 1's own page, Customize, "Add to Jobs", the owner
+// Job 2 waits. Then, on Customize, under "Add to Jobs", the owner
 // ticks all of it in one design, approves it as the only person who may, and
 // it goes live. Nothing stored on the two jobs changed. Then the old Job 2
 // and a new Job 3 are both clocked on, take parts whose cost is on the job,
@@ -211,8 +212,7 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
         assert.equal(await margin(second.address), undefined);
         clock.mark('two jobs before');
 
-        // Add to Jobs, from Job 1's own page.
-        await o.visit(first.address);
+        // Add to Jobs, on the Builder.
         const before = await storedJobs(f);
         await goLive(await clickAdditions(o, JOB_ADDITIONS), 'Customer bill');
         assert.deepEqual(
@@ -221,14 +221,17 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
           'going live changed what an existing record had stored',
         );
         await assertOwnApprovals(f.pool, realm, 4);
-        await o.visit(first.address);
-        await o.press('Customize');
+        await openBuilder(o);
         assert.match(
           await o.text(),
           /Jobs already has clocked time and the cost of taken stock and billing of its lines\./u,
         );
-        assert.ok(
-          !(await o.offers('Preview additions')),
+        assert.equal(
+          await o
+            .form('Preview additions')
+            .filter({ has: o.valued('previewLabel', 'Jobs') })
+            .count(),
+          0,
           'a box was offered a second time',
         );
         clock.mark('added to Jobs and live');

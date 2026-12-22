@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RecordAdditionOffers,
-  RecordAdditions,
+  StaffRecordAdditions,
 } from '../../../packages/customization/src/record-additions.js';
 import {
   distinctStaffReferences,
@@ -420,7 +420,7 @@ type FieldPreviewRequest = {
   chain?: StaffChainChoice;
   receipt?: StaffReceiptChoice;
   payable?: StaffPayableChoice;
-  additions?: RecordAdditions;
+  additions?: StaffRecordAdditions;
   refund?: StaffRefundChoice;
   role?: StaffRoleChoice;
   base: string;
@@ -526,7 +526,7 @@ export interface SurfaceRuntimeGateways {
       chain?: StaffChainChoice;
       receipt?: StaffReceiptChoice;
       payable?: StaffPayableChoice;
-      additions?: RecordAdditions;
+      additions?: StaffRecordAdditions;
     },
   ) => Promise<
     | null
@@ -539,7 +539,7 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
-        additionOffers?: RecordAdditionOffers;
+        additionOffers?: readonly RecordAdditionOffers[];
         /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
         activationGiveUps?: readonly {
           readonly reason: string;
@@ -570,7 +570,7 @@ export interface SurfaceRuntimeGateways {
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
         /** BUILDER-EXISTING-1: plain 'ready' only; prefill only. */
-        savedAdditions?: RecordAdditions;
+        savedAdditions?: StaffRecordAdditions;
       }
     | {
         status: 'preview';
@@ -597,7 +597,7 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
-        additionOffers?: RecordAdditionOffers;
+        additionOffers?: readonly RecordAdditionOffers[];
         activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
@@ -631,7 +631,7 @@ export interface SurfaceRuntimeGateways {
         receipt?: StaffReceiptChoice;
         payable?: StaffPayableChoice;
         additionsAvailable?: true;
-        additions?: RecordAdditions;
+        additions?: StaffRecordAdditions;
         label: string;
         draft?: {
           token: string;
@@ -2182,8 +2182,11 @@ async function renderSurfaceRuntimeWithDataInContext(
               !isDeepStrictEqual(result.additions, additions) ||
               (additions !== undefined &&
                 (result.additionsAvailable !== true ||
-                  !result.additionOffers ||
-                  result.label !== result.entityLabel)) ||
+                  result.additionOffers?.filter(
+                    (offer) =>
+                      offer.entityId === additions.target &&
+                      offer.label === result.label,
+                  ).length !== 1)) ||
               result.charge?.target !== charge?.target ||
               result.charge?.account !== charge?.account ||
               result.charge?.product !== charge?.product ||
@@ -2465,7 +2468,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 additionOffers: result.additionOffers,
               }),
               ...(additions
-                ? { additions, label: result.entityLabel }
+                ? { additions, label: reads.preview!.label }
                 : !reads.preview &&
                   result.status === 'ready' &&
                   result.savedAdditions && {

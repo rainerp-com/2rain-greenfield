@@ -1760,7 +1760,8 @@ function previewAdditions(
   ]);
   const prefixed = /^[A-Z][A-Z0-9]{0,7}$/u;
   if (
-    form.previewAdd !== 'yes' ||
+    !form.previewAdd?.includes(':entity.') ||
+    !CanonicalIdSchema.safeParse(form.previewAdd).success ||
     !form.previewLabel ||
     ['previewAddTime', 'previewAddCost'].some(
       (box) => form[box] !== undefined && form[box] !== 'yes',
@@ -1787,7 +1788,7 @@ function previewAdditions(
     (paid[0]!.length > 80 || !prefixed.test(paid[1]!) || paid[2]!.length > 80)
   )
     return null;
-  return {
+  const boxes = {
     ...(form.previewAddTime && { timeEntries: true as const }),
     ...(form.previewAddCost && { recordCost: true as const }),
     ...(bill &&
@@ -1808,6 +1809,7 @@ function previewAdditions(
         },
       }),
   };
+  return { target: form.previewAdd, boxes };
 }
 
 function previewReceipt(form: Readonly<Record<string, string>>) {

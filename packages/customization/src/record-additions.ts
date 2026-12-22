@@ -4,6 +4,7 @@ import type { StaffInvoiceReceipt } from '../../canonical-model/src/record-membe
 import { applyCustomizationPatches } from './apply.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
 import { recordedLineStock } from './apply/line-stock.js';
+import { deriveLineStockIds } from './line-stock.js';
 import { isTenantId } from './apply/shared.js';
 import {
   matchesPostedChange,
@@ -48,6 +49,11 @@ export interface RecordAdditions {
 export interface RecordAdditionOffer {
   readonly state: 'offered' | 'present' | 'unavailable';
   readonly why?: string;
+}
+/** The boxes and the record type they are for, as the form sends them. */
+export interface StaffRecordAdditions {
+  readonly target: string;
+  readonly boxes: RecordAdditions;
 }
 export interface RecordAdditionOffers {
   readonly entityId: string;
@@ -249,8 +255,8 @@ function invoiceChoices(authored: unknown, entityId: string) {
 
 /**
  * What can still be added to one record type the owner built. `null` for a
- * built-in type, a line table or a type no company owns. Every reason is the
- * sentence the form shows.
+ * built-in type, a line table, a slip, an invoice or a payment, or a type no
+ * company owns. Every reason is the sentence the form shows.
  */
 export function recordAdditionOffers(
   authored: unknown,
@@ -258,9 +264,23 @@ export function recordAdditionOffers(
 ): RecordAdditionOffers | null {
   const base = authored as V6AuthoredApplicationPackage | null;
   const entity = rows(base, 'entities').find((e) => e.entityId === entityId);
+  // Records the platform makes for another: a slip, an invoice or payment,
+  // its application. They are not where work is done.
+  const made =
+    rows(base, 'openItems').some((i) => i.entityId === entityId) ||
+    rows(base, 'openItemApplications').some((i) => i.entityId === entityId) ||
+    rows(base, 'relations').some(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        entityId ===
+          String(
+            deriveLineStockIds(String(targetOf(r.sourceEntity))).slipEntityId,
+          ),
+    );
   if (
     !base ||
     !active(entity) ||
+    made ||
     !isTenantId(entityId) ||
     entity.companyOwnership !== 'entityOwned' ||
     isLineEntity(base as unknown as Parameters<typeof linkTarget>[0], entityId)
@@ -432,9 +452,7 @@ export function draftRecordAdditions(
 export function savedRecordAdditions(
   authored: unknown,
   patch: unknown,
-):
-  | { readonly entityId: string; readonly additions: RecordAdditions }
-  | undefined {
+): StaffRecordAdditions | undefined {
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return undefined;
@@ -472,18 +490,18 @@ export function savedRecordAdditions(
           ? bill.source
           : undefined;
   if (!entityId) return undefined;
-  const additions: RecordAdditions = {
+  const boxes: RecordAdditions = {
     ...(time && { timeEntries: true as const }),
     ...(cost && { recordCost: true as const }),
     ...(invoice && { invoice }),
   };
   const rebuilt = parseCustomizationPatch(
-    draftRecordAdditions(authored, entityId, additions),
+    draftRecordAdditions(authored, entityId, boxes),
   );
   if (rebuilt.status !== 'parsed') return undefined;
   const expected: CustomizationPatch = preparePatchForRecording(rebuilt.patch);
   const same = invoice
     ? matchesPostedChange(authored, expected, patch)
     : isDeepStrictEqual(expected, patch);
-  return same ? { entityId, additions } : undefined;
+  return same ? { target: entityId, boxes } : undefined;
 }

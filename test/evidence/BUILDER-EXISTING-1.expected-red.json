@@ -6,8 +6,8 @@
       "name": "additions-replay-compares-whole",
       "file": "packages/customization/src/record-additions.ts",
       "claim": "An addition to an existing record type is reviewable only when it is exactly what its boxes rebuild (a release activated that should be refused): were the replay to stop comparing the stored change, one that carries a member more, or collects costs elsewhere, passes as reviewed.",
-      "original": "  return same ? { entityId, additions } : undefined;",
-      "replacement": "  return expected ? { entityId, additions } : undefined;",
+      "original": "  return same ? { target: entityId, boxes } : undefined;",
+      "replacement": "  return expected ? { target: entityId, boxes } : undefined;",
       "test": {
         "files": ["test/unit/record-additions.test.ts"],
         "namePattern": ".*"
@@ -51,7 +51,7 @@
       "kills": [
         {
           "file": "test/postgres/staff-record-additions.test.ts",
-          "name": "an assistant’s additions to a record type in use open in the form, and go live only as previewed",
+          "name": "an assistant’s additions to an existing record type open in the form, and go live only as previewed",
           "expected": "a token saved other choices than those previewed"
         }
       ]
