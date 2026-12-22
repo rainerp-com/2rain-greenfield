@@ -159,12 +159,12 @@ test('gap R5: rentals and units collect cost beside the jobs, and no type loses 
       (name) => !COST_STEPS.some((step) => step.name === name),
     ),
     [
-      'Staff role Rental approver',
-      'Staff role Rental clerk',
       'Credit notes',
       'Credit refunds',
       'Billing rates per person',
       'Jobs bill their clocked time',
+      'Staff role Rental approver',
+      'Staff role Rental clerk',
       'The named role approves a rental quote',
     ],
   );
