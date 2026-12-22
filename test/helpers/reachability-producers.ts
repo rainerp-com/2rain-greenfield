@@ -234,6 +234,7 @@ export const reachabilityProducers = [
     'test/unit/form-fill-customize.test.ts',
     'test/unit/file-words.test.ts',
     'test/unit/three-in-one-setup.test.ts',
+    'test/unit/priced-supply.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

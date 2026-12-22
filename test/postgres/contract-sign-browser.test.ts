@@ -52,9 +52,9 @@ const verifier = (bundle: string, ...args: string[]) =>
 // a separate browser that reaches only the customer origin, makes a passkey,
 // opens the invitation, reads the agreement, types a name and signs. Then the
 // saved receipt is checked with the offline verifier, as a stranger would.
-// Two named debts: the design is published by the installer's service (the
-// signed-in pages have no form for it yet), and the fixture writes the
-// document and signing permissions no installed owner holds yet.
+// One named debt: the design is published by the installer's service (the
+// signed-in pages have no form for it yet). Its go-live gives the owner's seat
+// the document and signing permissions, which the fixture only reads.
 test('a customer signs an agreement in their own browser on the hosted pages', async (t) => {
   const clock = phaseClock();
   const debts = new DebtLedger();
@@ -352,6 +352,5 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
     operatorInstallsTenantWithCompany: 1,
     operatorInvitesFirstOwner: 1,
     servicePublishesSigningDesign: 1,
-    fixtureGrantsSigningPermissions: 1,
   });
 });

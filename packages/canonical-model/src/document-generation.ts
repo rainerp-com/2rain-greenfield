@@ -22,6 +22,7 @@ import {
   pricedLineEntities,
 } from './line-pricing.js';
 import { derivedOperandIds, termHeaderReads } from './line-totals.js';
+import { pricedBillProblem, pricedOperandIds } from './priced-supply.js';
 import { withoutTrailing } from './linear-text.js';
 import type { DerivedTerm } from './line-totals-schema.js';
 
@@ -1025,6 +1026,27 @@ function lineAmountCurrency(
 }
 
 /**
+ * PRICED-SUPPLY-1: whether a source line field may fill a discount field of a
+ * billed document line: the same kind of value and, for an amount, the
+ * currency of the amount that is billed.
+ */
+export function billDiscountFits(
+  def: Def,
+  billedAmountFieldId: string,
+  from: Field,
+  to: Field,
+): boolean {
+  const billed = def.fields.find((f) => f.fieldId === billedAmountFieldId);
+  const own = lineAmountCurrency(def, from);
+  if (copyProblem(from, to) || !billed) return false;
+  if (!own || !lineAmountCurrency(def, to))
+    return !own && !lineAmountCurrency(def, to);
+  return (
+    canonicalize(own) === canonicalize(lineAmountCurrency(def, billed) ?? null)
+  );
+}
+
+/**
  * X5-DOCGEN slice 2 (§2.1, §6): the refusal of one `bill` generation, in a
  * plain sentence; null when it binds. Everything the press and the issue
  * fence rely on is checked here, once, for Customize apply and the compiler.
@@ -1057,9 +1079,14 @@ function billProblem(
     return 'Choose an invoice type: a receivable with lines.';
   const item = issue.item;
   const docLines = item.lines!;
-  // BILLING-RULES-REDO-1 fix lane: a billed line's amount is written as
-  // supplied; a priced line type would store it without its rules.
-  if (pricedLineEntities(def).has(docLines.entityId))
+  // PRICED-SUPPLY-1: a priced line type computes its own amount, so the
+  // button copies what the price is made of; one that copies none of it would
+  // skip the rules and is refused (BILLING-RULES-REDO-1 fix lane).
+  const priceOperands = pricedOperandIds(def, docLines.entityId);
+  if (
+    pricedLineEntities(def).has(docLines.entityId) &&
+    !(bill.lines.copy ?? []).some((m) => priceOperands.has(m.to))
+  )
     return `${document.label}: ${PRICED_LINES_NOT_SUPPLIED}`;
   const fieldOn = (entityId: string, fieldId: string) =>
     def.fields.find(
@@ -1208,14 +1235,18 @@ function billProblem(
     def as Def & {
       derivedDecimals?: readonly {
         fieldId: string;
+        entityId?: string;
         inputs?: readonly unknown[];
       }[];
     }
-  ).derivedDecimals ?? [])
+  ).derivedDecimals ?? []) {
+    // PRICED-SUPPLY-1: the press computes a priced line's own values.
+    if (priceOperands.size && total.entityId === docLineEntity) continue;
     for (const input of JSON.stringify(total).match(
       /"[a-z][a-z0-9.]*:field\.[a-z0-9_.-]+"/gu,
     ) ?? [])
       totals.add(input.slice(1, -1));
+  }
   const seen = new Set<string>();
   for (const pair of bill.lines.copy ?? []) {
     const from = fieldOn(lines.entityId, pair.from);
@@ -1233,9 +1264,25 @@ function billProblem(
     seen.add(pair.to);
     const problem = copyProblem(from, to);
     if (problem) return problem;
-    if (amountCurrency(def, from) || amountCurrency(def, to))
+    if (
+      !priceOperands.has(pair.to) &&
+      (amountCurrency(def, from) || amountCurrency(def, to))
+    )
       return `${to.label} is calculated on the invoice; it cannot be copied.`;
   }
+  const pricedProblem = pricedBillProblem(def, {
+    documentLabel: document.label,
+    documentLineEntityId: docLineEntity,
+    documentAmountFieldId: docLines.amountFieldId,
+    documentCurrencyFieldId: item.currencyFieldId,
+    sourceLineEntityId: lines.entityId,
+    sourceLinesLabel: lines.label,
+    sourceAmountFieldId: bill.lines.amountFieldId,
+    currency: bill.currency,
+    copy: bill.lines.copy ?? [],
+    currencyOf: (field) => lineAmountCurrency(def, field),
+  });
+  if (pricedProblem) return pricedProblem;
   // Nothing else the drafted invoice cannot fill may be required.
   const headerWritten = new Set<string>([
     item.currencyFieldId,
@@ -1356,6 +1403,10 @@ function collectProblem(
     return 'Put the collect button on an invoice type: a receivable with lines.';
   const item = issue.item;
   const docLines = item.lines!;
+  // PRICED-SUPPLY-1: a collected amount is written as quantity x price; a
+  // priced line type would store it without its rules.
+  if (pricedLineEntities(def).has(docLines.entityId))
+    return `${invoice.label}: ${PRICED_LINES_NOT_SUPPLIED}`;
   // The press only fills a draft: the gate, when given, is the draft state.
   if (decl.gateStateIds?.some((s) => s !== item.states.draft))
     return `${decl.label} only fills a draft ${invoice.label}.`;

@@ -131,6 +131,7 @@ import {
 
 import { compactCardFacts } from './compact-card.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { pressNotesHtml, type PressNotes } from './press-notes.js';
 import { renderFilesFields } from './files-fields.js';
 import {
   presentRow,
@@ -579,6 +580,8 @@ interface SurfaceOperationReceipt {
   readonly label: string;
   readonly record: SemanticRecordDto;
   readonly trustLinked: boolean;
+  /** PRICED-SUPPLY-1: what the press said as it committed. */
+  readonly press: PressNotes;
 }
 
 interface SurfaceValidationRefusal {
@@ -1137,7 +1140,7 @@ function renderBoardSlot(context: SurfaceComponentContext) {
     context.slot.slot === 'title' &&
     context.feedback &&
     'record' in context.feedback
-      ? `<p role="status" data-board-result>${escapeHtml(context.feedback.label)} completed.</p>`
+      ? `<p role="status" data-board-result>${escapeHtml(context.feedback.label)} ${context.feedback.press.nothingDrafted ? 'finished: nothing new was drafted' : 'completed'}.</p>${pressNotesHtml(context.feedback.press)}`
       : context.slot.slot === 'title' &&
           context.feedback &&
           'refusal' in context.feedback
@@ -5800,7 +5803,7 @@ function feedbackHtml(
   }
   if (feedback && 'refusal' in feedback) return moveRefusalHtml(feedback);
   return feedback
-    ? `<section class="operation-feedback" role="status" data-operation-intent="${feedback.intent}" data-trust-linked="${String(feedback.trustLinked)}"><strong>${escapeHtml(feedback.label)} complete.</strong> The saved record is reflected below${feedback.trustLinked ? ' and its trust evidence is linked' : ''}.</section>`
+    ? `<section class="operation-feedback" role="status" data-operation-intent="${feedback.intent}" data-trust-linked="${String(feedback.trustLinked)}"><strong>${escapeHtml(feedback.label)} ${feedback.press.nothingDrafted ? 'finished: nothing new was drafted' : 'complete'}.</strong> The saved record is reflected below${feedback.trustLinked ? ' and its trust evidence is linked' : ''}.${pressNotesHtml(feedback.press)}</section>`
     : '';
 }
 

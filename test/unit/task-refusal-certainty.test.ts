@@ -89,6 +89,15 @@ test('a timeout, cancel, serialization, deadlock or connection state is never a 
   }
 });
 
+test('BILL-TAKEN-1: an engine that says no in words is a refusal; a bare key is not', () => {
+  const said = (message: string, code = 'SEMANTIC_OPERATION_INPUT_INVALID') =>
+    typedRefusal(Object.assign(new Error(message), { code }));
+  assert.equal(said('Nothing new to bill on Order 1.'), true);
+  assert.equal(said('docgen.unknownKey'), false);
+  assert.equal(said('Nothing new to bill on Order 1.', 'OTHER'), false);
+  assert.equal(said('Nothing new to bill on Order 1.', '40001'), false);
+});
+
 test('an unknown error is never a refusal', () => {
   assert.equal(typedRefusal(new Error('connection terminated')), false);
   assert.equal(typedRefusal('refused'), false);
