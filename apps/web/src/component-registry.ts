@@ -151,6 +151,7 @@ import type {
 } from './surface-contract.js';
 import type { StaffRefundScreen } from './staff-refund-screen.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
+import type { StaffMenuList, StaffMenuScreen } from './staff-menu-screen.js';
 
 export interface SurfaceRelationPickerOption {
   readonly label: string;
@@ -398,6 +399,7 @@ export type SurfaceDataRenderState =
         readonly reviewWithheld?: string;
         readonly refund?: StaffRefundScreen;
         readonly role?: StaffRoleScreen;
+        readonly menu?: StaffMenuScreen;
       };
       readonly importTask?: { company: string; state: ImportTaskState };
       readonly reportHtml?: string;
@@ -2283,6 +2285,136 @@ function renderRoleSlot(
   }
 }
 
+// MENU-VISIBILITY-1: which lists the menu shows. Preview, save and review
+// repeat every check on the server; the change is placement only, and the
+// panel says so wherever a list is chosen.
+const menuPlacementNote =
+  '<p role="note">Hiding only changes the menu, for everyone and in every company. It does not restrict access: anyone who may read a hidden list can still open it by its address, and records, links, reports and imports work as before. To keep people from reading records, change a staff role instead.</p>';
+
+function menuForm(base: string, menu: StaffMenuScreen): string {
+  const filled = menu.request ?? menu.saved;
+  const boxes = (
+    name: string,
+    legend: string,
+    lists: readonly StaffMenuList[],
+    chosen: readonly string[] = [],
+  ) =>
+    lists.length
+      ? `<fieldset><legend>${legend}</legend>${lists
+          .map(
+            (list) =>
+              `<label><input type="checkbox" name="${name}" value="${escapeHtml(list.surfaceId)}"${chosen.includes(list.surfaceId) ? ' checked' : ''}> ${escapeHtml(list.label)}${list.group === undefined ? '' : ` <small>(${escapeHtml(list.group)})</small>`}</label>`,
+          )
+          .join('')}</fieldset>`
+      : '';
+  return (
+    `<form method="post">${menuMarkers(base)}` +
+    menuPlacementNote +
+    boxes(
+      'previewMenuHide',
+      'Hide from the menu',
+      menu.menu.shown,
+      filled?.hide,
+    ) +
+    boxes(
+      'previewMenuShow',
+      'Hidden now: show in the menu again',
+      menu.menu.hidden,
+      filled?.show,
+    ) +
+    '<button type="submit">Preview menu</button></form>'
+  );
+}
+
+function menuMarkers(base: string): string {
+  return (
+    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+    '<input type="hidden" name="previewLabel" value="Menu">' +
+    '<input type="hidden" name="previewMenu" value="yes">'
+  );
+}
+
+/** What the change does, list by list, with the work each one holds. */
+export function menuTerms(menu: StaffMenuScreen): string {
+  const terms = menu.terms;
+  if (!terms) return '';
+  const line = (list: StaffMenuList) => {
+    const count = menu.counts?.get(list.surfaceId) ?? null;
+    return (
+      `<li data-menu-list="${escapeHtml(list.surfaceId)}"><strong>${escapeHtml(list.label)}</strong>: ` +
+      (count === null
+        ? 'the number of records is unavailable'
+        : `${String(count)} ${count === 1 ? 'record' : 'records'}`) +
+      (list.queues.length
+        ? `. Queues that go with it: ${escapeHtml(list.queues.join(', '))}`
+        : '') +
+      '</li>'
+    );
+  };
+  const section = (heading: string, lists: readonly StaffMenuList[]) =>
+    lists.length ? `<p>${heading}</p><ul>${lists.map(line).join('')}</ul>` : '';
+  return (
+    section('Leaves the menu:', terms.hide) +
+    section('Returns to the menu:', terms.show) +
+    '<p>Records are counted in the company you are viewing, without archived ones; other companies are not counted.</p>' +
+    menuPlacementNote +
+    '<p>Nothing is deleted. A later change can show or hide the lists again. It takes effect when it is approved and goes live.</p>'
+  );
+}
+
+function renderMenuSlot(
+  slot: string,
+  base: string,
+  menu: StaffMenuScreen,
+  reviewToken?: string,
+): string | undefined {
+  const request = menu.request;
+  if (!request) return undefined;
+  const ticked = (name: string, ids: readonly string[]) =>
+    ids
+      .map(
+        (id) =>
+          `<input type="hidden" name="${name}" value="${escapeHtml(id)}">`,
+      )
+      .join('');
+  const chosen =
+    menuMarkers(base) +
+    ticked('previewMenuHide', request.hide) +
+    ticked('previewMenuShow', request.show);
+  switch (slot) {
+    case 'selection':
+      return menu.terms
+        ? `<section class="panel"><h2>Menu</h2>${menuTerms(menu)}</section>`
+        : '';
+    case 'properties':
+      return (
+        '<aside class="panel">' +
+        (menu.refusal === undefined
+          ? ''
+          : `<p role="alert">${escapeHtml(menu.refusal)}</p>`) +
+        '<h2>Menu</h2>' +
+        menuForm(base, menu) +
+        (menu.offer && menu.terms
+          ? `<form method="post">${chosen}` +
+            `<input type="hidden" name="previewSave" value="${escapeHtml(menu.offer)}">` +
+            `<p>Save the preview for the menu.</p>${menuTerms(menu)}<button type="submit">Save draft</button></form>`
+          : '') +
+        (reviewToken && menu.terms
+          ? `<form method="post">${chosen}` +
+            `<input type="hidden" name="previewMenuReview" value="${escapeHtml(reviewToken)}">` +
+            `<p>Ask for a review of the menu change.</p>${menuTerms(menu)}<button type="submit">Send for review</button></form>`
+          : '') +
+        '</aside>'
+      );
+    case 'publishDiff':
+      return menu.terms
+        ? `<section class="panel"><h2>Proposed change</h2>${menuTerms(menu)}</section>`
+        : '';
+    default:
+      return undefined;
+  }
+}
+
 function renderFieldPreview(context: SurfaceComponentContext): string {
   const data = context.data;
   if (data?.status !== 'READY' || !data.fieldPreview || !data.records[0])
@@ -2317,6 +2449,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     refund,
     activationGiveUps = [],
     role,
+    menu,
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
@@ -2589,6 +2722,17 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     }));
   const money =
     pricedReceipt || requiredFields.some((column) => column.format === 'money');
+  if (menu?.request) {
+    const menuSlot = renderMenuSlot(
+      context.slot.slot,
+      base,
+      menu,
+      outcome === 'saved' || outcome === 'reused'
+        ? reviewOffer?.token
+        : undefined,
+    );
+    if (menuSlot !== undefined) return menuSlot;
+  }
   if (role?.request) {
     const roleSlot = renderRoleSlot(
       context.slot.slot,
@@ -3186,6 +3330,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             (role?.choices.length
               ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${roleForm(base, role)}</details>`
+              : '') +
+            (menu
+              ? `<details class="draft-more"${menu.saved ? ' open' : ''}><summary>${menu.saved ? 'Saved menu change' : 'Menu'}</summary>${menuForm(base, menu)}</details>`
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)

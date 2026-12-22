@@ -15,10 +15,8 @@ import {
   readCompiledSurfaceManifest,
   type CompiledSurfaceDefinition,
 } from '../../apps/web/src/surface-contract.js';
-import {
-  launcherQueues,
-  launcherTiles,
-} from '../../apps/web/src/surface-launcher.js';
+import type { launcherQueues } from '../../apps/web/src/surface-launcher.js';
+import { launcherTiles } from '../../apps/web/src/surface-launcher.js';
 import { renderSurfaceRuntime } from '../../apps/web/src/surface-runtime.js';
 import {
   MENU_VISIBILITY_SURFACE_READER,
@@ -245,7 +243,11 @@ test('a hidden list raises the reader rung; without one the release keeps its by
   const rung = (compiled: Compiled) =>
     requiredProjection(compiled, REQUEST_RUNTIME_PROJECTION_FAMILIES.surface)
       .requiredRuntimeCapability.minimumVersion;
-  assert.equal(rung(hidden!.compiled), MENU_VISIBILITY_SURFACE_READER);
+  assert.equal(
+    rung(hidden!.compiled),
+    MENU_VISIBILITY_SURFACE_READER,
+    'a hidden list needs no newer reader',
+  );
   assert.ok(rung(shown!.compiled) < MENU_VISIBILITY_SURFACE_READER);
   // The approver reads the list, its queues and that access is unchanged.
   assert.match(

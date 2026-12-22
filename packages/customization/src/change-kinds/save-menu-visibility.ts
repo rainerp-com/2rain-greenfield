@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { compareCodeUnits } from '../../../canonical-model/src/diagnostics.js';
 import {
   MENU_HIDING_SENTENCE,
   applyMenuVisibility,
@@ -62,6 +63,17 @@ export const menuVisibilityKind = defineChangeKind({
   drafter: {
     input: MenuVisibilityPatch,
     guidance: `Take lists the company does not use out of the menu for everyone, or bring hidden ones back. hide and show are the listed menu list IDs, both always given ([] when empty); put every list of the request in one change. A queue on the opening page that opens a hidden list goes with it and returns with it. ${MENU_HIDING_SENTENCE} It never deletes, retires or renames a list, never reorders the menu, and is the same for every person and company; to keep people from reading records, change a staff role instead.`,
+    // The recorded order is the form's, so a drafted choice reopens there.
+    toMembers: ({ input }) => {
+      const { kind, hide, show } = input as z.infer<typeof MenuVisibilityPatch>;
+      return [
+        {
+          kind,
+          hide: [...hide].sort(compareCodeUnits),
+          show: [...show].sort(compareCodeUnits),
+        },
+      ];
+    },
     examples: [
       {
         kind: 'saveMenuVisibility',

@@ -15,6 +15,7 @@ import {
   composedTaskInputReview,
 } from '../../../packages/postgres-provider/src/bank-completion-review.js';
 import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
+import { staffMenuDraft } from '../../../packages/postgres-provider/src/staff-menu-draft.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
 import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
@@ -227,6 +228,15 @@ export async function createPilotApplication(options: {
             submit: options.drafting.requestStaffReview,
             withheld: options.drafting.staffReviewWithheld,
             losses: options.drafting.staffRoleHolderLosses,
+          }),
+        }),
+        // MENU-VISIBILITY-1: which lists the menu shows, same writer.
+        ...(options.drafting && {
+          menuDraft: staffMenuDraft(pool, queryGateway, {
+            key: options.rateKey,
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
           }),
         }),
         receiptRootKids: options.receiptRootKids ?? [],

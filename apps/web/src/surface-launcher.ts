@@ -11,7 +11,10 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { requireSharedListResult } from '../../../packages/runtime/src/list-behavior/index.js';
+import {
+  SHARED_LIST_QUERY_VERSION,
+  requireSharedListResult,
+} from '../../../packages/runtime/src/list-behavior/index.js';
 
 import { escapeHtml as h } from './html.js';
 import { declaredIcon } from './navigation-icons.js';
@@ -428,6 +431,56 @@ export async function loadDeclaredListCounts(
     schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
   });
   return result.listCoverage;
+}
+
+/**
+ * MENU-VISIBILITY-1: how many records a list holds in one company, archived
+ * ones left out, as the person asking may read them, or null when that
+ * cannot be read: no permission, no company for a list that needs one, or a
+ * failed read. A count that was not read is never a zero.
+ */
+export async function listRecordCount(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition | undefined,
+  company: string | null,
+  queryGateway: SemanticQueryGateway,
+): Promise<number | null> {
+  if (!surface) return null;
+  try {
+    const { query } = readCompiledSurfaceDataBinding(view, surface);
+    const scope = query.legalEntityScope?.operand.parameterId;
+    if (scope && !company) return null;
+    if (
+      !(await countEligible(
+        view,
+        queryGateway,
+        [query.queryId],
+        scope ? company : null,
+      ))
+    )
+      return null;
+    const coverage = await loadDeclaredListCounts(
+      view,
+      queryGateway,
+      query.queryId,
+      {
+        includeArchived: false,
+        ...(scope ? { [scope]: company } : {}),
+        list: {
+          schemaVersion: SHARED_LIST_QUERY_VERSION,
+          cursor: null,
+          pageSize: 1,
+          search: '',
+          matchMode: 'substring',
+          relationLabels: [],
+          sort: [],
+        },
+      },
+    );
+    return coverage?.totalCount ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** The longest code a scan box accepts; longer input is no barcode. */

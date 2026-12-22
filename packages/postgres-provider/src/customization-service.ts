@@ -527,9 +527,28 @@ export const STAFF_REVIEW_REQUEST_CHANNEL = 'northstar_staff_review_requests';
 /** The kinds a staff review admits today, by channel (vertical A). */
 const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
   Object.freeze({
-    visualBuilder: Object.freeze(['addField', 'changeSet', 'saveStaffRole']),
-    conversationalAi: Object.freeze(['changeSet', 'saveStaffRole']),
+    visualBuilder: Object.freeze([
+      'addField',
+      'changeSet',
+      'saveStaffRole',
+      'saveMenuVisibility',
+    ]),
+    conversationalAi: Object.freeze([
+      'changeSet',
+      'saveStaffRole',
+      'saveMenuVisibility',
+    ]),
   });
+
+/**
+ * The kinds a staff review admits although they change no storage, by name;
+ * the database holds the same list with each kind's exact shape
+ * (`staff_reviewable_without_storage`). Never a general rule.
+ */
+const STAFF_REVIEWABLE_WITHOUT_STORAGE: readonly string[] = Object.freeze([
+  'saveStaffRole',
+  'saveMenuVisibility',
+]);
 
 export interface StaffReviewRequestStatus {
   readonly status:
@@ -4602,9 +4621,13 @@ export class PostgresCustomizationService {
           client.release();
         }
       }
-      // ROLE-PUBLISH-SIGNED-1: only a composed role changes no storage.
+      // ROLE-PUBLISH-SIGNED-1, MENU-VISIBILITY-1: only a composed role and a
+      // menu change are admitted without storage.
       const withoutStorage = storageElements(candidate.compiled).length === 0;
-      if (withoutStorage && record.kind !== 'saveStaffRole')
+      if (
+        withoutStorage &&
+        !STAFF_REVIEWABLE_WITHOUT_STORAGE.includes(record.kind)
+      )
         return 'KIND_NOT_ADMITTED';
       const identity = await this.#identity(context, record.resultingReleaseId);
       // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): every refusal the

@@ -68,10 +68,6 @@ export function applyMenuVisibility(
       if (replayed) continue;
       return refuse(`“${id}” is not a list in the menu.`);
     }
-    if (id === landing)
-      return refuse(
-        `“${String(surface.label)}” is where the application opens, so it stays in the menu.`,
-      );
     if (isMenuHidden(surface) && !replayed)
       return refuse(
         `“${String(surface.label)}” is already hidden from the menu.`,
@@ -88,6 +84,16 @@ export function applyMenuVisibility(
       return refuse(`“${String(surface.label)}” is already in the menu.`);
     delete (surface.workspace as Json).menuHidden;
   }
+  // Hiding the opening page, or so many lists that another launcher would
+  // open first, is one question: does the application still open there?
+  if (landingLauncherId(authored) !== landing) {
+    const opening = list(authored, 'surfaces').find(
+      (surface) => surface.surfaceId === landing,
+    );
+    return refuse(
+      `“${String(opening?.label ?? 'The opening page')}” is where the application opens, so it stays in the menu.`,
+    );
+  }
   if (
     !list(authored, 'surfaces').some(
       (surface) =>
@@ -97,10 +103,6 @@ export function applyMenuVisibility(
     )
   )
     return refuse('At least one list stays in the menu.');
-  if (landingLauncherId(authored) !== landing)
-    return refuse(
-      'The application would open on another page, so this choice is not available.',
-    );
   return null;
 }
 

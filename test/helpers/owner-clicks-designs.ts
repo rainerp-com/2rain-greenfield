@@ -76,8 +76,14 @@ const PREPARE_WAIT = 180_000;
  * creates and the count of its other changes); it is returned, so Decisions
  * is searched by the same words.
  */
-async function saveAndSend(o: OwnerClicks, name: string, title: string) {
-  assert.match(title, designTitlePattern(name), 'a malformed expected title');
+export async function saveAndSend(
+  o: OwnerClicks,
+  name: string,
+  title: string,
+  /** The words every request line of this kind of change starts with. */
+  pattern: RegExp = designTitlePattern(name),
+) {
+  assert.match(title, pattern, 'a malformed expected title');
   await o.press('Save draft', COMPILE_WAIT);
   const saved = await o.text();
   assert.match(saved, /Draft saved for review/u, name + ' not saved: ' + saved);
@@ -97,7 +103,7 @@ async function saveAndSend(o: OwnerClicks, name: string, title: string) {
     line = await o.requestLine(title);
     if (!line) {
       const shown = (await o.requestTitles()).filter((one) =>
-        designTitlePattern(name).test(one),
+        pattern.test(one),
       );
       assert.deepEqual(
         shown.filter((one) => one !== title),
@@ -390,7 +396,8 @@ export async function approveOnDecisions(
 export async function waitUntilLive(
   o: OwnerClicks,
   title: string,
-  entry: string,
+  /** The sidebar entry the change adds; null for one that adds none. */
+  entry: string | null,
   own = true,
 ) {
   await openBuilder(o);
@@ -417,6 +424,7 @@ export async function waitUntilLive(
     'the live request line does not say who approved it',
   );
   await o.home();
+  if (entry === null) return;
   assert.ok(
     await o.hasSidebarEntry(entry),
     entry + ' is live on Customize but not in the sidebar',

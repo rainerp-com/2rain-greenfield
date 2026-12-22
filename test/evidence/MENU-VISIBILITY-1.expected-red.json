@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "packet": "MENU-VISIBILITY-1",
+  "entries": [
+    {
+      "name": "menu-change-widens-a-role",
+      "claim": "Hiding a list writes the one menu key and nothing else, so its records become readable to nobody new: no role, permission or query changes.",
+      "file": "packages/customization/src/apply/menu-visibility.ts",
+      "original": "    (surface.workspace as Json).menuHidden = true;\n",
+      "replacement": "    (surface.workspace as Json).menuHidden = true;\n    for (const role of list(authored, 'staffRoles')) role.manageStaff = true;\n",
+      "test": {
+        "files": ["test/unit/menu-visibility.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/menu-visibility.test.ts",
+          "name": "hiding writes one key on the chosen lists, and showing them again restores the bytes",
+          "expected": "the change wrote something else"
+        }
+      ]
+    },
+    {
+      "name": "menu-hidden-list-unreachable",
+      "claim": "A hidden list still opens by its address for whoever may read it: hiding never makes records unreadable.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    surfaces = manifest.surfaces.filter(\n      (surface) => surface.lifecycle === 'active',\n    );\n",
+      "replacement": "    surfaces = manifest.surfaces.filter(\n      (surface) =>\n        surface.lifecycle === 'active' && !surface.workspace?.menuHidden,\n    );\n",
+      "test": {
+        "files": ["test/unit/menu-visibility.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/menu-visibility.test.ts",
+          "name": "the menu leaves out a hidden list and its queues, an empty group goes, and the list still opens by its address",
+          "expected": "a hidden list no longer opens"
+        }
+      ]
+    },
+    {
+      "name": "menu-last-list-hidden",
+      "claim": "At least one list always stays in the menu.",
+      "file": "packages/customization/src/apply/menu-visibility.ts",
+      "original": "        isMenuSurface(surface),\n    )\n",
+      "replacement": "        isMenuDestination(surface),\n    )\n",
+      "test": {
+        "files": ["test/unit/menu-visibility.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/menu-visibility.test.ts",
+          "name": "the page the application opens on and the last list cannot be hidden",
+          "expected": "every list was hidden from the menu"
+        }
+      ]
+    },
+    {
+      "name": "menu-today-hidden",
+      "claim": "The page the application opens on cannot be hidden.",
+      "file": "packages/customization/src/apply/menu-visibility.ts",
+      "original": "  if (landingLauncherId(authored) !== landing) {\n",
+      "replacement": "  if (landing === '') {\n",
+      "test": {
+        "files": ["test/unit/menu-visibility.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/menu-visibility.test.ts",
+          "name": "the page the application opens on and the last list cannot be hidden",
+          "expected": "the opening page was hidden"
+        }
+      ]
+    },
+    {
+      "name": "menu-older-reader-serves-hidden-list",
+      "claim": "A release that hides a list needs the reader that leaves it out; an older runtime refuses the release instead of showing the wrong menu.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "    original.surfaces.some(isMenuHidden) ? MENU_VISIBILITY_SURFACE_READER : 0,\n",
+      "replacement": "    original.surfaces.some(isMenuHidden) ? 0 : 0,\n",
+      "test": {
+        "files": ["test/unit/menu-visibility.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/menu-visibility.test.ts",
+          "name": "a hidden list raises the reader rung; without one the release keeps its bytes and rung",
+          "expected": "a hidden list needs no newer reader"
+        }
+      ]
+    },
+    {
+      "name": "menu-few-lists-open-elsewhere",
+      "claim": "With few lists left the compiled menu tree is null and the application still opens on Today.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  navigationEntries(surfaces, navigation).forEach(visit);\n",
+      "replacement": "  navigation?.entries.forEach(visit);\n",
+      "test": {
+        "files": ["test/unit/menu-visibility.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/menu-visibility.test.ts",
+          "name": "with five or fewer destinations left the menu still omits hidden lists and the application opens on Today",
+          "expected": "the application does not open on Today"
+        }
+      ]
+    },
+    {
+      "name": "menu-queue-of-hidden-list-drawn",
+      "claim": "A queue whose list is hidden is neither drawn nor read, and returns with the list.",
+      "file": "apps/web/src/surface-launcher.ts",
+      "original": "    ? launcher.tiles.filter((tile) => !hidden.has(tile.surface))\n",
+      "replacement": "    ? launcher.tiles\n",
+      "test": {
+        "files": ["test/unit/menu-visibility.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/menu-visibility.test.ts",
+          "name": "the menu leaves out a hidden list and its queues, an empty group goes, and the list still opens by its address",
+          "expected": "a queue on a hidden list is drawn"
+        },
+        {
+          "file": "test/unit/menu-visibility.test.ts",
+          "name": "a launcher neither draws nor reads a queue whose list is hidden, and does both once it is shown",
+          "expected": "a queue on a hidden list is drawn"
+        }
+      ]
+    },
+    {
+      "name": "menu-update-blocked-by-removed-list",
+      "claim": "A platform update that removes a hidden list goes through; the choice for the other lists is replayed.",
+      "file": "packages/customization/src/upgrade-replay.ts",
+      "original": "          patch.kind === 'saveMenuVisibility' ||\n",
+      "replacement": "          false ||\n",
+      "test": {
+        "files": ["test/unit/menu-visibility.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/menu-visibility.test.ts",
+          "name": "a platform update replays the choice, forgets a list it removed and shows a list it adds",
+          "expected": "an update that removes a hidden list is blocked"
+        }
+      ]
+    },
+    {
+      "name": "menu-review-any-shape",
+      "claim": "The database admits a menu change without storage only in its exact shape: a stored change that carries anything else is never shown to a reviewer.",
+      "file": "db/migrations/0223_staff_review_menu_change.sql",
+      "original": "THEN change - ARRAY['kind','hide','show']='{}'::jsonb\n",
+      "replacement": "THEN change ? 'hide'\n",
+      "test": {
+        "files": ["test/postgres/staff-menu-review.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-menu-review.test.ts",
+          "name": "a menu change is reviewed without storage, only for a person who may customize",
+          "expected": "reviewable without storage"
+        }
+      ]
+    },
+    {
+      "name": "menu-panel-without-customize-grant",
+      "claim": "A person who does not hold the Customize grant cannot open the Menu panel or send a menu change by a direct post.",
+      "file": "db/migrations/0040_customization_permission_directory.sql",
+      "original": "   WHERE EXISTS (\n     SELECT 1\n       FROM platform.current_policy_memberships AS membership\n",
+      "replacement": "   WHERE true OR EXISTS (\n     SELECT 1\n       FROM platform.current_policy_memberships AS membership\n",
+      "test": {
+        "files": ["test/postgres/staff-menu-review.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-menu-review.test.ts",
+          "name": "a menu change is reviewed without storage, only for a person who may customize",
+          "expected": "a person who may not customize opened the Menu panel"
+        }
+      ]
+    }
+  ]
+}

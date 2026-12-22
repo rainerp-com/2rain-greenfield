@@ -40,6 +40,7 @@ import type {
 } from '@north-star/runtime/request-runtime-view';
 import { SURFACE_CLIENT_CSP_HASH } from './surface-client.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
+import { MENU_CHANGE_LISTS } from '../../../packages/customization/src/change-kinds/save-menu-visibility.js';
 import type { CompiledCustomization } from '../../../packages/customization/src/candidate.js';
 import {
   openRoleGuide,
@@ -508,11 +509,14 @@ async function handleRequest(
     const refundReview = form.previewRefundReview;
     // ROLE-PUBLISH-SIGNED-1: a saved role has its own review control too.
     const roleReview = form.previewRoleReview;
+    // MENU-VISIBILITY-1: a saved menu change has its own review control too.
+    const menuReview = form.previewMenuReview;
     const previewOnly =
       save === undefined &&
       review === undefined &&
       refundReview === undefined &&
-      roleReview === undefined;
+      roleReview === undefined &&
+      menuReview === undefined;
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form, previewOnly);
     const charge = previewCharge(form);
@@ -520,6 +524,7 @@ async function handleRequest(
     const receipt = previewReceipt(form);
     const refund = previewRefund(form);
     const role = previewRole(form);
+    const menu = previewMenu(form);
     const payable = previewPayable(form);
     const stock = form.previewStock;
     const progressLabel = form.previewProgress?.trim();
@@ -565,6 +570,25 @@ async function handleRequest(
       receipt === null ||
       refund === null ||
       role === null ||
+      menu === null ||
+      (menu &&
+        (review !== undefined ||
+          roleReview !== undefined ||
+          refundReview !== undefined ||
+          role ||
+          charge ||
+          chain ||
+          receipt ||
+          payable ||
+          refund ||
+          document ||
+          fieldType !== 'text')) ||
+      (menuReview !== undefined &&
+        (!menu ||
+          save !== undefined ||
+          !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
+            menuReview,
+          ))) ||
       (role && review !== undefined) ||
       (roleReview !== undefined &&
         (!role ||
@@ -650,6 +674,11 @@ async function handleRequest(
           (receipt ? 3 : 0) +
           (refund ? 3 : 0) +
           (role ? 1 : 0) +
+          (menu
+            ? 1 +
+              (form.previewMenuHide === undefined ? 0 : 1) +
+              (form.previewMenuShow === undefined ? 0 : 1)
+            : 0) +
           (payable ? payableControls.length : 0) +
           2 * extra.pairs ||
       (document &&
@@ -691,6 +720,8 @@ async function handleRequest(
       ...(refundReview !== undefined && { review: refundReview }),
       ...(role && { role }),
       ...(roleReview !== undefined && { review: roleReview }),
+      ...(menu && { menu }),
+      ...(menuReview !== undefined && { review: menuReview }),
       ...(payable && { payable }),
       fieldType,
       ...(save !== undefined && { save }),
@@ -1560,7 +1591,19 @@ const lineControlNames = [
   'previewRefundReview',
   'previewRolePermission',
   'previewRoleReview',
+  'previewMenu',
+  'previewMenuHide',
+  'previewMenuShow',
+  'previewMenuReview',
 ];
+/** The controls a preview form may repeat, with the most values of each. */
+const repeatedControls: Readonly<Record<string, number>> = {
+  // ROLE-PUBLISH-SIGNED-1: the role selection.
+  previewRolePermission: 64,
+  // MENU-VISIBILITY-1: the lists to hide and the lists to show again.
+  previewMenuHide: MENU_CHANGE_LISTS,
+  previewMenuShow: MENU_CHANGE_LISTS,
+};
 function previewCharge(form: Readonly<Record<string, string>>) {
   const target = form.chargeTarget;
   const account = form.chargeAccount;
@@ -1731,6 +1774,31 @@ function previewRefund(form: Readonly<Record<string, string>>) {
 
 // ROLE-PUBLISH-SIGNED-1: the role name is previewLabel; the selection is one
 // line per permission ID. The provider checks every choice again.
+/**
+ * MENU-VISIBILITY-1: the ticked lists, or null for a malformed form. The
+ * marker is always sent, so a form with nothing ticked is still a menu form,
+ * refused in words, never read as a new field.
+ */
+function previewMenu(form: Readonly<Record<string, string>>) {
+  const lists = (value: string | undefined) =>
+    value === undefined ? [] : value.split('\n');
+  const hide = lists(form.previewMenuHide);
+  const show = lists(form.previewMenuShow);
+  if (form.previewMenu === undefined)
+    return hide.length || show.length || form.previewMenuReview !== undefined
+      ? null
+      : undefined;
+  if (
+    form.previewMenu !== 'yes' ||
+    [...hide, ...show].some(
+      (id) =>
+        !CanonicalIdSchema.safeParse(id).success || !id.includes(':surface.'),
+    )
+  )
+    return null;
+  return { hide, show };
+}
+
 function previewRole(form: Readonly<Record<string, string>>) {
   const selected = form.previewRolePermission;
   if (selected === undefined) {
@@ -1926,21 +1994,15 @@ async function readFormSubmission(
           'previewSave',
           'previewReview',
         ].includes(key) ||
-        (key === 'previewRolePermission'
-          ? values.getAll(key).length > 64
-          : values.getAll(key).length !== 1),
+        values.getAll(key).length > (repeatedControls[key] ?? 1),
     )
   )
     throw new Error('Invalid preview form.');
-  // ROLE-PUBLISH-SIGNED-1: the role selection is the one repeated control.
   const entries = [...values.entries()].filter(
-    ([key]) => !Object.hasOwn({}, key) && key !== 'previewRolePermission',
+    ([key]) => !Object.hasOwn({}, key) && !Object.hasOwn(repeatedControls, key),
   );
-  if (values.has('previewRolePermission'))
-    entries.push([
-      'previewRolePermission',
-      values.getAll('previewRolePermission').join('\n'),
-    ]);
+  for (const key of Object.keys(repeatedControls))
+    if (values.has(key)) entries.push([key, values.getAll(key).join('\n')]);
   return Object.freeze(Object.fromEntries(entries));
 }
 

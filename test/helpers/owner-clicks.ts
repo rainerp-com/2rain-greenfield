@@ -439,6 +439,15 @@ export function ownerClicks(
       });
     },
 
+    /** MENU-VISIBILITY-1: open an address the person kept (a bookmark). */
+    async bookmark(path: string) {
+      note('bookmark ' + path);
+      await navigation(() => {
+        addressed++;
+        return page.goto(origin + path);
+      });
+    },
+
     /** OWNER-JOURNEYS-5: open the same page again (the browser's reload). */
     async reload() {
       note('reload');

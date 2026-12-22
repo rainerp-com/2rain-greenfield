@@ -114,6 +114,7 @@ import {
   launcherQueues,
   launcherDigest,
   launcherTiles,
+  listRecordCount,
   loadDeclaredListCounts,
   resolveLauncherScan,
   type LauncherRenderData,
@@ -280,6 +281,7 @@ import type {
   StaffRefundResult,
 } from './staff-refund-screen.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
+import type { StaffMenuChoice, StaffMenuResult } from './staff-menu-screen.js';
 
 /** Session transport for the forms emitted by the existing ERP renderer. */
 export function withStaffSession(
@@ -419,6 +421,7 @@ type FieldPreviewRequest = {
   payable?: StaffPayableChoice;
   refund?: StaffRefundChoice;
   role?: StaffRoleChoice;
+  menu?: StaffMenuChoice;
   base: string;
   label: string;
   save?: string;
@@ -507,6 +510,17 @@ export interface SurfaceRuntimeGateways {
     },
     role?: StaffRoleChoice,
   ) => Promise<StaffRoleResult | null>;
+  // MENU-VISIBILITY-1: the staff Menu panel provider.
+  readonly menuDraft?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    target: {
+      recordSurfaceId: string;
+      builderSurfaceId: string;
+      queryId: string;
+      entityId: string;
+    },
+    menu?: StaffMenuChoice,
+  ) => Promise<StaffMenuResult | null>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -2129,11 +2143,12 @@ async function renderSurfaceRuntimeWithDataInContext(
           builderSurfaceId: pair.builder.surfaceId,
           queryId: binding.query.queryId,
           entityId: record.entityId,
-          // A refund or role previews no field: the field gateway checks
+          // A refund, role or menu previews no field: the field gateway checks
           // access only.
           ...(reads.preview &&
             !reads.preview.refund &&
-            !reads.preview.role && {
+            !reads.preview.role &&
+            !reads.preview.menu && {
               label: reads.preview.label,
               ...(reads.preview.document && {
                 document: reads.preview.document,
@@ -2349,7 +2364,8 @@ async function renderSurfaceRuntimeWithDataInContext(
               code: 'FIELD_PREVIEW_STALE',
             });
           const draft = result.status === 'preview' ? result.draft : undefined;
-          const own = reads.preview?.refund || reads.preview?.role;
+          const own =
+            reads.preview?.refund || reads.preview?.role || reads.preview?.menu;
           const save = own ? undefined : reads.preview?.save;
           const review = own ? undefined : reads.preview?.review;
           if (review !== undefined) {
@@ -2597,6 +2613,108 @@ async function renderSurfaceRuntimeWithDataInContext(
                 role: {
                   choices: shown.choices,
                   ...(shown.unread?.length && { unread: shown.unread }),
+                  ...(shown.status === 'ready' &&
+                    shown.saved && { saved: shown.saved }),
+                },
+              },
+            };
+          }
+        }
+        // MENU-VISIBILITY-1: the menu change is rebuilt by its provider for
+        // this record's active Builder pair. Only its own token can save it.
+        const menuRequest = reads.preview?.menu;
+        if (
+          gateways.menuDraft &&
+          data.status === 'READY' &&
+          data.fieldPreview &&
+          (!reads.preview || menuRequest)
+        ) {
+          const shown = await gateways.menuDraft(
+            view,
+            {
+              recordSurfaceId: pair.record.surfaceId,
+              builderSurfaceId: pair.builder.surfaceId,
+              queryId: binding.query.queryId,
+              entityId: record.entityId,
+            },
+            menuRequest,
+          );
+          const terms = shown?.status === 'preview' ? shown.terms : undefined;
+          if (menuRequest) {
+            const named = (ids: readonly string[]) =>
+              JSON.stringify([...ids].sort());
+            const same = (
+              ids: readonly string[],
+              lists: readonly { readonly surfaceId: string }[],
+            ) => named(ids) === named(lists.map((list) => list.surfaceId));
+            if (
+              !shown ||
+              (terms &&
+                (!same(menuRequest.hide, terms.hide) ||
+                  !same(menuRequest.show, terms.show)))
+            )
+              return renderApplicationDiagnostic(409, {
+                code: 'FIELD_PREVIEW_STALE',
+              });
+            const menuSave = reads.preview?.save;
+            const menuReview = reads.preview?.review;
+            const menuDraft =
+              shown.status === 'preview' ? shown.draft : undefined;
+            const submitMenu = menuDraft?.submit;
+            if (menuReview !== undefined) {
+              if (!submitMenu || menuSave !== undefined)
+                return renderApplicationDiagnostic(403, {
+                  code: 'OPERATION_PERMISSION_DENIED',
+                });
+              writeDraft = () => submitMenu(menuReview);
+            } else if (menuSave !== undefined) {
+              if (!menuDraft)
+                return renderApplicationDiagnostic(403, {
+                  code: 'OPERATION_PERMISSION_DENIED',
+                });
+              writeDraft = () => menuDraft.save(menuSave);
+            }
+            const counts = new Map<string, number | null>();
+            for (const list of [...(terms?.hide ?? []), ...(terms?.show ?? [])])
+              counts.set(
+                list.surfaceId,
+                await listRecordCount(
+                  view,
+                  selection.surfaces.find(
+                    (surface) => surface.surfaceId === list.surfaceId,
+                  ),
+                  workspaceContext?.selectedRecordId ??
+                    legalEntitySelection[0] ??
+                    null,
+                  gateways.queryGateway,
+                ),
+              );
+            data = {
+              ...data,
+              fieldPreview: {
+                ...data.fieldPreview,
+                invalid: shown.status === 'invalid',
+                menu: {
+                  menu: shown.menu,
+                  request: menuRequest,
+                  ...(terms && { terms, counts }),
+                  ...(shown.status === 'invalid' && {
+                    refusal: shown.message,
+                  }),
+                  ...(menuDraft &&
+                    menuSave === undefined &&
+                    menuReview === undefined && { offer: menuDraft.token }),
+                },
+              },
+            };
+            statusCode = shown.status === 'invalid' ? 422 : statusCode;
+          } else if (shown) {
+            data = {
+              ...data,
+              fieldPreview: {
+                ...data.fieldPreview,
+                menu: {
+                  menu: shown.menu,
                   ...(shown.status === 'ready' &&
                     shown.saved && { saved: shown.saved }),
                 },
