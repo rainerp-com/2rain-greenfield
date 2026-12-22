@@ -210,6 +210,7 @@ export const reachabilityProducers = [
     'test/unit/long-list-words.test.ts',
     'test/unit/zone-data-entries.test.ts',
     'test/unit/labour-cost-routes.test.ts',
+    'test/unit/named-approver.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
