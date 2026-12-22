@@ -260,9 +260,15 @@ export {
   type DocumentTemplateRevision,
 } from './document-template-schema.js';
 export * from './surface-presentation-schema.js';
-export { listNeedsListFilterReader } from './surface-list.js';
+export {
+  listNeedsListFilterReader,
+  listNeedsRunningChargeReader,
+  RUNNING_CHARGE_PAGE_LIMIT,
+} from './surface-list.js';
 export * from './surface-presentation.js';
 export {
+  ApprovalApproverSchema,
+  type ApprovalApprover,
   SurfacePresentationRevisionSchema,
   CompiledPresentationSchema,
   type CompiledPresentation,
@@ -283,6 +289,7 @@ export type {
 export * from './quantity-entry.js';
 export * from './open-item.js';
 export * from './open-item-detail.js';
+export * from './open-item-history.js';
 export * from './recognition.js';
 export * from './progress.js';
 export * from './progress-reader.js';

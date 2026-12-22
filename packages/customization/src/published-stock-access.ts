@@ -180,7 +180,11 @@ function listAccess(
   };
   const posting = (op: Row) => {
     const parsed = DocumentPostingBinding.safeParse(op.documentPosting);
-    if (!parsed.success || !('effect' in parsed.data))
+    if (
+      !parsed.success ||
+      !('effect' in parsed.data) ||
+      'custody' in parsed.data
+    )
       return refuse('binding.unreadable', String(op.operationId));
     return parsed.data;
   };

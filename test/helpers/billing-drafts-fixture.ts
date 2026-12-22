@@ -55,7 +55,7 @@ const ref = (kind: string, targetId: string) => ({
 });
 
 /** CAD 30 a day, invoiced every seven days; time in advance (set below). */
-const weeklyPlan = {
+export const weeklyPlan = {
   schemaVersion: 'v6',
   id: WEEKLY_PLAN,
   version: '1',
@@ -81,6 +81,50 @@ export const weeklyPlanMember = () => ({
   schemaVersion: 'v6',
   ratePlan: weeklyPlan,
 });
+
+/**
+ * BILLING-MANY-1: a second plan on the agreement, bound under the name
+ * "fees": a one-off cleaning fee at the agreed start, drafted onto the same
+ * fee note as the time charges.
+ */
+export const FEES_PLAN = 'agreement-fees';
+export const feesPlan = {
+  schemaVersion: 'v6',
+  id: FEES_PLAN,
+  version: '1',
+  currency: 'CAD',
+  serviceUnit: 'agreement',
+  schedule: { kind: 'fixedDays', days: 7 },
+  slots: [{ kind: 'money', id: 'cleaning', currency: 'CAD', scale: 2 }],
+  components: [
+    {
+      id: 'cleaning',
+      kind: 'fixed',
+      base: 'enrollment',
+      stage: 'afterCapBeforeTax',
+      taxClassification: 'standard',
+      amount: 'cleaning',
+      occurrence: { kind: 'oneOff', at: 'serviceStart' },
+    },
+  ],
+};
+/** The fees binding: the agreement's customer and dates, named "fees". */
+export function bindFeesMember(options: BillingDraftsOptions = {}) {
+  const first = bindRatePlanMember(options);
+  return {
+    kind: 'bindRatePlan',
+    schemaVersion: 'v6',
+    binding: 'fees',
+    plan: { id: FEES_PLAN, version: '1' },
+    billedType: first.billedType,
+    roles: first.roles,
+    source: { kind: 'agreedInterval' },
+    drafts: {
+      documentType: NOTE,
+      ...(options.fees?.lines && { lines: options.fees.lines }),
+    },
+  };
+}
 
 /** BILLING-SUPPLY-SEAM: a damage waiver, 10 percent of the time line. */
 export const WAIVER = 'waiver';
@@ -136,6 +180,7 @@ const agreementPatches = (
   waiver: boolean,
   possession = false,
   handBuilt = false,
+  atEnd = false,
 ) => [
   ...roleBindingPatches.filter(
     (patch) =>
@@ -148,6 +193,7 @@ const agreementPatches = (
     ratePlan: {
       ...(waiver ? waiverPlan : weeklyPlan),
       ...(possession && { serviceUnit: POSSESSION_UNIT }),
+      ...(atEnd && { schedule: { kind: 'onServiceEnd' } }),
     },
   },
   ...(possession ? [equipmentType] : []),
@@ -185,8 +231,26 @@ export interface BillingDraftsOptions {
   readonly lines?: readonly unknown[];
   /** BILLING-BINDINGS 1a: bind through the Customize member bindRatePlan. */
   readonly member?: boolean;
+  /**
+   * BILLING-MANY-1: also bind the fees plan as a second, named binding
+   * (`member` implied), with these drafted lines.
+   */
+  readonly fees?: {
+    readonly lines?: readonly unknown[];
+    /** The fees plan's published rate table values (published at install). */
+    readonly rates?: Readonly<Record<string, string>>;
+    /** Leave them unpublished until the case calls `publishFees`. */
+    readonly publishLater?: boolean;
+  };
   /** BILLING-BINDINGS 1a: the package before any binding (plan unbound). */
   readonly unbound?: boolean;
+  /**
+   * RUNNING-CHARGE-2: the member-bound agreement list also gets a saved view,
+   * CHARGE_VIEW, showing each row's charge so far (`member` implied).
+   */
+  readonly chargeColumn?: boolean;
+  /** RUNNING-CHARGE-2: the time plan bills once, when the service ends. */
+  readonly atEnd?: boolean;
   /**
    * BILLING-BINDINGS 1b: every member through Customize. The agreement books
    * an Equipment unit on a role made by declareBookingSlot (tracked unless
@@ -198,6 +262,8 @@ export interface BillingDraftsOptions {
     /** Fix round 3: a Job type with its own Equipment role, a kit Hold from
      * a Job over both roles, and the agreement role's recordExisting. */
     readonly handBuilt?: boolean;
+    /** BILLING-MANY-1: a second tracked role on the agreement, Attachment. */
+    readonly attachment?: boolean;
     /** LINKED-STEP-S2: a Pickup linked to its agreement, whose Complete also
      * does Return on the agreement's Equipment booking (addLinkedStep). */
     readonly pickup?: boolean;
@@ -213,6 +279,7 @@ export interface BillingDraftsOptions {
 
 /** BILLING-BINDINGS 1b: the agreement's Equipment role, as the member names it. */
 export const POSSESSION_SLOT = `${NS}:slot.custom_agreement_equipment`;
+export const ATTACHMENT_SLOT = `${NS}:slot.custom_agreement_attachment`;
 export const possessionOperation = (verb: string) =>
   operation(`agreement_equipment_${verb}`);
 
@@ -246,25 +313,32 @@ export function possessionSlotPatches(
     [resource],
   );
   assert.equal(slot.slotId, POSSESSION_SLOT);
-  if (!options.handBuilt) return [resource, slot];
-  const jobSlot = customization.draftBookingSlot(
-    resources,
-    customization.bookingOwnerTargets(authored as never),
-    {
-      kind: 'declareBookingSlot',
-      bookingSlot: {
-        action: 'declare',
-        ownerEntityId: JOB,
-        resourceEntityId: EQUIPMENT,
-        role: 'equipment',
-        roleLabel: 'Equipment',
-        fulfilment: 'tracked',
-        maxBackdateDays: options.maxBackdateDays ?? 2,
+  const another = (ownerEntityId: string, role: string, roleLabel: string) =>
+    customization.draftBookingSlot(
+      resources,
+      customization.bookingOwnerTargets(authored as never),
+      {
+        kind: 'declareBookingSlot',
+        bookingSlot: {
+          action: 'declare',
+          ownerEntityId,
+          resourceEntityId: EQUIPMENT,
+          role,
+          roleLabel,
+          fulfilment: 'tracked',
+          maxBackdateDays: options.maxBackdateDays ?? 2,
+        },
       },
-    },
-    [resource],
-  );
-  return [resource, slot, jobSlot];
+      [resource],
+    );
+  return [
+    resource,
+    slot,
+    ...(options.handBuilt ? [another(JOB, 'equipment', 'Equipment')] : []),
+    ...(options.attachment
+      ? [another(AGREEMENT, 'attachment', 'Attachment')]
+      : []),
+  ];
 }
 
 /** LINKED-STEP-S2: the pickup's record type, link, lifecycle and step. */
@@ -331,6 +405,27 @@ function addHandBuiltOperations(authored: Authored) {
   );
 }
 
+/** RUNNING-CHARGE-2: the agreement list's surface and its charge view. */
+export const AGREEMENT_LIST = `${NS}:surface.custom_agreement_list`;
+export const CHARGE_VIEW = `${NS}:list_view.custom_custom_agreement_list_charges`;
+
+/** The saveListView that shows each agreement's charge so far. */
+export function chargeSoFarView(authored: Authored) {
+  const list = customization
+    .customizationTargets(authored as never)
+    .lists.find((candidate) => candidate.surfaceId === AGREEMENT_LIST);
+  assert.ok(list?.savedView, 'the agreement list takes a saved view');
+  return {
+    kind: 'saveListView',
+    surface: AGREEMENT_LIST,
+    label: 'Charges',
+    columns: list.savedView.columns.map((column) => column.columnId),
+    sort: [],
+    filters: [],
+    chargeSoFar: true,
+  };
+}
+
 /** The bindRatePlan member that binds the weekly plan as this fixture does. */
 export function bindRatePlanMember(options: BillingDraftsOptions = {}) {
   return {
@@ -375,6 +470,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
       options.waiver ?? false,
       options.possession !== undefined,
       options.possession?.handBuilt ?? false,
+      options.atEnd ?? false,
     ),
     ...(options.tax && { tax: options.tax }),
     ...(options.posting && { posting: true }),
@@ -397,9 +493,28 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     bindings = [...slotted.permissionBindings];
   }
   if (options.unbound) return withPostingMap(authored, bindings, options);
-  if (options.member || options.possession) {
+  if (
+    options.member ||
+    options.possession ||
+    options.fees ||
+    options.chargeColumn
+  ) {
     const bound = customization.applyCustomizationPatches(authored, [
       customization.CustomizationPatchSchema.parse(bindRatePlanMember(options)),
+      ...(options.fees
+        ? [
+            {
+              kind: 'addRatePlanVersion',
+              schemaVersion: 'v6',
+              ratePlan: feesPlan,
+            },
+            bindFeesMember(options),
+          ]
+        : []
+      ).map((patch) => customization.CustomizationPatchSchema.parse(patch)),
+      ...(options.chargeColumn ? [chargeSoFarView(authored)] : []).map(
+        (patch) => customization.CustomizationPatchSchema.parse(patch),
+      ),
       ...(options.possession?.pickup ? pickupPatches() : []).map((patch) =>
         customization.CustomizationPatchSchema.parse(patch),
       ),
@@ -458,7 +573,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
   page.composition.actions.push({
     actionId: `${NS}:action.custom_agreement_billing_generate`,
     label: 'Generate charges',
-    description: "Draft this Agreement's charges onto a new Fee note.",
+    description: "Draft this Agreement's charges onto a draft Fee note.",
     orderKey: 20,
     conditions: [],
     inputs: [],

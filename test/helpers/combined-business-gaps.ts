@@ -86,12 +86,12 @@ export const COMBINED_BUSINESS_GAPS: readonly CombinedBusinessGap[] =
       id: 'G11-rental-approval',
       step: 'rental',
       seenIn: RENTAL,
-      line: "The quote's approval needs a second person holding the decider right, and the shard asks and decides through the approval service as two demo actors, not through a reviewer the owner named.",
+      line: "The owner can name who approves the quote (a staff role) and that person decides on the record page, but Customize has no form to put an approval on or name its approver: the change is drafted without clicks, and the role's assignment and both people's sign-in are fixtures here.",
     },
     {
       id: 'G12-rental-not-stock',
       step: 'rental',
       seenIn: RENTAL,
-      line: 'A rented unit is a record, not stock: handing it over and taking it back moves no inventory, so the rental fleet never appears in stock on hand or the inventory value.',
+      line: 'A rented unit can be stock when its record type is made with required links to its item and its two places (Bookings that move stock). This rental fleet is not: its Equipment was made without them, and it is also reserved by class, which cannot move stock yet. Its hand-overs move no inventory.',
     },
   ]);

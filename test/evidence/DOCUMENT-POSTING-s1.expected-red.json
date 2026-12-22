@@ -142,8 +142,8 @@
       "name": "document-post-posted-unreachable",
       "claim": "No declared or customized transition reaches Posted: only the ledger's definer posts, so the compiler refuses a package that adds one.",
       "file": "packages/canonical-model/src/document-posting.ts",
-      "original": "      return refuse('postedReachable');",
-      "replacement": "      void 0;",
+      "original": "    return 'postedReachable';",
+      "replacement": "    void 0;",
       "test": {
         "files": ["test/compiler/document-posting.test.ts"]
       },

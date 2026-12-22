@@ -8,7 +8,10 @@ import {
   stockReceiveMembers,
   STOCK_MOVEMENT_FAMILY,
 } from '../../canonical-model/src/inventory-document-posting.js';
-import { documentStockDependencies } from './document-stock-dependencies.js';
+import {
+  documentStockDependencies,
+  receiveMembers,
+} from './document-stock-dependencies.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
 import { createHash } from 'node:crypto';
 import {
@@ -683,12 +686,21 @@ function fieldsWithStockEffects(
           (o) => o.optionId === member.transfer,
         );
         if (!peer) return field;
-        const effects: ('issue' | 'return' | 'receive')[] =
-          stockIssue.version === 8 || stockIssue.version === 9
-            ? ['issue', 'return', 'receive']
-            : 'members' in stockIssue
-              ? ['issue', 'return']
-              : ['issue'];
+        // UNIT-STOCK-2: a unit's transfer uses the options stock already has
+        // and adds none, so a role can start and stop moving stock without a
+        // stored field gaining options it could then never lose.
+        const own = stockIssue.operations.filter(
+          (o) => o.block.effect !== 'transfer',
+        );
+        const effects: ('issue' | 'return' | 'receive')[] = receiveMembers(
+          stockIssue,
+        )
+          ? ['issue', 'return', 'receive']
+          : own.some((o) => o.block.bindingVersion !== 'documentStock/v1')
+            ? ['issue', 'return']
+            : own.length
+              ? ['issue']
+              : [];
         const options = effects.map((effect, index) => ({
           ...peer,
           label: effect,

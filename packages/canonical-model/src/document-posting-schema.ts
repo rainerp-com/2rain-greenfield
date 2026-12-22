@@ -20,6 +20,8 @@ export const STOCK_VALUED_BINDING_VERSION = 'documentStock/v3' as const;
 
 export const STOCK_RECEIVE_BINDING_VERSION = 'documentStock/v4' as const;
 export const STOCK_PRICED_RECEIVE_BINDING_VERSION = 'documentStock/v5' as const;
+/** UNIT-STOCK-1: a bookable unit's hand-over and return move its stock. */
+export const STOCK_TRANSFER_BINDING_VERSION = 'documentStock/v6' as const;
 
 const id = z
   .string()
@@ -41,8 +43,26 @@ const documentPosting = z.strictObject({
   roles: roleMap.refine((value) => Object.keys(value).length >= 1),
   options: roleMap,
 });
+/**
+ * UNIT-STOCK-1 (ruling K1): the header is the bookable unit itself. It has no
+ * lines and no state: the booking's confirmed hand-over (`out`) or return
+ * (`back`) is the transition, and one base unit of `item` moves between the
+ * unit's own `location` and `outLocation`. Never pressed on its own.
+ */
+const stockTransfer = z.strictObject({
+  bindingVersion: z.literal(STOCK_TRANSFER_BINDING_VERSION),
+  engine: id,
+  effect: z.literal('transfer'),
+  costing: z.literal('quantityOnly'),
+  header: z.strictObject({ entity: id }),
+  roles: z.strictObject({ item: id, location: id, outLocation: id }),
+  options: z.strictObject({}),
+  custody: z.strictObject({ slotId: id, out: id, back: id }),
+});
+export type StockTransferBinding = z.infer<typeof stockTransfer>;
 export const DocumentPostingBinding = z.union([
   documentPosting,
+  stockTransfer,
   documentPosting.extend({
     bindingVersion: z.literal(COST_OBJECT_BINDING_VERSION),
     costObject: z.strictObject({

@@ -38,6 +38,11 @@ export const BILLING_ADVANCE_TIME_READER = 59;
  * every role as before keeps its bytes and reader. Rung 60, assigned at
  * TRAIN-AE (57-59 are BILLING-1 s3a-ii-b/c and WORKFLOW-3 s1b). */
 export const BILLING_ROLE_SOURCE_READER = 60;
+/** RUNNING-CHARGE: a declared List shows a running charge column, read per row
+ * through a bound plan's quote query after paging. An older reader would show
+ * the quote's raw explanation or drop the column. Provisional: renumbered at
+ * merge (node scripts/renumber-rungs.mjs). */
+export const RUNNING_CHARGE_SURFACE_READER = 144;
 /** Cumulative meter readings on the billed record beside an interval or
  * service-use source (BILLING-G8): time and metered use on one plan. Rung 59
  * refuses the key, and so does rung 60, so a plan that declares it takes its
@@ -54,6 +59,11 @@ export const BILLING_DRAFT_READER = 68;
  * and would refuse the key unnamed, so a plan that declares it takes its own
  * rung. Provisional 69 (top + 1): renumbered at merge. */
 export const BILLING_DRAFT_LINES_READER = 69;
+/** BILLING-MANY-1 fix round 1: several plans of one record type share one
+ * Generate operation, which drafts all of them. An older reader binds the
+ * operation to the first plan alone and would leave the others' charges
+ * undrafted without a word. The surface top + 1 (119). */
+export const BILLING_SHARED_GENERATE_SURFACE_READER = 119;
 /** The Generate charges operation's capability (s3b). */
 export const BILLING_GENERATE_CAPABILITY =
   'northstar.billing:capability.generate';
@@ -778,6 +788,20 @@ export function hasBillingDraftLines(plan: unknown): boolean {
   );
 }
 
+/** Whether several plans share one Generate operation (the shared-generate
+ * reader). It reads the stored JSON shape, as hasBillingDrafts does. */
+export function hasSharedBillingGenerate(plans: readonly unknown[]): boolean {
+  const seen = new Set<unknown>();
+  for (const plan of plans) {
+    if (!isRecord(plan) || !isRecord(plan.bindings)) continue;
+    const drafts = plan.bindings.drafts;
+    if (!isRecord(drafts)) continue;
+    if (seen.has(drafts.generateOperationId)) return true;
+    seen.add(drafts.generateOperationId);
+  }
+  return false;
+}
+
 /** Whether a plan needs calculation v5: timing or a pricing key. */
 export function hasBillingV5Keys(plan: unknown): boolean {
   return hasBillingTiming(plan) || hasBillingPricing(plan);
@@ -817,6 +841,9 @@ export function billingReleaseTerms(
     floor: Math.max(
       Array.isArray(roleBindings) && roleBindings.length > 0
         ? BILLING_ROLE_SOURCE_READER
+        : 0,
+      hasSharedBillingGenerate(list)
+        ? BILLING_SHARED_GENERATE_SURFACE_READER
         : 0,
       list.some(hasBillingDraftLines)
         ? BILLING_DRAFT_LINES_READER
@@ -908,6 +935,7 @@ export function billingReleaseMismatch(
         BILLING_METER_READINGS_READER,
         BILLING_DRAFT_READER,
         BILLING_DRAFT_LINES_READER,
+        BILLING_SHARED_GENERATE_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

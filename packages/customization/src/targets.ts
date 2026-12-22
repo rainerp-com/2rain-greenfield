@@ -1,3 +1,4 @@
+import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
 import { POSTING_RULE_ROLES } from '@north-star/canonical-model';
 import {
@@ -9,6 +10,7 @@ import {
   documentMatchTargets,
 } from './document-match-targets.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { LabourCostOffer } from './change-kinds/declare-labour-cost.js';
 import type { PermissionByNameOffer } from './change-kinds/declare-permission-by-name.js';
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
@@ -31,7 +33,12 @@ import {
 } from './signature-slot-draft.js';
 import { lineFillOffers, type LineFillOffer } from './line-fill.js';
 import { structureTargets, type StructureTarget } from './structure.js';
-import { linkedStepTargets, type LinkedStepTarget } from './linked-step.js';
+import {
+  linkedStepRemovals,
+  linkedStepTargets,
+  type LinkedStepRemoval,
+  type LinkedStepTarget,
+} from './linked-step.js';
 import { lineStockTargets, type LineStockTarget } from './line-stock-draft.js';
 import { moveKindTargets, type MoveKindTarget } from './move-kind.js';
 import {
@@ -48,6 +55,10 @@ import {
   documentGenerationTargets,
   type DocumentGenerationTarget,
 } from './document-generation-draft.js';
+import {
+  slotStockTargets,
+  type SlotStockTarget,
+} from './booking-slot-stock.js';
 import {
   bookingSlotTasksTargets,
   type BookingSlotTasksTarget,
@@ -132,6 +143,7 @@ import {
   linkTarget,
   listColumnId,
 } from './apply.js';
+import { draftingQuotes } from './apply/list-view.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 
 /**
@@ -180,6 +192,8 @@ export interface TimeEntriesOffer {
 export interface CustomizationTargets {
   /** CUSTOMIZE-FORMS-1: moves that may also do a step on the record they link to. */
   readonly linkedSteps?: readonly LinkedStepTarget[];
+  /** LINKED-STEP-MOVE-2: the steps moves do today, each may be taken off. */
+  readonly linkedStepRemovals?: readonly LinkedStepRemoval[];
   /** CUSTOMIZE-FORMS-1: lines tables that may take stock. */
   readonly lineStock?: readonly LineStockTarget[];
   /** MOVE-KIND-1: lifecycle moves whose meaning the owner may declare. */
@@ -195,6 +209,8 @@ export interface CustomizationTargets {
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
   /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
+  /** UNIT-STOCK-2: tracked booking roles, and what stock each moves or could. */
+  readonly bookingSlotStock?: readonly SlotStockTarget[];
   /**
    * CROSS-RECORD-RULES §2.4: record types whose moves can wait for a linked
    * record: their moves and their links to record types with stages.
@@ -217,6 +233,11 @@ export interface CustomizationTargets {
    * built from the definition alone.
    */
   readonly customerCreditRefunds?: readonly CustomerCreditChoice[];
+  /** DEPOSIT-HOLD-1: the record types money can be held for. */
+  readonly heldMoneyTargets?: readonly {
+    readonly target: string;
+    readonly label: string;
+  }[];
   /**
    * BUILDER-SUPPLIER-SELECTION-1: supplier record types the signed-in author
    * may link a bill and payment to, recomputed by the drafter from the live
@@ -248,6 +269,24 @@ export interface CustomizationTargets {
     readonly label: string;
     readonly direction: 'receivable' | 'payable';
   }[];
+  /**
+   * BUILDER-EXISTING-1: record types the signed-in author can read that can
+   * still gain clocked time, stock cost or a customer invoice, recomputed by
+   * the drafter as customerReceipts is; never taken from the caller.
+   */
+  readonly recordAdditions?: readonly RecordAdditionOffers[];
+  /**
+   * AI-NEW-RECORD-1: the record type "New record with lines" was opened on and
+   * the record types the signed-in author may link to, filled only by
+   * `proposeLinkedDocument`; never taken from the caller.
+   */
+  readonly linkedDocuments?: {
+    readonly parent: { readonly target: string; readonly label: string };
+    readonly links: readonly {
+      readonly target: string;
+      readonly label: string;
+    }[];
+  };
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.1): record types a new signature slot can be signed on. */
   readonly signatureTargets?: readonly SignatureTarget[];
   /** S3 (§5.2, §5.5): active signature slots, for Change consent wording. */
@@ -269,6 +308,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly labourCostOffers?: readonly LabourCostOffer[];
   readonly permissionByNameOffers?: readonly PermissionByNameOffer[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
@@ -361,6 +401,15 @@ export interface CustomizationTargets {
     readonly entityId: string;
     readonly label: string;
   }[];
+  /**
+   * OWNER-APPROVER-1: the staff roles an approval may name as its approver
+   * (requireApproval `approver.roleKey`), with the permissions each one names.
+   */
+  readonly approverRoles?: readonly {
+    readonly roleKey: string;
+    readonly label: string;
+    readonly permissions: 'all' | readonly string[];
+  }[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
   readonly permissionRoleLabels?: Readonly<Record<string, string>>;
@@ -418,6 +467,9 @@ export interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
       }[];
+      /** RUNNING-CHARGE-2: a price rule bills this record type onto an
+       * invoice, so a view can show each row's charge so far. */
+      readonly chargeSoFar?: true;
     };
   }[];
   readonly recordTypes: readonly {
@@ -484,6 +536,33 @@ export interface MetricListTarget {
 
 type Json = Record<string, unknown>;
 
+/** The manual journals whose lines can still name a record (X21). */
+export function journalCostObjectTargets(definition: {
+  readonly operations?: readonly Json[] | undefined;
+  readonly entities?: readonly Json[] | undefined;
+}): { readonly operationId: string; readonly label: string }[] {
+  return (definition.operations ?? []).flatMap((op) => {
+    const binding = op.documentPosting as Json | undefined;
+    const header = binding?.header as Json | undefined;
+    if (
+      op.lifecycle === 'retired' ||
+      binding?.engine !== LEDGER_GENERAL_LEDGER_CAPABILITY ||
+      binding.bindingVersion !== DOCUMENT_POSTING_BINDING_VERSION ||
+      !header
+    )
+      return [];
+    const entity = (definition.entities ?? []).find(
+      (candidate) => candidate.entityId === header.entity,
+    );
+    return [
+      {
+        operationId: String(op.operationId),
+        label: String(entity?.label ?? header.entity),
+      },
+    ];
+  });
+}
+
 export function customizationTargets(definition: {
   readonly customerLinks?:
     | readonly {
@@ -528,6 +607,7 @@ export function customizationTargets(definition: {
   readonly languageVersion?: string;
   readonly operations?: readonly Json[];
   readonly permissions?: readonly Json[] | undefined;
+  readonly staffRoles?: readonly unknown[] | undefined;
   readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
   readonly queries: readonly Json[];
   readonly relations?: readonly Json[];
@@ -1355,6 +1435,9 @@ export function customizationTargets(definition: {
           ? [{ field: String(column.field), label: String(column.label) }]
           : [];
       });
+      const charged =
+        draftingQuotes(definition as unknown as Json, String(entity)).length >
+        0;
       return {
         columns,
         label: String(surface.label),
@@ -1362,7 +1445,15 @@ export function customizationTargets(definition: {
         ...(((declared?.views as Json[] | undefined)?.filter(
           (view) => view.layout,
         ).length ?? 0) < 8 && visible.length > 0
-          ? { savedView: { columns: visible, filters, choices, mine } }
+          ? {
+              savedView: {
+                columns: visible,
+                filters,
+                choices,
+                mine,
+                ...(charged && { chargeSoFar: true as const }),
+              },
+            }
           : {}),
       };
     })
@@ -1440,24 +1531,7 @@ export function customizationTargets(definition: {
         })
         .sort((left, right) => left.label.localeCompare(right.label))
     : [];
-  const journalCostObjectTargets = (definition.operations ?? []).flatMap(
-    (op) => {
-      const binding = op.documentPosting as Json | undefined;
-      const header = binding?.header as Json | undefined;
-      return op.lifecycle !== 'retired' &&
-        binding?.engine === LEDGER_GENERAL_LEDGER_CAPABILITY &&
-        binding.bindingVersion === DOCUMENT_POSTING_BINDING_VERSION &&
-        header
-        ? [
-            {
-              operationId: String(op.operationId),
-              label:
-                entityLabel.get(String(header.entity)) ?? String(header.entity),
-            },
-          ]
-        : [];
-    },
-  );
+  const journalTargets = journalCostObjectTargets(definition);
   const postingTargets = (definition.openItems ?? []).flatMap((item) => {
     const shape = targetPostingShape(definition, item.entityId);
     if (
@@ -1533,7 +1607,9 @@ export function customizationTargets(definition: {
   return Object.freeze({
     ...(postingRuleTargets.length ? { postingRuleTargets } : {}),
     ...(postingRuleForms.length ? { postingRuleForms } : {}),
-    ...(journalCostObjectTargets.length ? { journalCostObjectTargets } : {}),
+    ...(journalTargets.length
+      ? { journalCostObjectTargets: journalTargets }
+      : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),
@@ -1590,6 +1666,20 @@ export function customizationTargets(definition: {
     forms,
     linkTargets,
     ...(builtInLinkSources.length ? { builtInLinkSources } : {}),
+    ...(definition.staffRoles?.length
+      ? {
+          approverRoles: (definition.staffRoles as readonly Json[]).map(
+            (role) => ({
+              roleKey: String(role.roleKey),
+              label: String(role.label),
+              permissions:
+                role.applicationPermissions === 'all'
+                  ? ('all' as const)
+                  : (role.applicationPermissions as readonly string[]),
+            }),
+          ),
+        }
+      : {}),
     lists,
     recordTypes,
     ...childLifecycleOffers(definition),
@@ -1745,6 +1835,7 @@ function structureOffers(definition: unknown): {
  */
 function formOffers(definition: unknown): {
   linkedSteps?: readonly LinkedStepTarget[];
+  linkedStepRemovals?: readonly LinkedStepRemoval[];
   lineStock?: readonly LineStockTarget[];
   lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
@@ -1752,6 +1843,7 @@ function formOffers(definition: unknown): {
   collect?: readonly CollectTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
+  bookingSlotStock?: readonly SlotStockTarget[];
 } {
   // A catalog that cannot be read hides only its own forms, so the rest of
   // Customize still opens; the failure is logged, never silent, and the
@@ -1770,6 +1862,11 @@ function formOffers(definition: unknown): {
   const linkedSteps = safe(
     'linked step',
     () => linkedStepTargets(definition),
+    [],
+  );
+  const removals = safe(
+    'linked step removal',
+    () => linkedStepRemovals(definition),
     [],
   );
   const lineStock = safe('line stock', () => lineStockTargets(definition), []);
@@ -1804,12 +1901,19 @@ function formOffers(definition: unknown): {
     () => bookingSlotTasksTargets(definition),
     [],
   );
+  const bookingSlotStock = safe(
+    'booking role stock',
+    () => slotStockTargets(definition),
+    [],
+  );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
     ...(collect.length ? { collect } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
+    ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
+    ...(removals.length ? { linkedStepRemovals: removals } : {}),
     ...(lineStock.length ? { lineStock } : {}),
     ...(moveKinds.length ? { moveKinds } : {}),
     ...(lineStockEdits.length ? { lineStockEdits } : {}),

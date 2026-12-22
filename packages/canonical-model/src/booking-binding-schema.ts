@@ -86,6 +86,9 @@ export const BookingResourcePlan = z
   );
 export type BookingResourcePlanValue = z.infer<typeof BookingResourcePlan>;
 
+/** The days a hand-over or return may be recorded late, at most (§3.2). */
+export const MAX_BOOKING_BACKDATE_DAYS = 31;
+
 /** Resolved inputs to a single operation in a booking slot. The immutable
  * release supplies the slot, both endpoint types, permissions and pack dials. */
 const commitment = z.strictObject({
@@ -108,7 +111,7 @@ const commitment = z.strictObject({
   ]),
   kind: z.enum(['unit', 'pool', 'class']),
   fulfilmentMode: z.enum(['tracked', 'scheduled']),
-  maxBackdateDays: z.int().min(0).max(31),
+  maxBackdateDays: z.int().min(0).max(MAX_BOOKING_BACKDATE_DAYS),
   holdSeconds: z.int().min(1).max(86400),
   unit: z.string().min(1).max(120),
   scale: z.int().min(0).max(18),
@@ -137,6 +140,10 @@ const fulfilment = commitment.extend({
   ]),
   stewardPermission: id,
   maxCorrectionAgeDays: z.int().nonnegative(),
+  /** UNIT-STOCK-1: on a unit role's Hand over and Return only. The declared
+   * stock operation (documentStock/v6) that moves the unit's stock in the
+   * same transaction, under its own permission. */
+  stock: z.strictObject({ operationId: id }).optional(),
 });
 const kit = commitment.extend({
   bindingVersion: z.literal('booking.kit/v1'),

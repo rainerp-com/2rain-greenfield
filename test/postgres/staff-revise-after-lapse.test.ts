@@ -1,4 +1,4 @@
-// postgres-suite: postgres-171 (estimate 210 s)
+// postgres-suite: postgres-172 (estimate 240 s)
 // STORAGE-RETIRE-2 (review F2). On the real review path an approver's "No"
 // is a review that lapses or is withdrawn: there is no decline outcome. The
 // staff worker then expires the generation, but the preparation row stays,
@@ -9,11 +9,18 @@
 //     goes live (measured before the fix: STORAGE_REFUSED, LIVE_SET_SHAPE_
 //     CONFLICT, because the lapsed preparation was still a live root);
 //  2. the same with a withdrawn review;
+//  0. BATCH-250C (review R4): a record type revised after a lapse, through
+//     the staff worker: its tables held the admission probes, so the same
+//     label is refused at once with the plain next step and another label
+//     goes live;
 // The race of an approval against a lapse is staff-review-lapse-race.test.ts.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { readFile } from 'node:fs/promises';
+
 import { digest } from '../../apps/api/src/staff-protocol.js';
+import { draftLinkedDocument } from '../../packages/customization/src/index.js';
 import {
   staffReviewRequestSentence,
   type DraftOutcome,
@@ -125,6 +132,45 @@ test('a choice field whose review lapsed or was withdrawn is sent again with oth
           [row.generation_id],
         );
       };
+
+      // 0. BATCH-250C (review R4 / item 5): a record type (a linked
+      // document with its lines) whose review lapsed, sent again revised.
+      // The worker's admission check stored probe records in the prepared
+      // tables, so they have held rows and are never converged: the same
+      // label is refused at once with its plain next step (measured before
+      // the fix: a database error, retried and finally INTERNAL), and the
+      // record type under another label is prepared and goes live.
+      const authored = JSON.parse(
+        await readFile('apps/web/release/app.authored.json', 'utf8'),
+      ) as unknown;
+      const palletMove = (label: string, valueLabel: string) =>
+        draftLinkedDocument(
+          authored,
+          ns + 'entity.location',
+          label,
+          'exactDecimal',
+          { valueLabel, linesLabel: 'Pallets' },
+        );
+      const pallet = await drafted(palletMove('Pallet move', 'Weight'));
+      await request(pallet.patchId);
+      assert.deepEqual(await pass(), ['PREPARED']);
+      await lapse(pallet.patchId);
+      assert.deepEqual(await pass(), []);
+      assert.ok(
+        !(await roots()).includes(pallet.releaseId),
+        'a lapsed review that can never go live is still a live root',
+      );
+      const palletAgain = await drafted(palletMove('Pallet move', 'Count'));
+      await request(palletAgain.patchId);
+      assert.deepEqual(
+        await pass(),
+        ['STORAGE_REFUSED'],
+        'a refused record type that held rows was not refused with its plain next step',
+      );
+      const relabelled = await drafted(palletMove('Pallet transfer', 'Count'));
+      await request(relabelled.patchId);
+      assert.deepEqual(await pass(), ['PREPARED']);
+      await goesLive(relabelled.patchId);
 
       // 1. Lapsed. "Dock state" (Open, On hold) is prepared; nobody decides.
       const first = await drafted(

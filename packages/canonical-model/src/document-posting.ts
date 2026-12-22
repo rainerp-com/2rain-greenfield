@@ -20,7 +20,10 @@ export {
   DOCUMENT_POSTING_BINDING_VERSION,
   DocumentPostingBinding,
 } from './document-posting-schema.js';
-import { DocumentPostingBinding } from './document-posting-schema.js';
+import {
+  DocumentPostingBinding,
+  type StockTransferBinding,
+} from './document-posting-schema.js';
 
 /**
  * The operation-catalog reader that understands the block. Assigned at merge
@@ -304,7 +307,15 @@ export function documentPostingDeclarationProblem(
     if (!header) return refuse('header');
     let lineEntityId = header.entityId;
     let roles = engine.roles;
-    if ('issueOperation' in b) {
+    if ('custody' in b) {
+      // UNIT-STOCK-2: a retired transfer rides no role any more; its binding
+      // is still checked, as every retired block is.
+      const problem =
+        operation.lifecycle === 'active'
+          ? stockTransferProblem(pkg, b, operation, context)
+          : undefined;
+      if (problem) return refuse(problem);
+    } else if ('issueOperation' in b) {
       const original = pkg.operations.find(
         (o) => o.operationId === b.issueOperation && o.lifecycle === 'active',
       );
@@ -428,7 +439,8 @@ export function documentPostingDeclarationProblem(
     const declared = Object.keys(roles)
       .filter((key) => Object.hasOwn(b.roles, key) || !roles[key]!.omittable)
       .sort();
-    const bound = Object.keys(b.roles).sort();
+    const boundRoles: Readonly<Record<string, string>> = b.roles;
+    const bound = Object.keys(boundRoles).sort();
     if (JSON.stringify(declared) !== JSON.stringify(bound))
       return refuse('roles');
     const boundSources = new Set<string>();
@@ -437,7 +449,9 @@ export function documentPostingDeclarationProblem(
       const role = roles[key]!;
       const owner = role.scope === 'header' ? header.entityId : lineEntityId;
       if (role.valueClass === 'link') {
-        const link = pkg.relations.find((r) => r.relationId === b.roles[key]);
+        const link = pkg.relations.find(
+          (r) => r.relationId === boundRoles[key],
+        );
         const target =
           link &&
           pkg.entities.find(
@@ -470,7 +484,7 @@ export function documentPostingDeclarationProblem(
         continue;
       }
       const field = pkg.fields.find(
-        (f) => f.fieldId === b.roles[key] && f.lifecycle === 'active',
+        (f) => f.fieldId === boundRoles[key] && f.lifecycle === 'active',
       );
       if (
         !field ||
@@ -487,7 +501,7 @@ export function documentPostingDeclarationProblem(
           field.presence !== 'required' &&
           !convertedOutput(pkg, key, lineEntityId, field.fieldId)) ||
         boundSources.has(field.fieldId) ||
-        field.fieldId === b.state.field
+        ('state' in b && field.fieldId === b.state.field)
       )
         return refuse(`role.${key}`);
       boundSources.add(field.fieldId);
@@ -507,65 +521,10 @@ export function documentPostingDeclarationProblem(
       new Set(Object.values(b.options)).size !== optionKeys.length
     )
       return refuse('options');
-    // 4. State: the header's active machine and its state field; `to` is
-    // terminal and some transition enters `from`.
-    const machine = pkg.stateMachines.find(
-      (m) =>
-        m.lifecycle === 'active' &&
-        m.entity.targetId === header.entityId &&
-        m.stateField.fieldId === b.state.field,
-    );
-    if (!machine) return refuse('state');
-    const states = new Map<string, (typeof machine.states)[number]>(
-      machine.states.map((s) => [s.stateId, s]),
-    );
-    const from = states.get(b.state.from);
-    const to = states.get(b.state.to);
-    if (
-      !from ||
-      !to ||
-      from === to ||
-      to.terminal !== true ||
-      to.stateId === machine.initialState.targetId ||
-      !machine.transitions.some((t) => t.toState.targetId === b.state.from)
-    )
-      return refuse('state');
-    // 5. Posted protection: only the engine's definer reaches `to`.
-    if (
-      machine.transitions.some(
-        (t) =>
-          t.toState.targetId === b.state.to ||
-          t.fromState.targetId === b.state.to,
-      )
-    )
-      return refuse('postedReachable');
-    // 6. Freeze: every header update, archive and restore is refused in every
-    // state except the initial one (proved by the predicate kernel); the line
-    // writers inherit the update guard through the declared relation.
-    const initial = machine.initialState.targetId;
-    if (initial === b.state.from) return refuse('freeze');
-    const headerEdits = pkg.operations.filter(
-      (o) =>
-        o.lifecycle === 'active' &&
-        'entity' in o.effect &&
-        o.effect.entity.targetId === header.entityId &&
-        (o.effect.kind === 'updateRecordEffect' ||
-          o.effect.kind === 'archiveRecordEffect' ||
-          o.effect.kind === 'restoreRecordEffect'),
-    );
-    if (!headerEdits.some((o) => o.effect.kind === 'updateRecordEffect'))
-      return refuse('freeze');
-    const frozen = machine.states
-      .map((s) => s.stateId)
-      .filter((s) => s !== initial);
-    for (const edit of headerEdits)
-      if (
-        frozen.some(
-          (state) =>
-            !guardRefusesState(edit.precondition, b.state.field, state),
-        )
-      )
-        return refuse('freeze');
+    if (!('custody' in b)) {
+      const lifecycle = postedLifecycleProblem(pkg, b, header.entityId);
+      if (lifecycle) return refuse(lifecycle);
+    }
     // 7. Permission: a transition permission on the header.
     const permission = pkg.permissions.find(
       (p) => p.permissionId === operation.permission.targetId,
@@ -587,6 +546,185 @@ export function documentPostingDeclarationProblem(
     )
       return refuse('readBack');
   }
+  return undefined;
+}
+
+type StatefulBinding = Exclude<DocumentPostingBinding, StockTransferBinding>;
+
+/** Sections 4 to 6: the posted state is terminal, only the engine reaches it,
+ * and the document is frozen once it leaves its first state. */
+function postedLifecycleProblem(
+  pkg: Pkg,
+  b: StatefulBinding,
+  headerEntityId: string,
+): string | undefined {
+  // 4. State: the header's active machine and its state field; `to` is
+  // terminal and some transition enters `from`.
+  const machine = pkg.stateMachines.find(
+    (m) =>
+      m.lifecycle === 'active' &&
+      m.entity.targetId === headerEntityId &&
+      m.stateField.fieldId === b.state.field,
+  );
+  if (!machine) return 'state';
+  const states = new Map<string, (typeof machine.states)[number]>(
+    machine.states.map((s) => [s.stateId, s]),
+  );
+  const from = states.get(b.state.from);
+  const to = states.get(b.state.to);
+  if (
+    !from ||
+    !to ||
+    from === to ||
+    to.terminal !== true ||
+    to.stateId === machine.initialState.targetId ||
+    !machine.transitions.some((t) => t.toState.targetId === b.state.from)
+  )
+    return 'state';
+  // 5. Posted protection: only the engine's definer reaches `to`.
+  if (
+    machine.transitions.some(
+      (t) =>
+        t.toState.targetId === b.state.to ||
+        t.fromState.targetId === b.state.to,
+    )
+  )
+    return 'postedReachable';
+  // 6. Freeze: every header update, archive and restore is refused in every
+  // state except the initial one (proved by the predicate kernel); the line
+  // writers inherit the update guard through the declared relation.
+  const initial = machine.initialState.targetId;
+  if (initial === b.state.from) return 'freeze';
+  const headerEdits = pkg.operations.filter(
+    (o) =>
+      o.lifecycle === 'active' &&
+      'entity' in o.effect &&
+      o.effect.entity.targetId === headerEntityId &&
+      (o.effect.kind === 'updateRecordEffect' ||
+        o.effect.kind === 'archiveRecordEffect' ||
+        o.effect.kind === 'restoreRecordEffect'),
+  );
+  if (!headerEdits.some((o) => o.effect.kind === 'updateRecordEffect'))
+    return 'freeze';
+  const frozen = machine.states
+    .map((s) => s.stateId)
+    .filter((s) => s !== initial);
+  for (const edit of headerEdits)
+    if (
+      frozen.some(
+        (state) => !guardRefusesState(edit.precondition, b.state.field, state),
+      )
+    )
+      return 'freeze';
+  return undefined;
+}
+
+/**
+ * UNIT-STOCK-1 (ruling K1, slice 1): a stock transfer rides one tracked unit
+ * role. Its Hand over and Return name it back, both records are the same
+ * company's, and nothing else on the role can hand the unit over, exchange it
+ * or rewrite its use without the stock engine.
+ */
+function stockTransferProblem(
+  pkg: Pkg,
+  b: StockTransferBinding,
+  operation: Operation,
+  context: DocumentPostingContext,
+): string | undefined {
+  if (!context.companyOwnedEntity(b.header.entity))
+    return 'A unit whose stock moves belongs to one company.';
+  if (b.custody.out === b.custody.back)
+    return 'Hand over and Return are two operations.';
+  const active = (pkg.operations as readonly Operation[]).filter(
+    (o) => o.lifecycle === 'active',
+  );
+  const bookingOf = (o: Operation | undefined) =>
+    o && 'booking' in o ? o.booking : undefined;
+  for (const [phase, verb] of [
+    ['out', 'start'],
+    ['back', 'return'],
+  ] as const) {
+    const booking = bookingOf(
+      active.find((o) => o.operationId === b.custody[phase]),
+    );
+    if (
+      booking?.bindingVersion !== 'booking.fulfilment/v1' ||
+      booking.operation !== verb ||
+      booking.kind !== 'unit' ||
+      booking.fulfilmentMode !== 'tracked' ||
+      booking.slotId !== b.custody.slotId ||
+      booking.resourceEntity !== b.header.entity ||
+      booking.stock?.operationId !== operation.operationId
+    )
+      return 'Stock moves with the Hand over and Return of one tracked role of single units.';
+    if (!context.companyOwnedEntity(booking.ownerEntity))
+      return 'A unit whose stock moves is booked by a record of one company.';
+  }
+  const slot = active.filter((o) => bookingOf(o)?.slotId === b.custody.slotId);
+  if (
+    slot.some((o) =>
+      ['swap', 'changeQuantity', 'correctActuals', 'recordExisting'].includes(
+        bookingOf(o)!.operation,
+      ),
+    )
+  )
+    return 'A role whose unit is stock cannot exchange a unit, change its quantity, correct its use or import a booking.';
+  if (
+    slot.some(
+      (o) =>
+        ['start', 'return'].includes(bookingOf(o)!.operation) &&
+        o.operationId !== b.custody.out &&
+        o.operationId !== b.custody.back,
+    )
+  )
+    return 'A role whose unit is stock has one Hand over and one Return.';
+  if (
+    active.some((o) => {
+      const booking = bookingOf(o);
+      return (
+        booking?.bindingVersion === 'booking.fulfilment/v1' &&
+        ['start', 'recordExisting', 'swap', 'correctActuals'].includes(
+          booking.operation,
+        ) &&
+        booking.resourceEntity === b.header.entity &&
+        !booking.stock
+      );
+    })
+  )
+    return 'Every role that hands this unit over moves its stock: another role cannot hand it over, import it as in use, exchange it or correct its use.';
+  const slotIds = new Set<string>(slot.map((o) => o.operationId));
+  if (
+    active.some((o) => {
+      const booking = bookingOf(o);
+      return (
+        (booking?.bindingVersion === 'booking.kit/v1' ||
+          booking?.bindingVersion === 'booking.exactSet/v1') &&
+        booking.memberOperations.some((id) => slotIds.has(id))
+      );
+    })
+  )
+    return 'A role whose unit is stock cannot be part of a kit or a set.';
+  if (
+    active.some((o) => {
+      const booking = bookingOf(o);
+      return (
+        booking?.bindingVersion === 'booking.class/v1' &&
+        booking.memberEntity === b.header.entity
+      );
+    })
+  )
+    return 'A unit whose stock moves cannot be a member of a class.';
+  if (
+    active.some(
+      (o) =>
+        o.operationId !== operation.operationId &&
+        'documentPosting' in o &&
+        o.documentPosting !== undefined &&
+        'custody' in o.documentPosting &&
+        o.documentPosting.custody.slotId === b.custody.slotId,
+    )
+  )
+    return 'A role moves its unit through one stock operation.';
   return undefined;
 }
 

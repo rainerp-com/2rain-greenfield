@@ -39,6 +39,7 @@ import {
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
+  LINE_STOCK_QUANTITIES,
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
@@ -72,6 +73,7 @@ import {
 import { ProgressOperation } from '../../canonical-model/src/progress.js';
 import { authorizedDateTimeWorkingCompany } from './date-time-working-company.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
+import type { CompiledApprover } from '../../canonical-model/src/move-approval.js';
 import {
   createHash,
   createHmac,
@@ -171,6 +173,8 @@ interface RegisteredOperationDefinitionBase {
 export interface RegisteredRecordOperationDefinition extends RegisteredOperationDefinitionBase {
   /** X30-APPROVAL-BLOCK (X6): a change applied only by a decision. */
   readonly changeApproval?: {
+    /** OWNER-APPROVER-1: who the owner named; absent, every holder decides. */
+    readonly approver?: CompiledApprover;
     readonly writer?: {
       readonly operationId: string;
       readonly fieldIds: readonly string[];
@@ -269,6 +273,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
     readonly argumentFieldIds?: readonly string[];
     /** X30-APPROVAL-BLOCK: the move needs a decision on the stored revision. */
     readonly approval?: {
+      /** OWNER-APPROVER-1: who the owner named; absent, every holder decides. */
+      readonly approver?: CompiledApprover;
       readonly argumentFieldIds?: readonly string[];
       readonly deciderPermissionId: string;
       readonly deciderResourceId: string;
@@ -479,6 +485,15 @@ export interface LinkedMoveTarget {
 
 export interface RegisteredCapabilityOperationExecutionRequest {
   readonly targetIssuePolicyVersion?: string;
+  /**
+   * UNIT-STOCK-1 (ruling K1, amendment C): a Hand over or Return whose unit is
+   * stock also runs its declared stock operation. Handing over never comes to
+   * mean "may move stock": this is the decision a press of that operation makes
+   * in the booking's company, at this request's own policy epoch.
+   */
+  readonly authorizeUnitStock?: (
+    company: string,
+  ) => Promise<'allow' | 'deny' | 'epoch'>;
   readonly confirmationGrant?: string;
   readonly authorization: RegisteredCapabilityOperationAuthorization;
   readonly channel: TrustedInvocationChannel;
@@ -736,6 +751,58 @@ export interface IssueReviewRequest {
   readonly company: string;
 }
 
+/** UNIT-STOCK-2: a stock-linked Hand over or Return, reviewed before it runs. */
+export interface UnitStockPreviewRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly definition: RegisteredCapabilityOperationDefinition;
+  readonly recordId: string;
+  readonly bookingId: string;
+  readonly company: string;
+}
+/** A record the review names, and the released read a person's own grant opens. */
+export interface UnitStockRecord {
+  readonly entityId: string;
+  readonly queryId: string;
+  readonly recordId: string;
+}
+export interface UnitStockPreview {
+  readonly quantity: string;
+  readonly unit: string;
+  readonly item: UnitStockRecord;
+  readonly from: UnitStockRecord;
+  readonly to: UnitStockRecord;
+  /** What the confirmed input carries: another item or place is refused. */
+  readonly arguments: {
+    readonly stockItem: string;
+    readonly stockFrom: string;
+    readonly stockTo: string;
+  };
+}
+
+/**
+ * RENTAL-FORMS-1: what one confirmed step of a Task would do, worked out by
+ * its own executor and shown on the Task's review. It mints no grant and
+ * writes nothing; the step's own confirmation decides again.
+ */
+export interface TaskStepPreviewRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly definition: RegisteredCapabilityOperationDefinition;
+  readonly readBackDefinition: RegisteredQueryDefinition;
+  readonly recordId: string;
+  readonly expectedRevision: number;
+  readonly company: string;
+  /**
+   * PRICE-FORMS-2: the request key of an earlier try of this step whose
+   * outcome is not known. When that try did commit, the answer is null.
+   */
+  readonly retryOf?: string;
+}
+export type TaskStepPreview =
+  | ({ readonly kind: 'preview' } & Omit<OperationReview, 'input'>)
+  | { readonly kind: 'refused'; readonly message: string };
+
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
@@ -743,6 +810,13 @@ export interface RegisteredCapabilityOperationExecutor {
    * join the importing host's writer context. */
   readonly joinsRecordWriterContext?: true;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
+  /** UNIT-STOCK-2: read-only; null when this press moves no stock. */
+  previewUnitStock?(
+    request: UnitStockPreviewRequest,
+  ): Promise<UnitStockPreview | null>;
+  previewTaskStep?(
+    request: TaskStepPreviewRequest,
+  ): Promise<TaskStepPreview | null>;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
     view: IssuedRequestRuntimeView,
@@ -1756,6 +1830,47 @@ export class SemanticOperationGateway {
   }
 
   /**
+   * RENTAL-FORMS-1: the review of a Task step whose executor can say what it
+   * would do; null when it cannot. Only a person who may start the operation
+   * in that company sees it, and it confers nothing.
+   */
+  async previewTaskStep(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    at: Pick<
+      TaskStepPreviewRequest,
+      'recordId' | 'expectedRevision' | 'company' | 'retryOf'
+    >,
+  ): Promise<TaskStepPreview | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (!definition || !isRegisteredCapabilityOperation(definition))
+      return null;
+    const executor = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    );
+    const readBackDefinition = registeredQueryFromPinnedView(
+      view,
+      definition.readBackQueryId,
+    );
+    if (!executor?.previewTaskStep || !readBackDefinition) return null;
+    if (
+      (await this.previewTaskEligibility(view, [operationId], at.company)) !==
+      'eligible'
+    )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
+    return executor.previewTaskStep({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      readBackDefinition,
+      ...at,
+    });
+  }
+
+  /**
    * LINKED-STEP-MOVE (amendment 1c): each move step's target admitted as the
    * by-hand press admits it -- lifecycle active, a state move, precondition
    * admitted for execution, a q0 get read-back on B's type. A target that
@@ -1828,6 +1943,19 @@ export class SemanticOperationGateway {
       )
     )
       return 'deny';
+    return this.#authorizeBoth(view, target, input, company, epoch);
+  }
+
+  /** The boundary and the operation's own permission in one company, accepted
+   * only when both ALLOW at `epoch`. */
+  async #authorizeBoth(
+    view: IssuedRequestRuntimeView,
+    target: { readonly operationId: string; readonly permissionId: string },
+    input: ImmutableJsonValue,
+    company: string,
+    epoch: string,
+  ): Promise<'allow' | 'deny' | 'epoch'> {
+    const operationId = target.operationId;
     const boundary = await authorizeCurrentPolicy(
       this.currentPolicy,
       view,
@@ -1858,6 +1986,71 @@ export class SemanticOperationGateway {
       permission.policyVersion === epoch
       ? 'allow'
       : 'epoch';
+  }
+
+  /**
+   * UNIT-STOCK-2: what a Hand over or Return would move, for the person's
+   * review. Null when the operation moves no stock for this booking; refused
+   * when the booking is not one that could. Asked
+   * only of someone who may press both halves; `invoke` decides again.
+   */
+  async previewUnitStock(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    bookingId: string,
+    company: string,
+  ): Promise<UnitStockPreview | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (!definition || !isRegisteredCapabilityOperation(definition))
+      throw new NoSuchRegisteredOperationError(operationId, view);
+    const stock =
+      definition.booking?.bindingVersion === 'booking.fulfilment/v1'
+        ? definition.booking.stock?.operationId
+        : undefined;
+    if (!stock) return null;
+    for (const needed of [operationId, stock])
+      if (
+        (await this.previewTaskEligibility(view, [needed], company)) !==
+        'eligible'
+      )
+        throw needed === stock
+          ? new Error('booking.stockNotPermitted')
+          : new SemanticOperationPolicyDeniedError(operationId, view);
+    const executor = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    );
+    if (!executor?.previewUnitStock)
+      throw new NoSuchRegisteredCapabilityError(
+        definition.effect.capability.targetId,
+        operationId,
+      );
+    return executor.previewUnitStock({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      recordId,
+      bookingId,
+      company,
+    });
+  }
+
+  /** UNIT-STOCK-1: only the stock operation this booking operation names. */
+  async #authorizeUnitStock(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: ImmutableJsonValue,
+    company: string,
+    epoch: string,
+  ): Promise<'allow' | 'deny' | 'epoch'> {
+    const target = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId && op.lifecycle === 'active',
+    );
+    if (!target) return 'deny';
+    return this.#authorizeBoth(view, target, input, company, epoch);
   }
 
   async #previewEligibility(
@@ -2578,6 +2771,10 @@ export class SemanticOperationGateway {
             definition.operationId,
           );
         }
+        const unitStock =
+          definition.booking?.bindingVersion === 'booking.fulfilment/v1'
+            ? definition.booking.stock?.operationId
+            : undefined;
         decisionRead.door();
         return await capabilityExecutor.execute(
           Object.freeze({
@@ -2587,6 +2784,18 @@ export class SemanticOperationGateway {
             authorization: capabilityAuthorization,
             ...(targetAccess
               ? { targetIssuePolicyVersion: operationDecision.policyVersion }
+              : {}),
+            ...(unitStock
+              ? {
+                  authorizeUnitStock: (company: string) =>
+                    this.#authorizeUnitStock(
+                      view,
+                      unitStock,
+                      request.input,
+                      company,
+                      operationDecision.policyVersion,
+                    ),
+                }
               : {}),
             ...(request.confirmationGrant
               ? { confirmationGrant: request.confirmationGrant }
@@ -2723,6 +2932,10 @@ function assertClosedOperationArguments(
     );
   }
   const admitted = new Set(contract.closedArgumentKeys);
+  // TAKE-QUANTITY-1: a Take draft (the only operation with this binding) may
+  // name what to take per line. Its executor checks every entry.
+  if ('lineStock' in definition && definition.lineStock)
+    admitted.add(LINE_STOCK_QUANTITIES);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',
@@ -3104,6 +3317,7 @@ export function assertPinnedOperationDefinition(
     assertExactKeys(
       approval,
       [
+        ...(Object.hasOwn(approval, 'approver') ? ['approver'] : []),
         'deciderPermissionId',
         'deciderResourceId',
         'header',
@@ -3113,6 +3327,8 @@ export function assertPinnedOperationDefinition(
       ],
       invalid,
     );
+    if (Object.hasOwn(approval, 'approver'))
+      assertCompiledApprover(approval.approver, invalid);
     if (Object.hasOwn(approval, 'writer')) {
       const writer = approval.writer;
       if (!isRecord(writer)) throw invalid('a staged change names its writer');
@@ -3524,6 +3740,7 @@ export function assertPinnedOperationDefinition(
       assertExactKeys(
         approval,
         [
+          ...(Object.hasOwn(approval, 'approver') ? ['approver'] : []),
           ...(Object.hasOwn(approval, 'argumentFieldIds')
             ? ['argumentFieldIds']
             : []),
@@ -3533,6 +3750,8 @@ export function assertPinnedOperationDefinition(
         ],
         invalid,
       );
+      if (Object.hasOwn(approval, 'approver'))
+        assertCompiledApprover(approval.approver, invalid);
       assertCanonicalId(
         approval.deciderPermissionId,
         'effect.approval.deciderPermissionId',
@@ -4229,6 +4448,21 @@ function assertCanonicalId(
   ) {
     throw error(`${name} must be a canonical ID`);
   }
+}
+
+/** OWNER-APPROVER-1: a named approver is closed and fully typed. */
+function assertCompiledApprover(
+  approver: unknown,
+  invalid: (message: string) => Error,
+): void {
+  if (!isRecord(approver) || approver.kind !== 'role')
+    throw invalid('an approval names its approver as a staff role');
+  assertExactKeys(approver, ['kind', 'roleKey'], invalid);
+  if (
+    typeof approver.roleKey !== 'string' ||
+    !/^[a-z][a-z0-9-]{0,63}$/u.test(approver.roleKey)
+  )
+    throw invalid('an approver role names a staff role key');
 }
 
 function assertExactKeys(

@@ -41,11 +41,19 @@ export interface BookingRefusalWords {
   readonly handedOverAt?: string | null;
   /** BOOKING-SLOT-UI slice 3: the owner states a role's limit allows. */
   readonly states?: string | null;
+  /** BOOKING-TIMES-1: the person stated when it happened. */
+  readonly stated?: boolean;
 }
+/** Said by the page before the engine, and by the engine (0059). */
+export const LATE_RECORD_NOTE = 'Recording this late needs a note saying why.';
+
 interface RefusalRow {
   readonly sentence: (w: BookingRefusalWords) => string;
   /** T6: return to "1 · Enter details" keeping the inputs. */
   readonly returnsToEntry: boolean;
+  /** BOOKING-TIMES-1: a refusal of the time itself. When the person stated
+   * one, the Task returns to it, with the sentence beside the field. */
+  readonly ofStatedTime?: true;
 }
 /**
  * §3.5, one row per code. Rows with `returnsToEntry` are the catalog marks
@@ -57,6 +65,18 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     'booking.noLongerAvailable': {
       sentence: (w) =>
         `${w.unit} was taken for part of these hours while you were choosing. Choose another unit or other hours.`,
+      returnsToEntry: true,
+    },
+    // UNIT-STOCK-2: met on the owner's own clicks; both had no words, so the
+    // page said the booking might have been made.
+    'booking.startInPast': {
+      sentence: () =>
+        'The start has already passed. Choose a start that is still to come.',
+      returnsToEntry: true,
+    },
+    'booking.elapsedInterval': {
+      sentence: () =>
+        'These hours are already over, or they end before they start. Choose hours that are still to come.',
       returnsToEntry: true,
     },
     'booking.staleRevision': {
@@ -137,6 +157,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       sentence: (w) =>
         `${w.unit} can be handed over only during its booked hours, once the booking is confirmed.`,
       returnsToEntry: false,
+      ofStatedTime: true,
     },
     'booking.capacityTaken': {
       sentence: (w) =>
@@ -147,10 +168,51 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       sentence: () =>
         'That time is too far back for this role, or in the future. Nothing was changed.',
       returnsToEntry: false,
+      ofStatedTime: true,
     },
     'booking.backdateReasonRequired': {
-      sentence: () => 'Recording this late needs a note saying why.',
+      sentence: () => LATE_RECORD_NOTE,
       returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    // BOOKING-TIMES-1: a time a person states for a hand-over or a return.
+    'booking.invalidEffectiveTime': {
+      sentence: () =>
+        'That is not a date and time that can be recorded. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.inconsistentTimeline': {
+      sentence: (w) =>
+        w.verb === 'return'
+          ? `${w.unit} went out after that time, so it cannot have come back then. Nothing was changed.`
+          : 'That time does not fit what is already recorded on this booking. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.historicalOverlap': {
+      sentence: (w) =>
+        `${w.unit} was out on, or kept for, another booking at that time. Nothing was changed.`,
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.stockPeriodClosed': {
+      sentence: () =>
+        'Stock is closed for that time, so nothing can be moved then. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.beforeBooksStart': {
+      sentence: () =>
+        "That is before the day this company's books start, so its stock cannot move then. Nothing was changed.",
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.stockShortThen': {
+      sentence: (w) =>
+        `Moving ${w.unit}'s stock at that time would leave less than nothing where it moves from. Nothing was changed.`,
+      returnsToEntry: false,
+      ofStatedTime: true,
     },
     // BOOKING-START-GUARD-1: a booking handed over keeps its start; the end
     // can still move. Correcting the hand-over changes when the unit actually
@@ -179,6 +241,64 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       sentence: (w) => CANCEL_EFFECT_SENTENCES.ownerCancelled(w.owner),
       returnsToEntry: false,
     },
+    'booking.tryAgain': {
+      sentence: () =>
+        'Someone else is changing this record, its unit or its stock right now. Nothing was changed. Try again.',
+      returnsToEntry: false,
+    },
+    // UNIT-STOCK-1: a unit that is also stock.
+    'booking.stockNotPermitted': {
+      sentence: (w) =>
+        `Handing over or returning ${w.unit} also moves its stock, and your role may not move it. Ask whoever manages roles.`,
+      returnsToEntry: false,
+    },
+    'booking.stockSameLocation': {
+      sentence: (w) =>
+        `${w.unit} has the same location for when it is available and when it is out. Give it two different locations first.`,
+      returnsToEntry: false,
+    },
+    // UNIT-LINK-LATER-1: a link of the unit that its hand-over reads is empty.
+    'booking.stockItemEmpty': {
+      sentence: (w) =>
+        `${w.unit} does not say which item it is in stock. Nothing was changed. It can be handed over once its link to an Item is filled in.`,
+      returnsToEntry: false,
+    },
+    'booking.stockLocationEmpty': {
+      sentence: (w) =>
+        `${w.unit} does not say where it sits when it is available. Nothing was changed. It can be handed over once that link to a Location is filled in.`,
+      returnsToEntry: false,
+    },
+    'booking.stockOutLocationEmpty': {
+      sentence: (w) =>
+        `${w.unit} does not say where it is when it is out. Nothing was changed. It can be handed over once that link to a Location is filled in.`,
+      returnsToEntry: false,
+    },
+    'booking.stockTransferRequired': {
+      sentence: (w) =>
+        `${w.unit} is stock, and this step would not have moved its stock. Nothing was changed. Use Hand over or Return on the booking.`,
+      returnsToEntry: false,
+    },
+    'booking.stockLinkRemoved': {
+      sentence: (w) =>
+        `${w.unit} left as stock, and this app has since been changed so that its role no longer moves stock. Nothing was changed. Ask whoever changes the app to link the role to stock again, then return it.`,
+      returnsToEntry: false,
+    },
+    // UNIT-STOCK-2: the confirmation is for one item, from one place to another.
+    'booking.stockReviewChanged': {
+      sentence: (w) =>
+        `What handing over or returning ${w.unit} moves in stock changed after you reviewed it: its item, where it sits or where it goes. Nothing was changed. Review it again before you confirm.`,
+      returnsToEntry: true,
+    },
+    'booking.stockReviewRequired': {
+      sentence: (w) =>
+        `Handing over or returning ${w.unit} also moves its stock, so the item and both places must be reviewed first. Nothing was changed. Use Hand over or Return on the record.`,
+      returnsToEntry: false,
+    },
+    'booking.stockLinkedRole': {
+      sentence: (w) =>
+        `${w.unit} is stock, so its booking can only be handed over and returned. Nothing was changed.`,
+      returnsToEntry: false,
+    },
     'booking.approvalRequired': {
       sentence: () =>
         'This needs your confirmation; open the task again and confirm.',
@@ -199,7 +319,12 @@ export function bookingRefusal(
   operation: string,
   words: BookingRefusalWords,
   refusedAt: number,
-): { readonly sentence: string; readonly returnsToEntry: boolean } | null {
+): {
+  readonly sentence: string;
+  readonly returnsToEntry: boolean;
+  /** The refusal is of the time the person stated: it goes beside it. */
+  readonly besideTime?: true;
+} | null {
   if (code === 'booking.closed') {
     const ranOut =
       words.pinnedDeadline !== null &&
@@ -223,9 +348,11 @@ export function bookingRefusal(
           returnsToEntry: false,
         };
   const row = BOOKING_REFUSALS[code];
-  return row
-    ? { sentence: row.sentence(words), returnsToEntry: row.returnsToEntry }
-    : null;
+  if (!row) return null;
+  const sentence = row.sentence(words);
+  return words.stated && row.ofStatedTime
+    ? { sentence, returnsToEntry: true, besideTime: true }
+    : { sentence, returnsToEntry: row.returnsToEntry };
 }
 
 const CAUSE_DEPTH = 4;

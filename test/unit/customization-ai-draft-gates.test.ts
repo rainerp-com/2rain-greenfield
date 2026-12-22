@@ -144,6 +144,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   // LABOUR-COST-1: not repairable; the drafter chooses a listed permission
   // and a mark, and a refusal means the choice itself is wrong.
   CUSTOMIZE_PERMISSION_BY_NAME_INVALID: false,
+  CUSTOMIZE_LABOUR_COST_INVALID: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

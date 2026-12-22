@@ -5,7 +5,7 @@
     {
       "name": "document-books-setup",
       "claim": "Require a released route before offering a booked document.",
-      "file": "db/migrations/0166_document_stock_receive.sql",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
       "original": "IF enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes",
       "replacement": "IF false AND enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "document-books-retire",
       "claim": "Wait for a retiring account before deciding that a return may post.",
-      "file": "db/migrations/0169_document_receipt_books.sql",
+      "file": "db/migrations/0224_unit_stock_books.sql",
       "original": "AND account_id IN (b.asset_account,counter_account) ORDER BY account_id FOR SHARE;",
       "replacement": "AND account_id IN (b.asset_account,counter_account) ORDER BY account_id;",
       "test": {

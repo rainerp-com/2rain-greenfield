@@ -149,10 +149,10 @@
     },
     {
       "name": "lapsed-preparation-not-a-root",
-      "claim": "Review F2: a staff preparation that can never go live (no approval, its generation EXPIRED and lapsed past its own expiry or withdrawn, never swapped in) is no live root, so the revised design is prepared. The mutant never matches an EXPIRED generation; the lapsed preparation stays a root and the revision is refused.",
-      "file": "db/migrations/0218_storage_ever_active_releases.sql",
-      "original": "            AND generation.state = 'EXPIRED'\n",
-      "replacement": "            AND generation.state = 'NEVER'\n",
+      "claim": "Review F2: a staff preparation that can never go live (no approval, its generation EXPIRED and lapsed past its own expiry or withdrawn, never swapped in) is no live root, so the revised design is prepared. The mutant never matches an EXPIRED generation; the lapsed preparation stays a root and the revision is refused. (BATCH-250C: re-pointed at 0219, which redefines the function.)",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "            AND generation.state = 'EXPIRED'\n            AND (\n",
+      "replacement": "            AND generation.state = 'NEVER'\n            AND (\n",
       "test": {
         "files": ["test/postgres/staff-revise-after-lapse.test.ts"],
         "namePattern": "a choice field whose review lapsed or was withdrawn is sent again with other options and goes live"
@@ -167,8 +167,8 @@
     },
     {
       "name": "withdrawn-preparation-not-a-root",
-      "claim": "Review F2: a withdrawn staff review (whose generation has not passed its own expiry) is no live root. The mutant forgets WITHDRAWN; the withdrawn preparation stays a root and the revised design is refused.",
-      "file": "db/migrations/0218_storage_ever_active_releases.sql",
+      "claim": "Review F2: a withdrawn staff review (whose generation has not passed its own expiry) is no live root. The mutant forgets WITHDRAWN; the withdrawn preparation stays a root and the revised design is refused. (BATCH-250C: re-pointed at 0219, which redefines the function.)",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
       "original": "                   AND request.status IN ('PREPARED', 'WITHDRAWN', 'EXPIRED')\n",
       "replacement": "                   AND request.status IN ('PREPARED', 'EXPIRED')\n",
       "test": {
@@ -185,8 +185,8 @@
     },
     {
       "name": "lapse-waits-for-approval",
-      "claim": "Review F2 race: the worker releases a lapsed review's storage only under the request rows' lock, so an approval holding them is read once it commits and the generation stays PREPARED. The mutant drops the lock; the release expires the storage under an approval that then commits (both).",
-      "file": "db/migrations/0218_storage_ever_active_releases.sql",
+      "claim": "Review F2 race: the worker releases a lapsed review's storage only under the request rows' lock, so an approval holding them is read once it commits and the generation stays PREPARED. The mutant drops the lock; the release expires the storage under an approval that then commits (both). (BATCH-250C: re-pointed at 0219, which redefines the function.)",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
       "original": "  PERFORM 1 FROM platform.staff_customize_review_requests r\n    WHERE (r.tenant_id,r.environment_id,r.request_id)=(t,e,requested) FOR UPDATE;\n",
       "replacement": "",
       "test": {

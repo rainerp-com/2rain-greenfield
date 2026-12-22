@@ -1,0 +1,450 @@
+/**
+ * RENTAL-FORMS-1: the two signed-in Builder forms (a record type with a
+ * booked period, and a price rule on a record type the owner built) as pure
+ * drafting: what each writes, the refusals in words, the AI drafter's same
+ * bytes, and the rebuild the staff worker admits a saved change by.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import {
+  staffDesignChoice,
+  staffDesignControls,
+} from '../../apps/web/src/staff-design-screen.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  applyCustomizationPatches,
+  bookedRecordSentences,
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  customizationTargets,
+  DRAFT_CUSTOMIZATION_TOOL,
+  draftBookedRecord,
+  drafterKindsOf,
+  draftPatchFromRequest,
+  draftPriceRule,
+  matchesBookedRecord,
+  matchesPriceRule,
+  parseCustomizationPatch,
+  pinCompiledPostings,
+  planPriceUnit,
+  preparePatchForRecording,
+  PRICE_SCHEDULES,
+  PRICE_UNITS,
+  pricePlan,
+  priceRuleSentences,
+  priceRuleTargets,
+  type BookedRecordChoice,
+  type CustomizationPatch,
+  type DraftingModel,
+  type PriceRuleChoice,
+} from '../../packages/customization/src/index.js';
+
+type Row = Record<string, unknown>;
+const NS = 'northstar.app:';
+const ORDERS = NS + 'entity.custom_service_visits';
+const ROOMS = NS + 'entity.custom_rooms';
+const NOTE = NS + 'entity.custom_visit_invoice';
+const PARTY = NS + 'entity.party';
+const base = JSON.parse(
+  readFileSync('apps/web/release/app.authored.json', 'utf8'),
+) as Row;
+
+const booked: BookedRecordChoice = {
+  label: 'Service visits',
+  customer: { target: PARTY, label: 'Customer' },
+  booked: { newLabel: 'Rooms' },
+};
+/** As the service stores it: recorded IDs and pinned postings. */
+const stored = (authored: Row, change: CustomizationPatch) => {
+  const recorded = preparePatchForRecording(change);
+  const result = applyCustomizationPatches(
+    authored,
+    [recorded],
+    undefined,
+    true,
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result).slice(0, 800));
+  const pinned = pinCompiledPostings(
+    recorded,
+    normalizeApplicationPackage(result.authored) as never,
+  );
+  assert.ok(pinned);
+  return { patch: pinned, authored: result.authored as Row };
+};
+const first = stored(base, draftBookedRecord(base, booked));
+const rule = (over: Partial<PriceRuleChoice> = {}): PriceRuleChoice => ({
+  record: ORDERS,
+  name: 'Daily rate',
+  unit: 'day',
+  schedule: 'end',
+  currency: 'CAD',
+  customer: NS + 'relation.custom_service_visits_customer',
+  currencyField: NS + 'field.custom_service_visits_currency',
+  start: NS + 'field.custom_service_visits_starts_at',
+  end: NS + 'field.custom_service_visits_ends_at',
+  zone: 'America/Edmonton',
+  slot: NS + 'slot.custom_service_visits_rooms',
+  early: 'actualEnd',
+  invoice: { newLabel: 'Visit invoice', prefix: 'VI' },
+  ...over,
+});
+const second = stored(first.authored, draftPriceRule(first.authored, rule()));
+const fee = (over: Partial<PriceRuleChoice> = {}) =>
+  rule({
+    name: 'Cleaning fee',
+    unit: 'atEnd',
+    invoice: { target: NOTE },
+    ...over,
+  });
+const third = stored(second.authored, draftPriceRule(second.authored, fee()));
+
+const members = (patch: CustomizationPatch) =>
+  (patch as Extract<CustomizationPatch, { kind: 'changeSet' }>).patches;
+const kinds = (patch: CustomizationPatch) => members(patch).map((m) => m.kind);
+
+test('a booked record is ordinary members: two record types, a customer, two dates and one tracked booking', () => {
+  assert.deepEqual(kinds(first.patch), [
+    'addRecordType',
+    'addRecordType',
+    'addLink',
+    'addDateTimeField',
+    'addDateTimeField',
+    'declareBookableResource',
+    'declareBookingSlot',
+  ]);
+  const sentences = bookedRecordSentences(base, booked).join(' ');
+  assert.match(sentences, /Create Service visits\./u);
+  assert.match(sentences, /does not set a price/u);
+});
+
+test('an existing record type can be booked by a second one', () => {
+  const again = preparePatchForRecording(
+    draftBookedRecord(first.authored, {
+      label: 'Inspections',
+      customer: { target: PARTY, label: 'Customer' },
+      booked: { target: ROOMS },
+    }),
+  );
+  assert.deepEqual(kinds(again), [
+    'addRecordType',
+    'addLink',
+    'addDateTimeField',
+    'addDateTimeField',
+    'declareBookingSlot',
+  ]);
+  // The first change made it bookable: the whole chain applies.
+  assert.equal(
+    applyCustomizationPatches(base, [first.patch, again], undefined, true)
+      .status,
+    'applied',
+  );
+  assert.ok(matchesBookedRecord(first.authored, again));
+});
+
+test('a price rule adds its plan and its named binding, and a new invoice only when asked', () => {
+  assert.deepEqual(kinds(second.patch).slice(-2), [
+    'addRatePlanVersion',
+    'bindRatePlan',
+  ]);
+  assert.equal(members(second.patch).length, 8);
+  assert.deepEqual(kinds(third.patch), ['addRatePlanVersion', 'bindRatePlan']);
+  const target = priceRuleTargets(
+    third.authored,
+    new Set([ORDERS, PARTY, ROOMS, NOTE]),
+  );
+  assert.equal(target.length, 1);
+  assert.deepEqual(target[0]!.rules, ['Cleaning fee', 'Daily rate']);
+  assert.deepEqual(
+    target[0]!.invoices.map((i) => i.target),
+    [NOTE],
+  );
+});
+
+test('a record type, customer or invoice the person cannot read is not offered', () => {
+  assert.deepEqual(priceRuleTargets(third.authored, new Set([PARTY])), []);
+  assert.deepEqual(priceRuleTargets(third.authored, new Set([ORDERS])), []);
+});
+
+test('every price unit and schedule becomes a valid plan with one price, and the unit reads back', () => {
+  for (const [unit, schedule] of [
+    ...PRICE_UNITS.map((unit) => [unit, 'end'] as const),
+    ...PRICE_SCHEDULES.map((schedule) => ['day', schedule] as const),
+  ]) {
+    const choice = rule({ unit, schedule });
+    const drafted = stored(
+      first.authored,
+      draftPriceRule(first.authored, choice),
+    );
+    assert.ok(matchesPriceRule(first.authored, drafted.patch), unit);
+    assert.equal(
+      planPriceUnit(pricePlan(choice) as never),
+      unit,
+      'the unit shown beside the amount is the unit the plan charges',
+    );
+  }
+});
+
+test('the preview says what is charged, for which time and when, and that it sets no price', () => {
+  const words = priceRuleSentences(first.authored, rule()).join('\n');
+  assert.match(words, /one CAD price per day on each of the Service visits/u);
+  assert.match(words, /each hand-over to its return of Rooms/u);
+  assert.match(words, /charge only until it is returned/u);
+  assert.match(words, /This sets no price\./u);
+  assert.match(
+    priceRuleSentences(first.authored, rule({ early: 'agreedEnd' })).join('\n'),
+    /charge until the agreed end/u,
+  );
+});
+
+test('refusals are the engine’s own words', () => {
+  const refused = (over: Partial<PriceRuleChoice>) => {
+    try {
+      draftPriceRule(second.authored, fee(over));
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return 'drafted';
+  };
+  assert.match(
+    refused({ name: 'Weekly rate', unit: 'week' }),
+    /Service visits's time is already billed by rate plan Daily rate; a second time charge would bill the same days twice/u,
+  );
+  assert.match(refused({ name: 'daily rate' }), /exists already/u);
+  assert.match(
+    refused({ name: 'A name far too long for one rule' }),
+    /at most 23 letters/u,
+  );
+  assert.match(
+    refused({ currency: 'USD' }),
+    /one invoice in one currency; its other binding charges in CAD/u,
+  );
+  assert.match(refused({ zone: 'Edmonton' }), /full name/u);
+  assert.match(
+    refused({ end: NS + 'field.custom_service_visits_starts_at' }),
+    /different start and end/u,
+  );
+  assert.match(
+    refused({ slot: NS + 'slot.custom_service_visits_other' }),
+    /tracked booking role/u,
+  );
+  assert.throws(
+    () =>
+      draftPriceRule(
+        first.authored,
+        rule({ invoice: { newLabel: 'Visit invoice', prefix: 'vi' } }),
+      ),
+    /number prefix/u,
+  );
+  assert.throws(
+    () => draftBookedRecord(first.authored, booked),
+    /already|exists/iu,
+  );
+});
+
+test('the staff worker’s rebuild admits what the forms produce and nothing else', () => {
+  assert.ok(matchesBookedRecord(base, first.patch));
+  assert.ok(matchesPriceRule(first.authored, second.patch));
+  assert.ok(matchesPriceRule(second.authored, third.patch));
+  const edited = (patch: CustomizationPatch, change: (set: Row[]) => void) => {
+    const copy = structuredClone(patch) as unknown as { patches: Row[] };
+    change(copy.patches);
+    return copy;
+  };
+  const cases: [string, Row, unknown][] = [
+    [
+      'a member the form never adds',
+      first.authored,
+      edited(second.patch, (set) =>
+        set.unshift({
+          kind: 'addField',
+          entity: PARTY,
+          field: { label: 'Extra', type: 'text' },
+          screens: 'record',
+        }),
+      ),
+    ],
+    [
+      'a second price component',
+      second.authored,
+      edited(third.patch, (set) => {
+        const plan = set[0]!.ratePlan as { components: Row[] };
+        plan.components.push({ ...plan.components[0]!, id: 'more' });
+      }),
+    ],
+    [
+      'an invoice posted to another role',
+      first.authored,
+      edited(second.patch, (set) => {
+        const posting = set.find((m) => m.kind === 'declareOpenItemPosting')!;
+        posting.defaultRoleId = 'northstar.ledger:role.expense';
+        posting.allowedRoleIds = ['northstar.ledger:role.expense'];
+      }),
+    ],
+    [
+      'permission IDs of another record type',
+      second.authored,
+      edited(third.patch, (set) => {
+        (set[1]!.ids as Row).termsPermissionId =
+          NS + 'permission.custom_service_visits_update';
+      }),
+    ],
+  ];
+  for (const [name, authored, change] of cases)
+    assert.equal(matchesPriceRule(authored, change), false, name);
+  assert.equal(
+    matchesBookedRecord(
+      base,
+      edited(first.patch, (set) => {
+        set[0]!.companyOwnership = 'tenantShared';
+      }),
+    ),
+    false,
+  );
+  // These parse, so only the rebuild can refuse them.
+  for (const [name, change] of [
+    [
+      'an agreed start that may be left blank',
+      (set: Row[]) => {
+        set.find((m) => m.kind === 'addDateTimeField')!.required = false;
+      },
+    ],
+    [
+      'a second link the form never adds',
+      (set: Row[]) => {
+        const at = set.findIndex((m) => m.kind === 'addLink');
+        set.splice(at + 1, 0, { ...set[at]!, label: 'Other party' });
+      },
+    ],
+  ] as const) {
+    const altered = edited(first.patch, change);
+    assert.equal(parseCustomizationPatch(altered).status, 'parsed', name);
+    assert.equal(
+      matchesBookedRecord(base, altered),
+      false,
+      `a booked record the form never makes was admitted: ${name}`,
+    );
+  }
+  // The form offers only a record type the owner built; a built-in one that
+  // drafts and applies all the same is refused by the worker too.
+  const builtIn = preparePatchForRecording(
+    draftBookedRecord(base, {
+      ...booked,
+      booked: { target: NS + 'entity.item' },
+    }),
+  );
+  assert.equal(
+    matchesBookedRecord(base, builtIn),
+    false,
+    'a built-in record type was admitted as booked',
+  );
+  assert.equal(matchesPriceRule(base, first.patch), false);
+  assert.equal(matchesBookedRecord(first.authored, second.patch), false);
+});
+
+test('the posted controls round-trip, and a form with any other control is refused', () => {
+  for (const choice of [
+    { kind: 'bookedRecord' as const, ...booked },
+    { kind: 'priceRule' as const, ...rule() },
+    { kind: 'priceRule' as const, ...fee({ early: 'agreedEnd' }) },
+  ]) {
+    const form = {
+      previewBase: 'a'.repeat(64),
+      ...Object.fromEntries(staffDesignControls(choice)),
+    };
+    assert.deepEqual(staffDesignChoice(form), choice);
+    assert.equal(staffDesignChoice({ ...form, previewType: 'text' }), null);
+    assert.equal(staffDesignChoice({ ...form, previewLabel: ' ' }), null);
+  }
+});
+
+// ------------------------------------------------------- the AI drafter
+
+function scripted(input: { patches: Row[] }): DraftingModel {
+  const answers = [
+    {
+      name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: {
+        kinds: [...new Set(drafterKindsOf(input))].filter(
+          (kind) => kind !== 'changeSet',
+        ),
+      },
+    },
+    { name: DRAFT_CUSTOMIZATION_TOOL, input },
+  ];
+  let index = 0;
+  return {
+    modelId: 'rental-forms-scripted',
+    next(request) {
+      const answer = answers[index++];
+      // A third question means the drafter refused the change: say why.
+      if (!answer) throw new Error(JSON.stringify(request.conversation.at(-1)));
+      return Promise.resolve({
+        text: '',
+        toolCalls: [{ id: `c${String(index)}`, ...answer }],
+      });
+    },
+  };
+}
+/** What a model writes for a member: no hidden key, no assigned version. */
+const asDrafted = (member: Row): Row => {
+  const shown = { ...member };
+  delete shown.companyAccessIndex;
+  if (member.kind === 'bindRatePlan') delete shown.schemaVersion;
+  return shown;
+};
+/** Both as they are stored: the hidden key and the IDs assigned on Save. */
+const asRecorded = (change: CustomizationPatch) =>
+  preparePatchForRecording(change);
+const drafted = async (authored: Row, patches: Row[]) => {
+  const result = await draftPatchFromRequest(
+    scripted({ kind: 'changeSet', patches } as never),
+    'Make the change the owner asked for',
+    customizationTargets(normalizeApplicationPackage(authored) as never),
+    { definition: authored },
+  );
+  assert.ok(
+    'status' in result && result.status === 'parsed',
+    JSON.stringify(result).slice(0, 900),
+  );
+  return result.patch;
+};
+
+test('parity: the AI drafter drafts the same booked record', async () => {
+  const form = draftBookedRecord(base, booked);
+  const ai = await drafted(base, [
+    ...(members(form).slice(0, 5) as unknown as Row[]).map(asDrafted),
+    {
+      kind: 'declareBookableResource',
+      bookableResource: { action: 'declare', entityId: ROOMS },
+    },
+    {
+      kind: 'declareBookingSlot',
+      bookingSlot: {
+        action: 'declare',
+        ownerEntityId: ORDERS,
+        resourceEntityId: ROOMS,
+        role: 'rooms',
+        roleLabel: 'Rooms',
+        fulfilment: 'tracked',
+        maxBackdateDays: 2,
+      },
+    },
+  ]);
+  assert.deepEqual(asRecorded(ai), asRecorded(form));
+});
+
+test('parity: the AI drafter drafts the same price rules, with the same settings', async () => {
+  for (const [authored, choice] of [
+    [first.authored, rule()],
+    [second.authored, fee()],
+    [second.authored, fee({ early: 'agreedEnd', schedule: 'days28' })],
+  ] as const) {
+    const form = draftPriceRule(authored, choice);
+    const ai = await drafted(
+      authored,
+      (members(form) as unknown as Row[]).map(asDrafted),
+    );
+    assert.deepEqual(asRecorded(ai), asRecorded(form));
+  }
+});

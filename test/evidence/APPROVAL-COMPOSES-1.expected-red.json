@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/approval-composes.test.ts",
           "name": "an unapproved record cannot take stock, and its approved move neither moves nor holds without a decision",
-          "expected": "/LINE_STOCK_DRAFT_REFUSED: Parts can be taken from stock only at a later step/u\\. Input:\\n\\n'succeeded'"
+          "expected": "/LINE_STOCK_DRAFT_REFUSED: Parts can be taken only while the Repair order is Parts used or Done\\\\\\./u\\. Input:\\n\\n'succeeded'"
         },
         {
           "file": "test/postgres/approval-composes.test.ts",
@@ -30,7 +30,7 @@
         {
           "file": "test/postgres/approval-composes.test.ts",
           "name": "a rejected record releases its hold in the Reject move itself",
-          "expected": "/LINE_STOCK_DRAFT_REFUSED: Parts can be taken from stock only at a later step/u\\. Input:\\n\\n'succeeded'"
+          "expected": "/LINE_STOCK_DRAFT_REFUSED: Parts can be taken only while the Repair order is Parts used or Done\\\\\\./u\\. Input:\\n\\n'succeeded'"
         },
         {
           "file": "test/postgres/approval-composes.test.ts",
@@ -64,8 +64,8 @@
     {
       "name": "approval-composes-revoked-approver",
       "claim": "An approved move with a hold consumes a decision only while its decider still holds the grant in the record's company, re-evaluated in the move's transaction; a revoked approver's decision moves and holds nothing. The mutant drops the re-evaluation; the record moves and holds stock. The 2 it wrongly holds leave too little free stock for the rejected-record case's Submit (declared fallout). Knock-on kill (review round 3): the stock the revoked decision held is not free for the later record JOB-P, whose approved move is then refused. The requester case is killed too: the declined record's move gets past the approval and is stopped only by the stock check.",
-      "file": "db/migrations/0119_record_move_approvals.sql",
-      "original": "     AND north_star_internal.move_approval_holds(\n           a.decided_by, a.decider_permission_id, a.decider_resource_id, a.legal_entity_id,\n           p_decider_excluded)\n  RETURNING a.approval_id INTO chosen;",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "     AND north_star_internal.move_approval_stands(a, p_decider_excluded, p_approver_role)\n  RETURNING a.approval_id INTO chosen;",
       "replacement": "  RETURNING a.approval_id INTO chosen;",
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
@@ -226,7 +226,7 @@
         {
           "file": "test/postgres/approval-composes.test.ts",
           "name": "after the approval Take prepares a slip; while it waits the record cannot leave the take steps",
-          "expected": "can be put back only at a step where they can be taken\\\\\\./u\\. Input:\\n\\n'succeeded'"
+          "expected": "can be put back only while the Repair order is Parts used or Done\\\\\\./u\\. Input:\\n\\n'succeeded'"
         }
       ]
     },

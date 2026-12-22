@@ -155,7 +155,12 @@ export function addFullReturn(
   return { operation, block, name: returnName };
 }
 
-export function pricedReceiptFixture() {
+/** STOCK-BOOKS-CARRY-2: a second required price on the receipt's lines. `posts`
+ * makes the receipt value stock from it: another meaning of the same action. */
+export const SECOND_PRICE =
+  'northstar.app:field.custom_material_slip_line_other_cost';
+
+export function pricedReceiptFixture(second?: 'declared' | 'posts') {
   const f = stockIssueFixture();
   const { app, block } = f;
   const currency =
@@ -178,32 +183,49 @@ export function pricedReceiptFixture() {
     block.header.entity.replace(':entity.', ':field.') + '_line_unit_cost';
   price.label = 'Unit cost';
   price.orderKey = 50;
-  app.fields.push(price);
-  for (const query of app.queries as Authored[]) {
-    if (query.sourceEntity?.targetId !== price.entity.targetId) continue;
-    const selection = structuredClone(
-      query.selections.find(
-        (entry: Authored) => entry.field.targetId === block.roles.quantity,
-      ),
-    );
-    if (!selection) continue;
-    selection.field.targetId = price.fieldId;
-    selection.selectionId += '_unit_cost';
-    selection.orderKey = 50;
-    query.selections.push(selection);
+  const prices = [{ price, suffix: '_unit_cost' }];
+  if (second)
+    prices.push({
+      price: {
+        ...structuredClone(price),
+        fieldId: SECOND_PRICE,
+        label: 'Other cost',
+        orderKey: 51,
+      },
+      suffix: '_other_cost',
+    });
+  for (const { price: added, suffix } of prices) {
+    app.fields.push(added);
+    for (const query of app.queries as Authored[]) {
+      if (query.sourceEntity?.targetId !== added.entity.targetId) continue;
+      const selection = structuredClone(
+        query.selections.find(
+          (entry: Authored) => entry.field.targetId === block.roles.quantity,
+        ),
+      );
+      if (!selection) continue;
+      selection.field.targetId = added.fieldId;
+      selection.selectionId += suffix;
+      selection.orderKey = added.orderKey;
+      query.selections.push(selection);
+    }
   }
   Object.assign(block, {
     bindingVersion: 'documentStock/v5',
     effect: 'receive',
     costing: 'actual',
-    roles: { ...block.roles, currency, unitCost: price.fieldId },
+    roles: {
+      ...block.roles,
+      currency,
+      unitCost: second === 'posts' ? SECOND_PRICE : price.fieldId,
+    },
   });
   return f;
 }
 
 // A separate issue reads the frozen value of the new stock. Give it its
 // own record ids, transitions and permissions on the same release.
-function addValuedIssue(app: Authored) {
+export function addValuedIssue(app: Authored) {
   const name = 'custom_material_take';
   const issue = stockIssueFixture(name);
   issue.block.bindingVersion = 'documentStock/v3';
@@ -238,11 +260,14 @@ export function stockIssueApplication(
   valued = false,
   rails = false,
   effect: 'issue' | 'receive' = 'issue',
+  /** STOCK-BOOKS-CARRY-2: a priced receipt with two prices; `after` is the
+   * application this one replaces on the same tenant. */
+  prices?: { readonly second: 'declared' | 'posts'; readonly after?: unknown },
 ) {
   const name = 'custom_material_slip';
   const priced = effect === 'receive' && valued;
   const { app, block, operation } = priced
-    ? pricedReceiptFixture()
+    ? pricedReceiptFixture(prices?.second)
     : stockIssueFixture(name);
   if (effect === 'receive') assert.ok(!withReturn);
   if (effect === 'receive' && !valued) {
@@ -287,11 +312,14 @@ export function stockIssueApplication(
   const bootstrap = parseCompiledApplication(
     readCompiledRelease('apps/web/release/app.compiled'),
   ).bootstrap;
+  const before = prices?.after
+    ? parseCompiledApplication(prices.after).application
+    : undefined;
   app.package.provenance = 'firstParty';
   const bytes = normalizedBytes(app);
   const input = compilerInput(
     bytes,
-    expectedActiveReleaseFrom(bootstrap.compiled),
+    expectedActiveReleaseFrom((before ?? bootstrap).compiled),
   );
   const acknowledgement = readUnboundPermissionAcknowledgementFor(
     'apps/web/release/app.authored.json',
@@ -341,13 +369,25 @@ export function stockIssueApplication(
     operation,
     block,
     storage,
-    application: {
-      schemaVersion: 'northstar.web:compiled-application-release/v1',
-      application: serializeRelease({
-        compiled: result,
-        normalizedDefinitionBytes: bytes,
-      }),
-      bootstrap: serializeRelease(bootstrap),
-    },
+    application: before
+      ? {
+          schemaVersion: 'northstar.web:compiled-application-release/v2',
+          applications: [
+            serializeRelease(before),
+            serializeRelease({
+              compiled: result,
+              normalizedDefinitionBytes: bytes,
+            }),
+          ],
+          bootstrap: serializeRelease(bootstrap),
+        }
+      : {
+          schemaVersion: 'northstar.web:compiled-application-release/v1',
+          application: serializeRelease({
+            compiled: result,
+            normalizedDefinitionBytes: bytes,
+          }),
+          bootstrap: serializeRelease(bootstrap),
+        },
   };
 }

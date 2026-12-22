@@ -607,6 +607,24 @@ const [timeBlock, timeRules] = customization.draftTimeEntries(
   customization.TimeEntriesPatch,
   customization.TimeClockRulesPatch,
 ];
+// LABOUR-COST-2: pay rates on a clocked repair order that is a cost object.
+const clockedRepairOrders = applied(repairOrders, [
+  changeSet(timeBlock, timeRules),
+  {
+    kind: 'declareJournalCostObject',
+    entityId: id('entity.custom_repair_order'),
+    scope: 'line',
+    relationId: id('relation.custom_journal_repair_order'),
+    operationId: id('operation.bookkeeping_draft_post'),
+  },
+]) as Base;
+const retiredClockedRepairOrders = structuredClone(clockedRepairOrders);
+declaration(
+  retiredClockedRepairOrders,
+  'entities',
+  'entityId',
+  id('entity.custom_repair_order'),
+).lifecycle = 'retired';
 // WORK-LOG slice 1: the block replays over the same retired-type destination.
 const workLogBlock = customization.draftWorkLog(repairOrders as never, {
   entityId: id('entity.custom_repair_order'),
@@ -1523,6 +1541,18 @@ const cases = {
       subject: read,
     };
   })(),
+  // LABOUR-COST-2: a retired record type identifies it.
+  declareLabourCost: {
+    source: clockedRepairOrders,
+    conflict: retiredClockedRepairOrders,
+    change: {
+      kind: 'declareLabourCost',
+      entity: id('entity.custom_repair_order'),
+      worker: id('entity.party'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

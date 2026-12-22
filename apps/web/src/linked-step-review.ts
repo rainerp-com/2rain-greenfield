@@ -89,6 +89,7 @@ export function linkedStepLine(
     case 'refused':
     case 'wrongState':
     case 'rule':
+    case 'needsApproval':
       return `${cap(targetRef(names))} could not be ${returning ? 'returned' : 'handed over'}.`;
   }
 }
@@ -154,6 +155,8 @@ export function linkedMoveLine(
       return `${cap(b)} changed; check and confirm again.`;
     case 'unavailable':
       return `The linked ${names.target.toLowerCase()} can't be found.`;
+    case 'needsApproval':
+      return `${cap(b)} needs an approval before ${step}, and none covers it as it is now. Ask for approval of ${step} on the ${names.target.toLowerCase()}, then come back and confirm.`;
     case 'rule':
       return `${cap(b)} can't be moved to ${to} (${step}).`;
     default:

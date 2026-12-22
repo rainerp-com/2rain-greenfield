@@ -32,6 +32,8 @@ import { normalizeApplicationPackage } from '../../packages/canonical-model/src/
 import {
   STAFF_FIELD_TYPES,
   STAFF_STOCK_PLANS,
+  type StaffLineValueType,
+  type StaffStockPlan,
 } from '../../packages/canonical-model/src/record-members.js';
 import {
   draftCustomerLink,
@@ -55,12 +57,15 @@ import {
   draftMoveKinds,
   draftLineStockEdit,
   draftPatchFromRequest,
+  draftStockedBooking,
   lineBillingKey,
   parseCustomizationPatch,
   preparePatchForRecording,
+  proposeLinkedDocument,
   type CustomizationPatchKind,
   type CustomizationTargets,
   type DraftingModel,
+  type LinkedDocumentChoice,
 } from '../../packages/customization/src/index.js';
 import {
   DOCGEN_BILL,
@@ -69,6 +74,7 @@ import {
   raiseRepairOrder,
 } from '../helpers/docgen-fixture.js';
 import { hostChange, lineStockMember } from '../helpers/line-stock-fixture.js';
+import { asSelection, selectionModel } from '../helpers/new-record-proposal.js';
 import { billableTypes } from '../helpers/billable-fixture.js';
 import {
   RATED,
@@ -130,6 +136,10 @@ const SCREEN_SPLITS: Readonly<
     bill: 'submission.billMapping',
     collect: 'submission.collectInvoice',
   },
+  addBookingSlotTasks: {
+    tasks: 'draftBookingSlotTasksChoice(',
+    stock: 'submission.stockAction',
+  },
   declareCustomerLink: {
     view: "submission.kind === 'declareCustomerLink'",
     decide: 'submission.approveOperationId',
@@ -142,7 +152,9 @@ const SCREEN_SPLITS: Readonly<
 function staffModes(): string[] {
   const modes = new Set(
     [
-      ...STAFF.matchAll(/target\.(charge|chain|payable|receipt|document)\b/gu),
+      ...STAFF.matchAll(
+        /target\.(booking|charge|chain|payable|receipt|document|additions)\b/gu,
+      ),
     ].map((m) => m[1]!),
   );
   assert.ok(STAFF.includes('customerCreditRefundPreview('));
@@ -157,6 +169,10 @@ const DOCUMENT_ADDONS = [
   'invoice',
   'stockLimitLabel',
   'progressLabel',
+  // OWNER-REPAIR-1: the three boxes of a new record with lines.
+  'openApproval',
+  'recordCost',
+  'timeEntries',
 ] as const;
 function expectedKeys(): string[] {
   const keys: string[] = [];
@@ -223,11 +239,13 @@ async function aiPatch(
   targets: CustomizationTargets,
   kind: string,
   input: unknown,
+  definition?: Row,
 ): Promise<unknown> {
   const result = await draftPatchFromRequest(
     scripted(kind, input),
     'Make the change the owner asked for',
     targets,
+    ...(definition ? [{ definition }] : []),
   );
   assert.ok(
     'status' in result && result.status === 'parsed',
@@ -450,11 +468,123 @@ function billingFixture() {
 }
 
 const measured = (run: () => Promise<Pair>) => ({ measured: run });
+function lazy<T>(make: () => T) {
+  let made: { value: T } | undefined;
+  return () => (made ??= { value: make() }).value;
+}
 
 // ---------------------------------------------------------------- matrix
 
-const GAP_STAFF_DOCUMENT =
-  'The contextual staff builder drafts linked documents with draftLinkedDocument over the readable reference list the trusted staff preview computes (query eligibility per picker); the drafter has no changeSet selection for it and no trusted readable list from its caller. Follow-up: a guided selection like customerCreditRefund, rebuilt with draftLinkedDocument, saved against the offered generation.';
+/**
+ * AI-NEW-RECORD-1: "New record with lines". The builder side is the form's own
+ * draftLinkedDocument over the typed choices; the AI side is the signed-in
+ * Builder's assistant (proposeLinkedDocument, scripted model), whose answer
+ * fills in the same form.
+ */
+const PARTY = { target: ns + 'entity.party', label: 'Customer' };
+const ITEM = { target: ns + 'entity.item', label: 'Product' };
+const LOCATION = { target: ns + 'entity.location', label: 'Location' };
+const typedDocument = (document: Partial<LinkedDocumentChoice> = {}) => ({
+  label: 'Jobs',
+  fieldType: 'exactDecimal' as const,
+  document: {
+    linesLabel: 'Work lines',
+    valueLabel: 'Quantity',
+    columns: [{ label: 'Charge', format: 'money' as const }],
+    headerReference: PARTY,
+    reference: ITEM,
+    ...document,
+  },
+});
+/** A published supply plan with a Unit on each line, to receive against. */
+const supplied = lazy(() =>
+  appliedOver(
+    appBase,
+    draftLinkedDocument(
+      appBase,
+      LOCATION.target,
+      'Purchases',
+      'exactDecimal',
+      typedDocument({
+        columns: [{ label: 'Unit', format: 'shortCode' }],
+        stock: 'supply',
+      }).document,
+    ),
+  ),
+);
+const PURCHASE = { target: ns + 'entity.custom_purchases', label: 'Purchase' };
+const newRecord = (
+  document: Partial<LinkedDocumentChoice> = {},
+  on: () => Row = () => appBase,
+  readable = [PARTY, ITEM, LOCATION],
+) =>
+  measured(async () => {
+    const typed = typedDocument(document);
+    const authored = on();
+    const answer = await proposeLinkedDocument(
+      selectionModel([asSelection(typed)]),
+      'Make the record the owner asked for',
+      {
+        definition: normalizeApplicationPackage(authored) as unknown as Row,
+        parent: LOCATION,
+        readable,
+      },
+    );
+    assert.ok(answer.status === 'proposed', JSON.stringify(answer));
+    const change = (choice: {
+      label: string;
+      fieldType: StaffLineValueType;
+      document: LinkedDocumentChoice;
+    }) =>
+      draftLinkedDocument(
+        authored,
+        LOCATION.target,
+        choice.label,
+        choice.fieldType,
+        choice.document,
+      );
+    return { builder: change(typed), ai: parsed(change(answer)) };
+  });
+const receiving = {
+  columns: [],
+  headerReference: PURCHASE,
+};
+/** One full set of choices for each stock action of the form. */
+const NEW_RECORD_STOCK: Readonly<Record<StaffStockPlan, Status>> = {
+  supply: newRecord({ stock: 'supply' }),
+  demand: newRecord({ stock: 'demand' }),
+  demandAndTake: newRecord({ stock: 'demandAndTake' }),
+  demandAndTakeWithCost: newRecord({ stock: 'demandAndTakeWithCost' }),
+  receive: newRecord({ ...receiving, stock: 'receive' }, supplied, [
+    ITEM,
+    PURCHASE,
+  ]),
+  receiveAgainstLines: newRecord(
+    { ...receiving, stock: 'receiveAgainstLines' },
+    supplied,
+    [ITEM, PURCHASE],
+  ),
+  receiveAgainstSupply: newRecord(
+    { ...receiving, stock: 'receiveAgainstSupply', enteredUnits: true },
+    supplied,
+    [ITEM, PURCHASE],
+  ),
+  receiveAgainstSupplyWithCost: newRecord(
+    { ...receiving, stock: 'receiveAgainstSupplyWithCost' },
+    supplied,
+    [ITEM, PURCHASE],
+  ),
+};
+const BILLED = {
+  label: 'Customer bill',
+  amountLabel: 'Charge',
+  prefix: 'CB',
+  receipt: {
+    label: 'Customer receipt',
+    prefix: 'RC',
+    applicationLabel: 'Payment allocation',
+  },
+};
 const GAP_STAFF_SETTLEMENT = (fn: string) =>
   `The contextual staff builder drafts this with ${fn} over its readable picker lists; the drafter has no changeSet selection for it. Follow-up: a guided selection rebuilt with ${fn}, like supplierSettlement.`;
 
@@ -471,9 +601,17 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     kind: 'addBoardViewRevision',
     status: { via: 'draftBoardRevision' },
   },
-  'screen addBookingSlotTasks': {
+  'screen addBookingSlotTasks · stock': {
+    kind: 'addBookingSlotTasks',
+    status: { via: 'draftSlotStock' },
+  },
+  'screen addBookingSlotTasks · tasks': {
     kind: 'addBookingSlotTasks',
     status: { via: 'draftBookingSlotTasksChoice' },
+  },
+  'screen declareBookingSlot': {
+    kind: 'declareBookingSlot',
+    status: { via: 'draftBookingSlot' },
   },
   'screen addCalculatedDisplayField': {
     kind: 'addCalculatedDisplayField',
@@ -938,28 +1076,115 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   ),
   'staff document · lines': {
     kind: 'changeSet',
-    status: { gap: GAP_STAFF_DOCUMENT },
+    status: newRecord(),
   },
   ...Object.fromEntries(
     STAFF_STOCK_PLANS.map((plan) => [
       `staff document · stock ${plan}`,
-      {
-        kind: 'changeSet',
-        status: { gap: GAP_STAFF_DOCUMENT },
-      } satisfies Variation,
+      { kind: 'changeSet', status: NEW_RECORD_STOCK[plan] } as Variation,
     ]),
   ),
   'staff document · invoice': {
-    kind: 'declareOpenItem',
-    status: { gap: GAP_STAFF_DOCUMENT },
+    kind: 'changeSet',
+    status: newRecord({ stock: 'demandAndTakeWithCost', invoice: BILLED }),
   },
   'staff document · stockLimitLabel': {
     kind: 'changeSet',
-    status: { gap: GAP_STAFF_DOCUMENT },
+    status: newRecord({ stock: 'demandAndTake', stockLimitLabel: 'Per slip' }),
   },
   'staff document · progressLabel': {
     kind: 'changeSet',
-    status: { gap: GAP_STAFF_DOCUMENT },
+    status: newRecord({
+      stock: 'supply',
+      progressLabel: 'Confirmations',
+      progressBaseUnit: true,
+      progressRateLabel: 'Quoted rate',
+    }),
+  },
+  // UNIT-STOCK-2: the assistant drafts the same members, each read over the
+  // ones before it, so one request makes the whole design.
+  'staff booking': {
+    kind: 'changeSet',
+    status: measured(async () => {
+      const design = draftStockedBooking(appBase, 'Visit', {
+        record: 'Tool',
+        itemLink: 'Stock item',
+        homeLink: 'Kept at',
+        outLink: 'Out at',
+        lateDays: 3,
+      });
+      assert.ok(design?.kind === 'changeSet');
+      const [tool, item, home, out, visit] = design.patches;
+      const slotId = `${ns}slot.custom_visit_tool`;
+      const link = (name: string) => `${ns}relation.custom_tool_${name}`;
+      return {
+        builder: parsed(design),
+        ai: await aiPatch(
+          targetsOf(appBase),
+          'changeSet',
+          {
+            kind: 'changeSet',
+            patches: [
+              tool,
+              item,
+              home,
+              out,
+              visit,
+              {
+                kind: 'declareBookableResource',
+                bookableResource: {
+                  action: 'declare',
+                  entityId: `${ns}entity.custom_tool`,
+                },
+              },
+              {
+                kind: 'declareBookingSlot',
+                bookingSlot: {
+                  action: 'declare',
+                  ownerEntityId: `${ns}entity.custom_visit`,
+                  resourceEntityId: `${ns}entity.custom_tool`,
+                  role: 'tool',
+                  roleLabel: 'Tool',
+                  fulfilment: 'tracked',
+                  maxBackdateDays: 3,
+                },
+              },
+              {
+                kind: 'addBookingSlotTasks',
+                bookingSlotTasks: {
+                  action: 'linkStock',
+                  slotId,
+                  item: link('stock_item'),
+                  location: link('kept_at'),
+                  outLocation: link('out_at'),
+                },
+              },
+            ],
+          },
+          normalizeApplicationPackage(appBase) as unknown as Row,
+        ),
+      };
+    }),
+  },
+  'staff document · openApproval': {
+    kind: 'requireApproval',
+    status: newRecord({ stock: 'demandAndTake', openApproval: true }),
+  },
+  'staff document · recordCost': {
+    kind: 'declareJournalCostObject',
+    status: newRecord({ stock: 'demandAndTakeWithCost', recordCost: true }),
+  },
+  // Every box, the invoice and its payment together. Time entries stay one of
+  // the frozen exceptions for a record type that already exists.
+  'staff document · timeEntries': {
+    kind: 'addTimeEntries',
+    status: newRecord({
+      stock: 'demandAndTakeWithCost',
+      openApproval: true,
+      recordCost: true,
+      timeEntries: true,
+      invoice: BILLED,
+    }),
   },
   'staff charge': {
     kind: 'declareDocumentMatch',
@@ -980,6 +1205,12 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'staff payable': {
     kind: 'changeSet',
     status: { via: 'draftSupplierSettlement' },
+  },
+  // BUILDER-EXISTING-1: "Add to <record type>"; bytes compared in
+  // record-additions.test.ts.
+  'staff additions': {
+    kind: 'changeSet',
+    status: { via: 'draftRecordAdditions' },
   },
   'staff refund': {
     kind: 'changeSet',
@@ -1003,8 +1234,6 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
 const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareResourceEligibility',
   'declareBookingClass',
-  'declareBookableResource',
-  'declareBookingSlot',
   'addRatePlanVersion',
   'declareItemFlow',
   'addUploadCategory',
@@ -1024,10 +1253,14 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // drafter's own conversion; form-drafter parity is asserted in
   // declare-permission-by-name-customize.test.ts.
   'declarePermissionByName',
+  // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
+  // is asserted in declare-labour-cost-customize.test.ts.
+  'declareLabourCost',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [
   'declareLifecycle', // addRecordType / extendRecordType
+  'declareBookableResource', // declareBookingSlot, for a type no role books yet
   'declareOpenItem', // the contextual staff builder's invoice
 ];
 
@@ -1144,18 +1377,14 @@ test('the counted gaps and unmeasured rows (closing one is a one-line status cha
         .map((s) => `${s} ${String(named(s).length)}`)
         .join(', '),
   );
+  // AI-NEW-RECORD-1 closed the twelve of "New record with lines".
   assert.deepEqual(gaps, [
-    'staff document · lines',
-    ...STAFF_STOCK_PLANS.map((plan) => `staff document · stock ${plan}`),
-    'staff document · invoice',
-    'staff document · stockLimitLabel',
-    'staff document · progressLabel',
     'staff charge',
     'staff chargeWithReceipt',
     'staff chain',
     'staff receipt',
   ]);
-  assert.equal(gaps.length, 16);
+  assert.equal(gaps.length, 4);
   // Batch 245: + 'screen declareResourceBlock' (RESOURCE-ALLOCATION-1).
   assert.equal(unmeasured.length, 10);
 });

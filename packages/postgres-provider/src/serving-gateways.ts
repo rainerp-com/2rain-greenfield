@@ -38,6 +38,10 @@ import {
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
+import {
+  createOpenAccountsGateway,
+  type OpenAccountsRelease,
+} from './open-accounts.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -367,6 +371,7 @@ export function composeServingGateways(
         raisedCreate: interpreter.executeRaisedCreate.bind(interpreter),
       }),
     );
+    let openItems: OpenAccountsRelease | undefined;
     return Object.freeze({
       operationGateway: new SemanticOperationGateway(
         policy,
@@ -379,6 +384,14 @@ export function composeServingGateways(
       ),
       policy,
       queryGateway,
+      openItems: () =>
+        (openItems ??= {
+          definition: parseNormalizedApplicationPackageJson(
+            release.normalizedDefinitionBytes,
+          ),
+          storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
+            .payload as unknown as StorageTargetPayloadV1,
+        }),
       documentFields: documentOptions
         ? new Map(
             parseNormalizedApplicationPackageJson(
@@ -568,11 +581,17 @@ export function composeServingGateways(
     queryGateway,
   });
   const viewer = createViewerGateway(runtimePool);
+  const openAccounts = createOpenAccountsGateway({
+    pool: runtimePool,
+    queryGateway,
+    release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+  });
   return {
     companyCivilDays,
     policy,
     timeClock,
     viewer,
+    openAccounts,
     operationGateway,
     queryGateway,
     recordApprovals,
@@ -594,6 +613,7 @@ export interface ServingRelease {
 interface ReleaseServing {
   readonly documentFields: ReadonlyMap<string, DocumentFieldAuthority> | null;
   readonly storage: StorageTargetPayloadV1 | null;
+  readonly openItems: () => OpenAccountsRelease;
   readonly operationGateway: SemanticOperationGateway;
   readonly policy: PostgresCurrentPolicyGateway;
   readonly queryGateway: SemanticQueryGateway;
@@ -797,6 +817,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return withoutReadSnapshot(() => gateway.authorizeOpenItemDetail(...args));
   }
 
+  override async authorizeOpenItemLedger(
+    ...args: Parameters<SemanticQueryGateway['authorizeOpenItemLedger']>
+  ): ReturnType<SemanticQueryGateway['authorizeOpenItemLedger']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.authorizeOpenItemLedger(...args));
+  }
+
   override async invokeOpenItemDetail(
     ...args: Parameters<SemanticQueryGateway['invokeOpenItemDetail']>
   ): ReturnType<SemanticQueryGateway['invokeOpenItemDetail']> {
@@ -879,6 +906,23 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['previewLineFill']>
   ) {
     return (await this.#gateway(args[0])).previewLineFill(...args);
+  }
+
+  /** UNIT-STOCK-2: a review read, live like an issue's (never a page snapshot). */
+  override async previewUnitStock(
+    ...args: Parameters<SemanticOperationGateway['previewUnitStock']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewUnitStock(...args));
+  }
+
+  // RENTAL-FORMS-1: a preview runs a step's own write path and rolls it back,
+  // so, as an invocation, it runs outside the page's read snapshot.
+  override async previewTaskStep(
+    ...args: Parameters<SemanticOperationGateway['previewTaskStep']>
+  ): ReturnType<SemanticOperationGateway['previewTaskStep']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewTaskStep(...args));
   }
 
   override async previewTaskEligibility(

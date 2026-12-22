@@ -68,7 +68,7 @@ export const AUTHORING_RULES: Readonly<
     'Only choice fields added by customization can gain choices; the listed choice fields are the ones that can.',
   ],
   CUSTOMIZE_LIST_VIEW_INVALID: [
-    'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one value per filter field, up to three: a declared filter value, a choice or status option of the record type, or "mine" through a link to the workers (one per view; it narrows the list and is not a permission). Hiding columns must keep the columns a saved view uses, including a worker link a view reads as mine.',
+    'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one value per filter field, up to three: a declared filter value, a choice or status option of the record type, or "mine" through a link to the workers (one per view; it narrows the list and is not a permission). Hiding columns must keep the columns a saved view uses, including a worker link a view reads as mine. A charge so far needs a price rule that drafts onto an invoice for the list\'s record type.',
   ],
   CUSTOMIZE_FIELD_NOT_ON_LIST: [
     'A list keeps at least one visible column and its record title; arrange only the columns listed for that list.',
@@ -109,7 +109,7 @@ export const AUTHORING_RULES: Readonly<
     'A layout edit uses the listed section and field IDs of that layout.',
   ],
   CUSTOMIZE_BILLING_BINDING_INVALID: [
-    "bindRatePlan binds a rate plan version you added to a company-owned record type you built, once per record type and once per plan: a required customer link (to the invoice's customer type when it drafts), a currency field, a start and an end date-time, and, to generate charges, a receivable invoice type with lines whose only required fields Generate fills. To bill booking possession (hand-over to return) choose a tracked booking slot the record type owns, in the plan's unit, and no quantity field. Never supply ids.",
+    "bindRatePlan binds a rate plan version you added to a company-owned record type you built, once per plan. A record type already billed takes another binding only under a new binding name, for other work than its bindings bill (never a second time charge: put both rates in one plan; never the same meter twice; never a fixed fee under a component ID already billed), with the same customer, currency and invoice type; its one Generate charges drafts every binding onto one invoice. Each binding names a required customer link (to the invoice's customer type when it drafts), a currency field, a start and an end date-time, and, to generate charges, a receivable invoice type with lines whose only required fields Generate fills. To bill booking possession (hand-over to return) choose a tracked booking slot the record type owns, in the plan's unit, and no quantity field. Never supply ids.",
   ],
   CUSTOMIZE_LINE_STOCK_INVALID: [
     'declareLineStock makes the lines of a company-owned record type you built take stock: a lines table, a required line link to an Item, a number field for the quantity, and a link to a Location on the lines or on the record. This version takes stock with a button and counts quantity only. Never supply ids.',

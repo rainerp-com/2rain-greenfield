@@ -187,6 +187,13 @@ export interface Harness {
   runtime: pg.Pool;
   /** The same pools in a second company's scope (review F1). */
   otherCompany?: Harness;
+  /** BATCH-250C fix round 1: the materializer's fault hooks, set by a test
+   *  (shared by both companies; read when each hook would run). */
+  faults: {
+    afterBackfillCheckpointCommitted?: () => Promise<void> | void;
+    /** STORAGE-ON-1: between two steps of an attempt. */
+    afterStepCommitted?: () => Promise<void> | void;
+  };
 }
 
 export interface Staged {
@@ -264,9 +271,15 @@ export async function withHarness(
     moduleRuntimePool.on('error', () => undefined);
     moduleWriter.on('error', () => undefined);
     try {
+      const faults: Harness['faults'] = {};
       const materializer = new PostgresModuleStorageMaterializer(
         materializerPool,
         moduleRuntimePool,
+        {
+          afterBackfillCheckpointCommitted: () =>
+            faults.afterBackfillCheckpointCommitted?.(),
+          afterStepCommitted: () => faults.afterStepCommitted?.(),
+        },
       );
       const scoped = async (
         tenantId: string,
@@ -288,6 +301,7 @@ export async function withHarness(
             headers: { authorization: 'approver' },
           }),
           context: await entry.enter({ headers: { authorization: 'a' } }),
+          faults,
           materializer,
           moduleWriter,
           runtime,
@@ -426,9 +440,48 @@ export async function goLiveThroughAttempt(
   harness: Harness,
   staged: Staged,
   alreadyPrepared?: StagedPreparation,
+  /** BATCH-250C: the attempt runs its storage, then the go-live fails
+   *  before its swap (the pointer never moves). */
+  options: {
+    readonly failBeforeSwap?: boolean;
+    /** STORAGE-ON-1: `recordPreparation` already ran for this one. */
+    readonly recorded?: boolean;
+  } = {},
+): Promise<{ generationId: string }> {
+  const ready = alreadyPrepared ?? (await prepareForAttempt(harness, staged));
+  const { generationId, preparationId } = ready;
+  if (!options.recorded) await recordPreparation(harness, staged, ready);
+  const activationAttemptId = randomUUID() as MintedUuid;
+  await new PostgresReleaseApprovalService(harness.runtime).createApproval(
+    harness.approver,
+    {
+      activationAttemptId,
+      approvalId: randomUUID() as MintedUuid,
+      approvingHumanId: harness.approver.principalId as MintedUuid,
+      initiatingHumanId: harness.context.principalId as MintedUuid,
+      issuingActorId: harness.approver.principalId as MintedUuid,
+      preparationId: preparationId as MintedUuid,
+      targetReleaseId: staged.release,
+    },
+  );
+  const executed = await harness.materializer.executeApprovedAttempt({
+    activationAttemptId,
+    context: harness.context,
+    coordinatorId: randomUUID(),
+    generationId,
+  });
+  assert.equal(executed.disposition, 'READY_TO_SWAP');
+  if (!options.failBeforeSwap) await goLive(harness, staged);
+  return { generationId };
+}
+
+/** The review's preparation row: from here on the release is a live root,
+ *  whether or not anybody ever decides it. */
+export async function recordPreparation(
+  harness: Harness,
+  staged: Staged,
+  { generationId, preparationId, prepared }: StagedPreparation,
 ): Promise<void> {
-  const { generationId, preparationId, prepared } =
-    alreadyPrepared ?? (await prepareForAttempt(harness, staged));
   const pointer = await harness.admin.query<{
     fence: string;
     pointer_id: MintedUuid;
@@ -531,27 +584,6 @@ export async function goLiveThroughAttempt(
       );
     },
   );
-  const activationAttemptId = randomUUID() as MintedUuid;
-  await new PostgresReleaseApprovalService(harness.runtime).createApproval(
-    harness.approver,
-    {
-      activationAttemptId,
-      approvalId: randomUUID() as MintedUuid,
-      approvingHumanId: harness.approver.principalId as MintedUuid,
-      initiatingHumanId: harness.context.principalId as MintedUuid,
-      issuingActorId: harness.approver.principalId as MintedUuid,
-      preparationId: preparationId as MintedUuid,
-      targetReleaseId: staged.release,
-    },
-  );
-  const executed = await harness.materializer.executeApprovedAttempt({
-    activationAttemptId,
-    context: harness.context,
-    coordinatorId: randomUUID(),
-    generationId,
-  });
-  assert.equal(executed.disposition, 'READY_TO_SWAP');
-  await goLive(harness, staged);
 }
 
 /** Prepare a staged release's storage: the generation row and its inert DDL
@@ -583,6 +615,31 @@ export async function expire(
         SET state = 'EXPIRED' WHERE generation_id = $1`,
     [generationId],
   );
+}
+
+/** The go-live's outcome is recorded: it failed, nothing was swapped (the
+ *  preparation is then no root, 0218), and the worker expires it. */
+export async function failedForGood(
+  harness: Harness,
+  generationId: string,
+): Promise<void> {
+  await harness.admin.query(
+    `INSERT INTO platform.release_activation_attempt_outcomes (
+       tenant_id, environment_id, activation_attempt_id, outcome_id,
+       outcome_version, outcome_code, pointer_outcome, verification_outcome,
+       workflow_disposition, workflow_status, terminal, outcome_digest)
+     SELECT approval.tenant_id, approval.environment_id,
+            approval.activation_attempt_id, gen_random_uuid(),
+            'northstar.release-activation-outcome/v1',
+            'DEFINITIVE_BLOCKING_FAILURE', 'NOT_SWAPPED', 'NOT_RUN',
+            'CONSUMED', 'FAILED', true, sha256('failed before its swap')
+       FROM platform.release_approvals AS approval
+       JOIN north_star_internal.module_storage_generations AS generation
+         ON generation.preparation_id = approval.preparation_id
+      WHERE generation.generation_id = $1`,
+    [generationId],
+  );
+  await expire(harness, generationId);
 }
 
 export async function refusal(promise: Promise<unknown>): Promise<string> {

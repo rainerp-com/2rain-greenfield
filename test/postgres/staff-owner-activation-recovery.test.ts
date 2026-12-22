@@ -248,7 +248,23 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
       // release A replaced (a fence behind the live pointer), or once it has
       // expired, no worker picks it up; current again, it goes live below.
       const e = await approve(await submit('Pallet tag'));
+      // BATCH-250C: a worker pass now also closes a stale approval for good
+      // (migration 0219; staff-settle-failed-go-live). The staleness here is
+      // forged and taken back, so the forgery also marks E's staged storage
+      // as already released, which is what that step skips.
+      const settled = async (released: boolean) => {
+        const marked = await pool.query(
+          `UPDATE platform.staff_customize_review_requests AS request
+              SET generation_released = $2
+             FROM platform.release_approvals AS approval
+            WHERE approval.activation_attempt_id = $1
+              AND request.preparation_id = approval.preparation_id`,
+          [e.attempt, released],
+        );
+        assert.equal(marked.rowCount, 1);
+      };
       const stale = async (set: string, undo: string, message: string) => {
+        await settled(true);
         await forge(e.attempt, set, []);
         assert.deepEqual(
           await review.activations({ failures: new Map() }),
@@ -257,6 +273,7 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
         );
         assert.deepEqual(await counts(e.attempt), { swaps: 0, verified: 0 });
         await forge(e.attempt, undo, []);
+        await settled(false);
       };
       await stale(
         'expected_fence = expected_fence - 1',
