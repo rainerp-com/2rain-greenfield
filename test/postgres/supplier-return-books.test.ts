@@ -153,6 +153,28 @@ test(
             },
           );
 
+          await t.test(
+            'what stays can be billed to the cent: 2 and 4 at 1.335',
+            async () => {
+              for (const [quantity, left] of [
+                ['2', { units: '1', cents: '134' }],
+                ['4', { units: '3', cents: '401' }],
+              ] as const) {
+                const { back, movement } = await receive(quantity, '1.335');
+                await send(await back('1'));
+                assert.deepEqual(
+                  await open(movement),
+                  left,
+                  'the rest can never be billed: its cents are not quantity x price',
+                );
+                await agree(`${quantity} at 1.335`);
+                await send(await back(left.units));
+              }
+              const { stock, clearing, units } = await state();
+              assert.deepEqual([stock, clearing, units], ['0', '0', '0']);
+            },
+          );
+
           const ten = await receive('10', '5');
           await t.test(
             'four of ten go back: stock 30.00, received-not-billed 30.00, six left to bill',

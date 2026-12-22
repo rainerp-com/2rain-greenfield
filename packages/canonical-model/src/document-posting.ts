@@ -353,40 +353,55 @@ export function documentPostingDeclarationProblem(
         );
         if (problem) return refuse(problem);
       }
-    } else if ('receiveOperation' in b) {
-      // SUPPLIER-CREDIT-1: only a priced arrival of the same engine, on another
-      // record type, that the return's own link names.
-      const original = pkg.operations.find(
-        (o) => o.operationId === b.receiveOperation && o.lifecycle === 'active',
-      );
-      const receipt =
-        original &&
-        'documentPosting' in original &&
-        DocumentPostingBinding.safeParse(original.documentPosting);
+    } else if (b.bindingVersion === 'documentStock/v8') {
+      // SUPPLIER-CREDIT-1: a return names one priced arrival, and goods come in
+      // again out of one return: another record type of the same engine, that
+      // the document's own link names.
+      const operationId =
+        'receiveOperation' in b ? b.receiveOperation : b.sendBackOperation;
+      const originalOf = (id: string) => {
+        const found = pkg.operations.find(
+          (o) => o.operationId === id && o.lifecycle === 'active',
+        );
+        const block =
+          found &&
+          'documentPosting' in found &&
+          DocumentPostingBinding.safeParse(found.documentPosting);
+        return block && block.success && 'effect' in block.data
+          ? block.data
+          : undefined;
+      };
+      const original = originalOf(operationId);
+      const arrival =
+        original?.effect === 'sendBack'
+          ? originalOf(original.receiveOperation)
+          : original;
       const link = pkg.relations.find(
         (r) => r.relationId === b.roles.originalReceipt,
       );
       if (
         !engine.returnRoles ||
-        !receipt ||
-        !receipt.success ||
-        !('effect' in receipt.data) ||
-        receipt.data.effect !== 'receive' ||
-        receipt.data.costing !== 'actual' ||
-        receipt.data.engine !== b.engine ||
-        receipt.data.header.entity === header.entityId ||
-        link?.targetEntity.targetId !== receipt.data.header.entity
+        !original ||
+        original.effect !==
+          ('receiveOperation' in b ? 'receive' : 'sendBack') ||
+        arrival?.effect !== 'receive' ||
+        arrival.costing !== 'actual' ||
+        original.engine !== b.engine ||
+        original.header.entity === header.entityId ||
+        link?.targetEntity.targetId !== original.header.entity
       )
         return refuse('originalReceipt');
       roles = engine.returnRoles;
-      const originalLines = receipt.data.lines.relation;
+      const originalLines = original.lines.relation;
       const problem = partReturnLinesProblem(
         pkg,
         b.lines,
         header.entityId,
         pkg.relations.find((r) => r.relationId === originalLines)?.sourceEntity
           .targetId,
-        receipt.data.roles.quantity,
+        original.effect === 'sendBack'
+          ? original.lines.quantity
+          : arrival.roles.quantity,
         engine.roles.quantity,
         context,
       );

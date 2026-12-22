@@ -14,7 +14,10 @@ import { recordTransitions } from './record-creation-occurrences.js';
 import {
   chooseReturnLines,
   SEND_BACK_WORDS,
+  TAKE_BACK_WORDS,
 } from './document-stock-part-return.js';
+
+import type { BackPosition } from './document-stock-back-cost.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Relation = StorageTargetPayloadV1['relations'][number];
@@ -83,16 +86,25 @@ export function documentStockBinding(
       ?.block;
   // SUPPLIER-CREDIT-1: a return sends an arrival back as a put back returns an
   // issue: the same reading of the original's own lines.
+  // Goods come in again out of a return, whose lines name an arrival's lines.
+  const sent =
+    block.effect === 'takeBack'
+      ? originalOf(block.sendBackOperation)
+      : undefined;
   const issue =
     block.effect === 'return'
       ? originalOf(block.issueOperation)
       : block.effect === 'sendBack'
         ? originalOf(block.receiveOperation)
-        : block;
+        : block.effect === 'takeBack'
+          ? sent?.effect === 'sendBack'
+            ? originalOf(sent.receiveOperation)
+            : undefined
+          : block;
   if (
     !issue ||
     (block.effect === 'return' && issue.effect !== 'issue') ||
-    (block.effect === 'sendBack' &&
+    ((block.effect === 'sendBack' || block.effect === 'takeBack') &&
       (issue.effect !== 'receive' || issue.costing !== 'actual')) ||
     (issue.effect !== 'issue' && issue.effect !== 'receive')
   )
@@ -115,24 +127,39 @@ export function documentStockBinding(
   return {
     block,
     original:
-      block.effect === 'return' || block.effect === 'sendBack'
+      block.effect === 'return' ||
+      block.effect === 'sendBack' ||
+      block.effect === 'takeBack'
         ? {
             link: link(
               block.effect === 'return'
                 ? block.roles.originalIssue
                 : block.roles.originalReceipt,
             ),
-            posted: issue.state.to,
-            state: column(entity(issue.header.entity), issue.state.field),
+            posted: (sent?.effect === 'sendBack' ? sent : issue).state.to,
+            state: column(
+              entity(
+                (sent?.effect === 'sendBack' ? sent : issue).header.entity,
+              ),
+              (sent?.effect === 'sendBack' ? sent : issue).state.field,
+            ),
           }
         : undefined,
-    ...((block.effect === 'return' || block.effect === 'sendBack') &&
+    ...((block.effect === 'return' ||
+      block.effect === 'sendBack' ||
+      block.effect === 'takeBack') &&
       'lines' in block && {
         part: {
           line: entity(block.lines.entity),
           parent: relation(block.lines.relation),
           originalLine: relation(block.lines.originalLine),
           quantity: column(entity(block.lines.entity), block.lines.quantity),
+          ...(sent?.effect === 'sendBack' && {
+            through: {
+              line: entity(sent.lines.entity),
+              originalLine: relation(sent.lines.originalLine),
+            },
+          }),
         },
       }),
     dependencies,
@@ -165,7 +192,7 @@ export interface DocumentStockBinding {
   >['operations'][number];
   block: Extract<
     DocumentPostingBinding,
-    { effect: 'issue' | 'return' | 'receive' | 'sendBack' }
+    { effect: 'issue' | 'return' | 'receive' | 'sendBack' | 'takeBack' }
   >;
   original?: { link: BoundLink; state: string; posted: string } | undefined;
   /** RETURN-PART-1: the return's own lines, each a line of the original. */
@@ -174,6 +201,8 @@ export interface DocumentStockBinding {
     parent: Relation;
     originalLine: Relation;
     quantity: string;
+    /** SUPPLIER-CREDIT-1: the original's own line, which names an arrival's. */
+    through?: { line: Entity; originalLine: Relation };
   };
   header: Entity;
   line: Entity;
@@ -196,6 +225,8 @@ export interface DocumentStockLine {
   unitId: string;
   quantity: string;
   originalMovementId?: string;
+  /** SUPPLIER-CREDIT-1: the supplier had billed this line when it was read. */
+  billed?: boolean;
   unitCost?: string;
   currency?: string;
 }
@@ -214,6 +245,8 @@ export interface DocumentStockImage {
   part?: {
     taken: Readonly<Record<string, string>>;
     lines: readonly { id: string; revision: string }[];
+    /** SUPPLIER-CREDIT-1: what the cents of each line follow from. */
+    positions?: ReadonlyMap<string, BackPosition>;
   };
   references: string;
 }
@@ -308,16 +341,17 @@ export async function readDocumentStock(
           originalRevision: string;
           returned: string | null;
           own: string | null;
+          position: BackPosition | null;
         }
       >(
         `WITH basis AS (SELECT * FROM jsonb_to_recordset(north_star_internal.inventory_return_basis($5,$3,$4,$9)) f(
       movement_id uuid, transaction_id uuid, source_line_id uuid, source_line_entity_id text, source_revision bigint, cost_object_entity_id text,
       cost_object_record_id uuid,item_id uuid,location_id uuid,base_unit_id text,quantity_delta numeric,
-      returned_quantity numeric,own_quantity numeric))
+      returned_quantity numeric,own_quantity numeric,position jsonb))
     SELECT f.source_line_id AS id, f.source_revision::text AS revision, f.movement_id AS "originalMovementId", f.transaction_id AS transaction,
       h.revision::text AS "originalRevision", i.record_id AS "itemId",p.record_id AS "locationId",c.record_id AS "costId",
       f.base_unit_id AS "unitId",trim_scale(-f.quantity_delta)::text AS quantity,
-      trim_scale(f.returned_quantity)::text AS returned,trim_scale(f.own_quantity)::text AS own,
+      trim_scale(f.returned_quantity)::text AS returned,trim_scale(f.own_quantity)::text AS own,f.position,
       jsonb_build_array(i.revision,p.revision,c.revision,l.revision)::text AS witnesses
     FROM basis f JOIN ${table(original.link.target)} h ON
       (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=($1,$2,$3,$4)
@@ -362,14 +396,23 @@ export async function readDocumentStock(
               line: string | null;
               quantity: string | null;
             }>(
-              `SELECT r.record_id AS id,r.revision::text AS revision,r.${q(b.part.originalLine.relationColumn.physicalName)} AS line,
+              `SELECT r.record_id AS id,r.revision::text AS revision,${
+                b.part.through
+                  ? `(SELECT o.${q(b.part.through.originalLine.relationColumn.physicalName)} FROM ${table(b.part.through.line)} o
+                      WHERE (o.tenant_id,o.environment_id,o.legal_entity_id,o.record_id)=(r.tenant_id,r.environment_id,r.legal_entity_id,r.${q(b.part.originalLine.relationColumn.physicalName)}))`
+                  : `r.${q(b.part.originalLine.relationColumn.physicalName)}`
+              } AS line,
                  trim_scale(r.${q(b.part.quantity)})::text AS quantity
                FROM ${table(b.part.line)} r WHERE (r.tenant_id,r.environment_id,r.legal_entity_id,r.${q(b.part.parent.relationColumn.physicalName)})=($1,$2,$3,$4)
                  AND r.archived_at IS NULL ORDER BY r.record_id`,
               scope,
             )
           ).rows,
-          b.block.effect === 'sendBack' ? SEND_BACK_WORDS : undefined,
+          b.block.effect === 'sendBack'
+            ? SEND_BACK_WORDS
+            : b.block.effect === 'takeBack'
+              ? TAKE_BACK_WORDS
+              : undefined,
         )
       : undefined;
   const rows = chosen?.rows ?? result?.rows ?? (await issueLines()).rows;
@@ -385,6 +428,14 @@ export async function readDocumentStock(
     )
   )
     return unavailable();
+  const positions =
+    b.block.effect === 'sendBack' || b.block.effect === 'takeBack'
+      ? new Map(
+          (result?.rows ?? []).flatMap((row) =>
+            row.position ? [[row.id, row.position] as const] : [],
+          ),
+        )
+      : undefined;
   const lines = rows.map(
     ({
       id,
@@ -405,6 +456,9 @@ export async function readDocumentStock(
           }
         : {}),
       ...(originalMovementId ? { originalMovementId } : {}),
+      ...(b.block.effect === 'sendBack'
+        ? { billed: positions?.get(id)?.billed ?? false }
+        : {}),
       id,
       revision,
       itemId,
@@ -420,7 +474,7 @@ export async function readDocumentStock(
         company,
         record,
         effectiveAt,
-        ...((b.block.effect === 'receive' || b.block.effect === 'sendBack') && {
+        ...((b.block.effect === 'receive' || positions) && {
           effect: b.block.effect,
         }),
         ...(source
@@ -443,7 +497,9 @@ export async function readDocumentStock(
     effectiveAt,
     prior: h.prior,
     ...(source ? { original: source } : {}),
-    ...(chosen ? { part: chosen.part } : {}),
+    ...(chosen
+      ? { part: { ...chosen.part, ...(positions ? { positions } : {}) } }
+      : {}),
     lines,
     digest,
     references: JSON.stringify(rows.map((r) => r.witnesses)),

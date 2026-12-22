@@ -88,10 +88,12 @@ export function stockSendBackMembers(namespace: string) {
     movement: {
       ...prior.movement,
       sendBack: option + roster.documentMembers.movement.sendBack,
+      takeBack: option + roster.documentMembers.movement.takeBack,
     },
     transaction: {
       ...prior.transaction,
       sendBack: option + roster.documentMembers.transaction.sendBack,
+      takeBack: option + roster.documentMembers.transaction.takeBack,
     },
   };
 }

@@ -235,6 +235,7 @@ export class DocumentStockExecutor {
               proposed,
               request.view.release.releaseId,
               image.lines,
+              image.part?.positions,
             ),
           ),
       );
@@ -303,13 +304,28 @@ export class DocumentStockExecutor {
     // sales": the person confirms the part and its own cents.
     const partSummary = () => {
       const sendsBack = binding.block.effect === 'sendBack';
-      const verb = sendsBack ? 'Send back' : 'Restore';
+      const takesBack = binding.block.effect === 'takeBack';
+      const verb = sendsBack
+        ? 'Send back'
+        : takesBack
+          ? 'Take in again'
+          : 'Restore';
       const [line, ...more] = image.lines;
       const taken = image.part!.taken;
       const quantity = more.length
         ? 'the quantities listed below'
         : `${line!.quantity} of ${taken[line!.id]!}`;
-      if (!valued?.stockJournal) return `. ${verb} ${quantity}`;
+      const stays =
+        sendsBack && valued?.left.length
+          ? ` In stock after this: ${valued.left
+              .map(
+                ({ item, figures }) =>
+                  `${items.get(item) ?? UNOPENABLE_RECORD}: ${figures}`,
+              )
+              .join('; ')}.`
+          : '';
+      if (!valued?.stockJournal)
+        return `. ${verb} ${quantity}${stays && '.' + stays}`;
       const cents = new Map<string, { minor: bigint; scale: number }>();
       for (const l of image.lines)
         for (const c of valued.costs[l.id]!.components)
@@ -328,7 +344,15 @@ export class DocumentStockExecutor {
       if ([...cents.values()].every(({ minor }) => minor === 0n))
         return `. ${verb} ${quantity}. Its share of the original cost rounds to zero, so there is no journal entry.`;
       if (sendsBack)
-        return `. Send back ${quantity} at the cost they were received at, ${amounts.join(' and ')}. Credit inventory and debit goods received but not yet billed. If the supplier has already billed them, a credit from the supplier is expected; this creates none. In closed books it is refused.`;
+        return `. Send back ${quantity} at the cost they were received at, ${amounts.join(' and ')}. Credit inventory and debit goods received but not yet billed. ${
+          image.lines.every((l) => l.billed)
+            ? 'The supplier has billed these goods, so they wait as "Returned, credit expected"; this creates no credit.'
+            : image.lines.some((l) => l.billed)
+              ? 'The supplier has billed some of these goods; those wait as "Returned, credit expected". This creates no credit.'
+              : 'The supplier has not billed these goods, so the bill to come covers only what stays.'
+        } In closed books it is refused.${stays}`;
+      if (takesBack)
+        return `. Take in again ${quantity} at the cents they went back at, ${amounts.join(' and ')}. Debit inventory and credit goods received but not yet billed. The supplier's credit is no longer expected for them. In closed books it is refused.`;
       return `. Restore ${quantity} and reverse ${amounts.join(' and ')} of the original cost of sales, on the same accounts and the same record when the take recorded one. Closed books or inactive accounts hold the journal.`;
     };
     const original =
@@ -361,7 +385,9 @@ export class DocumentStockExecutor {
           : image.original
             ? binding.block.effect === 'sendBack'
               ? `Send goods from ${original ?? UNOPENABLE_RECORD} back to the supplier effective ${image.effectiveAt}`
-              : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
+              : binding.block.effect === 'takeBack'
+                ? `Take goods of return ${original ?? UNOPENABLE_RECORD} in again effective ${image.effectiveAt}`
+                : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
             : 'Issue stock effective ' + image.effectiveAt) +
         (image.part ? partSummary() : journalSummary()),
       columns: [
@@ -369,7 +395,13 @@ export class DocumentStockExecutor {
         'Location',
         'Quantity',
         ...(image.part
-          ? [binding.block.effect === 'sendBack' ? 'Received' : 'Taken']
+          ? [
+              binding.block.effect === 'sendBack'
+                ? 'Received'
+                : binding.block.effect === 'takeBack'
+                  ? 'Sent back'
+                  : 'Taken',
+            ]
           : []),
         'Base unit',
         'Cost object',
@@ -514,6 +546,11 @@ export class DocumentStockExecutor {
           ...(p.binding.block.effect === 'sendBack' && {
             effect: 'receive',
             sendBack: true,
+          }),
+          // Goods of a return that come in again.
+          ...(p.binding.block.effect === 'takeBack' && {
+            effect: 'receive',
+            takeBack: true,
           }),
           ...(p.image.original
             ? {

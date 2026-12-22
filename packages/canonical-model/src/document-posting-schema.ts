@@ -148,6 +148,19 @@ export const DocumentPostingBinding = z.union([
       quantity: id,
     }),
   }),
+  // Goods of a billed return come in again, in the same shape.
+  documentPosting.extend({
+    bindingVersion: z.literal(STOCK_SEND_BACK_BINDING_VERSION),
+    effect: z.literal('takeBack'),
+    costing: z.literal('actual'),
+    sendBackOperation: id,
+    lines: z.strictObject({
+      entity: id,
+      relation: id,
+      originalLine: id,
+      quantity: id,
+    }),
+  }),
   // A fresh inflow is independent of any prior issue. Quantity-only is
   // explicit and cannot carry a price, a return reference or an issue sign.
   documentPosting.extend({

@@ -56,6 +56,17 @@ export const SEND_BACK_WORDS: typeof PUT_BACK_WORDS = {
   lineDone: 'Everything on this line has already been sent back.',
 };
 
+/** Goods of a billed return that come in again. */
+export const TAKE_BACK_WORDS: typeof PUT_BACK_WORDS = {
+  nothing: 'Everything on this return is credited or back in stock already.',
+  otherLine: 'A line to take in again is not a line of this return.',
+  twice: 'Each return line can be taken in again once on one document.',
+  positive: 'Enter a quantity above zero for each line to take in again.',
+  left: (left, typed) =>
+    `Only ${left} of this line is still waiting for the supplier's credit, not ${typed}.`,
+  lineDone: 'Everything on this line is credited or back in stock already.',
+};
+
 /**
  * RETURN-PART-1: which original lines this return puts back, and how much.
  * Typed quantities are refused, never trimmed; nothing typed is everything

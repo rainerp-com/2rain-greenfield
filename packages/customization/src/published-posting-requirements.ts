@@ -254,7 +254,7 @@ export function publishedPostingRoles(
     };
   if (
     block.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION &&
-    effect === 'sendBack' &&
+    (effect === 'sendBack' || effect === 'takeBack') &&
     costing === 'actual'
   )
     return {
@@ -262,8 +262,14 @@ export function publishedPostingRoles(
       effect,
       routed: true,
       slots: [
-        { slot: 'inventoryAsset', postingSide: 'C' },
-        { slot: 'receiptClearing', postingSide: 'D' },
+        {
+          slot: 'inventoryAsset',
+          postingSide: effect === 'sendBack' ? 'C' : 'D',
+        },
+        {
+          slot: 'receiptClearing',
+          postingSide: effect === 'sendBack' ? 'D' : 'C',
+        },
       ],
       currency: {
         kind: 'unavailable',

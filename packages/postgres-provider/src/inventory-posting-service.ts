@@ -1,5 +1,6 @@
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
+import { RETURN_VALUE_SENTENCE } from './document-stock-back-cost.js';
 import { readStockCosts } from './document-stock-cost-inputs.js';
 import {
   POSTING_KERNEL_DOCUMENT_FAMILIES,
@@ -566,6 +567,7 @@ type DerivedPostingCommand =
 export type InventoryPostingRoleV1 =
   | 'receive'
   | 'sendBack'
+  | 'takeBack'
   | 'issue'
   | 'return'
   | 'adjustment'
@@ -1032,7 +1034,8 @@ type UnitTransferPosting = {
   readonly custody: CustodyBinding;
 };
 type DeclaredStockPosting = {
-  readonly postingRole: 'issue' | 'return' | 'receive' | 'sendBack';
+  readonly postingRole:
+    'issue' | 'return' | 'receive' | 'sendBack' | 'takeBack';
   readonly family: ResolvedPostingFamily;
   readonly command: InventoryAdjustmentPostingCommandV1;
   readonly request: DocumentStockRequest;
@@ -1045,7 +1048,8 @@ function isDocumentPosting(
     posting.postingRole === 'issue' ||
     posting.postingRole === 'return' ||
     posting.postingRole === 'receive' ||
-    posting.postingRole === 'sendBack'
+    posting.postingRole === 'sendBack' ||
+    posting.postingRole === 'takeBack'
   );
 }
 function isUnitTransfer(
@@ -2050,6 +2054,7 @@ export class PostgresInventoryPostingService {
         ordered,
         posting.postingRole === 'return' ||
           posting.postingRole === 'sendBack' ||
+          posting.postingRole === 'takeBack' ||
           (isUnitTransfer(posting) && posting.unit.subject.phase === 'back'),
       );
       if (
@@ -2077,6 +2082,7 @@ export class PostgresInventoryPostingService {
           })),
           posting.request.releaseId,
           posting.request.image.lines,
+          posting.request.image.part?.positions,
         );
         if (locked.digest !== posting.request.image.costDigest) return stale();
         costPlan = canonicalize(locked.costs);
@@ -3832,14 +3838,14 @@ function resolvePostingFamilies(
       const movementPostingRoleOption =
           effect === 'receive'
             ? (receives?.movement.receive ?? unavailable())
-            : effect === 'sendBack'
-              ? sentBack.movement.sendBack
+            : effect === 'sendBack' || effect === 'takeBack'
+              ? sentBack.movement[effect]
               : pins.movement[effect],
         transactionTypeOption =
           effect === 'receive'
             ? (receives?.transaction.receive ?? unavailable())
-            : effect === 'sendBack'
-              ? sentBack.transaction.sendBack
+            : effect === 'sendBack' || effect === 'takeBack'
+              ? sentBack.transaction[effect]
               : pins.transaction[effect];
       if (
         !movementPostingRoleField.enumOptionIds.includes(
@@ -7363,7 +7369,9 @@ async function verifyQuantityCompanions(
   posting:
     | Extract<
         ParsedPosting,
-        { postingRole: 'issue' | 'return' | 'receive' | 'sendBack' }
+        {
+          postingRole: 'issue' | 'return' | 'receive' | 'sendBack' | 'takeBack';
+        }
       >
     | ReceiptPosting
     | UnitTransferPosting,
@@ -7660,7 +7668,8 @@ async function writeCompanionTransaction(
             | 'issue'
             | 'return'
             | 'receive'
-            | 'sendBack';
+            | 'sendBack'
+            | 'takeBack';
         }
       >
     | ReceiptPosting
@@ -10119,7 +10128,8 @@ async function readBackMovements(
       );
       return Object.freeze({
         ...(movement.postingRole === 'return' ||
-        movement.postingRole === 'sendBack'
+        movement.postingRole === 'sendBack' ||
+        movement.postingRole === 'takeBack'
           ? { reversalOfMovementId: String(row.reversalOfMovementId) }
           : {}),
         businessPeriod: String(row.businessPeriod),
@@ -11445,6 +11455,7 @@ function requiredRecordedPostingRole(
       postingRole === 'return' ||
       postingRole === 'receive' ||
       postingRole === 'sendBack' ||
+      postingRole === 'takeBack' ||
       // UNIT-STOCK-1: a booked unit's transfer.
       postingRole === 'transfer')
   )
@@ -11781,8 +11792,19 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
     'This receipt still waits for the books. Release it before sending its goods back.',
   'stockAccounting.returnClosed':
     'The books are closed for this day. Choose a day in an open period; nothing was changed.',
-  'stockAccounting.returnValue':
-    'Part of these goods has been sold or used at an average cost. Sending this quantity back at the cost of its receipt would leave a value on goods that are no longer there, or less than nothing on goods that are. Send back fewer, or first put back what was taken.',
+  'stockAccounting.returnValue': RETURN_VALUE_SENTENCE,
+  'stockAccounting.returnBeforeBooks':
+    'This arrival was received before stock was kept in the books.',
+  'stockAccounting.returnReview':
+    'Something about these goods changed since you looked, for example the supplier billed them. Review the document again.',
+  'stockAccounting.takeBackUnbilled':
+    'These goods went back before they were billed, so no credit is waiting for them. Record them as a new arrival.',
+  'stockAccounting.takeBackExceeds':
+    'More is being taken in again than still waits for a credit from the supplier.',
+  'billClaim.goodsReturned':
+    'Goods of this bill went back to the supplier. The bill stays; the credit from the supplier corrects it.',
+  'supplierCredit.exceedsDue':
+    'More is credited than went back and is not credited yet.',
   'stockAccounting.returnAccount':
     'The stock account or the received-not-billed account of this receipt is no longer active. Make it active before sending the goods back.',
   'stockAccounting.heldReversal':

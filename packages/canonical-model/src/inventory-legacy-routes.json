@@ -41,7 +41,8 @@
       "issue": "inventory_posting_role_issue",
       "return": "inventory_posting_role_return",
       "receive": "inventory_posting_role_receive",
-      "sendBack": "inventory_posting_role_send_back"
+      "sendBack": "inventory_posting_role_send_back",
+      "takeBack": "inventory_posting_role_take_back"
     },
     "transaction": {
       "field": "inventory_transaction_type",
@@ -49,7 +50,8 @@
       "issue": "inventory_transaction_type_issue",
       "return": "inventory_transaction_type_return",
       "receive": "inventory_transaction_type_receive",
-      "sendBack": "inventory_transaction_type_send_back"
+      "sendBack": "inventory_transaction_type_send_back",
+      "takeBack": "inventory_transaction_type_take_back"
     }
   }
 }

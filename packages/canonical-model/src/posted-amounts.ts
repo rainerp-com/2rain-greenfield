@@ -420,6 +420,7 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   allowedRoleIds: 'structural',
   issueOperation: 'structural',
   receiveOperation: 'structural',
+  sendBackOperation: 'structural',
   applyOperationId: 'structural',
   receiptIssue: 'structural',
   receiptRead: 'structural',
