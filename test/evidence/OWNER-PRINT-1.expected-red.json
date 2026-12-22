@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "packet": "OWNER-PRINT-1",
+  "entries": [
+    {
+      "name": "design-totals-exact",
+      "file": "packages/postgres-provider/src/document-template-sources.ts",
+      "claim": "A total on paper is the exact sum of the stored lines, refunds taken off (wrong amount): were a negative line added instead, the issued copy's total would differ from the database's own sum of the record's lines.",
+      "original": "    return negative ? total - units : total + units;",
+      "replacement": "    return negative ? total + units : total + units;",
+      "test": {
+        "files": [
+          "test/postgres/document-design-issue.test.ts"
+        ],
+        "namePattern": "an issued document prints the record exactly"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-design-issue.test.ts",
+          "name": "an issued document prints the record exactly and never changes afterwards",
+          "expected": "the totals on paper differ from the record"
+        }
+      ]
+    },
+    {
+      "name": "issued-copy-immutable",
+      "file": "db/migrations/0048_document_attachment_authority.sql",
+      "claim": "A stored copy of an issued document can never be pointed at other bytes afterwards: without the immutability trigger on updates, the issued version takes another document's content without a word.",
+      "original": "CREATE TRIGGER document_versions_immutable BEFORE UPDATE OR DELETE OR TRUNCATE\n",
+      "replacement": "CREATE TRIGGER document_versions_immutable BEFORE DELETE OR TRUNCATE\n",
+      "test": {
+        "files": [
+          "test/postgres/document-design-issue.test.ts"
+        ],
+        "namePattern": "an issued document prints the record exactly"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-design-issue.test.ts",
+          "name": "an issued document prints the record exactly and never changes afterwards",
+          "expected": "an issued copy could be replaced"
+        }
+      ]
+    },
+    {
+      "name": "design-hidden-field-printed",
+      "file": "packages/postgres-provider/src/document-template-sources.ts",
+      "claim": "A field marked confidential or restricted is never printed, in a preview of an unsaved design or in an issued copy: were the reader to skip the field's classification, the design would read it.",
+      "original": "    (field.classification !== 'public' &&\n      field.classification !== 'internal') ||\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/unit/document-design.test.ts"
+        ],
+        "namePattern": "a design never reads a field"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-design.test.ts",
+          "name": "a design never reads a field that is confidential, restricted or not in the read",
+          "expected": "a hidden field was printed"
+        }
+      ]
+    }
+  ]
+}

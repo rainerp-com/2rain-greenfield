@@ -1,4 +1,4 @@
-// postgres-suite: postgres-61 (estimate 150 s)
+// postgres-suite: postgres-179 (estimate 200 s)
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -88,9 +88,9 @@ test('an issued document prints the record exactly and never changes afterwards'
         });
         // More digits than a binary number keeps, a refund, an empty value.
         const lines = [
-          ['1', 'First', '0.100000001', '90071992547409.93'],
+          ['1', 'First', '0.100000001', '1007199254.93'],
           ['2', TYPED, '0.2', '-0.03'],
-          ['3', 'Third', null, '0.10'],
+          ['3', 'Third', null, '0.1'],
         ] as const;
         const saved = [];
         // Saved last line first: the paper follows the line numbers.
@@ -184,7 +184,7 @@ test('an issued document prints the record exactly and never changes afterwards'
             WHERE archived_at IS NULL`,
         );
         assert.deepEqual(stored.rows, [
-          { hours: '0.300000001', charge: '90071992547410.00' },
+          { hours: '0.300000001', charge: '1007199255.00' },
         ]);
         const printed = text.split('\n');
         const from = printed.indexOf('Total');

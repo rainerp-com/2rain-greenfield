@@ -130,6 +130,7 @@ const suiteDefinitions = [
       'test/unit/dispatch-timeline.test.ts',
       'test/unit/docgen-bill-customize.test.ts',
       'test/unit/docgen-customize.test.ts',
+      'test/unit/document-design.test.ts',
       'test/unit/document-from-source.test.ts',
       'test/unit/document-match-customize.test.ts',
       'test/unit/document-tax-customize.test.ts',
