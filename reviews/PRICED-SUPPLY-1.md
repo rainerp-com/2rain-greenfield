@@ -1,10 +1,40 @@
 Verdict: ACCEPT
-a85fbd36d913ed9600347968cd7d89579700fb53
+9c40a591b8dd4f6b793adeacba870aede719a04d
 
-Independent review, round 4. Range: the four commits after cd2916579 (a4ec90d04, 9fbcf7430, 2a54eb3f6, a85fbd36d; the last only joins two record texts). Ruling: "PRICED-SUPPLY-1, ROUND 3" in ROUND-254.md. Read in the clone. The pure functions, the billing list and the binder were also run with node on a git archive copy; no database, no test suite.
+Independent review, round 5: the packet's own commits after a85fbd36d (fc1b47135, 11e491e12 and three record commits; only the record changes after 11e491e12). Asked for: the two wordings, (i) and (ii), in ROUND-254.md. Read in the clone; the sentence functions, the billing list and the 600-character limit were also run with node on a git archive copy. No database, no suite.
 
 ## Blocking defects
-None. The one open defect of round 3 is closed at the cause: nothing guesses any more.
+None.
+
+## The two sentences, as they now read
+1. **Amount before its discount** (order 100.00, 10 % copied): "... gives 90.00 with “Percent off” 10 copied; it was not billed. If this is the amount before the discount, bill an amount after the discount, such as Net. Otherwise change the line, or the amount or discount this button bills." True (it says "if") and clear.
+   The form says it beside the billed amount: "Amount is the amount before Percent off: a line is not billed when such a discount is copied. To bill after the discount, choose an amount after the discount, such as Net." Only when the design shows it; a typed amount alone says nothing, which is right.
+2. **Half a cent, no discount** (order 5.13, invoice 5.12): "... it was not billed. Bill this line on a document that does not price its lines, or change its quantity or price." Both figures are named, and "Correct the line" is gone for every calculated amount.
+The approver's text is unchanged. It says the two amounts must be equal to the cent, names each pair, and does not say that the amount is before the discount. The ruling asked for the press and the form only.
+
+## Did anything but words change
+No. `billedAmountDiffers` still returns nothing exactly when the two cents are equal; its new argument picks only the sentence. No amount, rounding, right, stored line, button, mapping key or migration changed. The sentence goes through the same reader check.
+
+## Tests and controls
+- The press test is real: Quantity x Unit price calculated without rules on PostgreSQL, 0.5 x 10.25. It is refused naming 5.13 and 5.12 with the way out, and never "Correct the line". The same order at 2 x 10.25 bills 20.50, and with 10 % copied it is told to bill an amount after the discount.
+- The rest of that test is only indented differently. The unit tests check the form's sentence both ways, said and not said.
+- 21 controls. One follows its changed line with the same meaning. All 21 entries on the four changed code files find their text once. No test is weakened.
+
+## The record
+Complete and exact in Status, controls (21/21, run again at 11e491e12), gate counts and claimed paths; it says openly that the whole unit, integration and architecture folders were not run again after the wordings. One gate is missing: the production build that ROUND-254.md asks of every lane from 19:57Z (`tsc --project tsconfig.build.json`). The batch must run it.
+
+## Non-blocking notes
+1. With very long names the reason is lost again. When a line stays on its draft and its name plus the record's name come to more than about 95 characters (each is cut at 60), the page shows only "1 more like this." and "... stays on its open invoice". The longer sentence caused this: it did not happen at a85fbd36d with one discount. It is still refused aloud. Fix when convenient: in `oneSentenceEach`, shorten the names before dropping the only reason.
+2. An order with our own Cost and a CALCULATED Amount: the form says "Amount is the amount before Percent off, Buying discount ... choose an amount after the discount". For the supplier's discount that amount is Cost. The owner still has to choose Cost by name, and the approver reads it. Better: leave out a discount that belongs to another amount of the line.
+3. From round 4, still true: two amounts worked out side by side are not mentioned; two buttons onto two invoice types bill the same line twice (older than this packet).
+
+## Join notes, brought up to date
+- **BILL-TAKEN-1** (now 2e368b836) already holds both wordings (11e491e12); only the record is newer here, and it joins without a conflict. **The money trap is closed there:** `chosen` is the taken figure for a part taken, and the comparison came along with it. Keep its `billedFieldId` in the new argument, not `bill.lines.amountFieldId`.
+- **HOURS-TO-BILL-1** (now ed0178408): the same, both wordings are in it and it joins without a conflict. Time onto a priced document stays refused. With BILL-TAKEN-1 keep all three line kinds; rungs 121, 122 and 145.
+- **BILLING-FOLLOWUPS-1** (now 582aa305a): as before, `ci.yml`, `package.json` and `reachability-producers.ts` conflict: keep producer order. The refusal of a priced invoice in `collectProblem` must survive; their branch does not have it.
+- In the first two joined trees every control on the billing files still finds its text once.
+
+# From round 4 (a85fbd36d), unchanged
 
 ## The result decides: every path
 | Path | What holds it |
@@ -48,27 +78,5 @@ Unchanged: a discount on either side is refused, and nothing here picks a tax tr
 ## Who reads names and amounts
 The new sentence names more (both figures, the discount's name and value). It goes through the same door as before: only a person who may read the order and its lines gets it, asked when it is written and again when it is shown; anybody else gets the plain sentence. No right is widened.
 
-## Non-blocking notes
-1. **An ordinary order without any discount is not fully untouched on a priced invoice.** An Amount calculated without rules rounds half a cent up, the invoice rounds half to even. By my count over prices from 0.01 to 10.00 that refuses 0 % of lines with whole quantities, 4.5 % with one decimal, 12.5 % with quarter hours; one such line stops the whole press. The ruling asked for "to the cent" and the record says it, nobody is billed wrongly, and plain invoices are not affected. But "Correct the line" is no way out for a calculated Amount, and "no discount was copied" is not the reason. Suggested: say "the two round half a cent differently; give the order's amount the same pricing rules, or bill it on an invoice without them". Add a press test for 5.13 / 5.12; none exists.
-2. **The announced change: the refusal is true but not clear enough about the way out.** "Correct the line, or the amount or discount this button bills" does not say what an owner must do: keep an amount after discount on the order line and bill that. The form also fills in "Percent off" for an order whose Amount is calculated before discount, a button that can never bill a discounted line. Suggested, when a discount was copied and the result is lower: "If this amount is before the discount, bill an amount after discount instead."
-3. "Is another amount and can differ" is said only when one amount is worked out from the other. Two amounts worked out side by side (Amount and Net both from quantity x price) are not mentioned; the discount question still is.
-4. Bill onto two invoice types with two buttons bills the same line twice (the new test does it: 90.00 and 100.00). Not from this packet: the key has named the invoice type since X5. Clocked time and taken goods already look across types.
-
-## Tests and controls
-- 21 controls, no double names. All 94 entries in the repository that change a file of this round find their text exactly once. The three new and seven re-pointed ones each remove what they name; the kept draft line, the check before instead of after pricing, and the silent default with two candidates are the three the ruling asked for.
-- Tests replaced, not weakened: the two for the guess are gone with it; the typed order now types the amount after discount, which is the announced change, and the old pairing is tested as refused. Review a, b, 100 %, three lines of 5.125 with the journal, and the changed amount during a press are tested on PostgreSQL.
-- Nothing else changed. BATCH-253 is contained at its tip.
-
-## Missing in the record (another lane is on it)
-Status is still STOP. Not recorded for this round: the 21 controls, `billable-sources`, `docgen-raise`, `line-pricing-posting`, `board-held-money`, the browser journey, the unit, compiler, integration and architecture folders, eslint, prettier, `regen-shared --check`, `expected-red validate`. The record-claim names 2a54eb3f6 as head; its paths are complete.
-
-## Join notes
-**BILL-TAKEN-1** (20d915fe7 holds round 2, not this one). Conflicts in `ai-draft-kinds.ts`, `document-generation-draft.ts`, `render.ts`, `docgen-bill.ts`.
-- MONEY TRAP in `docgen-bill.ts`: this side says `const chosen = cents(line.cells.amount)` and `let amount = chosen`; theirs sets `amount` from `takenCents(unit, price)`. `chosen` must be the taken figure when there is a unit. Taking this side's line as it is would bill the whole order line for a part taken.
-- Delete `billedPricing`, `discountsNotCopied`, `blankDiscounts` and the fourth argument of `priceSuppliedLine`. Drop that argument only together with the new comparison; without it nothing checks the amount.
-- `pricedBillProblem`, `chosenDiscounts`, `otherAmounts` and `lineDiscounts` are for relation lines only. A priced document stays refused for `taken`. Rungs 121 and 122.
-**HOURS-TO-BILL-1** (d57ad402a already holds this tip). Time onto a priced document is refused before `timeProblem`; `pricedBillWords` takes relation lines. Keep both. With BILL-TAKEN-1 keep all three line kinds. Rung 145.
-**BILLING-FOLLOWUPS-1** (7d029c2e3). Conflicts only in `ci.yml`, `package.json` and `reachability-producers.ts`: keep producer order. `render.ts` joins by itself. The refusal of a priced invoice in `collectProblem` must survive; their branch does not have it.
-
 ## Not verified
-No suite, control or PostgreSQL test was run by me; the press, the issue check and the notes were read, not executed.
+No suite, control, PostgreSQL test or production build was run by me; the press, the issue check and the notes were read, not executed. The joined trees were made in memory and searched, not compiled.
