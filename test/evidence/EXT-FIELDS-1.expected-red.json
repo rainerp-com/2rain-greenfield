@@ -75,7 +75,7 @@
       "claim": "Crossed company: Customize never links a shared item or location to a record that belongs to one company.",
       "file": "packages/customization/src/apply/link.ts",
       "original": "    !linkableBuiltInHeader(authored, patch.entity) &&\n    target.companyOwnership === 'entityOwned'\n",
-      "replacement": "    !linkableBuiltInHeader(authored, patch.entity) &&\n    target.companyOwnership === undefined\n",
+      "replacement": "    !linkableBuiltInHeader(authored, patch.entity) &&\n    target.companyOwnership === 'never'\n",
       "test": {
         "files": ["test/unit/ext-fields.test.ts"]
       },
