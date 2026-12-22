@@ -7,12 +7,13 @@
 import assert from 'node:assert/strict';
 import { lowerStorageTargetV1 } from '../../packages/compiler/src/storage.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import type { Authored } from './open-item-fixture.js';
 import {
   SECOND_PRICE,
   stockIssueApplication,
 } from './document-stock-fixture.js';
 
-type Row = Record<string, any>;
+type Row = Authored;
 export interface StockDefinition {
   entities: Row[];
   fields: Row[];

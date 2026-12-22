@@ -147,8 +147,7 @@ test('the approval says where the part cost goes', () => {
 // STOCK-BOOKS-CARRY-2 (ruling O2): recording part costs in profit changes what
 // the journal says, so the accounts are confirmed again, for both actions.
 test('the approval says that recording part costs asks for the accounts again', () => {
-  const { costObjectLink, ...plain } = recorded;
-  assert.equal(costObjectLink, 'record');
+  const plain = lineStockMember(PARTS, { costing: 'withCost' });
   const from = applied([hostChange(), costObject, plain]);
   const render = (to: ReturnType<typeof applied>) =>
     renderReleaseDiff({
