@@ -1,7 +1,7 @@
 # OWNER-DISTRIBUTION-1 — An owner ships an order in parts, bills it and takes some back by clicking
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51031091816
 Base `origin/main` `817c849c7`. One migration since review round 1 (`0225_inventory_value_costs`, a read-only function; Critical path `db/migrations/**`, number provisional). No permission or role grant changed, no workflow dispatched. Shard 180 is provisional.
 
 **Exists (file evidence, each step tried on the signed-in staff pages first).** Order with a per-slip limit, slip, whole-slip return (`apply/line-stock.ts`, `line-stock-draft.ts`); what is still owed per item, "Committed" on Stock by item (BUILDER-STOCK-REMAINDER-1); receipt at actual cost (BUILDER-SUPPLY-REMAINDER-1); customer bill, receipt, release, void; refund design and one-step refund (`component-registry.ts` "New customer refund"). Costs frozen per movement and a database read of them gated on the reader's own grants (`inventory_book_history`, 0101/0166/0168).

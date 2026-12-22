@@ -1,7 +1,7 @@
 # DEPOSIT-HOLD-1 — Hold a customer's money against a record
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51031091816
 
 ## What exists, what is missing, the slice
 
