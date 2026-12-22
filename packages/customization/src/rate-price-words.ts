@@ -5,6 +5,10 @@ import {
   type AuthoredBillingPlan,
   type BillingRateTable,
 } from '../../canonical-model/src/billing.js';
+import {
+  BillingRoleBindingsSchema,
+  runtimeBillingRoles,
+} from '../../canonical-model/src/billing-role-sources.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
 import { planPriceWords } from './booked-record-draft.js';
 
@@ -57,6 +61,35 @@ export const dayIn = (instant: string, zone: string) => {
 export const lastDayIn = (end: string, zone: string) =>
   dayIn(new Date(Date.parse(end) - 1).toISOString(), zone);
 
+/**
+ * The customer a rule bills for a record, when the record as read says so;
+ * null when the page did not read it, or it sits on the record's parent.
+ */
+export function billedCustomer(
+  surfacePayload: unknown,
+  plan: AuthoredBillingPlan,
+  record: {
+    readonly values: Readonly<Record<string, unknown>>;
+    readonly relationLabels?:
+      | Readonly<Record<string, { readonly recordId: string | null }>>
+      | undefined;
+  },
+): string | null {
+  const bindings =
+    surfacePayload &&
+    typeof surfacePayload === 'object' &&
+    'billingRoleSources' in surfacePayload
+      ? BillingRoleBindingsSchema.parse(surfacePayload.billingRoleSources)
+      : [];
+  const source = runtimeBillingRoles(plan, bindings)?.customer;
+  if (!source || source.parent) return null;
+  const id =
+    source.read === 'linkTarget'
+      ? record.relationLabels?.[source.sourceId]?.recordId
+      : record.values[source.sourceId];
+  return typeof id === 'string' && id ? id : null;
+}
+
 const proposalPlans = new WeakMap<
   object,
   ReadonlyMap<string, AuthoredBillingPlan>
@@ -87,11 +120,14 @@ export function priceProposalFields(
 
 /**
  * The text stored in a proposal field, in words. It is what somebody last
- * entered on this record, published or not, and the words say so.
+ * entered on this record, published or not, and the words say so. `customer`
+ * is the record's own customer now, when the page read it: a proposal stored
+ * for another one says so.
  */
 export function priceProposalWords(
   plan: AuthoredBillingPlan,
   text: string,
+  customer: string | null = null,
 ): string {
   const zone = plan.bindings?.agreedInterval?.zone;
   const unreadable = 'Text that is not a price for this rule.';
@@ -108,9 +144,15 @@ export function priceProposalWords(
   }) =>
     `from ${dayIn(row.effectiveFrom, zone)}${row.effectiveEnd ? ` until ${lastDayIn(row.effectiveEnd, zone)}` : ''}`;
   const seen = 'Published prices are under Show prices.';
+  const one = (customerId: string) =>
+    customer === null
+      ? 'one customer'
+      : customerId === customer
+        ? 'this record’s customer'
+        : 'another customer, not this record’s customer';
   const given = BillingListAssignmentSchema.safeParse(stored);
   if (given.success)
-    return `Last entered here: price list ${given.data.listId} for one customer, ${span(given.data)}. ${seen}`;
+    return `Last entered here: price list ${given.data.listId} for ${one(given.data.customerId)}, ${span(given.data)}. ${seen}`;
   const table = BillingRateTableSchema.safeParse(stored);
   if (
     !table.success ||
@@ -123,7 +165,7 @@ export function priceProposalWords(
     selector.kind === 'base'
       ? 'everyone'
       : selector.kind === 'customer'
-        ? 'one customer'
+        ? one(selector.customerId)
         : `price list ${selector.listId}`;
   return `Last entered here: ${priceWords(plan, table.data).join(', ')} for ${whom}, ${span(table.data)}. ${seen}`;
 }

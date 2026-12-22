@@ -18,7 +18,11 @@ import {
   compileRatePlan,
   selectTable,
 } from '../../packages/domain/src/billing/terms.js';
-import { priceProposalWords } from '../../packages/customization/src/rate-price-words.js';
+import {
+  billedCustomer,
+  priceProposalWords,
+} from '../../packages/customization/src/rate-price-words.js';
+import { customerPriceReview } from '../../apps/web/src/surface-runtime.js';
 import { ratePrices } from '../../packages/postgres-provider/src/rate-prices.js';
 
 const NS = 'northstar.app:';
@@ -424,4 +428,72 @@ test('PRICE-FORMS-2: a price stored for one customer is never charged to another
     '45',
     'one customer’s price was charged to another',
   );
+});
+
+test('PRICE-FORMS-2: a proposal stored for another customer than the record’s is never confirmed, and its words say so', () => {
+  const plan = planOf('day');
+  const view = viewOf(plan);
+  const text = (scope: Parameters<typeof prices.propose>[6]) => {
+    const made = prices.propose(
+      view,
+      TERMS,
+      'Daily rate',
+      { price: '40' },
+      '2026-03-01',
+      'v1',
+      scope,
+    );
+    assert.ok('text' in made);
+    return made.text;
+  };
+  const stored = {
+    own: text({ kind: 'own', customerId: 'c-1' }),
+    assign: text({
+      kind: 'assign',
+      customerId: 'c-1',
+      list: 'GOLD',
+      priority: 1,
+    }),
+  };
+  const own = (customerId: string) => ({
+    customerId,
+    customerName: 'Harbour Clinic',
+    rows: [],
+    lists: [],
+    nextPriority: 1,
+    now: '',
+    after: () => ({ words: 'It applies.', lastDay: null }),
+  });
+  for (const kind of ['own', 'assign'] as const) {
+    const review = (customerId: string) =>
+      customerPriceReview(
+        'Daily rate',
+        kind,
+        prices.storedScoped(view, TERMS, 'Daily rate', kind, stored[kind]),
+        own(customerId),
+        stored[kind],
+      );
+    assert.equal(review('c-1')?.rows[0]![1], 'Harbour Clinic');
+    assert.equal(
+      review('c-2'),
+      null,
+      'a price stored for one customer was shown as another’s',
+    );
+    const said = (customer: string | null) =>
+      priceProposalWords(plan as never, stored[kind], customer);
+    assert.match(said('c-1'), / for this record’s customer, from/u);
+    assert.match(
+      said('c-2'),
+      / for another customer, not this record’s customer, from/u,
+      'another customer’s price reads as this one’s',
+    );
+    assert.match(said(null), / for one customer, from/u);
+  }
+  // The customer is read as the rule reads it, a plain value or a link.
+  const customer = NS + 'relation.custom_visit_customer';
+  assert.equal(
+    billedCustomer({}, plan as never, { values: { [customer]: 'c-1' } }),
+    'c-1',
+  );
+  assert.equal(billedCustomer({}, plan as never, { values: {} }), null);
 });

@@ -105,14 +105,20 @@ test(
               relations: {},
               values: { [field('client_name')]: name },
             });
-          const orderOf = (name: string, client: string) =>
+          const orderOf = (
+            name: string,
+            client: string,
+            starts: object = at(-3),
+            ends: object = at(-1),
+          ) =>
             create('custom_service_order_create', {
               legalEntityId: COMPANY,
               values: {
                 [field('service_order_name')]: name,
                 [field('service_order_currency')]: 'CAD',
-                [field('service_order_starts_at')]: at(-3),
-                [field('service_order_ends_at')]: at(-1),
+                [field('service_order_starts_at')]:
+                  starts as ImmutableJsonValue,
+                [field('service_order_ends_at')]: ends as ImmutableJsonValue,
               },
               relations: {
                 [`${NS}relation.custom_service_order_client`]: client,
@@ -160,7 +166,12 @@ test(
           const review = async (
             order: string,
             kind: Kind,
-            typed: { amount?: string; list?: string; from?: string },
+            typed: {
+              amount?: string;
+              list?: string;
+              from?: string;
+              until?: string;
+            },
             actor: Actor = 'manager',
           ) => {
             const form = controls(
@@ -178,6 +189,7 @@ test(
                 }),
                 ...(typed.list !== undefined && { priceList: typed.list }),
                 priceFrom: typed.from ?? '2026-01-01',
+                ...(typed.until !== undefined && { priceUntil: typed.until }),
               },
               actor,
             );
@@ -371,7 +383,7 @@ test(
               ).text();
               assert.match(
                 words(html),
-                /Last entered here: CAD 40\.00 per day for one customer, from 2026-01-01\./u,
+                /Last entered here: CAD 40\.00 per day for this record’s customer, from 2026-01-01\./u,
               );
               assert.doesNotMatch(html, /billing-rate-table|planDigest/u);
               assert.doesNotMatch(
@@ -433,10 +445,256 @@ test(
             },
           );
 
+          // The review's B1: a price with a last day. The two days charged on
+          // each record are in 2026, so the test does not depend on today.
+          const on = (civil: string) => ({
+            schemaVersion: 'northstar.date-time-value/v1',
+            civil: `${civil}T09:00`,
+            zone: ZONE,
+          });
+          const during = (name: string, client: string) =>
+            orderOf(name, client, on('2026-02-10'), on('2026-02-12'));
+          const afterwards = (name: string, client: string) =>
+            orderOf(name, client, on('2026-03-02'), on('2026-03-04'));
+          const offer = { from: '2026-02-01', until: '2026-02-28' };
+
+          await t.test(
+            'a customer’s price with a last day says what is charged after it, and that is charged',
+            async () => {
+              const bayview = await clientOf('Bayview Hall');
+              const february = await during('Bayview February', bayview);
+              const march = await afterwards('Bayview March', bayview);
+              await publish(march, 'own', { amount: '40' });
+              const shown = await publish(march, 'own', {
+                amount: '30',
+                ...offer,
+              });
+              assert.match(
+                shown,
+                /starts on 2026-02-01, this customer is charged CAD 30\.00 per day, .* From 2026-03-01 this customer is charged CAD 45\.00 per day, because they have no price of their own and no price list with a price, so the price for everyone applies\. The earlier CAD 40\.00 per day does not come back\./u,
+                'the review hides what is charged after the last day',
+              );
+              const page = words(await get(march));
+              assert.match(
+                page,
+                /this customer is charged CAD 45\.00 per day, because they have no price of their own/u,
+              );
+              assert.match(
+                page,
+                /This customer 2026-02-01 2026-02-28 CAD 30\.00 per day This customer 2026-01-01 2026-01-31, then replaced CAD 40\.00 per day/u,
+              );
+              assert.equal(await total(february), '60.00');
+              const reviewed = await generate(march);
+              assert.match(words(reviewed.html), /Total CAD 90\.00\./u);
+              await reviewed.press(reviewed.html);
+              assert.deepEqual(
+                (await charged()).filter(([record]) => record === march),
+                [[march, '9000']],
+              );
+              // A new list is compared with what applies, not with the ended
+              // price's older one.
+              const given = await review(march, 'assign', {
+                list: 'ELM',
+                from: '2026-03-01',
+              });
+              assert.match(
+                words(given.html),
+                /If price list ELM has a price for this rule/u,
+              );
+            },
+          );
+
+          await t.test(
+            'a price entered from an earlier day than one already published says when that one takes over',
+            async () => {
+              const order = await during(
+                'Delta February',
+                await clientOf('Delta Museum'),
+              );
+              await publish(order, 'own', { amount: '40', from: '2026-03-01' });
+              const own = words(
+                (await review(order, 'own', { amount: '30' })).html,
+              );
+              assert.match(
+                own,
+                /From 2026-03-01 this customer is charged CAD 40\.00 per day, because a price of their own/u,
+              );
+              assert.match(own, /2026-02-28, then replaced/u);
+              assert.doesNotMatch(own, /No end/u);
+              const everyone = words(
+                (
+                  await review(order, 'base', {
+                    amount: '44',
+                    from: '2025-06-01',
+                  })
+                ).html,
+              );
+              assert.match(
+                everyone,
+                /From 2026-01-01 the price already published for that day takes over: CAD 45\.00 per day\./u,
+              );
+            },
+          );
+
+          await t.test(
+            'a list given again with a last day, and a list price with one, say what follows',
+            async () => {
+              const cedar = await clientOf('Cedar Gallery');
+              const february = await during('Cedar February', cedar);
+              const march = await afterwards('Cedar March', cedar);
+              await publish(march, 'list', { amount: '25', list: 'SPRING' });
+              await publish(march, 'assign', { list: 'SPRING' });
+              assert.equal(await total(march), '50.00');
+              // Harbour does not hold the list; what is said is for those who do.
+              const listed = words(
+                (
+                  await review(first, 'list', {
+                    amount: '22',
+                    list: 'SPRING',
+                    ...offer,
+                  })
+                ).html,
+              );
+              assert.match(
+                listed,
+                /From 2026-03-01 a customer with only this price list is charged CAD 45\.00 per day/u,
+              );
+              assert.match(
+                listed,
+                /Prices already on price list SPRING are shown only once Harbour Clinic has the list/u,
+              );
+              const held = words(
+                (
+                  await review(march, 'list', {
+                    amount: '22',
+                    list: 'SPRING',
+                    ...offer,
+                  })
+                ).html,
+              );
+              assert.match(
+                held,
+                /From 2026-03-01 this customer is charged CAD 45\.00 per day, .* The earlier CAD 25\.00 per day does not come back\./u,
+              );
+              const given = await publish(march, 'assign', {
+                list: 'SPRING',
+                ...offer,
+              });
+              assert.match(
+                given,
+                /starts on 2026-02-01, this customer is charged CAD 25\.00 per day, .* From 2026-03-01 this customer is charged CAD 45\.00 per day, .* Having been given price list SPRING earlier does not bring it back\./u,
+              );
+              assert.match(
+                words(await get(march)),
+                /Price list SPRING 2026-01-01 2026-01-31, then replaced Given to this customer/u,
+              );
+              assert.equal(await total(february), '50.00');
+              assert.equal(await total(march), '90.00');
+              // A list new to the customer whose prices are not shown yet.
+              const fresh = words(
+                (await review(march, 'assign', { list: 'ELM', ...offer })).html,
+              );
+              assert.match(
+                fresh,
+                /If price list ELM has a price for this rule, .* From 2026-03-01 this customer is charged CAD 45\.00 per day/u,
+              );
+            },
+          );
+
+          await t.test(
+            'a retry after a try that did nothing is reviewed again when the price changed, and charged once',
+            async () => {
+              const fern = await clientOf('Fern Library');
+              const order = await afterwards('Fern March', fern);
+              const mine = async () =>
+                (await charged()).filter(([record]) => record === order);
+              const reviewed = await generate(order);
+              assert.match(words(reviewed.html), /Total CAD 90\.00\./u);
+              const launch = {
+                compositionAction: `${NS}action.custom_service_order_billing_generate`,
+              };
+              const token = /name="taskToken" value="([^"]+)"/u.exec(
+                reviewed.html,
+              )![1]!;
+              const retry = () =>
+                post(order, {
+                  ...launch,
+                  taskToken: token,
+                  taskStage: 'retry',
+                });
+              // The first try fails inside the database and writes nothing.
+              await pool.query(`CREATE FUNCTION public.pf2_down() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'down'; END $$;
+                CREATE TRIGGER pf2_down BEFORE INSERT ON platform.billing_charge_lines FOR EACH ROW EXECUTE FUNCTION public.pf2_down()`);
+              const failed = await reviewed.press(reviewed.html);
+              assert.match(failed.html, /value="retry"/u);
+              await pool.query(
+                'DROP TRIGGER pf2_down ON platform.billing_charge_lines; DROP FUNCTION public.pf2_down()',
+              );
+              const other = await afterwards('Fern other', fern);
+              await publish(other, 'own', { amount: '50' });
+              const again = await retry();
+              assert.deepEqual(
+                await mine(),
+                [],
+                'a retry charged a price nobody reviewed',
+              );
+              assert.match(
+                words(again.html),
+                /has changed since you reviewed it\. Nothing was done\. .*Total CAD 100\.00\./u,
+              );
+              const done = await reviewed.press(again.html);
+              assert.match(words(done.html), /Generate charges: done/u);
+              assert.deepEqual(await mine(), [[order, '10000']]);
+              await retry();
+              assert.deepEqual(await mine(), [[order, '10000']]);
+              // A try that did commit is known by its own request key, and only
+              // by that one: it is replayed, never reviewed as something new.
+              const key = (
+                await pool.query<{ key: string }>(
+                  `SELECT r.idempotency_key::text AS key FROM platform.semantic_operation_receipts r
+                    WHERE r.tenant_id=$1 AND r.action_id=$2 ORDER BY r.created_at DESC LIMIT 1`,
+                  [
+                    ...tenant,
+                    `${NS}operation.custom_service_order_billing_generate`,
+                  ],
+                )
+              ).rows[0]!.key;
+              const revised = Number(
+                controls(await get(order), 'name="priceKind" value="own"')
+                  .expectedRevision,
+              );
+              const retried = (retryOf: string) =>
+                app.runtime.entry.run(
+                  { headers: { cookie: cookie('manager') } },
+                  (view) =>
+                    app.runtime.operationGateway.previewTaskStep(
+                      view,
+                      `${NS}operation.custom_service_order_billing_generate`,
+                      {
+                        recordId: order,
+                        expectedRevision: revised,
+                        company: COMPANY,
+                        retryOf,
+                      },
+                    ),
+                );
+              assert.equal(
+                await retried(key),
+                null,
+                'a committed try is taken for one that did nothing',
+              );
+              assert.equal((await retried(randomUUID()))?.kind, 'preview');
+            },
+          );
+
           await t.test(
             'a person without the price permission is offered none of the forms, and posted ones change nothing',
             async () => {
+              const revision = async () =>
+                controls(await get(first), 'name="priceKind" value="own"')
+                  .expectedRevision;
               const before = [await published(), await given()];
+              const unedited = await revision();
               const forms = Object.fromEntries(
                 await Promise.all(
                   (['own', 'list', 'assign'] as const).map(async (kind) => [
@@ -480,6 +738,29 @@ test(
                 assert.equal(refused.status, 403, kind);
               }
               assert.deepEqual([await published(), await given()], before);
+              assert.equal(
+                await revision(),
+                unedited,
+                'a refused price edited the record',
+              );
+              // Prices the person may not read are never called "no customer".
+              await pool.query(
+                `UPDATE platform.current_policy_permission_grants g SET revoked_at=now()
+                  WHERE g.tenant_id=$1 AND g.permission_id=$3 AND g.revoked_at IS NULL AND g.role_id IN (
+                    SELECT role_id FROM platform.current_policy_memberships
+                     WHERE tenant_id=$1 AND principal_id=$2 AND revoked_at IS NULL)`,
+                [
+                  ...tenant,
+                  buyer,
+                  `${NS}permission.custom_service_order_billing_quote`,
+                ],
+              );
+              const unread = words(await get(first, 'buyer'));
+              assert.match(
+                unread,
+                /The prices for this record’s customer could not be read, or you may not see them/u,
+              );
+              assert.doesNotMatch(unread, /names no customer/u);
             },
           );
         } finally {
