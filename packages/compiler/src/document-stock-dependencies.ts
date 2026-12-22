@@ -18,7 +18,6 @@ import {
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
   STOCK_TRANSFER_BINDING_VERSION,
   STOCK_PART_RETURN_BINDING_VERSION,
-  STOCK_SEND_BACK_BINDING_VERSION,
 } from '../../canonical-model/src/document-posting-schema.js';
 
 const access = {
