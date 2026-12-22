@@ -42,6 +42,10 @@ const example = JSON.parse(
 ) as { kind: 'changeSet'; patches: Json[] };
 const bindFirst = example.patches.at(-1)!;
 const addFirst = example.patches.at(-2)!;
+/** The first binding's terms without its invoice: quotes only. */
+const bindOnly = Object.fromEntries(
+  Object.entries(bindFirst).filter(([key]) => key !== 'drafts'),
+);
 const FIRST = 'service-day';
 const SECOND = 'service-day-2';
 const THIRD = 'service-day-3';
@@ -73,10 +77,9 @@ const secondWithoutTime = [
     },
   },
   {
-    ...bindFirst,
+    ...bindOnly,
     binding: 'cleaning',
     plan: { id: SECOND, version: '2' },
-    drafts: undefined,
   },
 ];
 /** A third time plan, drafting onto the invoice as the first two did. */
