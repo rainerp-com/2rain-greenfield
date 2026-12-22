@@ -598,13 +598,22 @@ const addRatePlanVersion = z.strictObject({
 });
 
 const ChangeMemberSchema = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('declareJournalCostObject'),
-    operationId: canonicalId,
-    entityId: canonicalId,
-    scope: z.enum(['header', 'line']),
-    relationId: canonicalId,
-  }),
+  // COST-MANY-1: the three journal choices together, or none of them: the
+  // record type then collects costs without a manual journal naming it.
+  z
+    .strictObject({
+      kind: z.literal('declareJournalCostObject'),
+      operationId: canonicalId.optional(),
+      entityId: canonicalId,
+      scope: z.enum(['header', 'line']).optional(),
+      relationId: canonicalId.optional(),
+    })
+    .refine(
+      ({ operationId, scope, relationId }) =>
+        (operationId === undefined) === (scope === undefined) &&
+        (scope === undefined) === (relationId === undefined),
+      'Name the journal, where it names the record, and its link together, or none of them.',
+    ),
   ResourceBlockPatch,
   ResourceEligibilityPatch,
   BookingClassPatch,

@@ -11,7 +11,12 @@ import type {
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
 import { linePositionWords } from './line-position.js';
-import { invoicedWords, type RaisedFromRecords } from './record-invoiced.js';
+import {
+  invoicedWords,
+  linkedFiguresWords,
+  type RaisedFromRecords,
+} from './record-invoiced.js';
+import type { LinkedFigures } from '../../../packages/canonical-model/src/record-linked-figures.js';
 import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
@@ -429,6 +434,8 @@ export type SurfaceDataRenderState =
       /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
       readonly invoiced?: RecordInvoiced;
       readonly raisedFrom?: RaisedFromRecords;
+      /** COST-MANY-1: figures of the cost-collecting records linked here. */
+      readonly linkedFigures?: LinkedFigures;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -2625,7 +2632,7 @@ function renderDesignSlot(
 /** The words of a box, the same on a new and on an existing record type. */
 function recordCostTerms(label: string): string {
   const name = escapeHtml(label);
-  return `<p><strong>Cost on the record.</strong> With stock accounting, the cost of stock taken for a <strong>${name}</strong> is posted with that record, and the record shows it. A manual journal line can name a <strong>${name}</strong> too. Only one record type can collect costs this way.</p>`;
+  return `<p><strong>Cost on the record.</strong> With stock accounting, the cost of stock taken for a <strong>${name}</strong> is posted with that record, and the record shows it. Any number of record types can collect costs, and each cost belongs to one record. Manual journal lines can name only one of these types: the one the journal was set up with.</p>`;
 }
 function timeEntryTerms(label: string): string {
   return `<p><strong>Time entries.</strong> People with permission clock in and out on each <strong>${escapeHtml(label)}</strong> and can write a note when they clock out. Each person’s sign-in must be linked to their own contact with the Worker role. Time is not posted.</p><p>${escapeHtml(timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES))} Rules your business already has stay as they are.</p>`;
@@ -4835,9 +4842,60 @@ export function renderInvoiced(context: SurfaceComponentContext): string {
   );
 }
 
+/** The name of a link, as a list's column or a form's field shows it. */
+function relationLabel(
+  context: SurfaceComponentContext,
+  relationId: string,
+): string | undefined {
+  for (const surface of context.surfaces ?? []) {
+    const { list, documentEditor: editor } = surface;
+    const found =
+      list?.columns.find((column) => column.field === relationId) ??
+      [
+        ...(editor?.headerRelations ?? []),
+        ...(editor?.lineRelations ?? []),
+      ].find((field) => field.fieldId === relationId);
+    if (found) return found.label;
+  }
+  return undefined;
+}
+
+/** COST-MANY-1: this record and the records linked to it, side by side. */
+export function renderLinkedFigures(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  if (!data?.linkedFigures?.types.length) return '';
+  const words = linkedFiguresWords(
+    {
+      invoiced: data.invoiced,
+      posted: (data.composition?.record ?? data.records[0])
+        ?.costObjectProfitAndLoss,
+    },
+    data.linkedFigures,
+    (entityId) => {
+      const page = recordPageOf(context, entityId);
+      return page ? entityLabel(page) : 'Linked records';
+    },
+    (relationId) => relationLabel(context, relationId) ?? 'link',
+    entityLabel(context.surface),
+  );
+  return (
+    '<div data-linked-figures><h3>With linked records</h3>' +
+    (words.rows.length
+      ? htmlTable(
+          'This record and the records linked to it',
+          ['From', 'Currency', 'Invoiced', 'Cost', 'Invoiced less cost'],
+          words.rows.map((row) => [...row]),
+        )
+      : '') +
+    words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('') +
+    '</div>'
+  );
+}
+
 function renderCostObjectProfitAndLoss(
   record: SemanticRecordDto | undefined,
   invoiced = '',
+  linked = '',
 ): string {
   const report = record?.costObjectProfitAndLoss;
   if (!report) return '';
@@ -4871,6 +4929,7 @@ function renderCostObjectProfitAndLoss(
     body +
     invoiced +
     renderLabourCost(record) +
+    linked +
     '</section>'
   );
 }
@@ -5234,6 +5293,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderCostObjectProfitAndLoss(
           context.data.composition?.record ?? context.data.records[0],
           renderInvoiced(context),
+          renderLinkedFigures(context),
         )
       : '';
   const layout =

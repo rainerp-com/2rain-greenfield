@@ -359,6 +359,7 @@ export async function startComposedApplication(
         chargesSoFar: runtime.chargesSoFar,
         recordInvoiced: runtime.recordInvoiced,
         raisedFrom: runtime.raisedFrom,
+        linkedFigures: runtime.linkedFigures,
         taskJournal: runtime.taskJournal,
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,

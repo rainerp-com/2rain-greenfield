@@ -6,6 +6,7 @@ import {
   recordInvoicedRead,
   storedInvoiceLinks,
 } from '../../../packages/postgres-provider/src/record-invoiced-read.js';
+import { recordLinkedFiguresRead } from '../../../packages/postgres-provider/src/record-linked-figures-read.js';
 import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import { accountLinkStates } from '../../../packages/postgres-provider/src/account-link-read-model.js';
@@ -256,6 +257,11 @@ export async function createPilotApplication(options: {
           storedInvoiceLinks(pool),
         ),
         raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
+        // COST-MANY-1: linked records' own figures beside this record's.
+        linkedFigures: recordLinkedFiguresRead(
+          queryGateway,
+          recordInvoicedRead(queryGateway, storedInvoiceLinks(pool)),
+        ),
         activationSettings: staffActivationSettings(pool),
         // RENTAL-FORMS-1: the price form of a record a rate plan bills.
         ratePrices: ratePrices(pool),

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BATCH-256",
+  "entries": [
+    {
+      "name": "batch-256-billed-time-said-left-out",
+      "file": "apps/web/src/record-invoiced.ts",
+      "claim": "Wrong amount read as right: invoiced time is in the invoiced figure, so a page that says recorded time is not in it would have the owner add that time a second time.",
+      "original": "'Drafts are not in it, and neither is the cost of recorded time, which is not posted. Recorded time that was invoiced is in it.'",
+      "replacement": "'Drafts and time recorded are not in it.'",
+      "test": {
+        "files": ["test/unit/record-invoiced-words.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "BATCH-256: a page says the cost of recorded time is left out, and that invoiced time is not",
+          "expected": "the page does not say which part of recorded time is left out"
+        }
+      ]
+    },
+    {
+      "name": "batch-256-unit-billed-time-said-left-out",
+      "file": "apps/web/src/record-invoiced.ts",
+      "claim": "The same for the figures of linked records, which stand on another page.",
+      "original": "'Issued invoices before tax, with any recorded time that was invoiced. Drafts, credits given later and the cost of recorded time, which is not posted, are not in these figures,",
+      "replacement": "'Issued invoices before tax. Drafts, credits given later and time recorded are not in these figures,",
+      "test": {
+        "files": ["test/unit/record-invoiced-words.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "BATCH-256: a page says the cost of recorded time is left out, and that invoiced time is not",
+          "expected": "the unit does not say which part of recorded time is left out"
+        }
+      ]
+    }
+  ]
+}

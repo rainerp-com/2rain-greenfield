@@ -32,6 +32,7 @@ import {
   takeDeposit,
   task,
   trialBalance,
+  twoDays,
   withThreeInOne,
 } from '../helpers/three-in-one.js';
 import { APPROVER_ROLE, CLERK_ROLE } from '../helpers/three-in-one-setup.js';
@@ -79,9 +80,10 @@ test('the same company rents a unit out and back, billed once, its deposit used 
       // PLACE FOR CONTRACT-DRAFT-1 / SIGNED-MOVE-1: the customer signs the
       // quote here, and the signature makes the move. Until they join, a
       // person presses Agree once the named role has approved.
+      const agreed = twoDays();
       const first = {
         name: 'Rental 1',
-        address: await quoteRental(o, 'Rental 1'),
+        address: await quoteRental(o, 'Rental 1', agreed),
       };
       await publishRentalPrices(o);
       // While the request waits, only the named role is offered Approve: not
@@ -136,7 +138,7 @@ test('the same company rents a unit out and back, billed once, its deposit used 
         await o.visit(first.address);
         assert.match(await o.text(), /Waiting for Alex Approver to decide\./u);
       });
-      const opens = await bookUnit(o, UNIT, first.address);
+      const opens = await bookUnit(o, UNIT, first.address, agreed[1]);
       await takeDeposit(shop, first.name, '300', 'RCPT-000001');
       mark('quoted, approved, booked, deposit held');
       await handOver(o, first.address, opens);

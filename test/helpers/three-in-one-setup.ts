@@ -545,6 +545,7 @@ const role = (given: {
   },
 });
 
+const APPROVER_STEP = 'The named role approves a rental quote';
 export const STEPS: readonly Step[] = [
   ...goodsSteps(),
   fleetStep,
@@ -554,13 +555,89 @@ export const STEPS: readonly Step[] = [
   role(APPROVER_ROLE),
   role(CLERK_ROLE),
   {
-    name: 'The named role approves a rental quote',
+    name: APPROVER_STEP,
     draft: () => ({
       kind: 'requireApproval',
       entity: entity(TYPES.rental),
       action: 'Agree',
       approver: { kind: 'role', roleKey: 'rental-approver' },
     }),
+  },
+];
+
+/**
+ * COST-MANY-1, the steps above and one more, only where a journey asks for
+ * it: rentals and units collect cost beside the jobs. A rental takes supplies
+ * from stock at cost and names the unit it is for. That link is required, so
+ * no rental is missing from its unit's figures; a required link can only come
+ * with the type itself. The quote's approval, which `three-in-one-rental`
+ * proves, is left out with the two roles that need it: the owner agrees.
+ */
+const supplies = `${TYPES.rental}_lines`;
+export const COST_STEPS: readonly Step[] = [
+  ...STEPS.filter(
+    (step) =>
+      ![
+        `Staff role ${APPROVER_ROLE.name}`,
+        `Staff role ${CLERK_ROLE.name}`,
+        APPROVER_STEP,
+      ].includes(step.name),
+  ).map((step) =>
+    step.name === 'Rental orders'
+      ? {
+          name: step.name,
+          draft: (authored: Row) => {
+            const made = step.draft(authored) as { patches: Row[] };
+            return set([
+              ...made.patches.filter((p) => p.kind !== 'requireApproval'),
+              link(entity(TYPES.rental), 'Rented unit', entity(TYPES.unit)),
+            ]);
+          },
+        }
+      : step,
+  ),
+  {
+    name: 'Rentals and units collect cost too',
+    draft: () =>
+      set([
+        {
+          kind: 'addLineTable',
+          entity: entity(TYPES.rental),
+          label: 'Supplies',
+          fields: [
+            {
+              label: 'Quantity',
+              type: 'exactDecimal',
+              precision: 20,
+              scale: 2,
+              required: true,
+            },
+            { label: 'Unit', type: 'text', required: true },
+          ],
+        },
+        link(entity(supplies), 'Product', entity('item')),
+        link(entity(supplies), 'Location', entity('location')),
+        ...[TYPES.rental, TYPES.unit].map((type) => ({
+          kind: 'declareJournalCostObject',
+          entityId: entity(type),
+        })),
+        {
+          kind: 'declareLineStock',
+          schemaVersion: 'v6',
+          recordType: entity(TYPES.rental),
+          lines: relation(`${supplies}_parent`),
+          item: relation(`${supplies}_product`),
+          quantity: field(`${supplies}_quantity`),
+          unit: field(`${supplies}_unit`),
+          location: { on: 'line', link: relation(`${supplies}_location`) },
+          take: {
+            when: 'button',
+            inStates: [`${NS}:state.${TYPES.rental}_agreed`],
+          },
+          costing: 'withCost',
+          costObjectLink: 'record',
+        },
+      ]),
   },
 ];
 
@@ -615,16 +692,17 @@ export interface ThreeInOne {
   }[];
 }
 
-let composed: ThreeInOne | undefined;
-export function composeThreeInOne(): ThreeInOne {
-  if (composed) return composed;
+const composed = new Map<readonly Step[], ThreeInOne>();
+export function composeThreeInOne(steps: readonly Step[] = STEPS): ThreeInOne {
+  const ready = composed.get(steps);
+  if (ready) return ready;
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Row;
   const applier = createChainApplier();
   let authored = base;
   const changes: { name: string; patch: CustomizationPatch }[] = [];
-  for (const step of STEPS) {
+  for (const step of steps) {
     const next = applyStep(
       base,
       authored,
@@ -637,13 +715,13 @@ export function composeThreeInOne(): ThreeInOne {
   }
   authored.package = base.package;
   const made = { base, authored, changes };
-  composed = made;
+  composed.set(steps, made);
   return made;
 }
 
 /** The compiled application, for `withStaffBrowser({ initial })`. */
-export function threeInOneInitial() {
-  const { authored, changes } = composeThreeInOne();
+export function threeInOneInitial(steps: readonly Step[] = STEPS) {
+  const { authored, changes } = composeThreeInOne(steps);
   return {
     authored,
     compiled: installableRelease(changes.map((change) => change.patch)),

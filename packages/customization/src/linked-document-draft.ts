@@ -563,13 +563,9 @@ function linkedDocumentChange(
       ))
   )
     return null;
-  const journal =
-    document.recordCost === undefined ? undefined : recordCostJournal(authored);
   if (
     document.recordCost !== undefined &&
-    (document.recordCost !== true ||
-      document.stock !== 'demandAndTakeWithCost' ||
-      !journal)
+    (document.recordCost !== true || document.stock !== 'demandAndTakeWithCost')
   )
     return null;
   const rate = document.progressRateLabel;
@@ -948,7 +944,7 @@ function linkedDocumentChange(
                 inStates: [entity.replace(':entity.', ':state.') + '_open'],
               },
             }),
-          ...(journal && { costObjectLink: 'record' as const }),
+          ...(document.recordCost && { costObjectLink: 'record' as const }),
         }
       : action;
   if (planning) {
@@ -997,17 +993,7 @@ function linkedDocumentChange(
           ...change.patches,
           lifecycle,
           ...approval,
-          ...(journal
-            ? [
-                {
-                  kind: 'declareJournalCostObject',
-                  operationId: journal.operationId,
-                  scope: 'line',
-                  entityId: entity,
-                  relationId: journal.relationId,
-                },
-              ]
-            : []),
+          ...(document.recordCost ? [costObjectMember(authored, entity)] : []),
           stock,
           flow,
         ],
@@ -1059,7 +1045,7 @@ function linkedDocumentChange(
 /**
  * OWNER-REPAIR-1: the one manual journal whose lines can still name a record,
  * so a new record type can become a cost object. A journal names one record
- * type: once taken, no second type is offered.
+ * type: once taken, the next types collect costs without it.
  */
 export function recordCostJournal(authored: unknown) {
   const [journal, ...more] = journalCostObjectTargets(
@@ -1070,6 +1056,20 @@ export function recordCostJournal(authored: unknown) {
   return {
     operationId: journal.operationId,
     relationId: `${namespace}:relation.custom_${String(local)}_cost_object`,
+  };
+}
+
+/**
+ * COST-MANY-1: the member that makes a record type collect costs. The first
+ * one takes the free manual journal, exactly as before; the next has none.
+ */
+export function costObjectMember(authored: unknown, entityId: string) {
+  const journal = recordCostJournal(authored);
+  return {
+    kind: 'declareJournalCostObject',
+    ...(journal && { operationId: journal.operationId, scope: 'line' }),
+    entityId,
+    ...(journal && { relationId: journal.relationId }),
   };
 }
 

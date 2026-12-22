@@ -29,6 +29,7 @@ import {
   task,
   trialBalance,
   wall,
+  twoDays,
   withThreeInOne,
 } from '../helpers/three-in-one.js';
 import { APPROVER_ROLE } from '../helpers/three-in-one-setup.js';
@@ -65,21 +66,23 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
       mark('company, stock, unit and approver');
 
       // The first rental, out and back.
+      const agreed = twoDays();
       const first = {
         name: 'Rental 1',
-        address: await quoteRental(o, 'Rental 1'),
+        address: await quoteRental(o, 'Rental 1', agreed),
       };
       await agreeRental(o, approver, first);
-      await bookSinceEarlier(shop, UNIT, first.address);
+      await bookSinceEarlier(shop, UNIT, first.address, agreed[1]);
       await buy(o, {
         name: 'Lot 2',
         item: 'Seal kit',
         quantity: '10',
         cost: '2.5',
       });
+      const next = twoDays();
       const second = {
         name: 'Rental 2',
-        address: await quoteRental(o, 'Rental 2'),
+        address: await quoteRental(o, 'Rental 2', next),
       };
       await agreeRental(o, approver, second);
       const job = await newJob(o, {
@@ -125,7 +128,7 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
       await o.press('Hold Fleet unit');
       for (const [label, value] of [
         ['Start', wall(2)],
-        ['End', wall(2 * 24 * 60)],
+        ['End', next[1]],
         ['Which Fleet units', UNIT],
       ] as const)
         await o.fill(label, value);
@@ -145,7 +148,7 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
       mark('repaired, not bookable meanwhile');
 
       // Back in service: the next rental books it.
-      await bookUnit(o, UNIT, second.address);
+      await bookUnit(o, UNIT, second.address, next[1]);
       mark('booked again');
 
       assert.deepEqual(await stockOf(o, 'Seal kit'), {

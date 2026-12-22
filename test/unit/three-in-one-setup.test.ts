@@ -15,6 +15,7 @@ import {
   APPROVER_ROLE,
   CLERK_ROLE,
   composeThreeInOne,
+  COST_STEPS,
   STEPS,
   TECHNICIAN_ROLE,
   TYPES,
@@ -133,7 +134,40 @@ test('one price rule holds the hour, day, week and month prices', () => {
   );
 });
 
-test('gap R5: once jobs collect cost, no second record type can', () => {
+test('gap R5: rentals and units collect cost beside the jobs, and no type loses its place', () => {
   assert.ok(recordCostJournal(base), 'the shipped application offers it');
-  assert.ok(!recordCostJournal(authored), 'a rental could collect cost too');
+  assert.deepEqual(authored.costObjects, [
+    { entityId: `${NS}:entity.${TYPES.job}` },
+  ]);
+  const more = composeThreeInOne(COST_STEPS).authored;
+  assert.deepEqual(
+    (more.costObjects as Row[]).map((type) => type.entityId),
+    [TYPES.job, TYPES.rental, TYPES.unit].map((type) => `${NS}:entity.${type}`),
+  );
+  // A rental always names its unit, so none is missing from the unit's page.
+  assert.equal(
+    list(more, 'relations').find(
+      (r) => r.relationId === `${NS}:relation.${TYPES.rental}_rented_unit`,
+    )?.required,
+    true,
+  );
+  // Only the approval of the quote is left out of the usual steps, with the
+  // two roles that hold the right to give it.
+  assert.deepEqual(
+    STEPS.map((step) => step.name).filter(
+      (name) => !COST_STEPS.some((step) => step.name === name),
+    ),
+    [
+      'Staff role Rental approver',
+      'Staff role Rental clerk',
+      'The named role approves a rental quote',
+    ],
+  );
+  // The manual journal still names the type it named.
+  const journal = (of: Row) =>
+    list(of, 'operations').filter(
+      (o) => (o.documentPosting as Row | undefined)?.costObject,
+    );
+  assert.equal(journal(more).length, 1);
+  assert.deepEqual(journal(more), journal(authored));
 });

@@ -166,6 +166,7 @@ import {
   recordInvoicedRead,
   storedInvoiceLinks,
 } from './record-invoiced-read.js';
+import { recordLinkedFiguresRead } from './record-linked-figures-read.js';
 import { ratePrices } from './rate-prices.js';
 import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
@@ -302,6 +303,8 @@ export interface ComposedApplicationRuntime {
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
+  /** COST-MANY-1: figures of the cost-collecting records that link here. */
+  readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
   readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
@@ -634,6 +637,10 @@ export async function createComposedApplicationRuntime(
         storedInvoiceLinks(runtimePool),
       ),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
+      linkedFigures: recordLinkedFiguresRead(
+        queryGateway,
+        recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),
+      ),
       taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:
