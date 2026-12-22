@@ -196,6 +196,41 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'read under the record lock when the move is made (N8)',
   },
+  // GREEN-TAG-1: a step that also opens a record.
+  'operations[].opens.links[].relationId': {
+    class: 'never',
+    reason:
+      'written by the system on the record a step opens; it says which step it came from (opened-record.ts)',
+  },
+  'operations[].opens.header[].from': {
+    class: 'emit',
+    reason: 'copied once when the step is confirmed; not recomputed',
+  },
+  'operations[].opens.header[].to': {
+    class: 'emit',
+    reason: 'a value written at create; a later change is an ordinary edit',
+  },
+  'operations[].opens.lines.fromRelationId': {
+    class: 'never',
+    reason:
+      'the line structure an opened record copies from (opened-record.ts)',
+  },
+  'operations[].opens.lines.toRelationId': {
+    class: 'never',
+    reason: 'the line structure an opened record writes (opened-record.ts)',
+  },
+  'operations[].opens.lines.through': {
+    class: 'emit',
+    reason: 'followed once when the step is confirmed; not recomputed',
+  },
+  'operations[].opens.lines.map[].from': {
+    class: 'emit',
+    reason: 'copied once when the step is confirmed; not recomputed',
+  },
+  'operations[].opens.lines.map[].to': {
+    class: 'emit',
+    reason: 'a value written at create; a later change is an ordinary edit',
+  },
   // Validation rules are re-read at run time against the new target (S1, P4).
   'formulaRules[].predicate.left.relationIds[]': {
     class: 'emit',
