@@ -22,7 +22,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { Pool, PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { agentDelegationOf } from '@north-star/runtime';
+import { agentDelegationOf, standingAuthorityOf } from '@north-star/runtime';
 
 import {
   POLICY_DECISION_EVIDENCE_VERSION,
@@ -251,7 +251,10 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       request.permissionId,
     );
     const agent = agentDelegationOf(context);
-    const reusable = !agent && reusableReadDecision(request.decisionInput);
+    // SCHED-3A: work with nobody present is decided live too, every time.
+    const standing = standingAuthorityOf(context);
+    const reusable =
+      !agent && !standing && reusableReadDecision(request.decisionInput);
     // BATCH-249G (ruling on S1): a decision taken before its invocation's
     // door shares that invocation's one live read of the person's grants --
     // read after the invocation began, in a transaction of its own outside
@@ -260,7 +263,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     // grant ceiling (a narrowed delegation), never on a record write's held
     // client, and never where a page snapshot answers a read decision today.
     const invocationRead =
-      agent || lockedClient || this.grantCeiling
+      agent || standing || lockedClient || this.grantCeiling
         ? null
         : reusable && readSnapshotAcceptsReads(this.pool)
           ? null
@@ -439,6 +442,52 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
                 scope.legalEntityIds.every(
                   (id) => id.toLowerCase() === company,
                 );
+        return Object.freeze({
+          decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
+          decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+          policyVersion: version,
+        });
+      }
+      if (standing) {
+        if (!client)
+          throw new CurrentPolicyBindingError(
+            "scheduled work's decision is read live, never from a shared read",
+          );
+        // SCHED-3A: one SQL function answers the holder's live rights ∩ the
+        // authority's list ∩ its company, while the work is leased. A robot has
+        // no rights of its own; an AI employee needs its own role as well.
+        const operationId =
+          isRecord(input) && typeof input.operationId === 'string'
+            ? input.operationId
+            : null;
+        const { rows } = await client.query<
+          GrantRow & { readonly executor_is_ai: boolean }
+        >(
+          `SELECT grant_role_id, role_key, legal_entity_id, executor_is_ai, $6::text AS policy_version
+             FROM platform.standing_authority_grants($1, $2, $3, $4, $5)`,
+          [
+            standing.holderId,
+            standing.companyId,
+            binding.permissionId,
+            binding.resourceId,
+            operationId,
+            version,
+          ],
+        );
+        const company = standing.companyId.toLowerCase();
+        const holder = membershipsOf(rows);
+        const allowed =
+          holder.length > 0 &&
+          (rows.every((row) => !row.executor_is_ai) ||
+            memberships.includes(null) ||
+            memberships.includes(company)) &&
+          // A decision that names no company is never taken for a run, except
+          // the gateway's own door, which grants nothing by itself.
+          (binding.scopeMode === 'membershipOnly' ||
+            (scope.legalEntityIds.length > 0 &&
+              scope.legalEntityIds.every(
+                (id) => id.toLowerCase() === company,
+              )));
         return Object.freeze({
           decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
           decisionVersion: CURRENT_POLICY_DECISION_VERSION,
