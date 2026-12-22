@@ -118,17 +118,21 @@ const scaledEffect = (
   ),
 });
 
+/** Costs frozen when stock documents posted, by movement, and how the kernel
+ * rounds the movements that have none (`freezeStockCosts`). */
+export interface FrozenCostBook {
+  stored: ReadonlyMap<string, ValuationEffect>;
+  poisoned: ReadonlySet<string>;
+  invalidAfter?: Set<string>;
+  round: (value: Fraction, currency: string) => Fraction;
+}
+
 /** Quantity-only facts plus captured receipt costs; no stored balance is healed. */
 export function replayInventoryValue(
   movements: readonly CostMovement[],
   receipts: ReadonlyMap<string, ReceiptCost>,
   landedCharges: ReadonlyMap<string, Fraction> = new Map(),
-  book?: {
-    stored: ReadonlyMap<string, ValuationEffect>;
-    poisoned: ReadonlySet<string>;
-    invalidAfter?: Set<string>;
-    round: (value: Fraction, currency: string) => Fraction;
-  },
+  book?: FrozenCostBook,
 ): ValuationReplay {
   const items = new Map<string, ItemValuation>();
   const effects = new Map<string, ValuationEffect>();
