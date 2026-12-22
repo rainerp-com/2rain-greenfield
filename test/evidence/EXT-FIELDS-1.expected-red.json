@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "EXT-FIELDS-1",
+  "entries": [
+    {
+      "name": "ext-posting-record-takes-a-field",
+      "claim": "Customize never adds a field of any kind to a posting record or a built-in line, which an engine reads and writes as a whole.",
+      "file": "packages/customization/src/apply/shared.ts",
+      "original": "  if (isCustomizableRecordType(entityId)) return null;\n",
+      "replacement": "  if (entityId) return null;\n",
+      "test": {
+        "files": ["test/unit/ext-fields.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ext-fields.test.ts",
+          "name": "posting records and built-in lines stay refused, for every field kind",
+          "expected": "a posting record took a field"
+        }
+      ]
+    },
+    {
+      "name": "ext-compiler-eligibility-removed",
+      "claim": "The compiler refuses an owner money or quantity declaration on a posting record even when the authored package is forged.",
+      "file": "packages/compiler/src/logical-fields.ts",
+      "original": "      !isCustomizableRecordType(entityId) ||\n",
+      "replacement": "      false ||\n",
+      "test": {
+        "files": ["test/unit/ext-fields.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ext-fields.test.ts",
+          "name": "the compiler refuses a forged declaration on a posting record, on a built-in field, or on a required field",
+          "expected": "the compiler let a posting record hold an owner field"
+        }
+      ]
+    },
+    {
+      "name": "ext-built-in-field-redefined",
+      "claim": "No built-in field changes meaning: only a field the owner added is declared as money, a quantity or a currency.",
+      "file": "packages/compiler/src/logical-fields.ts",
+      "original": "      !fieldId.startsWith(`${def.package.namespace}:field.custom_`) ||\n",
+      "replacement": "      false ||\n",
+      "test": {
+        "files": ["test/unit/ext-fields.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ext-fields.test.ts",
+          "name": "the compiler refuses a forged declaration on a posting record, on a built-in field, or on a required field",
+          "expected": "the compiler let a built-in field change meaning"
+        }
+      ]
+    },
+    {
+      "name": "ext-money-reads-a-foreign-currency",
+      "claim": "Wrong amount: stored money on a built-in record reads only a currency field the owner added to that same record.",
+      "file": "packages/compiler/src/logical-fields.ts",
+      "original": "      currency?.kind === 'stored' &&\n",
+      "replacement": "      currency?.kind === 'stored' && currency.fieldId === '' &&\n",
+      "test": {
+        "files": ["test/unit/ext-fields.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ext-fields.test.ts",
+          "name": "the compiler refuses a forged declaration on a posting record, on a built-in field, or on a required field",
+          "expected": "the compiler let money read a currency that is not the owner"
+        }
+      ]
+    },
+    {
+      "name": "ext-shared-link-to-one-company",
+      "claim": "Crossed company: Customize never links a shared item or location to a record that belongs to one company.",
+      "file": "packages/customization/src/apply/link.ts",
+      "original": "    !linkableBuiltInHeader(authored, patch.entity) &&\n    target.companyOwnership === 'entityOwned'\n",
+      "replacement": "    !linkableBuiltInHeader(authored, patch.entity) &&\n    target.companyOwnership === undefined\n",
+      "test": {
+        "files": ["test/unit/ext-fields.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ext-fields.test.ts",
+          "name": "a shared record never links to a company record, a built-in record, or as required",
+          "expected": "a shared record linked to one company"
+        }
+      ]
+    },
+    {
+      "name": "ext-compiler-shared-link-unchecked",
+      "claim": "Crossed company: the compiler refuses a forged link from a shared record to a record that belongs to one company.",
+      "file": "packages/compiler/src/conformance.ts",
+      "original": "    declaredTenantOwnership(target) === 'tenantShared' &&\n    sourceFamily.status === 'classified'\n",
+      "replacement": "    sourceFamily.status === 'classified'\n",
+      "test": {
+        "files": ["test/unit/ext-fields.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ext-fields.test.ts",
+          "name": "the compiler refuses a forged link from a shared record to a company record",
+          "expected": "a shared record compiled a link into one company"
+        }
+      ]
+    }
+  ]
+}

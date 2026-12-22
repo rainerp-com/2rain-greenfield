@@ -87,7 +87,8 @@ export function linkableBuiltInHeader(
 /**
  * EXT-FIELDS-1: a shared built-in record (read in every company, such as an
  * item or a location) the owner may link FROM. Admitted by shape, as above,
- * with a declared list. Its link points only to a shared record type the owner built:
+ * with a declared list. Its link points only to a shared record type the owner
+ * built:
  * a link to one company's record would show that company's record in the
  * others.
  */

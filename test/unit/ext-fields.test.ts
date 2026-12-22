@@ -154,11 +154,7 @@ test('the compiler refuses a forged declaration on a posting record, on a built-
     ) as Row;
     change(def);
     const result = compileLogicalFields(def as never);
-    assert.ok(
-      result && 'message' in result,
-      'a forged logical field was admitted',
-    );
-    return result.message;
+    return result && 'message' in result ? result.message : 'admitted';
   };
   const thickness = `${NS}:field.custom_item_thickness`;
   const own = (def: Row, id = thickness) =>
@@ -170,12 +166,14 @@ test('the compiler refuses a forged declaration on a posting record, on a built-
       own(def).entityId = entity('customer_invoice');
     }),
     only,
+    'the compiler let a posting record hold an owner field',
   );
   assert.match(
     forge((def) => {
       own(def).fieldId = `${NS}:field.item_name`;
     }),
     only,
+    'the compiler let a built-in field change meaning',
   );
   assert.match(
     forge((def) => {
@@ -183,6 +181,7 @@ test('the compiler refuses a forged declaration on a posting record, on a built-
         'required';
     }),
     only,
+    'the compiler let a required field onto a built-in record',
   );
   // Stored money never reads a built-in currency an engine writes.
   assert.match(
@@ -192,6 +191,7 @@ test('the compiler refuses a forged declaration on a posting record, on a built-
       );
     }),
     /reads a currency field the owner added to that record/u,
+    'the compiler let money read a currency that is not the owner’s',
   );
 });
 
