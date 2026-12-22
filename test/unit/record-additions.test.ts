@@ -437,7 +437,10 @@ const bound = (from: unknown, to: unknown) =>
 const OLDER =
   'Lines on records of “Jobs” that exist already can be billed with this too, at their full amount. The system does not know what was billed another way before: check an older record before pressing “Bill lines”.';
 const AGAIN =
-  /With stock accounting on, costed takes, returns and receipts are refused after this goes live until the owner confirms the stock accounts again/u;
+  /With stock accounting on, the take of these lines and its put back are refused after this goes live until the owner confirms the stock accounts again/u;
+/** What the approver reads of the same (STOCK-BOOKS-CARRY-2). */
+const STOPS =
+  /^Where a company has stock accounting switched on for “[^”]+” on “[^”]+”, it stops when this goes live, until the accounts are confirmed again\.$/u;
 
 test('the approver reads what the additions mean for the records already there', () => {
   const { parent } = live();
@@ -460,12 +463,18 @@ test('the approver reads what the additions mean for the records already there',
     /Attribute [^\n]+ expenses and income to Jobs, selected on each line\./u,
   );
   assert.match(text, /clock in/iu);
-  assert.equal(lines.filter((line) => AGAIN.test(line)).length, 1);
+  // The take and its put back change; nothing says so of any receipt.
+  assert.equal(lines.filter((line) => STOPS.test(line)).length, 2);
+  assert.doesNotMatch(text, /receipts are refused/u);
   assert.doesNotMatch(text, /does not hold back billing/u);
   // The cost alone: no billing to warn about, the accounts still wait.
   const cost = bound(before, stored({ recordCost: true }).definition);
   assert.ok(!cost.includes(OLDER));
-  assert.equal(cost.filter((line) => AGAIN.test(line)).length, 1);
+  assert.equal(cost.filter((line) => STOPS.test(line)).length, 2);
+  // The invoice alone changes no stock action, so none stops.
+  const billing = bound(before, stored({ invoice: INVOICE }).definition);
+  assert.ok(billing.includes(OLDER));
+  assert.equal(billing.filter((line) => STOPS.test(line)).length, 0);
   // A type made with its invoice has no older records.
   const made = grown(
     plain('Jobs', {

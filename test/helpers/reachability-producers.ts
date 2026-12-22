@@ -127,6 +127,7 @@ export const reachabilityProducers = [
     'test/unit/record-additions.test.ts',
     'test/unit/open-item-history.test.ts',
     'test/unit/linked-move-approval.test.ts',
+    'test/unit/stock-action-meaning.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',

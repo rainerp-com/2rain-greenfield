@@ -4390,10 +4390,16 @@ test('Add to a record type offers what is missing, says why not, and repeats its
     };
     const token = 'b'.repeat(64);
     const sentence = /check an older record before you press Bill lines\./u;
-    const cautions = [
-      '<p>“Open” does not hold back &lt;billing&gt;.</p>',
-      '<p>Confirm the stock accounts &amp; go on.</p>',
-    ];
+    const cautions = ['<p>“Open” does not hold back &lt;billing&gt;.</p>'];
+    // STOCK-BOOKS-CARRY-2: only the box that changes the take stops it.
+    const accounts = '<p>Confirm the stock accounts &amp; go on.</p>';
+    assert.ok(!render('publishDiff', chosen).includes(accounts));
+    assert.ok(
+      render('publishDiff', {
+        ...chosen,
+        additions: { ...chosen.additions, boxes: { recordCost: true } },
+      }).includes(accounts),
+    );
     assert.match(render('publishDiff', chosen), sentence);
     for (const caution of cautions)
       assert.ok(render('publishDiff', chosen).includes(caution), caution);
@@ -5925,7 +5931,7 @@ test('the Builder keeps actual cost receipts optional through both signed decisi
       assert.ok(
         html.includes('Use one supported currency.') &&
           html.includes(
-            'an administrator must enable this action for the published version.',
+            'an administrator must enable this action once; it stays on until a design changes how the action works.',
           ) &&
           html.includes(
             'Confirmation debits inventory and credits the accrued liability for unbilled goods.',

@@ -64,7 +64,8 @@ export interface RecordAdditionOffers {
   readonly label: string;
   readonly timeEntries: RecordAdditionOffer;
   readonly recordCost: RecordAdditionOffer;
-  /** What else to know before billing here, and before any go-live. */
+  /** What else to know before billing here; `stockCaution` goes with the
+   * box `recordCost` alone. */
   readonly billingCautions: readonly string[];
   readonly stockCaution?: string;
   readonly invoice: RecordAdditionOffer & {

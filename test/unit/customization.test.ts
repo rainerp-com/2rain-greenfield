@@ -6969,7 +6969,7 @@ test('a signed priced supply receipt uses its own unit cost and currency without
   );
   assert.ok(
     step.rendered.text.includes(
-      'With stock accounting, an administrator must enable this action for the published version.',
+      'With stock accounting, an administrator must enable this action once; it stays on until a design changes how the action works.',
     ) &&
       step.rendered.text.includes(
         'Confirmation debits inventory and credits the accrued liability for unbilled goods in one supported currency.',

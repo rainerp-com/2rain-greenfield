@@ -75,7 +75,7 @@ export const JOB_ADDITIONS: ClickedAdditions = {
     /They have no time from before this goes live\./u,
     /only stock taken after this goes live is counted\. Slips confirmed before keep the posting they had\./u,
     /check an older record before you press Bill lines\./u,
-    /costed takes, returns and receipts are refused after this goes live until the owner confirms the stock accounts again/u,
+    /the take of these lines and its put back are refused after this goes live until the owner confirms the stock accounts again/u,
     /Nothing already stored on a record of Jobs changes when this goes live\./u,
   ],
 };

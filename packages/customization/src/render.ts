@@ -71,8 +71,8 @@ import {
 import {
   billingCautions,
   olderRecordsBillingSentence,
-  stockAccountsCaution,
 } from './existing-record-cautions.js';
+import { stockActionStopSentences } from './stock-action-meaning.js';
 import { lineFillSentences } from './line-fill.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import { timeClockChangeSentences } from './time-clock.js';
@@ -586,6 +586,9 @@ export function renderReleaseDiff(input: {
   }
   // PARTS-FROM-STOCK slice 1: lines that take stock (declareLineStock).
   for (const sentence of lineStockSentences(from, to)) lines.push(sentence);
+  // STOCK-BOOKS-CARRY-2: stock actions whose accounts must be confirmed again.
+  for (const sentence of stockActionStopSentences(from, to))
+    lines.push(sentence);
   for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
   // BOM-3a: lines that can contain another list (declareStructure).
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
@@ -3193,7 +3196,7 @@ function lineStockSentences(
       };
       out.push(
         block.bindingVersion === 'documentStock/v5'
-          ? `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location. Each line uses its ${quoteProgress(roleLabel('unitCost'))} and the document ${quoteProgress(roleLabel('currency'))} for stock valuation. By default, confirmation records stock without creating a supplier bill or journal entry. With stock accounting, an administrator must enable this action for the published version. Confirmation debits inventory and credits the accrued liability for unbilled goods in one supported currency. Lines with zero booked value have no journal entries. Closed books or inactive accounts hold the journal. No supplier bill is created.`
+          ? `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location. Each line uses its ${quoteProgress(roleLabel('unitCost'))} and the document ${quoteProgress(roleLabel('currency'))} for stock valuation. By default, confirmation records stock without creating a supplier bill or journal entry. With stock accounting, an administrator must enable this action once; it stays on until a design changes how the action works. Confirmation debits inventory and credits the accrued liability for unbilled goods in one supported currency. Lines with zero booked value have no journal entries. Closed books or inactive accounts hold the journal. No supplier bill is created.`
           : `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location without a cost or journal entry.`,
       );
       continue;
@@ -3291,7 +3294,6 @@ function structureSentences(from: DiffDefinition, to: DiffDefinition) {
  */
 function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
   const out = new Set<string>();
-  let added = false;
   for (const button of to.documentGenerations ?? []) {
     const { target } = button;
     if (
@@ -3302,7 +3304,6 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
       !from.relations?.some((r) => r.relationId === target.lines.relationId)
     )
       continue;
-    added = true;
     out.add(
       olderRecordsBillingSentence(to, button.sourceEntityId, button.label),
     );
@@ -3311,16 +3312,6 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
       for (const caution of billingCautions(to, button.sourceEntityId))
         out.add(caution);
   }
-  const linked = (d: DiffDefinition, id: unknown) =>
-    (
-      d.operations?.find((o) => o.operationId === id)?.documentPosting as
-        Json | undefined
-    )?.costObjectLink !== undefined;
-  added ||= (from.operations ?? []).some(
-    (o) => !linked(from, o.operationId) && linked(to, o.operationId),
-  );
-  const accounts = added && stockAccountsCaution(to);
-  if (accounts) out.add(accounts);
   return out;
 }
 

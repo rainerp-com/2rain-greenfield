@@ -127,9 +127,8 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await assertOwnApprovals(f.pool, realm, 4);
         clock.mark('designs and role');
 
-        // The company page. Stock accounts are chosen after the last design:
-        // a design that goes live later switches the choice off until it is
-        // confirmed again (gap, in the packet record).
+        // The company page. A design that goes live later leaves the stock
+        // accounts on unless it changes the action (STOCK-BOOKS-CARRY-2).
         await o.sidebar('Locations');
         await o.sidebar('Companies');
         await o.open('DEFAULT');

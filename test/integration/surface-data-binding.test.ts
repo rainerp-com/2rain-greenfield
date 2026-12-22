@@ -39,7 +39,10 @@ import type { Pool } from 'pg';
 import type { Server } from 'node:http';
 import test from 'node:test';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
-import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
+import {
+  InventoryPostingError,
+  STOCK_ACTION_NOT_ENABLED_SENTENCE,
+} from '../../packages/postgres-provider/src/inventory-posting-error.js';
 
 import {
   canonicalize,
@@ -2098,6 +2101,14 @@ for (const [name, failure, shown] of [
       'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted.',
     ),
     'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted.',
+  ],
+  [
+    'a stock action nobody enabled (STOCK-BOOKS-CARRY-2)',
+    new InventoryPostingError(
+      'INVENTORY_STOCK_ACTION_NOT_ENABLED',
+      STOCK_ACTION_NOT_ENABLED_SENTENCE,
+    ),
+    'Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to open the company page and use Set up stock accounting.',
   ],
   [
     // POSTED-FREEZE-1: the freeze of an issued value says its sentence.

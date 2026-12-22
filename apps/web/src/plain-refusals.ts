@@ -39,6 +39,7 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // OWNER-DISTRIBUTION-1: a receipt or slip dated before stock of the item
   // that already moved at a cost. One fixed sentence, naming no record.
   'INVENTORY_DOCUMENT_COST_ORDER',
+  'INVENTORY_STOCK_ACTION_NOT_ENABLED',
 ]);
 
 const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;

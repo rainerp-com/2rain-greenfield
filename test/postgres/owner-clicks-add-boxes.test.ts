@@ -120,8 +120,9 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
         }
         clock.mark('three designs, no box ticked');
 
-        // Accounts for the receipt and for the take. A design that goes live
-        // later switches both off until confirmed again (OWNER-REPAIR-1 gap 3).
+        // Accounts for the receipt and for the take. Later only the take is
+        // confirmed again: "Record the cost" changes how it works, and the
+        // receipt stays enabled (STOCK-BOOKS-CARRY-2).
         const stockAccounts = async (again: boolean) => {
           await o.sidebar('Companies');
           await o.open('DEFAULT');
@@ -228,7 +229,7 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
           /From now on, when stock accounting is on, each confirmed "[^"]+" slip records its cost of sales on its "Jobs"/u,
           /expenses and income to Jobs, selected on each line\./u,
           /Lines on records of “Jobs” that exist already can be billed with this too, at their full amount\. The system does not know what was billed another way before/u,
-          /costed takes, returns and receipts are refused after this goes live until the owner confirms the stock accounts again/u,
+          /Where a company has stock accounting switched on for “[^”]+” on “[^”]+”, it stops when this goes live, until the accounts are confirmed again\./u,
         ]);
         assert.deepEqual(
           await storedJobs(f),

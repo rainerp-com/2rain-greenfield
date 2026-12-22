@@ -76,19 +76,19 @@ export function billingCautions(
 }
 
 /**
- * Stock account routes belong to one release (`stock_document_routes`, 0165),
- * so after any go-live a company that keeps stock in the books confirms them
- * again. Said only when a costed take, return or receipt exists.
+ * STOCK-BOOKS-CARRY-2: an enabled stock action stays enabled when a design
+ * goes live, unless the design changes how that action works. Recording the
+ * cost of taken stock on the record does change the take, and with it the put
+ * back; no other box here does. The approver reads the same from
+ * `stockActionStopSentences`. Said only when a costed take exists.
  */
 export function stockAccountsCaution(definition: unknown): string | undefined {
-  return rows(definition, 'operations').some((operation) => {
-    const posting = operation.documentPosting as Row | undefined;
-    return (
+  return rows(definition, 'operations').some(
+    (operation) =>
       operation.lifecycle !== 'retired' &&
-      (posting?.costing === 'movingAverage' ||
-        posting?.bindingVersion === 'documentStock/v5')
-    );
-  })
-    ? 'With stock accounting on, costed takes, returns and receipts are refused after this goes live until the owner confirms the stock accounts again for each of them (Companies, Set up stock accounting).'
+      (operation.documentPosting as Row | undefined)?.costing ===
+        'movingAverage',
+  )
+    ? 'With stock accounting on, the take of these lines and its put back are refused after this goes live until the owner confirms the stock accounts again for each of them (Companies, Set up stock accounting).'
     : undefined;
 }
