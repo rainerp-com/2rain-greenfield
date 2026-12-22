@@ -652,7 +652,7 @@ test(
               const key = (
                 await pool.query<{ key: string }>(
                   `SELECT r.idempotency_key::text AS key FROM platform.semantic_operation_receipts r
-                    WHERE r.tenant_id=$1 AND r.action_id=$2 ORDER BY r.created_at DESC LIMIT 1`,
+                    WHERE r.tenant_id=$1 AND r.action_id=$2 ORDER BY r.recorded_at DESC LIMIT 1`,
                   [
                     ...tenant,
                     `${NS}operation.custom_service_order_billing_generate`,
