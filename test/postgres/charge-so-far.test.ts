@@ -1,4 +1,4 @@
-// postgres-suite: postgres-96 (estimate 90 s)
+// postgres-suite: postgres-179 (estimate 90 s)
 /**
  * RUNNING-CHARGE-2 on PostgreSQL: a list and a record page show what a record
  * has been charged so far, split into billed and not yet billed. Two price
