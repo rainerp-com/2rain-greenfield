@@ -69,8 +69,10 @@ import {
 // role, and works at a second computer (their own browser and address).
 //
 // The technician asks to open the job; the owner approves it; the technician
-// opens it, clocks in, clocks out with a note of what was done, and takes the
-// three parts. The owner reads the parts' cost on the job, bills both lines
+// opens it, clocks in and clocks out with a note of what was done. The owner
+// prepares the slip for the three parts, because the technician may not read
+// the items on the job's lines and a task on unread lines is refused (review
+// N1); the technician confirms the slip. The owner reads the parts' cost on the job, bills both lines
 // (labour is a typed line amount: no rate prices the clocked time), and is
 // paid. Money and quantities are read on the pages first, then in storage.
 //
@@ -251,21 +253,6 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.press('Open');
         assert.equal(await w.heading(), 'Open is waiting for approval');
         await w.press('Back to record');
-        // Nothing leaves stock before the approval: Take is pressed on the
-        // draft job and refused, with no slip prepared.
-        await w.press('Take work lines from stock');
-        await w.press('Review Take work lines from stock');
-        await w.press('Confirm Take work lines from stock');
-        assert.match(
-          await w.text(),
-          /Nothing was taken from stock No slip was prepared/u,
-          'parts were taken for a job nobody had approved',
-        );
-        await w.press('Back to order');
-        assert.ok(
-          !(await w.offers('Open work lines slip')),
-          'a slip was prepared for a job nobody had approved',
-        );
         await w.account('Record approvals');
         assert.match(
           await w.text(),
@@ -273,8 +260,26 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
           'the technician was offered their own request to decide',
         );
 
-        // The owner decides it.
+        // Nothing leaves stock before the approval: the owner presses Take
+        // on the draft job and is refused, with no slip prepared.
         await o.home();
+        await o.sidebar('Jobs');
+        await o.open('Job 1');
+        await o.press('Take work lines from stock');
+        await o.press('Review Take work lines from stock');
+        await o.press('Confirm Take work lines from stock');
+        assert.match(
+          await o.text(),
+          /Nothing was taken from stock No slip was prepared/u,
+          'parts were taken for a job nobody had approved',
+        );
+        await o.press('Back to order');
+        assert.ok(
+          !(await o.offers('Open work lines slip')),
+          'a slip was prepared for a job nobody had approved',
+        );
+
+        // The owner decides it.
         await o.account('Record approvals');
         assert.match(await o.text(), /Open Record .* Reason/u);
         await o.fill('Reason', 'Customer agreed to the price');
@@ -297,23 +302,58 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
           /Profit and loss/u,
           'the technician was shown the job’s profit',
         );
+
+        // The technician holds the permission to take the parts, but may not
+        // read the job's lines, so the task is refused before it starts.
+        // Unwatched, because a refusal page answers.
+        await w.visit(jobAddress);
+        w.stop();
+        recording = false;
+        // Relative to the page, so it is also found inside a menu below.
+        const blindTake = second
+          .locator('button, a')
+          .filter({ hasText: /^\s*Take work lines from stock\s*$/u });
+        assert.ok(
+          (await blindTake.count()) > 0,
+          'the technician is not offered Take: ' + (await w.text()),
+        );
+        const menus = second.locator('main details').filter({ has: blindTake });
+        for (let i = 0; i < (await menus.count()); i++)
+          await menus.nth(i).locator('summary').first().click();
+        await blindTake.filter({ visible: true }).first().click();
+        await second.getByText('Task unavailable').waitFor();
+        assert.equal(
+          await second
+            .getByRole('button', { name: /^(?:Review|Confirm)/u })
+            .count(),
+          0,
+          'the technician could take lines they may not read',
+        );
+        await second.goto(jobAddress);
+        await second.waitForLoadState('networkidle');
+        recording = true;
+        await w.watch();
         clock.mark('approval');
 
         // Clock in, and out with the short story of what was done.
-        const doTask = async (label: string, note?: string) => {
-          await w.press(label);
-          if (note) await w.fill('Note', note);
-          await w.press('Review ' + label);
-          await w.press('Confirm ' + label);
-          const done = await w.text();
+        const doTask = async (
+          who: OwnerClicks,
+          label: string,
+          note?: string,
+        ) => {
+          await who.press(label);
+          if (note) await who.fill('Note', note);
+          await who.press('Review ' + label);
+          await who.press('Confirm ' + label);
+          const done = await who.text();
           assert.match(done, new RegExp(label + ': done', 'u'));
           if (note)
             assert.ok(done.includes(note), 'the page lost the note: ' + done);
-          await w.press('Back to order');
+          await who.press('Back to order');
         };
-        await doTask('Clock in as Terry Tech');
+        await doTask(w, 'Clock in as Terry Tech');
         assert.ok(!(await w.offers('Clock in as Terry Tech')));
-        await doTask('Clock out as Terry Tech', STORY);
+        await doTask(w, 'Clock out as Terry Tech', STORY);
         // The job's Time list shows who and when. It has no column for the
         // note, which is read in storage below (gap, in the packet record).
         assert.match(
@@ -323,13 +363,17 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         );
         clock.mark('clocked time');
 
-        // Three parts off stock, on a slip the technician confirms.
-        await doTask('Take work lines from stock');
+        // Three parts off stock, on a slip the owner prepares and the
+        // technician confirms.
+        await o.sidebar('Jobs');
+        await o.open('Job 1');
+        await doTask(o, 'Take work lines from stock');
         assert.deepEqual(
           await stockMovements(f),
           [{ record: supply.arrival, quantity: '10', value: '25' }],
           'the slip moved stock before it was confirmed',
         );
+        await w.visit(jobAddress);
         await w.press('Open work lines slip');
         assert.equal(await w.heading(), 'Job 1/1');
         const slip = w.record();
