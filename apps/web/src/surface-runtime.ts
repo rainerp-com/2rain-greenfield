@@ -6598,6 +6598,16 @@ async function verifiedApplications(
     ],
   );
   if (!records) return null;
+  // The other application types are read only when these lines leave part of
+  // the applied amount unexplained, so their access is not needed otherwise.
+  const own = appliedPaymentLines(
+    route.item,
+    applied,
+    currency,
+    visible,
+    records,
+  );
+  if (own) return own;
   let elsewhere = 0n;
   for (const other of route.item.sourceLedger) {
     if (other.entityId === application.entityId) continue;
