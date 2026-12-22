@@ -5,6 +5,8 @@ import {
   staffFieldPreview,
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import { recordFileImport } from '../../../packages/postgres-provider/src/record-file-import.js';
+import { staffImportField } from '../../../packages/postgres-provider/src/staff-import-field.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
 import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
@@ -229,6 +231,26 @@ export async function createPilotApplication(options: {
             losses: options.drafting.staffRoleHolderLosses,
           }),
         }),
+        // AI-IMPORT-S1: one file into one record type through its ordinary
+        // create; no assistant provider is wired (no real model call).
+        fileImport: recordFileImport(
+          pool,
+          operationGateway,
+          queryGateway,
+          operationMediation,
+          policy,
+          {
+            key: options.rateKey,
+            ...(options.drafting && {
+              field: staffImportField(pool, {
+                key: options.rateKey,
+                write: options.drafting.draftStaffPreview,
+                submit: options.drafting.requestStaffReview,
+                withheld: options.drafting.staffReviewWithheld,
+              }),
+            }),
+          },
+        ),
         receiptRootKids: options.receiptRootKids ?? [],
         ...(options.contactEntry
           ? { contactStaffOrigin: r.identityOrigin }

@@ -57,6 +57,11 @@ interface ScalarRehearsal {
   readonly recordIds: readonly string[];
   readonly firstRow: number;
   readonly provisional: readonly (readonly string[])[];
+  /** AI-IMPORT-S1: the governed read-back of each accepted row. */
+  readonly observe?: (
+    row: number,
+    values: Readonly<Record<string, unknown>>,
+  ) => void;
 }
 
 export type RehearsalRow =
@@ -260,6 +265,7 @@ export async function evaluateScalarRecordRows(
         ),
       });
       rows.push({ row, outcome: 'ok', digest });
+      job.observe?.(row, readBack.records[0].values);
     } catch (error) {
       await client.query('ROLLBACK TO SAVEPOINT import_source_row');
       if (error instanceof RecordImportInputError) {

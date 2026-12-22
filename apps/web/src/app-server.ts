@@ -92,6 +92,7 @@ import {
   renderSurfaceRuntimeWithData,
   mapFragment,
   isRecordImportSurface,
+  renderFileImport,
   submitSurfaceRuntimeFragment,
   submitSurfaceRuntimeIntent,
   SURFACE_STYLESHEET,
@@ -313,7 +314,13 @@ export function createSurfaceRuntimeServer(
               )
             )
               throw new Error();
-            const form = await readFormSubmission(request, importUpload);
+            const form = await readFormSubmission(
+              request,
+              importUpload,
+              gateways?.fileImport && url.searchParams.has('importFile')
+                ? FILE_IMPORT_FORM_BYTES
+                : undefined,
+            );
             if (
               (request.headers['x-erp-csrf'] ?? form._csrf) !==
                 transport.csrf ||
@@ -481,6 +488,35 @@ async function handleRequest(
           await withdraw(view, patch),
           SURFACE_STYLESHEET.href,
         ),
+      )
+      .catch(() =>
+        renderApplicationDiagnostic(403, {
+          code: 'OPERATION_PERMISSION_DENIED',
+        }),
+      );
+    writeHtml(response, result);
+    return;
+  }
+  // AI-IMPORT-S1: the import page, before any other reader of a posted form.
+  if (
+    gateways?.fileImport &&
+    url.pathname === '/' &&
+    url.searchParams.has('importFile')
+  ) {
+    const posted = request.method === 'POST';
+    if (posted && (!form || !sameOriginRequest(request))) {
+      writeHtml(
+        response,
+        renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        }),
+      );
+      return;
+    }
+    const fileImport = gateways.fileImport;
+    const result = await entry
+      .run({ headers: request.headers }, (view) =>
+        renderFileImport(view, url.href, fileImport, posted ? form! : null),
       )
       .catch(() =>
         renderApplicationDiagnostic(403, {
@@ -1837,6 +1873,14 @@ async function acceptsImportMultipart(
   gateways: SurfaceRuntimeGateways | undefined,
   url: URL,
 ) {
+  if (
+    gateways?.fileImport &&
+    url.pathname === '/' &&
+    url.searchParams.has('importFile') &&
+    (request.headers['content-type'] ?? '').startsWith('multipart/form-data;')
+  )
+    // Signed in first: nothing is read from someone who is not.
+    return entry.run({ headers: request.headers }, () => true);
   return Boolean(
     gateways?.recordImports &&
     url.pathname === '/' &&
@@ -1849,9 +1893,13 @@ async function acceptsImportMultipart(
   );
 }
 
+/** AI-IMPORT-S1: a 256 KB file in base64, form-encoded, and its choices. */
+const FILE_IMPORT_FORM_BYTES = 640 * 1024;
+
 async function readFormSubmission(
   request: IncomingMessage,
   importUpload = false,
+  maximumBytes = 64 * 1024,
 ): Promise<Readonly<Record<string, string>>> {
   const prepared = staffForms.get(request);
   if (prepared) return prepared;
@@ -1900,7 +1948,7 @@ async function readFormSubmission(
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     bytes += buffer.byteLength;
-    if (bytes > 64 * 1024) return Object.freeze({});
+    if (bytes > maximumBytes) return Object.freeze({});
     chunks.push(buffer);
   }
   const values = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));

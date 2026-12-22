@@ -391,6 +391,26 @@ function isIsoDate(text: string): boolean {
 }
 
 /**
+ * AI-IMPORT-S1: one cell as an ISO date in its column's proved order; null when
+ * it is no date, or the order was never proved (never guessed).
+ */
+export function isoDateOf(
+  text: string,
+  order: DateOrder | null,
+): string | null {
+  if (isIsoDate(text)) return text;
+  const parts = slashDate(text);
+  if (!parts || (order !== 'dayFirst' && order !== 'monthFirst')) return null;
+  const [day, month] =
+    order === 'dayFirst'
+      ? [parts.first, parts.second]
+      : [parts.second, parts.first];
+  return validDate(parts.year, month, day)
+    ? `${parts.year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    : null;
+}
+
+/**
  * Day-first or month-first only when the values themselves prove it; when
  * both readings are valid for every value the order is ambiguous (never guessed).
  */

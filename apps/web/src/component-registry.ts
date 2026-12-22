@@ -10,6 +10,10 @@ import type { RecordInquirySection } from './record-inquiries.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
+import type {
+  FileImportState,
+  FileImportTarget,
+} from '../../../packages/runtime/src/record-file-import.js';
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
 import {
   STAFF_FIELD_TYPES,
@@ -317,6 +321,8 @@ export type SurfaceDataRenderState =
       readonly records: readonly SemanticRecordDto[];
       readonly chargeSources?: ChargeSourceValues;
       readonly customizeHref?: string;
+      /** AI-IMPORT-S1: this List's record type can be filled from a file. */
+      readonly fileImportHref?: string;
       readonly fieldPreview?: {
         readonly stockAvailable?: true;
         readonly stockCostAvailable?: true;
@@ -431,7 +437,7 @@ export type SurfaceDataRenderState =
       readonly declaredList?: DeclaredListRenderData;
       readonly status: 'READY';
     }
-  | { readonly status: 'EMPTY' }
+  | { readonly status: 'EMPTY'; readonly fileImportHref?: string }
   | {
       /** A launcher Task's tiles and scan box (WAREHOUSE-MODE). */
       readonly launcher: LauncherRenderData;
@@ -1102,7 +1108,7 @@ function renderListTitle(context: SurfaceComponentContext): string {
 
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${create && context.data && 'fileImportHref' in context.data && context.data.fileImportHref ? `<a class="secondary-action" href="${escapeHtml(context.data.fileImportHref)}">Import from a file</a>` : ''}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
       collectionSwitcher(context),
     'surface-title-slot',
   );
@@ -4517,7 +4523,7 @@ function dataDiagnostic(
   return diagnostic({ code });
 }
 
-function fieldLabel(
+export function fieldLabel(
   fieldId: string,
   entityId: string,
   surface?: CompiledSurfaceDefinition,
@@ -6949,6 +6955,139 @@ export function renderRecordImportSlot(
           .join('')}</form>`
       : '<p>Correct the file or mapping and rehearse again.</p>')
   );
+}
+
+/** What a file import page shows beside its state. */
+export interface FileImportPage {
+  readonly target: FileImportTarget;
+  readonly backHref: string;
+  /** The page's own address with no step: Start again. */
+  readonly startHref: string;
+  readonly state?: FileImportState;
+  /** The file, carried from step to step; it is stored nowhere. */
+  readonly artifact?: string;
+  readonly choices?: readonly (string | null)[];
+  readonly mayPropose?: boolean;
+  readonly field?: {
+    readonly label: string;
+    readonly type: string;
+    readonly step:
+      | { readonly at: 'invalid' }
+      | { readonly at: 'preview'; readonly token: string }
+      | {
+          readonly at: 'saved';
+          readonly reviewToken?: string;
+          readonly withheld?: string;
+        }
+      | { readonly at: 'sent' }
+      | { readonly at: 'notSent'; readonly message: string };
+  };
+}
+
+const NEW_FIELD_WORDS: Readonly<Record<string, string>> = {
+  text: 'text',
+  number: 'whole number',
+  date: 'date',
+  yesNo: 'yes or no',
+};
+
+/** AI-IMPORT-S1: the four steps of one file into one record type. */
+export function renderFileImportPage(page: FileImportPage): string {
+  const h = escapeHtml;
+  const { target, state, artifact = '' } = page;
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
+  const carried = (action: string) =>
+    hidden('importAction', action) + hidden('artifact', artifact);
+  const matched = (page.choices ?? [])
+    .map((id, i) => hidden('column-' + String(i + 1), id ?? 'ignore'))
+    .join('');
+  const heading = `<header class="surface-heading surface-heading--slot"><div><h1>Import ${h(target.entityLabel)} from a file</h1></div><div class="surface-heading__actions"><a class="secondary-action" href="${h(page.backHref)}">Back to the list</a></div></header>`;
+  const again = `<p><a href="${h(page.startHref)}">Choose another file</a></p>`;
+  const problem = (text: string | undefined) =>
+    text ? `<p class="panel" role="alert">${h(text)}</p>` : '';
+  if (page.field) {
+    const { label, type, step } = page.field;
+    const words = `Add <strong>${h(label)}</strong> as optional ${h(NEW_FIELD_WORDS[type] ?? type)} on ${h(target.entityLabel)}.`;
+    const same = hidden('fieldLabel', label) + hidden('fieldType', type);
+    const body =
+      step.at === 'invalid'
+        ? `<p role="alert">This field cannot be added: ${h(target.entityLabel)} may already have one of this name. Choose a different name.</p>`
+        : step.at === 'preview'
+          ? `<p>${words}</p><p>Preview only. Nothing is saved or published. Records you have stay as they are; the new field is empty on them.</p><form method="post">${carried('fieldSave')}${same}${hidden('fieldToken', step.token)}<button class="primary-action" type="submit">Save draft</button></form>`
+          : step.at === 'saved'
+            ? `<h2>Draft saved for review</h2><p>${words}</p>` +
+              (step.reviewToken
+                ? `<form method="post">${carried('fieldSubmit')}${same}${hidden('fieldToken', step.reviewToken)}<button class="primary-action" type="submit">Send for review</button></form>`
+                : `<p>${h(step.withheld ?? '')}</p>`)
+            : step.at === 'sent'
+              ? `<h2>Sent for review</h2><p>${words}</p><p>It is added once it is approved on <span data-staff-decisions>Decisions</span> and live. Then import the same file here again: the column finds its field.</p>`
+              : `<p role="alert">${h(step.message)}</p>`;
+    return `${heading}<section class="panel" data-import-field="${h(step.at)}">${body}<form method="post">${carried('match')}<button class="secondary-action" type="submit">Back to the columns</button></form></section>`;
+  }
+  if (!state || state.stage === 'file')
+    return `${heading}${problem(state?.problem)}<form class="panel" method="post" enctype="multipart/form-data">${hidden('importAction', 'upload')}<label>CSV file <input type="file" name="artifact" required accept=".csv,text/csv"></label><p>From a spreadsheet, choose Save as, CSV UTF-8. The first row names the columns. Up to 200 rows, 64 columns and 256 KB.</p><button class="primary-action" type="submit">Read the file</button></form>`;
+  if (state.stage === 'match') {
+    const choice = (i: number) =>
+      state.choices
+        ? (state.choices[i] ?? null)
+        : state.columns[i]!.proposal.kind === 'field'
+          ? (state.columns[i]!.proposal as { fieldId: string }).fieldId
+          : null;
+    const rows = state.columns
+      .map((column, i) => {
+        const { proposal } = column;
+        const note =
+          proposal.kind === 'field'
+            ? 'Same name'
+            : proposal.kind === 'newField'
+              ? `No field yet. Proposed: ${h(proposal.label)}, ${h(NEW_FIELD_WORDS[proposal.type] ?? proposal.type)}` +
+                (page.mayPropose
+                  ? ` <button class="secondary-action" type="submit" form="field-${String(i + 1)}">Preview new field ${h(proposal.label)}</button>`
+                  : '. Ask someone who can use Customize to add it.')
+              : proposal.reason === 'secret'
+                ? 'Looks like a password or card number: left out unless you choose a field.'
+                : proposal.reason === 'amount'
+                  ? 'No field yet. An amount needs its decimals or currency chosen: add the field in Customize first.'
+                  : proposal.reason === 'empty'
+                    ? 'Empty column'
+                    : 'Choose a field, or leave it out.';
+        return `<tr data-import-column="${h(proposal.kind)}"><th scope="row"><label for="column-${String(i + 1)}">${h(column.header)}</label></th><td>${h(column.sample)}</td><td><select id="column-${String(i + 1)}" name="column-${String(i + 1)}"><option value="ignore">Leave out</option>${target.fields.map((field) => `<option value="${h(field.fieldId)}"${field.fieldId === choice(i) ? ' selected' : ''}>${h(field.label)}</option>`).join('')}</select></td><td>${note}</td></tr>`;
+      })
+      .join('');
+    const fieldForms = page.mayPropose
+      ? state.columns
+          .map(({ proposal }, i) =>
+            proposal.kind === 'newField'
+              ? `<form id="field-${String(i + 1)}" method="post">${carried('fieldPreview')}${hidden('fieldLabel', proposal.label)}${hidden('fieldType', proposal.type)}</form>`
+              : '',
+          )
+          .join('')
+      : '';
+    return `${heading}${problem(state.problem)}${
+      state.missing.length
+        ? `<p class="panel" role="status">Every record needs ${h(state.missing.join(', '))}, and no column has ${state.missing.length === 1 ? 'that name' : 'those names'}.</p>`
+        : ''
+    }<form class="panel" method="post">${carried('check')}<table><caption>Columns of the file · ${String(state.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th><th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table><button class="primary-action" type="submit">Check the file</button></form>${fieldForms}${again}`;
+  }
+  const totals = state.totals.length
+    ? `<table><caption>Totals</caption><thead><tr><th scope="col">Column</th><th scope="col">Field</th><th scope="col">In the file</th><th scope="col">In the records</th></tr></thead><tbody>${state.totals.map((t) => `<tr data-import-total="${t.agrees ? 'agrees' : 'differs'}"><th scope="row">${h(t.header)}</th><td>${h(t.label)}</td><td class="cell-numeric">${h(t.file)}${t.currency ? ' ' + h(t.currency) : ''}</td><td class="cell-numeric">${h(t.records)}${t.currency ? ' ' + h(t.currency) : ''}${t.agrees ? '' : ' · differs'}</td></tr>`).join('')}</tbody></table>`
+    : '';
+  const count = (n: number) => `${String(n)} ${n === 1 ? 'record' : 'records'}`;
+  if (state.stage === 'done')
+    return `${heading}<section class="panel" role="status" data-import-done><h2>Added ${count(state.added)}</h2>${state.already ? `<p>${count(state.already)} from this file had been added before and were not added again.</p>` : ''}${totals}<p><a href="${h(page.backHref)}">Open the list</a></p></section>${again}`;
+  const list = (numbers: readonly number[]) =>
+    numbers.length > 12
+      ? numbers.slice(0, 12).join(', ') +
+        ` and ${String(numbers.length - 12)} more`
+      : numbers.join(', ');
+  const refusedRows = new Set(state.refused.map((r) => r.row)).size;
+  const change = `<form method="post">${carried('match')}${matched}<button class="secondary-action" type="submit">Change the columns</button></form>`;
+  return `${heading}${state.changed ? problem('Something changed since you checked the file, so nothing was added. This is the check as it stands now.') : ''}<section class="panel" data-import-check><h2>${refusedRows ? 'Nothing can be added yet' : state.toAdd ? `Ready to add ${count(state.toAdd)}` : 'Nothing to add'}</h2><p>Nothing has been saved.</p><dl><dt>Rows ready to add</dt><dd>${String(state.toAdd)}</dd><dt>Rows refused</dt><dd>${String(refusedRows)}</dd><dt>Added before, not added again</dt><dd>${String(state.already.length)}${state.already.length ? ` (rows ${h(list(state.already))})` : ''}</dd><dt>Left out</dt><dd>${state.leftOut.length ? h(state.leftOut.map((r) => `row ${String(r.row)}, ${r.kind}`).join('; ')) : 'none'}</dd><dt>Columns left out</dt><dd>${h(state.ignored.join(', ') || 'none')}</dd></dl>${
+    state.refused.length
+      ? `<table><caption>Refused rows</caption><thead><tr><th scope="col">Row</th><th scope="col">Column</th><th scope="col">Reason</th></tr></thead><tbody>${state.refused.map((r) => `<tr><th scope="row">${String(r.row)}</th><td>${h(r.header ?? '')}</td><td>${h(r.reason)}</td></tr>`).join('')}</tbody></table><p>A file is added whole or not at all. Correct these rows, or change the columns, and check again.</p>`
+      : ''
+  }${totals}${state.token ? `<form method="post">${carried('confirm')}${matched}${hidden('confirmToken', state.token)}<button class="primary-action" type="submit">Add ${count(state.toAdd)}</button></form>` : ''}${change}</section>${again}`;
 }
 
 const inquiryPrefix = 'inquiry.';

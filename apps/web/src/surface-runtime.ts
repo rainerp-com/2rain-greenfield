@@ -33,6 +33,12 @@ import {
   RecordImportRefusal,
   type RecordImportGateway,
 } from '../../../packages/runtime/src/record-import.js';
+import {
+  FileImportUnavailable,
+  type FileImportTarget,
+  type RecordFileImportGateway,
+} from '../../../packages/runtime/src/record-file-import.js';
+import { IMPORT_NEW_FIELD_TYPES } from '../../../packages/runtime/src/import-profile/plan.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
   RecordTemplateContentSchema,
@@ -178,7 +184,10 @@ import {
   FORM_EMPTY_INTENT_PREFIX,
   entityLabel,
   recordWorkspaceOwners,
+  fieldLabel,
   findRelatedSurface,
+  renderFileImportPage,
+  type FileImportPage,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
   openItemAccountsHtml,
@@ -639,6 +648,8 @@ export interface SurfaceRuntimeGateways {
   readonly viewer?: ViewerPageGateway;
   readonly hostedCards?: HostedCardGateway;
   readonly recordImports?: RecordImportGateway;
+  /** AI-IMPORT-S1: one file into one record type (signed-in hosts only). */
+  readonly fileImport?: RecordFileImportGateway;
   readonly viewportNavigation?: boolean;
   readonly applicationExtension?: SurfaceRuntimeApplicationExtension;
   readonly draftRecordTemplate?: (
@@ -2624,6 +2635,25 @@ async function renderSurfaceRuntimeWithDataInContext(
         reportLinks.push(s.surfaceId);
     }
     if (reportLinks.length) data = { ...data, reportLinks, reportCompany };
+  }
+  // AI-IMPORT-S1: beside New, for the record type's own list.
+  if (
+    (data.status === 'READY' || data.status === 'EMPTY') &&
+    gateways.fileImport &&
+    selection.selected.surfaceRole === 'list'
+  ) {
+    const company =
+      legalEntitySelection.length === 1
+        ? legalEntitySelection[0]
+        : workspaceContext?.selectedRecordId;
+    const target =
+      company &&
+      fileImportTarget(view, selection, binding.query.queryId, company);
+    if (target && gateways.fileImport.supports(view, target))
+      data = {
+        ...data,
+        fileImportHref: fileImportHref(selection.selected, target.company),
+      };
   }
   // Finish every page read and check the policy epoch before the writer
   // rechecks the live release and author grant in its own transaction.
@@ -5118,6 +5148,207 @@ export function isRecordImportSurface(
   return (
     !('statusCode' in selection) && Boolean(selection.selected.recordImport)
   );
+}
+
+const fileImportHref = (surface: CompiledSurfaceDefinition, company: string) =>
+  '/?' +
+  new URLSearchParams({
+    importFile: surface.surfaceId,
+    importCompany: company,
+  }).toString();
+
+/** The record type of a list and the fields its ordinary form shows. */
+function fileImportTarget(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { selected, surfaces }: SelectedSurface,
+  listQueryId: string,
+  company: string,
+): FileImportTarget | null {
+  const entityId = surfaceSourceEntityId(view, selected);
+  const form = findRelatedSurface(view, selected, surfaces, 'form');
+  if (
+    !entityId ||
+    !form?.fields ||
+    form.documentEditor ||
+    selected.surfaceRole !== 'list' ||
+    selected.report ||
+    selected.openItemAccount
+  )
+    return null;
+  const shown = new Set(formFieldIds(form));
+  return {
+    company,
+    entityId,
+    entityLabel: entityLabel(selected),
+    listQueryId,
+    fields: form.fields
+      .filter((field) => shown.has(field.fieldId))
+      .map((field) => {
+        const currency = field.logical?.currency;
+        return {
+          fieldId: field.fieldId,
+          label: fieldLabel(field.fieldId, entityId, form),
+          kind: field.kind,
+          required: false,
+          ...(field.kind === 'enumFieldType' ? { options: field.options } : {}),
+          ...(field.kind === 'moneyFieldType' ||
+          field.logical?.logicalType === 'money'
+            ? {
+                currency:
+                  currency?.kind === 'fixed' ? currency.currencyCode : null,
+              }
+            : {}),
+        };
+      }),
+  };
+}
+
+/**
+ * AI-IMPORT-S1: one request of the import page. The address names the list and
+ * the company; the form carries the file and the person's choices. Reading,
+ * matching and checking save nothing. A proposed field goes through the
+ * Builder's own draft and review; only Confirm adds records.
+ */
+export async function renderFileImport(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requestUrl: string,
+  gateway: RecordFileImportGateway,
+  form: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  assertRequestRuntimeView(view);
+  const missing = () =>
+    renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const url = new URL(requestUrl, 'http://surface-runtime.local');
+  const surfaceId = url.searchParams.get('importFile');
+  const company = url.searchParams.get('importCompany');
+  if (!surfaceId || !company || [...url.searchParams.keys()].length !== 2)
+    return missing();
+  const selection = selectSurface(
+    view,
+    '/?' + new URLSearchParams({ surface: surfaceId }).toString(),
+  );
+  if ('statusCode' in selection) return missing();
+  const { selected, surfaces, navigation } = selection;
+  const binding = readCompiledSurfaceDataBinding(view, selected);
+  const target = fileImportTarget(
+    view,
+    selection,
+    binding.query.queryId,
+    company,
+  );
+  if (!target) return missing();
+  const scope = binding.query.legalEntityScope;
+  const base = {
+    target,
+    startHref: fileImportHref(selected, company),
+    backHref: surfaceHref(selected, undefined, false, {
+      view,
+      legalEntitySelection: scope ? [company] : [],
+    }),
+  };
+  const shown = (page: Partial<FileImportPage>, statusCode = 200) => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      renderFileImportPage({ ...base, ...page }),
+    ),
+  });
+  const { artifact = '', importAction } = form ?? {};
+  try {
+    const bytes = Buffer.from(artifact, 'base64');
+    const choices: (string | null)[] = [];
+    for (let i = 1; form && form['column-' + String(i)] !== undefined; i++) {
+      const id = form['column-' + String(i)]!;
+      choices.push(id === 'ignore' || id === '' ? null : id);
+    }
+    const file = { bytes, ...(choices.length ? { choices } : {}) };
+    const probe = { label: 'Example', type: 'text' as const };
+    const matching = async () => ({
+      state: await gateway.match(view, target, file),
+      artifact,
+      // Shown only to who may propose changes; every step asks again.
+      mayPropose: (await gateway.field?.(view, target.entityId, probe)) != null,
+    });
+    if (!form) {
+      // Opening the page asks for the same live rights as reading a file.
+      await gateway.open(view, target);
+      return shown({});
+    }
+    if (bytes.toString('base64') !== artifact) return missing();
+    switch (importAction) {
+      case 'upload':
+      case 'match':
+        return shown(await matching());
+      case 'check':
+      case 'confirm': {
+        const state =
+          importAction === 'check'
+            ? await gateway.check(view, target, file)
+            : await gateway.confirm(
+                view,
+                target,
+                file,
+                form.confirmToken ?? '',
+              );
+        return state.stage === 'match'
+          ? shown({ ...(await matching()), state }, 422)
+          : shown(
+              { state, artifact, choices },
+              state.stage === 'check' && state.changed ? 409 : 200,
+            );
+      }
+      case 'fieldPreview':
+      case 'fieldSave':
+      case 'fieldSubmit': {
+        const label = form.fieldLabel ?? '';
+        const type = IMPORT_NEW_FIELD_TYPES.find((t) => t === form.fieldType);
+        if (!type || !gateway.field || label.length > 80) return missing();
+        // The file must still be this person's to import here.
+        await gateway.open(view, target);
+        const result = await gateway.field(view, target.entityId, {
+          label,
+          type,
+        });
+        if (!result) return missing();
+        const at = (
+          step: NonNullable<FileImportPage['field']>['step'],
+          status = 200,
+        ) => shown({ artifact, field: { label, type, step } }, status);
+        if (result.status === 'invalid') return at({ at: 'invalid' }, 422);
+        if (importAction === 'fieldPreview')
+          return at({ at: 'preview', token: result.token });
+        const outcome =
+          importAction === 'fieldSave'
+            ? await result.save(form.fieldToken ?? '')
+            : await result.submit(form.fieldToken ?? '');
+        if (outcome === 'stale')
+          return renderApplicationDiagnostic(409, {
+            code: 'FIELD_PREVIEW_STALE',
+          });
+        if (outcome === 'submitted') return at({ at: 'sent' });
+        if (typeof outcome === 'string')
+          return renderApplicationDiagnostic(403, {
+            code: 'OPERATION_PERMISSION_DENIED',
+          });
+        if (outcome.status === 'notSent')
+          return at({ at: 'notSent', message: outcome.message }, 409);
+        return at({
+          at: 'saved',
+          ...('reviewToken' in outcome
+            ? { reviewToken: outcome.reviewToken }
+            : { withheld: outcome.withheld }),
+        });
+      }
+      default:
+        return missing();
+    }
+  } catch (error) {
+    if (error instanceof FileImportUnavailable) return missing();
+    throw error;
+  }
 }
 
 function selectSurface(
