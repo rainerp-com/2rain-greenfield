@@ -271,7 +271,10 @@ test('an order opened after the preview refuses the confirmation', async () => {
     ...SHIP_TO,
   });
   const answer = await confirm(pair, seen);
-  assert.ok(answer.kind === 'preview' && answer.confirmation === null);
+  assert.ok(
+    answer.kind === 'preview' && answer.confirmation === null,
+    'an open order was left pointing at the merged record',
+  );
   assert.equal(await archived('party', duplicateId), false);
 });
 

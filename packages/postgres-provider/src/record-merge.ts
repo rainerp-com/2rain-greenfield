@@ -608,6 +608,7 @@ export function createRecordMergeGateway(options: {
     const byType = new Map<string, OpenReference[]>();
     for (const one of open)
       byType.set(one.entityId, [...(byType.get(one.entityId) ?? []), one]);
+    const definition = release.definition as V6NormalizedApplicationPackage;
     const groups: MergeBlockerGroup[] = [];
     for (const [entityId, records] of byType) {
       const shown: MergeSide[] = [];
@@ -619,6 +620,9 @@ export function createRecordMergeGateway(options: {
             entityId,
             [one.recordId],
             one.company ?? '',
+            false,
+            definition.openItems?.find((item) => item.entityId === entityId)
+              ?.numberFieldId,
           )
         ).get(one.recordId)!;
         if (label !== UNOPENABLE_RECORD)
@@ -627,9 +631,8 @@ export function createRecordMergeGateway(options: {
       groups.push({
         entityId,
         typeLabel:
-          (release.definition as V6NormalizedApplicationPackage).entities.find(
-            (e) => e.entityId === entityId,
-          )?.label ?? 'Record',
+          definition.entities.find((e) => e.entityId === entityId)?.label ??
+          'Record',
         count: records.length,
         shown,
       });

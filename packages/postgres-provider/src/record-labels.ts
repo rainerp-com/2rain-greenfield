@@ -160,8 +160,11 @@ export async function readRecordLabels(
   ids: readonly string[],
   company: string,
   includeArchived = false,
+  /** The document's own number, for a type that has no code of its own. */
+  numberFieldId?: string,
 ): Promise<ReadonlyMap<string, string>> {
-  const fields = recordLabelFields(view, entityId);
+  const declared = recordLabelFields(view, entityId);
+  const fields = { ...declared, code: declared.code ?? numberFieldId };
   const labels = new Map<string, string>();
   const query =
     fields.title || fields.code

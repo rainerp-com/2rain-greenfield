@@ -480,3 +480,18 @@ test('what a merge moved is valued only for a person who may read every cost beh
     await login.end();
   }
 });
+
+test('a record type an owner built is merged by the same block', async () => {
+  const entityId = w.f.block.header.entity;
+  const [old, kept] = [await w.createHeader(), await w.createHeader()];
+  const pair = { entityId, duplicateId: old, keepId: kept };
+  assert.equal((await confirm(pair, await ready(pair))).kind, 'merged');
+  const { rows } = await w.pool.query<{ archived: boolean }>(
+    `SELECT archived_at IS NOT NULL AS archived FROM ${w.table(entityId)} WHERE record_id=ANY($1::uuid[]) ORDER BY 1`,
+    [[old, kept]],
+  );
+  assert.deepEqual(
+    rows.map((r) => r.archived),
+    [false, true],
+  );
+});

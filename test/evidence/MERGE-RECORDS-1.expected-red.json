@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "packet": "MERGE-RECORDS-1",
+  "entries": [
+    {
+      "name": "merge-value-lost",
+      "claim": "The stock of a merged part arrives at exactly the value that left. The mutant lets it arrive a cent short; the database refuses to commit unequal sides, so no merge with stock passes.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "    costs[m.sourceLine] = mirror(costs[pairs.get(m.sourceLine)!]!);\n",
+      "replacement": "    costs[m.sourceLine] = ((c: FrozenCost): FrozenCost => ({ ...c, components: c.components.map((x) => ({ ...x, minorDelta: String(BigInt(x.minorDelta) - 1n) })) }))(mirror(costs[pairs.get(m.sourceLine)!]!));\n",
+      "test": { "files": ["test/unit/merge-costs.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/merge-costs.test.ts",
+          "name": "what enters is the opposite of what left, and the whole book leaves",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "merge-unequal-cost-committed",
+      "claim": "The database itself compares both sides of the move. The mutant turns the comparison round, so an exactly equal move is refused: the check is asked on every merge with stock.",
+      "file": "db/migrations/0232_merged_stock.sql",
+      "original": "north_star_internal.inventory_cost_opposite(book->o.id,book->i.id) IS NOT TRUE)",
+      "replacement": "north_star_internal.inventory_cost_opposite(book->o.id,book->i.id) IS TRUE)",
+      "test": { "files": ["test/postgres/merge-stock.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "all stock moves at its exact cost, and the archive with it",
+          "expected": "stockRefused"
+        }
+      ]
+    },
+    {
+      "name": "merge-stock-without-archive",
+      "claim": "Stock leaves a duplicate only in the transaction that archives it into the same record; otherwise it could be moved and the part kept, and moved again. The mutant drops the database's check of the pair.",
+      "file": "db/migrations/0232_merged_stock.sql",
+      "original": "    AND CASE WHEN NEW.reviewed ? 'merge' THEN EXISTS (",
+      "replacement": "    AND CASE WHEN NEW.reviewed ? 'merge' THEN true OR EXISTS (",
+      "test": { "files": ["test/postgres/merge-stock.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "no stock moves when the archive does not happen",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "merge-other-company",
+      "claim": "A record is never merged into a record of another company. The mutant stops comparing the companies.",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "original": "        : duplicate.company !== keep.company\n",
+      "replacement": "        : duplicate.company !== keep.company && Date.now() < 0\n",
+      "test": { "files": ["test/postgres/merge-records.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "records of two companies are never merged",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "merge-open-document-unseen",
+      "claim": "An open document that names the duplicate refuses the merge, also when it names it by a stored id and not by a link, as the built-in orders do. The mutant reads only the links.",
+      "file": "packages/postgres-provider/src/record-merge-references.ts",
+      "original": "          column.fieldContract.fieldKind !== 'textFieldType' ||\n",
+      "replacement": "          column.fieldContract.fieldKind !== 'textFieldType' || Date.now() > 0 ||\n",
+      "test": { "files": ["test/postgres/merge-records.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "an open order that names the duplicate refuses the merge by name",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "an order opened after the preview refuses the confirmation",
+          "expected": "an open order was left pointing at the merged record"
+        }
+      ]
+    },
+    {
+      "name": "merge-history-rewritten",
+      "claim": "A merge writes no other record: a finished order keeps the customer it named, to the byte. The mutant re-points what named the duplicate.",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "original": "        if (planDigest(pair, locked, stock) !== pair.digest)\n",
+      "replacement": "        for (const e of storage.entities.filter((x) => x.entityId.endsWith(':entity.sales_order')))\n          for (const c of e.columns.filter((x) => x.canonicalFieldId.endsWith('_customer_party_id')))\n            await client.query(`UPDATE north_star_module.\"${e.physicalTableName}\" SET \"${c.physicalName}\"=$2 WHERE \"${c.physicalName}\"=$1`, [pair.duplicateId, pair.keepId]);\n        if (planDigest(pair, locked, stock) !== pair.digest)\n",
+      "test": { "files": ["test/postgres/merge-records.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "an open order that names the duplicate refuses the merge by name",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "merge-restored-after-stock-moved",
+      "claim": "A duplicate whose stock moved cannot be restored, or its page and its book would say two things. The mutant restores it like any record.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    documents.filter((document) => document.stockTransactionId !== null),\n",
+      "replacement": "    documents.filter((document) => document.stockTransactionId === ''),\n",
+      "test": { "files": ["test/postgres/merge-stock.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "all stock moves at its exact cost, and the archive with it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "merge-cost-shown-too-widely",
+      "claim": "What a merge moved may have cost something a person may not read: it is valued only for one who may read every action behind it. The mutant shows it to anyone who may read one.",
+      "file": "db/migrations/0232_merged_stock.sql",
+      "original": "      CASE WHEN m.effect IN ('mergeOut','mergeIn') THEN every_action\n",
+      "replacement": "      CASE WHEN m.effect IN ('mergeOut','mergeIn') THEN true\n",
+      "test": { "files": ["test/postgres/merge-stock.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "what a merge moved is valued only for a person who may read every cost behind it",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "merge-stock-without-the-right",
+      "claim": "Moving stock by a merge needs the existing right to post stock. The mutant asks only for the right to archive and edit.",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "original": "        )) !== 'eligible')\n        ? [...plan.guards, 'stockRight']\n",
+      "replacement": "        )) === 'never')\n        ? [...plan.guards, 'stockRight']\n",
+      "test": { "files": ["test/postgres/merge-stock.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "stock without the right to post it stays where it is",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    }
+  ]
+}
