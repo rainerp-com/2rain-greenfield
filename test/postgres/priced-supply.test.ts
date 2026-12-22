@@ -145,7 +145,7 @@ async function openSupplyWorld(pool: Pool, runtime: Runtime, database: string) {
 
   /** An order with these lines; a plain order's Amount is typed. */
   const order = async (
-    kind: 'priced_order' | 'plain_order' | 'named_order',
+    kind: 'priced_order' | 'plain_order' | 'named_order' | 'cost_order',
     entries: readonly Record<string, unknown>[],
   ) => {
     const head = await world.create(
@@ -375,6 +375,7 @@ test(
         drafts,
         revisionOf,
         journal,
+        issue,
       }) => {
         // The install seeds example rows; only new ones are this test's.
         const refusing = ['short_invoice', 'taxed_invoice', 'taxed_priced'];
@@ -448,6 +449,34 @@ test(
           await world.invoke(op, input, key);
           assert.deepEqual(await journal(invoice), posted, `${kind}: retry`);
         }
+
+        // Our supplier's discount is on Cost, not on Amount: the customer is
+        // billed, and the journal posts, 2 x 50.00 = 100.00.
+        const bought = await order('cost_order', [
+          {
+            item: 'A',
+            quantity: '2',
+            unit_price: '50',
+            buying_price: '30',
+            buying_discount: '10',
+            gross: '100',
+          },
+        ]);
+        const sold = await press('cost_order', 'priced_invoice', bought);
+        assert.deepEqual(
+          (await invoiceLines('priced_invoice', sold.documentId)).map((l) => [
+            l.amount,
+            l.percent_off,
+          ]),
+          [['100', null]],
+          "the supplier's discount never reaches the customer",
+        );
+        const full100 = await issue('priced_invoice', sold.documentId, '100');
+        assert.equal(full100.outcome, 'succeeded', JSON.stringify(full100));
+        assert.deepEqual(await journal(sold.documentId), [
+          [role('receivable'), 'D', '10000'],
+          [role('revenue'), 'C', '10000'],
+        ]);
 
         // Short invoice: the discount columns are not copied, so a
         // discounted line does not agree and nothing is drafted.
