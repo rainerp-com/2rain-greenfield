@@ -25,6 +25,7 @@ import { RUNNING_CHARGE_SURFACE_READER } from '../../packages/canonical-model/sr
 import {
   centsAmount,
   chargeSoFarOf,
+  dueNote,
   type ReviewedCharge,
 } from '../../packages/canonical-model/src/billing-running-charge.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
@@ -47,6 +48,8 @@ const rule = (over: Partial<ReviewedCharge> = {}): ReviewedCharge => ({
   currency: 'CAD',
   asOf: '2026-12-01T00:00:00.000Z',
   reviewStatus: 'due',
+  charged: false,
+  waitsForEnd: false,
   ...over,
 });
 
@@ -71,11 +74,35 @@ test('the charge so far adds up the engine’s cents, split into billed and not 
       currency: 'CAD',
       asOf: '2026-12-01T00:00:01.000Z',
       nothingDueYet: false,
+      atEnd: null,
     },
   );
   const none = chargeSoFarOf([rule({ reviewStatus: 'notDue' })]);
   assert.ok(none.status === 'charge' && none.nothingDueYet);
   assert.equal(none.total, '0.00');
+  // The sentence under the figure is about what is due, and always true.
+  const noteOf = (...rules: Partial<ReviewedCharge>[]) => {
+    const charge = chargeSoFarOf(rules.map(rule));
+    assert.ok(charge.status === 'charge');
+    return dueNote(charge);
+  };
+  assert.equal(
+    noteOf({ reviewStatus: 'notDue' }),
+    'No billing period is due yet.',
+  );
+  assert.equal(
+    noteOf({
+      reviewStatus: 'notDue',
+      charged: true,
+      live: [{ cents: '7000' }],
+    }),
+    'Nothing more is due now.',
+    'a fully billed record must not say that nothing is due yet',
+  );
+  const waits = { reviewStatus: 'notDue', waitsForEnd: true };
+  assert.equal(noteOf(waits), 'Billed once, when it ends.');
+  assert.equal(noteOf(waits, {}), 'One part is billed once, when it ends.');
+  assert.equal(noteOf({ drafting: [{ cents: '1', currency: 'CAD' }] }), '');
   for (const mixed of [
     [rule(), rule({ currency: 'USD' })],
     [rule({ drafting: [{ cents: '1', currency: 'USD' }] })],

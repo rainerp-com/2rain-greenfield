@@ -2,8 +2,11 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
+import { setImmediate as nextTurn } from 'node:timers/promises';
+
 import type { Pool } from 'pg';
 
+import { billingEvidenceQuery } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
 import { liveCoverage } from '../../canonical-model/src/billing-charge-set.js';
 import {
@@ -52,9 +55,16 @@ import {
  * its charges are drafted onto, with its lines. Anyone else gets `withheld`.
  */
 const CONCURRENCY = 4;
-/** The most unbilled periods one row is followed through, so one record left
- * unbilled for years cannot hold up the page; past it the row says so. */
+/** The most unbilled periods one row is followed through, over all its rules,
+ * so one record left unbilled for years cannot hold up the page; past it the
+ * row says so. */
 const PERIODS = 60;
+/** What a page works out: every row's first few periods, then, one row at a
+ * time in the page's order, this many more together. A row that finds none
+ * left says so: the part worked out by then is never shown. It is no less
+ * than one row's own limit, so the record's page never sends anyone on. */
+const PERIODS_OF_EVERY_ROW = 3;
+const PERIODS_SHARED = 120;
 
 interface CatalogQuery {
   readonly queryId: string;
@@ -112,6 +122,28 @@ function generateOf(view: RequestRuntimeView, quoteQueryId: string) {
   return drafts && quote ? { drafts, quote } : null;
 }
 
+/** Every query one price rule's review reads through: its quote, the billed
+ * record, a parent it takes values from, and the use it bills by. */
+function ruleReads(
+  view: RequestRuntimeView,
+  bindings: NonNullable<ReturnType<typeof billingPlansIn>[number]['bindings']>,
+): string[] {
+  const quote = registeredSemanticQueryFromPinnedView(
+    view,
+    bindings.quoteQueryId,
+  );
+  const use = billingEvidenceQuery(bindings.arrearsSource);
+  return [
+    bindings.quoteQueryId,
+    bindings.evidenceQueryId,
+    ...(quote && 'readModel' in quote
+      ? Object.values(quote.readModel?.queries ?? {})
+      : []
+    ).flatMap((query) => (query ? [query.targetId] : [])),
+    ...(use ? [use.queryId] : []),
+  ];
+}
+
 const refusedCell = (reason: string): ChargeSoFar => ({
   status: 'refused',
   reason,
@@ -125,8 +157,7 @@ function reasonOf(error: unknown, rule: string | null): string {
     error.sentence
   )
     return error.sentence.replace(/^Nothing was drafted\. /u, '');
-  if (error instanceof TooManyPeriodsError)
-    return `More than ${String(PERIODS)} billing periods are not billed yet. Generate charges first.`;
+  if (error instanceof TooManyPeriodsError) return error.message;
   const why = bindingRefusal(error);
   if (why === null) return 'The charge could not be worked out.';
   const sentence = `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/\.$/u, '')}.`;
@@ -138,14 +169,15 @@ function reasonOf(error: unknown, rule: string | null): string {
  * two. This follows them all: each next review runs against the coverage the
  * one before would leave, until one would write nothing. A plan billed from
  * one period's meter readings stops at that period: the next one's readings
- * do not exist yet.
+ * do not exist yet. `onePeriod` admits each next review.
  */
 async function untilNothingIsDue(
   review: Awaited<ReturnType<typeof reviewChargeBinding>>,
+  onePeriod: () => Promise<void>,
 ) {
   const drafting = [];
   let next: Omit<typeof review, 'against'> = review;
-  for (let period = 0; ; period += 1) {
+  for (;;) {
     const coverage = coverageAfter(next);
     if (next.set.status === 'draft') drafting.push(...next.set.lines);
     if (
@@ -153,24 +185,64 @@ async function untilNothingIsDue(
       review.plan.bindings?.arrearsSource?.kind === 'periodMeter'
     )
       return drafting;
-    if (period === PERIODS) throw new TooManyPeriodsError();
+    await onePeriod();
     next = await review.against(coverage);
   }
 }
 class TooManyPeriodsError extends Error {}
 
+/** The bounded work of one page: `row()` counts one row's periods. */
+function pageWork() {
+  let shared = PERIODS_SHARED;
+  let turn: Promise<void> = Promise.resolve();
+  return {
+    row() {
+      let periods = 0;
+      let release: (() => void) | undefined;
+      return {
+        async onePeriod() {
+          periods += 1;
+          if (periods > PERIODS)
+            throw new TooManyPeriodsError(
+              `More than ${String(PERIODS)} billing periods are not billed yet. Generate charges first.`,
+            );
+          if (periods > PERIODS_OF_EVERY_ROW) {
+            if (!release) {
+              const before = turn;
+              turn = new Promise((resolve) => {
+                release = resolve;
+              });
+              await before;
+            }
+            if (shared === 0)
+              throw new TooManyPeriodsError(
+                'The records on this page have too many billing periods not billed yet to work out together. Open this record to see its charge.',
+              );
+            shared -= 1;
+          }
+          // Other people's requests are served between two periods.
+          await nextTurn();
+        },
+        /** Lets the next row take its turn; called however the row ended. */
+        done: () => release?.(),
+      };
+    },
+  };
+}
+
 export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
-  /** Every read the figure rests on must be the viewer's own to make. */
+  /** Every read the figure rests on must be the viewer's own to make: asked
+   * here, before any is made, so a page never records a denial per row. */
   async function maySee(
     view: RequestRuntimeView,
-    quotes: readonly string[],
+    queries: readonly string[],
     documentTypes: readonly string[],
     company: string,
   ): Promise<boolean> {
     const eligible = async (queryId: string) =>
       (await queryGateway.previewEligibility(view, queryId, company)) ===
       'eligible';
-    for (const quote of quotes) if (!(await eligible(quote))) return false;
+    for (const query of queries) if (!(await eligible(query))) return false;
     const catalog = (
       view.projections.query.payload as unknown as {
         readonly queries: readonly CatalogQuery[];
@@ -223,16 +295,16 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
     if (company === null) return { status: 'withheld' };
     const plans = billingPlansIn(view.projections.surface.payload);
     const issued = receivableIssue(view, found.drafts.documentEntityId);
-    const quotes = plans.flatMap((p) =>
+    const reads = plans.flatMap((p) =>
       p.bindings?.drafts?.generateOperationId ===
       found.drafts.generateOperationId
-        ? [p.bindings.quoteQueryId]
+        ? ruleReads(view, p.bindings)
         : [],
     );
     if (
       !(await maySee(
         view,
-        quotes,
+        [...new Set(reads)],
         [found.drafts.documentEntityId, issued.item.lines!.entityId],
         company,
       ))
@@ -271,10 +343,14 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
       covered.map((row) => [`${row.record} ${row.plan}`, row]),
     );
     const draftedPlans = new Set(group.map(({ plan }) => plan.id));
+    const work = pageWork();
     const readRow = async (recordId: string): Promise<ChargeSoFar> => {
       let rule: string | null = null;
+      const row = work.row();
       try {
-        const reviews = [];
+        // Every rule's first review comes before any row takes its turn: the
+        // terms are read once for the page, when all its rows have asked.
+        const firsts = [];
         for (const binding of quoteBindings(view, group, recordId, company)) {
           rule = group.length > 1 ? binding.plan.id : null;
           const held = coverageOf.get(`${recordId} ${binding.plan.id}`);
@@ -301,9 +377,14 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
             held,
             held.state,
           );
+          firsts.push(review);
+        }
+        const reviews = [];
+        for (const review of firsts) {
+          rule = group.length > 1 ? review.plan.id : null;
           reviews.push({
             ...review,
-            drafting: await untilNothingIsDue(review),
+            drafting: await untilNothingIsDue(review, row.onePeriod),
           });
         }
         const first = reviews[0]!;
@@ -322,6 +403,11 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
             currency: r.plan.currency,
             asOf: r.reviewed.evidence.asOf,
             reviewStatus: r.reviewStatus,
+            charged: r.coverage.chargeSets.length > 0,
+            waitsForEnd:
+              r.plan.schedule.kind === 'onServiceEnd' &&
+              !r.due?.cycle &&
+              r.coverage.chargeSets.length === 0,
           })),
         );
       } catch (error) {
@@ -333,6 +419,8 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
         )
           throw error;
         return refusedCell(reasonOf(error, rule));
+      } finally {
+        row.done();
       }
     };
     const rows = await readPageRows(

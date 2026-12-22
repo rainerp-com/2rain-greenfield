@@ -74,9 +74,10 @@ import {
 } from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
 
-import type {
-  ChargeSoFar,
-  ChargesSoFar,
+import {
+  atEndNote,
+  type ChargeSoFar,
+  type ChargesSoFar,
 } from '../../../packages/canonical-model/src/billing-running-charge.js';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import { evaluateRegisteredOperationPrecondition } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -5996,13 +5997,13 @@ function declaredStatusRole(
 export const chargeSplit = (
   charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
 ) =>
-  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed`;
+  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}`;
 
 /**
  * RUNNING-CHARGE: the List as this page shows it -- a charge column the viewer
  * may not read (withheld, or not read) left out of its columns and views --
  * and each row's charge text beside its values. A row whose quote refused has
- * no text; its reason is the cell's tooltip.
+ * no text; its reason stands in the cell.
  */
 export function withRunningCharges(
   list: SurfaceList,
@@ -6544,7 +6545,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
               ? (input.chargeRefusal?.(record, column) ?? null)
               : null;
           if (refused !== null)
-            return `<td ${label}><span class="muted" title="${escapeHtml(refused)}" data-charge-refused>—</span><span class="sr-only"> ${escapeHtml(refused)}</span>${pill}</td>`;
+            return `<td ${label}><span class="muted" data-charge-refused>—<br>${escapeHtml(refused)}</span>${pill}</td>`;
           const split = input.chargeSplit?.(record, column) ?? null;
           if (split !== null && text !== null)
             return `<td ${label}>${escapeHtml(text)}<br><span class="muted" data-charge-split>${escapeHtml(split)}</span>${pill}</td>`;

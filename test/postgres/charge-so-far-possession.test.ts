@@ -12,13 +12,18 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 
+import { withBillingDraftsWorld } from '../helpers/billing-drafts-world.js';
 import {
-  civil,
-  withBillingDraftsWorld,
-} from '../helpers/billing-drafts-world.js';
-import { cellsOf, cents, chargeReads } from '../helpers/charge-so-far-reads.js';
+  cellsOf,
+  cents,
+  chargePages,
+  chargeReads,
+  chargeRentals,
+  permissionGrant,
+} from '../helpers/charge-so-far-reads.js';
 
-const HOUR = 3_600_000;
+/** The grant to read an agreement's bookings, beside its quote's own. */
+const BOOKINGS = 'custom_agreement_bookings';
 
 test(
   'RUNNING-CHARGE-2: the charge so far of time billed from hand-over to return',
@@ -30,61 +35,7 @@ test(
       { daily: '30' },
       async (w) => {
         const { read, charge, drafted } = chargeReads(w);
-        // Booking's decision clock, held by the test.
-        await w.pool.query(
-          'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
-        );
-        await w.pool.query(
-          'INSERT INTO public.booking_test_clock VALUES (now())',
-        );
-        await w.pool.query(
-          'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
-        );
-        const clock = async (days: number, offset = 0) => {
-          const value = civil(days, true) as { civil: string; zone: string };
-          await w.pool.query(
-            "UPDATE public.booking_test_clock SET instant = ($1::timestamp AT TIME ZONE $2) + $3 * interval '1 millisecond'",
-            [value.civil, value.zone, offset],
-          );
-        };
-        const day = (days: number) =>
-          (civil(days, true) as { civil: string }).civil;
-        // Agreed for five days from 20 days ago, back after `held` days.
-        const rental = async (name: string, held: number) => {
-          const s = await w.service(name, undefined, {
-            starts: -20,
-            ends: -15,
-            midnight: true,
-          });
-          const unit = await s.equipment();
-          await clock(-20, -HOUR);
-          const hold = await s.book('hold', {
-            resourceId: unit,
-            quantity: '1',
-            interval: { kind: 'time', start: day(-20), end: day(-15) },
-          });
-          const confirmed = await s.book('confirm', {
-            bookingId: hold.bookingId,
-            bookingRevision: hold.revision,
-          });
-          const start = async () => {
-            await clock(-20);
-            return s.book('start', {
-              bookingId: confirmed.bookingId,
-              bookingRevision: confirmed.revision,
-              reason: null,
-            });
-          };
-          const back = async (out: { bookingId: string; revision: number }) => {
-            await clock(-20 + held);
-            return s.book('return', {
-              bookingId: out.bookingId,
-              bookingRevision: out.revision,
-              reason: null,
-            });
-          };
-          return { s, start, back };
-        };
+        const rental = await chargeRentals(w);
 
         await t.test(
           'no hand-over: the reason; returned: the time held, drafted once, then billed',
@@ -159,8 +110,8 @@ test(
           },
         );
 
+        const ids: string[] = [];
         await t.test('25 rows read within 3 seconds', async () => {
-          const ids: string[] = [];
           while (ids.length < 25) {
             const { s, start, back } = await rental(
               `Row ${String(ids.length)}`,
@@ -187,6 +138,43 @@ test(
           );
           assert.ok(Math.max(...timings) < 3_000, timings.join(', '));
         });
+
+        await t.test(
+          'without the bookings permission nothing is shown, and looking at 25 rows records no denial',
+          async () => {
+            const denials = async () =>
+              (
+                await w.pool.query<{ n: number }>(
+                  "SELECT count(*)::int AS n FROM platform.trust_action_invocations WHERE outcome = 'DENIED'",
+                )
+              ).rows[0]!.n;
+            const pages = await chargePages(w);
+            await permissionGrant(w, BOOKINGS, true);
+            try {
+              const before = await denials();
+              const seen = await read(ids);
+              assert.equal(
+                await denials(),
+                before,
+                'looking at a list must record no denied read',
+              );
+              assert.deepEqual(
+                seen,
+                { status: 'withheld' },
+                'a person without the bookings permission must not see the figure',
+              );
+              assert.doesNotMatch(await pages.list(), /Charge so far/u);
+              assert.doesNotMatch(
+                await pages.record(ids[0]!),
+                /Charge so far/u,
+              );
+            } finally {
+              await permissionGrant(w, BOOKINGS, false);
+              await pages.close();
+            }
+            assert.equal((await charge(ids[0]!)).total, '180.00');
+          },
+        );
       },
     );
   },

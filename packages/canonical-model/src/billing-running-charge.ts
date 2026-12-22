@@ -18,8 +18,12 @@ export type ChargeSoFar =
       readonly currency: string;
       /** The review instant the engine worked to. */
       readonly asOf: string;
-      /** No billing period has closed or opened yet under any of its rules. */
+      /** No billing period has closed or opened yet under any of its rules,
+       * and nothing was ever charged. */
       readonly nothingDueYet: boolean;
+      /** Price rules billed once, when the service ends, that wait for that
+       * end: all of the record's rules, some of them, or none (null). */
+      readonly atEnd: 'all' | 'some' | null;
     }
   | { readonly status: 'refused'; readonly reason: string };
 
@@ -51,6 +55,10 @@ export interface ReviewedCharge {
   readonly currency: string;
   readonly asOf: string;
   readonly reviewStatus: string;
+  /** Generate has already recorded a charge set under this rule. */
+  readonly charged: boolean;
+  /** Billed once, when the service ends, and it has not ended yet. */
+  readonly waitsForEnd: boolean;
 }
 
 /** Every price rule of one record together, as one Generate drafts them. */
@@ -82,6 +90,37 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
       .map((rule) => rule.asOf)
       .sort()
       .at(-1)!,
-    nothingDueYet: rules.every((rule) => rule.reviewStatus === 'notDue'),
+    nothingDueYet: rules.every(
+      (rule) => rule.reviewStatus === 'notDue' && !rule.charged,
+    ),
+    atEnd: rules.every((rule) => rule.waitsForEnd)
+      ? 'all'
+      : rules.some((rule) => rule.waitsForEnd)
+        ? 'some'
+        : null,
   };
+}
+
+/** Why a figure may still be 0.00 or incomplete, in words; empty when all of
+ * it is worked out as time passes. */
+export const atEndNote = (
+  charge: Pick<Extract<ChargeSoFar, { status: 'charge' }>, 'atEnd'>,
+): string =>
+  charge.atEnd === 'all'
+    ? 'Billed once, when it ends.'
+    : charge.atEnd === 'some'
+      ? 'One part is billed once, when it ends.'
+      : '';
+
+/** What the record page adds under the figure about what is due. */
+export function dueNote(
+  charge: Extract<ChargeSoFar, { status: 'charge' }>,
+): string {
+  const waits = atEndNote(charge);
+  if (waits) return waits;
+  if (charge.nothingDueYet) return 'No billing period is due yet.';
+  return BigInt(charge.unbilled.replace('.', '')) === 0n &&
+    BigInt(charge.billed.replace('.', '')) !== 0n
+    ? 'Nothing more is due now.'
+    : '';
 }

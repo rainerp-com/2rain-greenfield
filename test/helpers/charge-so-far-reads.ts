@@ -6,7 +6,7 @@ import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import type { ChargesSoFar } from '../../packages/canonical-model/src/billing-running-charge.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { AGREEMENT_LIST, CHARGE_VIEW } from './billing-drafts-fixture.js';
-import type { BillingDraftsWorld } from './billing-drafts-world.js';
+import { civil, type BillingDraftsWorld } from './billing-drafts-world.js';
 import { AGREEMENT } from './role-binding-fixture.js';
 
 const NS = 'northstar.app:';
@@ -59,6 +59,80 @@ export function chargeReads(w: BillingDraftsWorld) {
         (sum, line) => sum + cents(line.amount),
         0n,
       ),
+  };
+}
+
+/** Take a permission from the everyday role, or give it back. */
+export async function permissionGrant(
+  w: BillingDraftsWorld,
+  permission: string,
+  revoked: boolean,
+) {
+  const changed = await w.pool.query(
+    `UPDATE platform.current_policy_permission_grants g
+        SET revoked_at = ${revoked ? 'transaction_timestamp()' : 'NULL'}
+       FROM platform.current_policy_roles r
+      WHERE (r.tenant_id, r.environment_id, r.role_id) = (g.tenant_id, g.environment_id, g.role_id)
+        AND r.role_key = 'local-demo-full-release'
+        AND g.tenant_id = $1 AND g.environment_id = $2 AND g.permission_id = $3`,
+    [w.tenant, w.environment, `${NS}permission.${permission}`],
+  );
+  assert.equal(changed.rowCount, 1, permission);
+}
+
+const HOUR = 3_600_000;
+/** Rentals of the possession fixture, with Booking's clock held by the test. */
+export async function chargeRentals(w: BillingDraftsWorld) {
+  await w.pool.query(
+    'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
+  );
+  await w.pool.query('INSERT INTO public.booking_test_clock VALUES (now())');
+  await w.pool.query(
+    'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
+  );
+  const clock = async (days: number, offset = 0) => {
+    const value = civil(days, true) as { civil: string; zone: string };
+    await w.pool.query(
+      "UPDATE public.booking_test_clock SET instant = ($1::timestamp AT TIME ZONE $2) + $3 * interval '1 millisecond'",
+      [value.civil, value.zone, offset],
+    );
+  };
+  const day = (days: number) => (civil(days, true) as { civil: string }).civil;
+  // Agreed for five days from `ago` days ago, back after `held` days.
+  return async (name: string, held: number, ago = 20) => {
+    const s = await w.service(name, undefined, {
+      starts: -ago,
+      ends: 5 - ago,
+      midnight: true,
+    });
+    const unit = await s.equipment();
+    await clock(-ago, -HOUR);
+    const hold = await s.book('hold', {
+      resourceId: unit,
+      quantity: '1',
+      interval: { kind: 'time', start: day(-ago), end: day(5 - ago) },
+    });
+    const confirmed = await s.book('confirm', {
+      bookingId: hold.bookingId,
+      bookingRevision: hold.revision,
+    });
+    const start = async () => {
+      await clock(-ago);
+      return s.book('start', {
+        bookingId: confirmed.bookingId,
+        bookingRevision: confirmed.revision,
+        reason: null,
+      });
+    };
+    const back = async (out: { bookingId: string; revision: number }) => {
+      await clock(held - ago);
+      return s.book('return', {
+        bookingId: out.bookingId,
+        bookingRevision: out.revision,
+        reason: null,
+      });
+    };
+    return { s, start, back };
   };
 }
 
