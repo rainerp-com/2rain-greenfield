@@ -61,6 +61,18 @@ function memberTitle(change: Record<string, unknown>): string | undefined {
           : ': now needed')
     );
   }
+  // RENTAL-FORMS-1: a price rule is named by its rate plan.
+  if (kind === 'addRatePlanVersion') {
+    const plan = text((change.ratePlan as { id?: unknown } | undefined)?.id);
+    return plan ? plan + ': new price rule' : undefined;
+  }
+  // LINKED-STEP-MOVE-2: taking a linked step off is titled as a removal.
+  if (kind === 'addLinkedStep') {
+    const action = text(change.action);
+    return action
+      ? `Linked step of ${action}: ${change.remove === true ? 'taken off' : 'added'}`
+      : undefined;
+  }
   if (typeof kind !== 'string') return undefined;
   const words = CHANGE_WORDS[kind];
   const label = text(change.label);

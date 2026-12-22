@@ -94,7 +94,7 @@
     },
     {
       "name": "stock-setup-already-chosen",
-      "claim": "A confirmation naming a second, different inventory and clearing pair never enables a stock action: on a new release, where the action has no route yet, the wrapper refuses it; without the refusal the apply enables the action, which then posts to the stored pair the person never named (harm control, review round 2).",
+      "claim": "A confirmation naming a second, different inventory and clearing pair never enables a stock action: on a release that changed the action, where it has no route yet, the wrapper refuses it; without the refusal the apply enables the action, which then posts to the stored pair the person never named (harm control, review round 2).",
       "file": "db/migrations/0193_stock_account_setup.sql",
       "original": "  IF prior_asset IS NOT NULL AND (prior_asset, prior_clearing) IS DISTINCT FROM (asset, clearing) THEN",
       "replacement": "  IF false THEN",
@@ -166,7 +166,7 @@
     },
     {
       "name": "stock-setup-release-key",
-      "claim": "A route is keyed to the release it was enabled under: after a new design is published the old release's route does not let the new design's receipt post until the holder enables it again. The control drops the release from the receipt's route lookup. A pin on the live definition (0221 inventory_book_history), not on this packet's migration.",
+      "claim": "A route is keyed to the release it was enabled under: after a design that changes how the receipt values stock is published, the old release's route does not let it post until the holder enables it again (an unchanged action is continued by its own new row, STOCK-BOOKS-CARRY-2). The control drops the release from the receipt's route lookup. A pin on the live definition (0221 inventory_book_history), not on this packet's migration.",
       "file": "db/migrations/0221_unit_stock_custody.sql",
       "original": "    WHERE (tenant_id,environment_id,company_id,release_id,operation_id)=(t,e,c,r,op)) THEN RETURN NULL; END IF;\n",
       "replacement": "    WHERE (tenant_id,environment_id,company_id,operation_id)=(t,e,c,op)) THEN RETURN NULL; END IF;\n",
@@ -178,7 +178,7 @@
         {
           "file": "test/postgres/stock-account-setup.test.ts",
           "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
-          "expected": "the old release’s route carried forward to the new design"
+          "expected": "a changed receipt was reviewed on the old release’s route"
         }
       ]
     },

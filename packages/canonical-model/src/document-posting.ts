@@ -308,7 +308,12 @@ export function documentPostingDeclarationProblem(
     let lineEntityId = header.entityId;
     let roles = engine.roles;
     if ('custody' in b) {
-      const problem = stockTransferProblem(pkg, b, operation, context);
+      // UNIT-STOCK-2: a retired transfer rides no role any more; its binding
+      // is still checked, as every retired block is.
+      const problem =
+        operation.lifecycle === 'active'
+          ? stockTransferProblem(pkg, b, operation, context)
+          : undefined;
       if (problem) return refuse(problem);
     } else if ('issueOperation' in b) {
       const original = pkg.operations.find(

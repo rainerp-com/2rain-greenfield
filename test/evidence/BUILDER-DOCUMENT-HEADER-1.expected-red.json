@@ -78,8 +78,8 @@
       "name": "header-link-epoch",
       "claim": "Reject a header-only proposal when target access changes after preview.",
       "file": "packages/postgres-provider/src/staff-field-preview.ts",
-      "original": "...((headerReference ||\n          reference ||\n          target.receipt ||\n          target.charge ||\n          target.chain ||\n          target.payable) && {",
-      "replacement": "...((reference || target.receipt || target.charge || target.chain || target.payable) && {",
+      "original": "...((headerReference ||\n          reference ||\n          target.receipt ||\n          target.charge ||\n          target.booking ||\n          target.chain ||\n          target.payable) && {",
+      "replacement": "...((reference || target.receipt || target.charge || target.booking || target.chain || target.payable) && {",
       "test": {
         "files": ["test/postgres/staff-stock-planning-part-1.test.ts"],
         "namePattern": "an owner publishes independent supply and demand plans through signed-in decisions"

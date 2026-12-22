@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/approval-composes.test.ts",
           "name": "an unapproved record cannot take stock, and its approved move neither moves nor holds without a decision",
-          "expected": "/LINE_STOCK_DRAFT_REFUSED: Parts can be taken from stock only at a later step/u\\. Input:\\n\\n'succeeded'"
+          "expected": "/LINE_STOCK_DRAFT_REFUSED: Parts can be taken only while the Repair order is Parts used or Done\\\\\\./u\\. Input:\\n\\n'succeeded'"
         },
         {
           "file": "test/postgres/approval-composes.test.ts",
@@ -30,7 +30,7 @@
         {
           "file": "test/postgres/approval-composes.test.ts",
           "name": "a rejected record releases its hold in the Reject move itself",
-          "expected": "/LINE_STOCK_DRAFT_REFUSED: Parts can be taken from stock only at a later step/u\\. Input:\\n\\n'succeeded'"
+          "expected": "/LINE_STOCK_DRAFT_REFUSED: Parts can be taken only while the Repair order is Parts used or Done\\\\\\./u\\. Input:\\n\\n'succeeded'"
         },
         {
           "file": "test/postgres/approval-composes.test.ts",
@@ -226,7 +226,7 @@
         {
           "file": "test/postgres/approval-composes.test.ts",
           "name": "after the approval Take prepares a slip; while it waits the record cannot leave the take steps",
-          "expected": "can be put back only at a step where they can be taken\\\\\\./u\\. Input:\\n\\n'succeeded'"
+          "expected": "can be put back only while the Repair order is Parts used or Done\\\\\\./u\\. Input:\\n\\n'succeeded'"
         }
       ]
     },

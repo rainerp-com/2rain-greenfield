@@ -53,6 +53,16 @@
           "file": "test/postgres/open-item-issue-apply.test.ts",
           "name": "payable: one confirmation issues and applies with one entry, one grant per leg, and a replay returns the first receipt",
           "expected": "openItem\\.recordChanged"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: the reviewed confirmation issues the target and applies its whole total from a posted source, leaving the rest open; the exact retry replays it",
+          "expected": "openItem\\.approvalSpent"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: the reviewed confirmation issues the target and applies its whole total from a posted source, leaving the rest open; the exact retry replays it",
+          "expected": "openItem\\.approvalSpent"
         }
       ]
     },
@@ -124,7 +134,7 @@
     },
     {
       "name": "acct-doc-core-leg-consumed",
-      "claim": "The apply leg of an issue-with-application is consumed under the issue's invocation; without it every combined confirmation refuses openItemPost.legMissing at commit.",
+      "claim": "The apply leg of an issue-with-application, or of a target issued with a posted source, is consumed under the issue's invocation; without it every combined confirmation refuses at commit (openItemPost.legMissing, or openItemPost.targetLegMissing for a target issue).",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "original": "            'SELECT platform.open_item_consume_leg($1,$2,$3,$4,$5,$6,$7,$8,$9)',",
       "replacement": "            'SELECT $1::uuid,$2::uuid,$3::text,$4::uuid,$5::bigint,$6::text,$7::uuid,$8::jsonb,$9::text',",
@@ -191,6 +201,66 @@
           "file": "test/postgres/open-item-issue-apply.test.ts",
           "name": "payable: a zero-total item voids and releases its claims",
           "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: the reviewed confirmation issues the target and applies its whole total from a posted source, leaving the rest open; the exact retry replays it",
+          "expected": "openItemPost\\.targetLegMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: the review refuses an unavailable, foreign or short source and a zero target before grant consumption, on the source actually submitted",
+          "expected": "openItemPost\\.targetLegMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: a fault while the application is stored rolls back the approval, issue, number, journal, application and credit",
+          "expected": "openItemPost\\.targetLegMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: two reviewed targets compete for one source: one applies, the other refuses and changes nothing",
+          "expected": "not exactly one competing target applied"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: the application unapplies, the target then voids with the issue's mirror, and the source is whole again",
+          "expected": "openItemPost\\.targetLegMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: an occupied ID or a reassigned earlier allocation refuses the whole issue",
+          "expected": "openItemPost\\.targetLegMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: the reviewed confirmation issues the target and applies its whole total from a posted source, leaving the rest open; the exact retry replays it",
+          "expected": "openItemPost\\.targetLegMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: the review refuses an unavailable, foreign or short source and a zero target before grant consumption, on the source actually submitted",
+          "expected": "openItemPost\\.targetLegMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: a fault while the application is stored rolls back the approval, issue, number, journal, application and credit",
+          "expected": "openItemPost\\.targetLegMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: two reviewed targets compete for one source: one applies, the other refuses and changes nothing",
+          "expected": "not exactly one competing target applied"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: the application unapplies, the target then voids with the issue's mirror, and the source is whole again",
+          "expected": "openItemPost\\.targetLegMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: an occupied ID or a reassigned earlier allocation refuses the whole issue",
+          "expected": "openItemPost\\.targetLegMissing"
         }
       ]
     },

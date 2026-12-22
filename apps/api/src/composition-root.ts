@@ -1,4 +1,5 @@
 import type { StagedDocumentScanner } from '../../../packages/postgres-provider/src/document-content.js';
+import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
@@ -343,9 +344,13 @@ export async function startComposedApplication(
         queryGateway: runtime.queryGateway,
         recordApprovals: runtime.recordApprovals,
         taskInputReview: runtime.taskInputReview,
+        ratePrices: runtime.ratePrices,
+        lineStockPosition: lineStockPositionRead(runtime.queryGateway),
+        chargesSoFar: runtime.chargesSoFar,
         taskJournal: runtime.taskJournal,
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,
+        openAccounts: runtime.openAccounts as never,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,
