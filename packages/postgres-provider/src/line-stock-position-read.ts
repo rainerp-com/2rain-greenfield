@@ -68,7 +68,7 @@ const linked = (row: SemanticRecordDto, relationId: string) =>
   row.relationLabels?.[relationId];
 
 /** A few reads at a time: a page never takes every pool connection at once. */
-async function inBatches<T, R>(
+export async function inBatches<T, R>(
   values: readonly T[],
   read: (value: T) => Promise<R>,
 ): Promise<R[]> {

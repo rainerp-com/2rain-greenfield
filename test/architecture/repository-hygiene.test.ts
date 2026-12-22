@@ -244,6 +244,7 @@ const suiteDefinitions = [
       'test/unit/record-additions.test.ts',
       'test/unit/record-import-csv.test.ts',
       'test/unit/record-import-task.test.ts',
+      'test/unit/record-invoiced-words.test.ts',
       'test/unit/record-profitability-web.test.ts',
       'test/unit/record-type-reuse.test.ts',
       'test/unit/record-writer-request-key.test.ts',

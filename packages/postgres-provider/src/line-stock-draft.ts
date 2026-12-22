@@ -72,7 +72,7 @@ import {
 } from './record-creation-occurrences.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
-import { lineStockStepRefusal } from './line-stock-step-words.js';
+import { lineStockStepRefusal } from '../../runtime/src/line-stock-step-words.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';

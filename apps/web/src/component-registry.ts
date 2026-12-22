@@ -11,6 +11,8 @@ import type {
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
 import { linePositionWords } from './line-position.js';
+import { invoicedWords, type RaisedFromRecords } from './record-invoiced.js';
+import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
@@ -395,6 +397,9 @@ export type SurfaceDataRenderState =
       readonly records: readonly SemanticRecordDto[];
       readonly chargeSources?: ChargeSourceValues;
       readonly linePosition?: readonly LineStockFigures[];
+      /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
+      readonly invoiced?: RecordInvoiced;
+      readonly raisedFrom?: RaisedFromRecords;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -2898,7 +2903,8 @@ export function roleTerms(role: StaffRoleScreen): string {
             : `<p>When this goes live, ${losses.people === 1 ? '1 person who holds this role loses' : `${losses.people} people who hold this role lose`}:</p><ul>${lost}</ul>`) +
         '<p>Nobody gains an added permission until an owner assigns this version.</p>'
       : '<p>Nobody holds it until an owner assigns it.</p>') +
-    '<p>Another person must approve it.</p>'
+    // REPAIR-EDGES-1: true for a sole owner too; Decisions says who may.
+    '<p>It must be approved on Decisions before it goes live: by another person who may approve changes, or by you if you are the owner and nobody else can.</p>'
   );
 }
 
@@ -2941,7 +2947,7 @@ function renderRoleSlot(
         (reviewToken && role.terms
           ? `<form method="post">${chosen}` +
             `<input type="hidden" name="previewRoleReview" value="${escapeHtml(reviewToken)}">` +
-            `<p>Ask another person to review the role <strong>${escapeHtml(request.label)}</strong>.</p>${roleTerms(role)}<button type="submit">Send for review</button></form>`
+            `<p>Send the role <strong>${escapeHtml(request.label)}</strong> for review.</p>${roleTerms(role)}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>'
       );
@@ -4448,8 +4454,71 @@ function renderLayoutDetailSection(
   );
 }
 
+/** The record page of a type, for a link; none when the release has none. */
+function recordPageOf(
+  context: SurfaceComponentContext,
+  entityId: string,
+): CompiledSurfaceDefinition | undefined {
+  return context.surfaces?.find(
+    (surface) =>
+      surface.lifecycle === 'active' &&
+      surface.surfaceRole === 'record' &&
+      surfaceSourceEntityId(context.view, surface) === entityId,
+  );
+}
+
+/** REPAIR-EDGES-1: the records this bill or invoice was raised from. */
+export function renderRaisedFrom(context: SurfaceComponentContext): string {
+  const raised =
+    context.data?.status === 'READY' ? context.data.raisedFrom : undefined;
+  if (!raised?.records.length) return '';
+  const items = raised.records.map(({ entityId, record }) => {
+    const page = record ? recordPageOf(context, entityId) : undefined;
+    return record && page
+      ? `<li>${escapeHtml(entityLabel(page))}: <a href="${escapeHtml(surfaceHref(page, record.recordId, record.archived, context))}">${escapeHtml(listRecordTitle(page, record, context))}</a></li>`
+      : '<li>A record you cannot open</li>';
+  });
+  return `<section class="panel" data-raised-from><h2>Raised from</h2><ul>${items.join('')}</ul>${raised.more ? `<p>And ${String(raised.more)} more.</p>` : ''}</section>`;
+}
+
+/** REPAIR-EDGES-1: what was invoiced from the record, beside its costs. */
+export function renderInvoiced(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  if (!data?.invoiced) return '';
+  const words = invoicedWords(
+    data.invoiced,
+    (data.composition?.record ?? data.records[0])?.costObjectProfitAndLoss,
+  );
+  const invoices =
+    data.invoiced.status === 'ready' ? data.invoiced.invoices : [];
+  const links = invoices.map((invoice) => {
+    const page = recordPageOf(context, invoice.entityId);
+    const name = escapeHtml(
+      invoice.number ??
+        (page ? `Draft ${entityLabel(page).toLowerCase()}` : 'Draft'),
+    );
+    return `<li>${page ? `<a href="${escapeHtml(surfaceHref(page, invoice.recordId, false, context))}">${name}</a>` : name} · ${escapeHtml(invoice.currency)} ${escapeHtml(invoice.amount)}${invoice.issued ? '' : ' · not issued yet'}</li>`;
+  });
+  return (
+    `<div data-record-invoiced="${data.invoiced.status}">` +
+    (words.rows.length
+      ? htmlTable(
+          'Invoiced from this record',
+          ['Currency', 'Invoiced', 'In draft', 'Cost'],
+          words.rows.map((row) => [...row]),
+        )
+      : '') +
+    words.notes
+      .map((note) => `<p class="record-invoiced-note">${escapeHtml(note)}</p>`)
+      .join('') +
+    (links.length ? `<ul>${links.join('')}</ul>` : '') +
+    '</div>'
+  );
+}
+
 function renderCostObjectProfitAndLoss(
   record: SemanticRecordDto | undefined,
+  invoiced = '',
 ): string {
   const report = record?.costObjectProfitAndLoss;
   if (!report) return '';
@@ -4481,6 +4550,7 @@ function renderCostObjectProfitAndLoss(
   return (
     '<section class="panel"><h2>Profit and loss</h2>' +
     body +
+    invoiced +
     renderLabourCost(record) +
     '</section>'
   );
@@ -4837,12 +4907,14 @@ export function renderChargeSources(sources?: ChargeSourceValues): string {
 function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
-      ? renderLinePosition(context.data.linePosition) +
+      ? renderRaisedFrom(context) +
+        renderLinePosition(context.data.linePosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +
         (context.data.documentsSection ?? '') +
         renderCostObjectProfitAndLoss(
           context.data.composition?.record ?? context.data.records[0],
+          renderInvoiced(context),
         )
       : '';
   const layout =
