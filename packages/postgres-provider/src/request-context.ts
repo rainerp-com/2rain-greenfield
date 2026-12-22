@@ -1253,14 +1253,15 @@ export function wrapsConnection(
 function refuseWaitForItself(
   context: TrustedRequestContext,
   /** The connection that asks; the one already holding the row may ask again. */
-  client: PoolClient | null,
+  asking: PoolClient | null,
 ): void {
+  const client = asking && (wrapped.get(asking) ?? asking);
   const session = staffSessions.get(context);
   if (!session) return;
   for (let held = staffWrites.getStore(); held; held = held.outer)
     if (
       held.open &&
-      held.client !== (client && (wrapped.get(client) ?? client)) &&
+      held.client !== client &&
       held.session.tenantId === session.tenantId &&
       held.session.environmentId === session.environmentId &&
       held.session.digest.equals(session.digest)
