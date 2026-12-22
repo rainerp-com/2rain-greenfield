@@ -5141,7 +5141,12 @@ async function submitTaskStage(
           notFree = `${text(recordValue(choice!, input.labelField!.targetId))} is not available: ${taken}. Choose another or other hours; confirming this one will be refused.`;
         const marked =
           choice && hold?.resourceInputId === input.inputId
-            ? attentionState(view, choice.entityId, (id) => choice.values[id])
+            ? attentionState(
+                view,
+                readCompiledSurfaceManifest(view).surfaces,
+                choice.entityId,
+                (id) => choice.values[id],
+              )
             : null;
         if (marked)
           caution = cautionSentence(
@@ -5267,6 +5272,7 @@ async function submitTaskStage(
       // the step's own executor says it would do, when it can say.
       caution ??= await handOverCaution(
         view,
+        readCompiledSurfaceManifest(view).surfaces,
         current.action,
         current.data.bookings,
         current.data.scope,

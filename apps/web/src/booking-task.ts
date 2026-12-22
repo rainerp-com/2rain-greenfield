@@ -13,7 +13,6 @@
  * - T6: plain sentences for booking refusals; marked rows return the Task to
  *   its entry step keeping the inputs.
  */
-import { readCompiledSurfaceManifest } from './surface-contract.js';
 import {
   offsetLabel,
   resolveTypedEntry,
@@ -269,6 +268,22 @@ export async function loadLiveBookings(
   }
 }
 
+/** The pages of the release, as the surface runtime reads them. */
+type ListedSurfaces = readonly {
+  readonly dataSourceQueryId: string;
+  readonly list?:
+    | {
+        readonly columns: readonly {
+          readonly field: string;
+          readonly statusRoles?:
+            | readonly { readonly value: string; readonly role: string }[]
+            | undefined;
+        }[];
+      }
+    | null
+    | undefined;
+}[];
+
 /**
  * GREEN-TAG-1: a stage the owner marked "attention" on a type that is booked:
  * its records may be booked and handed over, and the person is told so first.
@@ -276,10 +291,11 @@ export async function loadLiveBookings(
  */
 export function attentionState(
   view: RequestRuntimeView,
+  surfaces: ListedSurfaces,
   entityId: string,
   value: (fieldId: string) => unknown,
 ): string | null {
-  for (const surface of readCompiledSurfaceManifest(view).surfaces) {
+  for (const surface of surfaces) {
     if (
       registeredSemanticQueryFromPinnedView(view, surface.dataSourceQueryId)
         ?.sourceEntityId !== entityId
@@ -302,6 +318,7 @@ export function attentionState(
 /** The caution on a hand-over: what goes out is in such a stage now. */
 export async function handOverCaution(
   view: RequestRuntimeView,
+  surfaces: ListedSurfaces,
   action: Action,
   bookings: LiveBookings | undefined,
   scope: string | null,
@@ -336,6 +353,7 @@ export async function handOverCaution(
   });
   const state = attentionState(
     view,
+    surfaces,
     binding.resourceEntity,
     (fieldId) => records[0]?.values[fieldId],
   );

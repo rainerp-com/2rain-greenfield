@@ -329,7 +329,6 @@ export const reachabilityProducers = [
     'test/unit/charge-so-far.test.ts',
     'test/unit/postgres-failure-log.test.ts',
     'test/unit/rate-card.test.ts',
-    'test/unit/booking-edges.test.ts',
     'test/unit/credit-note-draft.test.ts',
     'test/unit/three-in-one-setup.test.ts',
   ]),
