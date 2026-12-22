@@ -468,6 +468,7 @@ for (const direction of ['receivable', 'payable'] as const)
                 for (const [query, status] of [
                   ['ends=60,30', 422],
                   ['day=2999-01-01', 422],
+                  ['day=2020-06-30&since=2020-07-01', 422],
                   ['company=' + randomUUID(), 404],
                 ] as const)
                   assert.equal(

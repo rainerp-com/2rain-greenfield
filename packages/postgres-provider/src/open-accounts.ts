@@ -270,7 +270,8 @@ async function readApplications(
 
 /**
  * The days a person issued, withdrew or applied, from the change documents and
- * events the core wrote in the same transaction as the change itself.
+ * events the core wrote in the same transaction as the change itself. Two
+ * companies may hold one record ID, so the event's own company decides.
  */
 async function readDays(
   client: PoolClient,
@@ -302,7 +303,7 @@ async function readDays(
        JOIN platform.trust_domain_events e
          ON (e.tenant_id,e.environment_id,e.domain_event_id)=(d.tenant_id,d.environment_id,d.domain_event_id)
        WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3 AND d.record_id=ANY($4::text[])
-         AND d.invocation_outcome='SUCCEEDED'
+         AND d.invocation_outcome='SUCCEEDED' AND e.payload#>>'{legalEntityId,value}'=$8
        ORDER BY d.record_id, d.revision`,
       [
         scope.tenantId,
@@ -312,6 +313,7 @@ async function readDays(
         auditFieldId(stateFieldId),
         scope.zone,
         scope.boundary,
+        scope.company,
       ],
     );
     for (const row of rows) {
@@ -447,12 +449,15 @@ export function createOpenAccountsGateway(options: {
   ): Promise<OpenAccountsAnswer> => {
     if (
       !UUID.test(request.company) ||
-      (request.partyId !== undefined && !UUID.test(request.partyId)) ||
+      (request.partyId !== undefined && !UUID.test(request.partyId))
+    )
+      return { kind: 'unavailable' };
+    if (
       [request.day, request.since].some(
         (day) => day !== undefined && !civil(day),
       )
     )
-      return { kind: 'unavailable' };
+      return { kind: 'wrongDays' };
     const { definition, storage } = await release(view.release.releaseId);
     const def = definition as V6NormalizedApplicationPackage;
     if (def.languageVersion !== 'v6') return { kind: 'undeclared' };
@@ -489,7 +494,7 @@ export function createOpenAccountsGateway(options: {
         const day = request.day ?? today;
         if (day > today) return { kind: 'futureDay' };
         const since = request.since ?? day.slice(0, 8) + '01';
-        if (since > day) return { kind: 'unavailable' };
+        if (since > day) return { kind: 'wrongDays' };
         const scope: Scope = {
           tenantId: view.tenantId,
           environmentId: view.environmentId,
