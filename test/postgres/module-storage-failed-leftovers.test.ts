@@ -7,7 +7,11 @@
 // sentence; the same rules are taken over; a leftover that no longer is what
 // the failed design declared is refused as before. Nothing is dropped. (Rules
 // over live columns and backfilled values stay refused:
-// module-storage-in-flight-guard.test.ts.)
+// module-storage-in-flight-guard.test.ts.) An index that is not unique
+// enforces nothing: a failed date-time field (its window index ends in the
+// record ID) and a failed index over a live column stop nobody either, nor does
+// a failed field unique within its parent (the parent link is live). And a
+// go-live that finished its storage is made live by its own approval only.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -16,6 +20,10 @@ import {
   LANGUAGE_VERSIONS,
   NORMALIZATION_PROFILE_VERSIONS,
 } from '../../packages/canonical-model/src/index.js';
+import {
+  PROJECTION_FAMILY_IDS,
+  type StorageTargetPayloadV1,
+} from '../../packages/compiler/src/index.js';
 import {
   FIXTURE_IDS,
   FIXTURE_LANGUAGE_VERSION,
@@ -31,6 +39,9 @@ import {
   goLiveThroughAttempt,
   masterTarget,
   prepare,
+  prepareForAttempt,
+  projectionPayload,
+  recordPreparation,
   refusal,
   stage,
   textType,
@@ -271,6 +282,181 @@ test('a leftover that is no longer what the failed design declared is refused', 
         'u',
       ),
       'a leftover rule that refuses every live write was accepted',
+    );
+  });
+});
+
+/** The record types as a company's own (only those hold a date-time field). */
+const asOwnType = (
+  definition: Record<string, unknown>,
+): Record<string, unknown> =>
+  JSON.parse(
+    JSON.stringify(definition).replaceAll(
+      ':entity.master',
+      ':entity.custom_master',
+    ),
+  ) as Record<string, unknown>;
+
+const due = {
+  local: 'due',
+  label: 'Due at',
+  type: {
+    kind: 'dateTimeFieldType',
+    precision: 'millisecond',
+    schemaVersion: FIXTURE_LANGUAGE_VERSION,
+    timezoneSemantics: 'utcInstant',
+  } as Record<string, unknown>,
+};
+
+/** The own type: a live Plate that `search` makes searchable (an index over a
+ *  live column), and the date-time field Due at. */
+function ownType(options: {
+  readonly due?: boolean;
+  readonly more?: ReadonlyArray<typeof memo>;
+  /** a text field on the second record type, unique within its parent */
+  readonly slot?: boolean;
+  readonly search?: boolean;
+}): Record<string, unknown> {
+  const definition = design([
+    { local: 'plate', label: 'Plate', type: textType(40) },
+    ...(options.due ? [due] : []),
+    ...(options.more ?? []),
+  ]) as { fields: Array<Record<string, unknown>> } & Record<string, unknown>;
+  const plate = definition.fields.find((field) =>
+    String(field.fieldId).endsWith('field.master_plate'),
+  )!;
+  plate.collation = 'unicodeCaseInsensitive';
+  plate.searchable = options.search === true;
+  if (options.slot) {
+    const slot = structuredClone(plate);
+    slot.fieldId = `${FIXTURE_IDS.namespace}:field.master_role_slot`;
+    slot.label = 'Slot';
+    slot.orderKey = 900;
+    slot.entity = {
+      ...(slot.entity as Record<string, unknown>),
+      targetId: FIXTURE_IDS.entityIds.child,
+    };
+    slot.businessKey = { scope: 'parent' };
+    definition.fields.push(slot);
+  }
+  if (options.due)
+    definition.dateTimeFields = [
+      {
+        schemaVersion: LANGUAGE_VERSIONS.v6,
+        fieldId: `${FIXTURE_IDS.namespace}:field.master_due`,
+        entityId: FIXTURE_IDS.entityIds.parent,
+        logicalType: 'dateTime',
+        zoneSource: { kind: 'perRecordIana', version: 'v1' },
+      },
+    ];
+  return asOwnType(definition);
+}
+
+/** Every index a design declares, with its table. */
+const declaredIndexes = (staged: Staged) =>
+  projectionPayload<StorageTargetPayloadV1>(
+    staged.compiled,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  ).entities.flatMap(({ indexes, physicalTableName }) =>
+    indexes.map((index) => ({ ...index, table: physicalTableName })),
+  );
+
+test('an index a failed go-live left that refuses no live write stops no company (review L1)', async () => {
+  await withHarness('failed-leftovers-plain-index', async (harness) => {
+    const other = harness.otherCompany!;
+    const start = async (company: Harness) => {
+      const empty = await stage(
+        company,
+        asOwnType(inV6(emptyModuleDefinition())),
+        null,
+      );
+      await goLive(company, empty);
+      const v1 = await stage(company, ownType({}), empty.compiled);
+      await prepare(company, v1);
+      await goLive(company, v1);
+      return v1;
+    };
+    const v1A = await start(harness);
+    const v1B = await start(other);
+    const known = new Set(
+      declaredIndexes(v1A).map((index) => index.physicalName),
+    );
+    for (const [what, kind, definition] of [
+      ['a date-time field', 'dateTimeWindow', ownType({ due: true })],
+      [
+        'an index over a live column',
+        'foldedAccess',
+        ownType({ search: true }),
+      ],
+      [
+        'a field unique within its parent',
+        'scopedUnique',
+        ownType({ slot: true }),
+      ],
+    ] as const) {
+      const lost = await failed(harness, definition, v1A);
+      const added = declaredIndexes(lost).filter(
+        (index) => !known.has(index.physicalName),
+      );
+      assert.deepEqual(
+        added.map((index) => index.indexKind),
+        [kind],
+      );
+      const { rows } = await harness.admin.query<{ present: boolean }>(
+        'SELECT to_regclass($1) IS NOT NULL AS present',
+        [`north_star_module."${added[0]!.physicalName}"`],
+      );
+      assert.equal(rows[0]!.present, true, `${what}: no index was left`);
+      for (const company of [harness, other])
+        assert.equal(
+          await check(company),
+          '',
+          `${what} that failed to go live stops a company`,
+        );
+      if (kind === 'scopedUnique') continue;
+      // Its shape is still compared: a unique one under that name refuses.
+      const { rows: stored } = await harness.admin.query<{ sql: string }>(
+        'SELECT pg_get_indexdef(to_regclass($1)) AS sql',
+        [`north_star_module."${added[0]!.physicalName}"`],
+      );
+      const drop = `DROP INDEX north_star_module."${added[0]!.physicalName}"`;
+      await harness.admin.query(drop);
+      await harness.admin.query(
+        stored[0]!.sql.replace('CREATE INDEX', 'CREATE UNIQUE INDEX'),
+      );
+      assert.match(
+        await check(other),
+        new RegExp(
+          `surplus managed index ${added[0]!.table}\\.${added[0]!.physicalName}`,
+          'u',
+        ),
+        'a unique index under the name of a plain one was accepted',
+      );
+      await harness.admin.query(drop);
+      await harness.admin.query(stored[0]!.sql);
+      assert.equal(await check(other), '');
+    }
+    const next = await stage(other, ownType({ more: [memo] }), v1B.compiled);
+    assert.equal(
+      await refusal(goLiveThroughAttempt(other, next)),
+      'ACCEPTED',
+      "another company's failed date-time field stopped this company's change",
+    );
+    assert.equal(await check(harness), '');
+  });
+});
+
+test('storage one approval finished is refused to a second approval, in plain words (review note 2)', async () => {
+  await withHarness('failed-leftovers-second-approval', async (harness) => {
+    const v1 = await live(harness);
+    const staged = await stage(harness, design([memo]), v1.compiled);
+    const ready = await prepareForAttempt(harness, staged);
+    await recordPreparation(harness, staged, ready);
+    const again = { failBeforeSwap: true, recorded: true };
+    await goLiveThroughAttempt(harness, staged, ready, again);
+    assert.match(
+      await refusal(goLiveThroughAttempt(harness, staged, ready, again)),
+      /^ATTEMPT_READY_EVIDENCE_MISSING: .*approving it again does not help\. Send another change/u,
     );
   });
 });

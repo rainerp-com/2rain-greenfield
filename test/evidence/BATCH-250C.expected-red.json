@@ -65,7 +65,7 @@
     },
     {
       "name": "tightened-attempt-never-accounted",
-      "claim": "Item 3: a go-live that ran a step other than a generated column inside its attempt (a tightening on a live table: here a choice field's check) and failed is expired by the worker but explains nothing; its leftovers stay unaccounted and it is named, so no later go-live passes the catalog check over them. The mutant accounts it as refused storage; the check is green over the tightened table. (Fix round 1: killed by the choice-field test, whose attempt has no backfill, since a backfill now counts on its own, S2.) (Round 2: the object rule, D1, still leaves the check unaccounted under the mutant, but the failed go-live is no longer named, so every test that asks for its name goes red.)",
+      "claim": "Item 3: a go-live that ran a step other than a generated column inside its attempt (a tightening on a live table: here a choice field's check) and failed is expired by the worker but explains nothing; its leftovers stay unaccounted and it is named, so no later go-live passes the catalog check over them. The mutant accounts it as refused storage; the check is green over the tightened table. (Fix round 1: killed by the choice-field test, whose attempt has no backfill, since a backfill now counts on its own, S2.) (Round 2: the object rule, D1, still leaves the check unaccounted under the mutant, but the failed go-live is no longer named, so every test that asks for its name goes red.) (STORAGE-ON-1 review round 1: the index in these tests is a unique one over a column the other company has live; one that is not unique is accepted.)",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
       "original": "                 AND element.element_kind <> 'addColumn'\n            ) AS attempted",
       "replacement": "                 AND false\n            ) AS attempted",
@@ -214,7 +214,7 @@
     },
     {
       "name": "sibling-generation-never-accounts",
-      "claim": "Fix round 1 (review S1), re-pointed by STORAGE-ON-1: what a failed go-live left over a live column, or wrote by a backfill, is explained by nothing, whichever generation of its release is asked. (Deciding the attempt per generation row again no longer changes any answer, since the object rule holds it.) The mutant lets the failed release's own plan explain everything it left; the live check is green over an index no live design declares and over backfilled values.",
+      "claim": "Fix round 1 (review S1), re-pointed by STORAGE-ON-1: what a failed go-live left over a live column, or wrote by a backfill, is explained by nothing, whichever generation of its release is asked. (Deciding the attempt per generation row again no longer changes any answer, since the object rule holds it.) The mutant lets the failed release's own plan explain everything it left; the live check is green over an index no live design declares and over backfilled values. (STORAGE-ON-1 review round 1: the index in these tests is a unique one over a column the other company has live; one that is not unique is accepted.)",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
       "original": "      !harmless.has(key) &&\n",
       "replacement": "      harmless.size < 0 &&\n",
@@ -412,7 +412,7 @@
     },
     {
       "name": "failed-attempt-objects-never-explained",
-      "claim": "Fix round 2 (review D1): what a failed go-live left on a live table inside its attempt (a check, a unique index, a column a backfill wrote) is explained by no retired plan, whichever other release or company names the same field. The mutant lets any retired plan explain it; the live check is green over a rule no live design declares, and a design without uniqueness is prepared over a unique index.",
+      "claim": "Fix round 2 (review D1): what a failed go-live left on a live table inside its attempt (a check, a unique index, a column a backfill wrote) is explained by no retired plan, whichever other release or company names the same field. The mutant lets any retired plan explain it; the live check is green over a rule no live design declares, and a design without uniqueness is prepared over a unique index. (STORAGE-ON-1 review round 1: the index in these tests is a unique one over a column the other company has live; one that is not unique is accepted.)",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
       "original": "      failedAttemptObjects.has(lastSegment(key)) &&\n",
       "replacement": "      failedAttemptObjects.size < 0 &&\n",
