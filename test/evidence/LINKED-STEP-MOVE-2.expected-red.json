@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "linked-approval-atomic",
-      "claim": "Both records move or neither does, and a refusal gives the approval back. The mutant swallows the refusal of the linked record's own rule, raised after its approval was taken; A4 then finds the delivery completed, the visit where it was. (Committing the first record early instead does not leave a half: tried, the confirm fails and neither record moves.)",
+      "claim": "Both records move or neither does. The mutant never runs the linked move the person confirmed; A4 then finds the delivery completed and the visit where it was. (Two other ways to leave a half were tried and fail safe, neither record moving: committing the first record early, and swallowing the linked refusal.)",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "      const reason = refusalForMoveCode(code);\n      if (reason === null) throw error;\n",
-      "replacement": "      const reason = refusalForMoveCode(code);\n      if (reason === null) throw error;\n      if (reason === 'rule')\n        return { stepId: step.stepId, targetRecordId: a.target, outcome: 'moved', command: null };\n",
+      "original": "  if (reviewed.expect === 'move') {\n    try {\n",
+      "replacement": "  if (reviewed.expect === 'move' && Date.now() < 0) {\n    try {\n",
       "test": {
         "files": ["test/postgres/linked-move-approval.test.ts"],
         "namePattern": "^(?:A4: the visit's own rule refuses after its approval was taken \\-> neither record moves and the approval is kept)$"
@@ -21,20 +21,20 @@
       ]
     },
     {
-      "name": "linked-approval-required",
-      "claim": "A linked move whose approval is missing stops the whole confirmation. The mutant treats the missing approval as done, so A2 finds the delivery completed with no approval behind it. (The linked record itself is guarded twice, by the consume step and by the single state writer, so no single mutation moves it unapproved.)",
-      "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "      const reason = refusalForMoveCode(code);\n      if (reason === null) throw error;\n",
-      "replacement": "      const reason = refusalForMoveCode(code);\n      if (reason === null) throw error;\n      if (reason === 'needsApproval')\n        return { stepId: step.stepId, targetRecordId: a.target, outcome: 'moved', command: null };\n",
+      "name": "linked-approval-current",
+      "claim": "A linked move runs only on an approval of the linked record exactly as it is now. The mutant lets an approval of an older version count; A3 then finds the edited visit sent out though nobody approved the edit. (An approval missing altogether is refused twice, by the consume step and by the single state writer, so no single mutation shows that move.)",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "          AND c.image_digest = p_digest\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/linked-move-approval.test.ts"],
-        "namePattern": "^(?:A2: the approval used up after the review \\-> neither record moves)$"
+        "namePattern": "^(?:A3: an approval of an older version of the visit does not count)$"
       },
       "kills": [
         {
           "file": "test/postgres/linked-move-approval.test.ts",
-          "name": "A2: the approval used up after the review -> neither record moves",
-          "expected": "a record moved without the approval"
+          "name": "A3: an approval of an older version of the visit does not count",
+          "expected": "moved on an approval of an older version"
         }
       ]
     },

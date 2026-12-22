@@ -251,9 +251,15 @@ test('A3: an approval of an older version of the visit does not count', async ()
     patch: { [`${NS}:field.custom_visit_driver_note`]: 'Gate 9' },
   });
   const prepared = await w.review(delivery);
+  // Were it offered, confirming must still move nothing.
+  await w.confirm(prepared);
+  assert.deepEqual(
+    await w.states(delivery, visit),
+    UNMOVED,
+    'moved on an approval of an older version',
+  );
   assert.equal(outcomeOf(prepared), 'needsApproval');
   assert.equal(prepared.grant, undefined);
-  assert.deepEqual(await w.states(delivery, visit), UNMOVED);
 });
 
 test("A4: the visit's own rule refuses after its approval was taken -> neither record moves and the approval is kept", async () => {
