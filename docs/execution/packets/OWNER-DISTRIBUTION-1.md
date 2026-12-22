@@ -25,3 +25,32 @@ Base `origin/main` `817c849c7`. No migration, no permission or grant, no Critica
 8. The starter chart has two cash accounts; a refund is refused until one is switched off by "Put account" (clicked in the journey).
 9. Sentences left: Void's review names an internal capability (an existing test pins it); "Bill this Dispatch orders's lines onto an Customer bill" (stored in published designs); the refusal pages have no link back.
 10. Built-in shipments, orders and invoices still cost owner-built stock as "unvalued" on their own pages (only the item page reads the posted costs).
+
+## Controls (`OWNER-DISTRIBUTION-1.expected-red.json`; each run red and restored green in the lane)
+
+`returned-slip-wrong-cost` (a return at the wrong cost), `value-page-off-the-posted-cents` and `value-page-loses-owner-cost` (page and ledger disagreeing), `slip-past-the-order` (more shipped than ordered), `distribution-request-beside-browser` (a step beside the browser). Withholding the cost has a test (claim 3) but no control here: the check is the database's own and posting's test fails first when it is removed.
+
+## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
+
+- PostgreSQL: `owner-clicks-distribution` 1/1 (676 s with two other files running, then green twice more in its control), `owner-clicks-sale` 1/1, `owner-clicks-purchase` 1/1, `staff-fresh-inflow` 3/3, `staff-booked-inflow` 1/1, `document-stock-valued` 2/2, `staff-receipt-payable` 1/1, `from-blank-purchase` 1/1.
+- Integration `surface-data-binding` 169/169. Contract `surface-runtime-contract` green. Unit, whole suite: 3362 of 3363; the one red only required a committed tree and is green on this commit.
+- Architecture 394 of 401: six reds are identical on untouched `origin/main` (real docker, or a lease unwritable for root); the seventh was this lane's shard number, fixed and green since.
+- `tsc --noEmit` (5120 MB) 0 errors; eslint and prettier clean on touched files; `expected-red validate` OK; `regen-shared --check` current.
+- Not run: full CI, hosted runners, other PostgreSQL files, `apps/web` Playwright specs, the database volume peak in CI (the fixture uses `LINEAGE_INSTALL_VOLUME`; 293 MB of database and 336 MB of log seen in a longer manual session).
+
+## Test it yourself
+
+1. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/owner-clicks-distribution.test.ts` (about 11 minutes): `ok 1` and the two hosting debts.
+2. By hand: receive an item on an arrival you built, open Inventory value: quantity, average cost and value show, and equal Inventory on the company's Trial balance.
+3. Ship some, then receive with a Received at before that shipment: "Stock of this item has already moved at a later date and time ... Enter a date and time after that, then try again."
+
+## Decisions
+
+- The page uses the posting kernel's own reading of stored costs (`frozenCostBook`, moved out of `freezeStockCosts` unchanged), so the two cannot drift; without owner-built stock the page's figures are computed as before.
+- The bills are typed by hand rather than faked with "Bill lines"; the double-billing risk is gap 1.
+- The date refusal gets a sentence; "not enabled" stays "Access denied" (gap 7), as the page cannot tell it from a missing permission.
+- Edits outside the topic: one listed code in `plain-refusals.ts`; `saveAndSend` exported; one optional field on `clickSupply`; the sale and purchase journeys now assert the value they could not read (RENTAL-FORMS-1 and UNIT-STOCK-2 also edit the sale). UNIT-STOCK-2 also edits `document-stock-cost.ts` or `serving-gateways.ts`; not the value page's read.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "OWNER-DISTRIBUTION-1", "base": "817c849c77ad828ca59a619a2592d0365a972546", "head": "721cf49fcfd48dadce860d6bf44597c5492b3963", "changedPaths": [".github/workflows/ci.yml", "apps/web/src/plain-refusals.ts", "package.json", "packages/postgres-provider/src/document-stock-cost.ts", "packages/postgres-provider/src/frozen-cost-book.ts", "packages/postgres-provider/src/inventory-valuation-read-model.ts", "packages/postgres-provider/src/inventory-valuation.ts", "packages/postgres-provider/src/serving-gateways.ts", "scripts/run-matrix.sh", "test/evidence/OWNER-DISTRIBUTION-1.expected-red.json", "test/helpers/owner-clicks-designs.ts", "test/helpers/owner-clicks-distribution.ts", "test/helpers/owner-clicks-journey.ts", "test/helpers/staff-fresh-inflow.ts", "test/integration/surface-data-binding.test.ts", "test/postgres/owner-clicks-distribution.test.ts", "test/postgres/owner-clicks-purchase.test.ts", "test/postgres/owner-clicks-sale.test.ts", "test/unit/inventory-valuation.test.ts"], "symbols": [{"path": "packages/postgres-provider/src/frozen-cost-book.ts", "name": "readFrozenCostBook"}, {"path": "packages/postgres-provider/src/document-stock-cost.ts", "name": "frozenCostBook"}]}
+```
