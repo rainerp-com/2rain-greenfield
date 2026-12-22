@@ -36,6 +36,11 @@
           "file": "test/unit/rate-start.test.ts",
           "name": "the one stretch combines with minimums, a cap, pauses, other combinations and allowances",
           "expected": "Minimum duration exceeds the pricing window"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "a corrected hand-over keeps the prices that were billed, whatever was published since",
+          "expected": "Missing expected exception"
         }
       ]
     },
@@ -190,6 +195,11 @@
           "file": "test/unit/rate-start.test.ts",
           "name": "the one stretch combines with minimums, a cap, pauses, other combinations and allowances",
           "expected": "100000 !== 40000"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "a corrected hand-over keeps the prices that were billed, whatever was published since",
+          "expected": "147500 !== 140000"
         }
       ]
     },
