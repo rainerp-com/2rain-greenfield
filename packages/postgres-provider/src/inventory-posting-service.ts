@@ -11679,7 +11679,11 @@ export function translateInventoryPostingError(error: unknown): unknown {
       // this refusal in its own plain words; the reason names no record.
       postgresErrorProperty(error, 'message') === 'ledger.costObjectUnavailable'
         ? { reason: 'costRecordUnavailable' }
-        : {},
+        : // BOOKING-TIMES-1: a stated time the booking page answers itself.
+          postgresErrorProperty(error, 'message') ===
+            'stockAccounting.beforeBooks'
+          ? { reason: 'beforeBooks' }
+          : {},
     );
   if (
     code === 'P0001' &&

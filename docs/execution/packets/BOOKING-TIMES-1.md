@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BOOKING-TIMES-1` from `origin/packet/UNIT-STOCK-2` 2d908bb89 (no newer commits at the final gates). Critical by meaning (time, stock), not by path: no migration, table, role, permission, grant, change kind or assistant exception. Test shard 187: provisional.
+Branch `packet/BOOKING-TIMES-1` from `origin/packet/UNIT-STOCK-2` 2d908bb89, joined with it at 097310b89, 68ac6ba05 and 29d36b80b (review fixes there, still moving). Critical by meaning (time, stock), not by path: no migration, table, role, permission, grant, change kind or assistant exception. Test shard 187: provisional.
 
 ## What exists, what was missing, what this builds
 - Existed: the engine. `booking_effective_instant` (0059) takes `effectiveAt` with a reason, within the role's days; `booking-capability-executor.ts` gives the same instant to the stock movement, and the database compares the two at commit.
@@ -15,16 +15,20 @@ Branch `packet/BOOKING-TIMES-1` from `origin/packet/UNIT-STOCK-2` 2d908bb89 (no 
 1. The confirmation, the booking, the stock movement and the time in use (what billing by possession reads) are one instant. The words are read back from the instant that is sent, not from what was typed.
 2. With no time stated the confirmation says "at the moment this is confirmed". A browser sends a half-typed time as an empty one; the person sees that before confirming.
 3. A time that happens twice when the clocks change is asked about, never guessed, and the confirmation names the one chosen.
-4. Refused beside the field, with nothing moved: still to come, further back than the role allows, outside the booked hours, before the hand-over, in a closed stock period, before the stock was there. Each limit was there before; none was added or relaxed.
+4. Refused beside the field, with nothing moved: still to come, further back than the role allows, outside the booked hours, before the hand-over, in a closed stock period, before the company's books start, before the stock was there. Each limit was there before; none was added or relaxed.
 5. A hand-over and a return both recorded late bill the days between the two stated times.
 6. The design's number is the role's number; 0 drafts the same bytes as before.
 
 ## Controls (`test/evidence/BOOKING-TIMES-1.expected-red.json`)
-CONTROLS_PLACEHOLDER
+6/6 red for the declared reason and restored green in the sandbox:
 `booking-times-one-instant`, `booking-times-shown-is-stored`, `booking-times-words-in-zone`, `booking-times-future-refused`, `booking-times-before-hand-over`, `booking-times-late-days-as-chosen`. For the first, the database's own comparison still stops the harm: it proves the refusal at commit.
 
 ## Gates (lane, Node 22.22.2, sandbox PostgreSQL, fake docker)
-GATES_PLACEHOLDER
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`, manifest validation (4884 entries): green.
+- Unit and architecture, 28 or so files touching these areas: 247 passed, 1 red: hygiene's matrix-lock test, which needs a real `docker ps` (also red in UNIT-STOCK-1 and 2).
+- PostgreSQL, 0 failed: `booking-times` 4/4 (new), `owner-clicks-unit-stock` 1/1 (extended), `billing-binding-possession` 16 (one case added), `unit-stock-books` 7 (one check added).
+- Neighbours, 0 failed: `booking-slot-ui` 3, `-ui-states` 6, `-ui-tasks` 4, `-ui-states-set` 1, `booking-slot-tracked` 2, `booking-start-guard` 4, `booking-commitments` 41, `unit-stock-custody` 17, `unit-stock-publish` 1, `staff-field-preview` 5.
+- LASTCHANGE
 
 ## Not verified
 Full CI. A pool booking's stated time through the page (the engine path and the field are the same; only a unit was driven). A class: see gaps.
@@ -44,7 +48,7 @@ PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/owner-clicks-unit
 2. Only a Task of one step has it. In a Task of several steps the time could be lost when a restart finishes it, and the move would be recorded as now without a word.
 3. The late note is the Task's existing Note, asked for by the page before the engine asks.
 4. In the journeys only the booking engine's clock is set back, while the late booking is held and confirmed: a hold cannot start in the past, and nobody can wait two days. The stated times, the stock clock and every click are real.
-5. When a person states a time, two stock refusals (closed period, not enough then) and "after today" are said as booking sentences; with no time stated only the closed period changes its words.
+5. When a person states a time, three stock refusals (closed period, not enough then, before the books start) and "after today" are said as booking sentences; with no time stated only the closed period changes its words.
 6. The 31-day maximum moved to `booking-binding-schema.ts` unchanged, so the form can read it.
 7. Shared files, kept small: `surface-composition.ts` (Task page), `app-server.ts` and `component-registry.ts` (that one design form), `openingStock` and `clickSupply` (test helpers: an optional earlier date).
 8. The clicked arrival is now received five days ago instead of one, so the stock is there when the late hand-over says it left.

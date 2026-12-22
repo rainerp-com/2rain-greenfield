@@ -943,6 +943,7 @@ test('BOOKING-TIMES-1: only a refusal of a stated time returns to the field', ()
     'booking.historicalOverlap',
     'booking.stockPeriodClosed',
     'booking.stockShortThen',
+    'booking.beforeBooksStart',
     'booking.invalidEffectiveTime',
     'booking.invalidStart',
   ]) {

@@ -202,6 +202,12 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: false,
       ofStatedTime: true,
     },
+    'booking.beforeBooksStart': {
+      sentence: () =>
+        "That is before the day this company's books start, so its stock cannot move then. Nothing was changed.",
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
     'booking.stockShortThen': {
       sentence: (w) =>
         `Moving ${w.unit}'s stock at that time would leave less than nothing where it moves from. Nothing was changed.`,

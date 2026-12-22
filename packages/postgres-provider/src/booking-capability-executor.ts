@@ -1043,6 +1043,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
             return refused('booking.effectiveTimeOutsideBound');
           if (error.code === 'INVENTORY_STOCK_NEGATIVE')
             return refused('booking.stockShortThen');
+          if (error.details.reason === 'beforeBooks')
+            return refused('booking.beforeBooksStart');
         }
       }
       throw error;
