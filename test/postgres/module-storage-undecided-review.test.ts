@@ -9,7 +9,11 @@
 //  B. B's approved change, prepared before A's review, still goes live;
 //  C. what was applied and is gone, or is there and wrong, is still refused;
 //  D. a choice check two companies share is widened by the later go-live;
-//  E. a search key without a live field, or with one nobody names, is refused.
+//  E. a search key without a live field, or with one nobody names, is refused;
+//  F. a company that goes live between two steps of another's go-live keeps its
+//     field in the shared search key;
+//  G. a choice check that holds an option of a refused design is widened by a
+//     go-live too, and never narrowed.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -27,6 +31,7 @@ import {
   columnOf,
   decimalType,
   emptyModuleDefinition,
+  expire,
   goLive,
   goLiveThroughAttempt,
   masterTarget,
@@ -417,5 +422,116 @@ test('a search key without a live field, or with a field no design names, is ref
       ),
       'a search key no design describes was accepted',
     );
+  });
+});
+
+/** The definition with a text field on the second record type (its roles). */
+function withRoleText(
+  definition: Record<string, unknown>,
+  local: string,
+): Record<string, unknown> {
+  const roles = withFields(ordinaryModuleV1(), [
+    { local, label: local, type: textType(40) },
+  ]) as { fields: Array<Record<string, unknown>> };
+  const added = roles.fields.at(-1)!;
+  added.fieldId = `${FIXTURE_IDS.namespace}:field.master_role_${local}`;
+  added.entity = {
+    ...(added.entity as Record<string, unknown>),
+    targetId: FIXTURE_IDS.entityIds.child,
+  };
+  const { fields } = inV6(roles as unknown as Record<string, unknown>) as {
+    fields: Array<Record<string, unknown>>;
+  };
+  return {
+    ...definition,
+    fields: [...(definition.fields as unknown[]), fields.at(-1)],
+  };
+}
+
+test('a field another company made live between two steps stays in the shared search key (review note 1)', async () => {
+  await withHarness('undecided-f', async (harness) => {
+    const other = harness.otherCompany!;
+    const v1A = await live(harness);
+    const v1B = await live(other);
+    // A's go-live grows two search keys: the record type's and its roles'.
+    const both = await undecided(
+      harness,
+      withRoleText(design(memo), 'code'),
+      v1A,
+    );
+    const dock = await stage(
+      other,
+      withRoleText(design(), 'dock'),
+      v1B.compiled,
+    );
+    let between: string | undefined;
+    harness.faults.afterStepCommitted = async () => {
+      if (between !== undefined) return;
+      between = 'RUNNING';
+      between = await refusal(goLiveThroughAttempt(other, dock));
+    };
+    const outcome = await refusal(decided(harness, both));
+    delete harness.faults.afterStepCommitted;
+    assert.equal(
+      between,
+      'ACCEPTED',
+      'the other company could not go live between two steps',
+    );
+    assert.equal(
+      await check(other),
+      '',
+      'a search key was rebuilt without a field another company made live meanwhile',
+    );
+    assert.equal(outcome, 'ACCEPTED');
+    assert.equal(await check(harness), '');
+  });
+});
+
+test('a go-live widens a choice check that holds a refused option (G, review note 3)', async () => {
+  await withHarness('undecided-g', async (harness) => {
+    const other = harness.otherCompany!;
+    const v1A = await live(harness);
+    const v1B = await live(other);
+    const small = choice('gate', 'Gate', ['Open', 'Shut']);
+    const liveA = await stage(harness, design(small), v1A.compiled);
+    await goLiveThroughAttempt(harness, liveA);
+    // A proposes Zoned too; its preparation widens the shared check. Refused.
+    const zoned = await stage(
+      harness,
+      design(choice('gate', 'Gate', ['Open', 'Shut', 'Zoned'])),
+      liveA.compiled,
+    );
+    await expire(harness, await prepare(harness, zoned));
+    // B brings its own Gate, without Zoned and with an option of its own.
+    const own = await stage(
+      other,
+      design(choice('gate', 'Gate', ['Open', 'Shut', 'Broken'])),
+      v1B.compiled,
+    );
+    const ready = await prepareForAttempt(other, own);
+    assert.equal(
+      await refusal(goLiveThroughAttempt(other, own, ready)),
+      'ACCEPTED',
+      'an approved choice field could not go live beside a refused option',
+    );
+    const entity = masterTarget(own);
+    const { rows } = await harness.admin.query<{ definition: string }>(
+      `SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+        WHERE conrelid = $1::regclass AND conname = $2`,
+      [
+        `north_star_module."${entity.physicalTableName}"`,
+        entity.checkConstraints.find((item) =>
+          item.enumOptionIds.some((id) => id.endsWith('gate_broken')),
+        )!.physicalName,
+      ],
+    );
+    for (const option of ['open', 'shut', 'zoned', 'broken'])
+      assert.match(
+        rows[0]!.definition,
+        new RegExp(`gate_${option}'`, 'u'),
+        'widening the shared check dropped an option',
+      );
+    assert.equal(await check(harness), '');
+    assert.equal(await check(other), '');
   });
 });

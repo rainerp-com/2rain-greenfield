@@ -191,6 +191,8 @@ export interface Harness {
    *  (shared by both companies; read when each hook would run). */
   faults: {
     afterBackfillCheckpointCommitted?: () => Promise<void> | void;
+    /** STORAGE-ON-1: between two steps of an attempt. */
+    afterStepCommitted?: () => Promise<void> | void;
   };
 }
 
@@ -276,6 +278,7 @@ export async function withHarness(
         {
           afterBackfillCheckpointCommitted: () =>
             faults.afterBackfillCheckpointCommitted?.(),
+          afterStepCommitted: () => faults.afterStepCommitted?.(),
         },
       );
       const scoped = async (
