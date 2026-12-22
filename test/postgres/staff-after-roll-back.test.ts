@@ -2,10 +2,10 @@
 // ROLLBACK-DRIFT-1, on the staff path: the owner adds a field, it is approved
 // and goes live, the operator rolls it back (`customize rollback`, the same
 // service call), and the owner adds another field. It goes live. So does a
-// field of a second company on the same shared table. A staff database takes
-// the release writes away from the runtime login (0207), so `customize
-// rollback` itself is refused there today: this test gives them back for the
-// roll back only and then takes them away as the installer does.
+// field of a second company on the same shared table. A staff database refuses
+// `customize rollback` today: it takes the release writes away from the
+// runtime login (0207) and binds every approval to a staff decision (0055). So
+// this test puts the store in its other mode for the roll back only.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -62,7 +62,8 @@ test('after the operator rolls a field back, the owner adds another one and it g
            platform.release_activation_reconciliation_alarms,
            platform.release_activation_preparations,
            platform.transition_preparation_receipts TO north_star_runtime;
-         GRANT UPDATE ON platform.active_release_pointers TO north_star_runtime`,
+         GRANT UPDATE ON platform.active_release_pointers TO north_star_runtime;
+         UPDATE north_star_internal.staff_store_mode SET mode = 'demo'`,
       );
       const operator = await openCustomizeService({
         databaseUrl: f.review!.databaseUrl('postgres'),
@@ -73,7 +74,8 @@ test('after the operator rolls a field back, the owner adds another one and it g
       } finally {
         await operator.close();
         await f.pool.query(
-          "SELECT north_star_internal.staff_configure_store_writers('pilot')",
+          `UPDATE north_star_internal.staff_store_mode SET mode = 'pilot';
+           SELECT north_star_internal.staff_configure_store_writers('pilot')`,
         );
       }
       await goesLive(

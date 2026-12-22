@@ -5138,9 +5138,10 @@ async function loadOnceLiveStorage(
         AND step.application_state = 'APPLIED'
        JOIN north_star_internal.module_storage_elements AS element
          ON element.element_id = step.element_id
+       LEFT JOIN unnest($1::text[]) AS known (name)
+         ON known.name = element.physical_object_name
       GROUP BY 1, 2, 3, 4
-     HAVING $1::text[] IS NULL
-         OR NOT (array_agg(element.physical_object_name) <@ $1::text[])
+     HAVING $1::text[] IS NULL OR bool_or(known.name IS NULL)
       ORDER BY 1, 2, 3, 4`,
     [known === null ? null : [...known]],
   );

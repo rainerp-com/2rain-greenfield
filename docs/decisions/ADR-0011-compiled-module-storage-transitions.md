@@ -408,6 +408,18 @@ live column and a column a backfill wrote stay unaccounted. A platform upgrade's
 generation is EXPIRED only once the live fence has moved past it. Nothing is
 dropped.
 
+*Amended 2026-12-22 (ROLLBACK-DRIFT-1).* "Roll back" drops nothing, so a release
+that was live and no longer is leaves storage no live design names. Its own
+recorded plan explains, for every company: a record type no live design has;
+on a live table an optional or generated column, an index that is not unique and
+a rule that admits an empty value because of such a column; extra search-key
+segments; and a live required column it made optional. It never explains a
+missing object, a required column, or any other change to a live design's own
+object; those are refused, and the company's own release is named (another
+company's never). A design that gives such a name another shape is refused.
+Nothing is converged over or dropped. Every lock inside a go-live waits five
+seconds; a busy step releases the storage lock and is tried four times.
+
 ## Consequences
 
 - P2a proves deterministic representability and compiler rejection only; it
