@@ -259,6 +259,11 @@ import {
   requesterNarrowing,
 } from './move-approval.js';
 import { assertRecordStateMove } from './record-state-move.js';
+import {
+  holdersOfMove,
+  readRecordHolders,
+  RECORD_STILL_HELD,
+} from './record-holds.js';
 
 /**
  * X30 (X6): the writes that apply a decided staged change, by the header whose
@@ -268,6 +273,8 @@ import { assertRecordStateMove } from './record-state-move.js';
 const appliedChangeHeaders = new WeakMap<object, string>();
 // LINKED-STEP S1 (A3): the company a move's UPDATE returned, per request.
 const movedCompanies = new WeakMap<object, string | null>();
+/** BOOKING-EDGES-1: the holders' reads this person was granted for a write. */
+const holderReads = new WeakMap<object, ReadonlySet<string>>();
 
 /** X30 (X6): the stable refusals of a change that needs an approval. */
 const CHANGE_APPROVAL_CODES = Object.freeze({
@@ -421,7 +428,10 @@ import {
   type LinkedStepPlan,
   type LinkedStepRun,
 } from './linked-step-runner.js';
-import { isReviewedLinkedMove } from '../../canonical-model/src/linked-step.js';
+import {
+  isReviewedLinkedMove,
+  stillHeldBy,
+} from '../../canonical-model/src/linked-step.js';
 import type { LinkedMoveTarget } from '../../runtime/src/semantic-operation-gateway.js';
 
 const artifactMediaType = 'application/vnd.northstar.canonical+json';
@@ -3657,12 +3667,26 @@ export class PostgresModuleRuntimeInterpreter
     const { view } = request;
     const projection = view.projections.formulaRule;
     const authorized = new Set<string>();
-    if (!projection) return authorized;
     const reads = new Map<string, string>();
-    for (const binding of validationBindingsFor(request, input)) {
+    // BOOKING-EDGES-1: a refusal names the record that still holds this one
+    // only to a person who may read it, by the decision a guard's read takes.
+    for (const holder of holdersOfMove(
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+      request.definition.effect,
+    )) {
+      const get = registeredSemanticQueryFromPinnedView(
+        view,
+        holder.readQueryId,
+      );
+      if (get) reads.set(get.queryId, get.permissionId);
+    }
+    if (reads.size) holderReads.set(request, authorized);
+    if (!projection && !reads.size) return authorized;
+    for (const binding of projection
+      ? validationBindingsFor(request, input)
+      : [])
       for (const path of binding.paths ?? [])
         reads.set(path.readQueryId, path.readPermissionId);
-    }
     if (!reads.size) return authorized;
     if (this.#documentNumbers === 'verificationSentinel')
       return new Set(reads.keys());
@@ -8087,43 +8111,8 @@ async function guardMoveRefusal(
         guardMoveDefaultMessage(ownType, label, targetType, wanted)
     );
   });
-  // A record's title is its list's title column, a text field its get
-  // selects (A8: never a field the reader's get does not show).
-  const titleColumn = (entity: StorageEntity, readQueryId?: string) => {
-    const getQuery = rows('queries').find(
-      (q) =>
-        (readQueryId
-          ? q.queryId === readQueryId
-          : q.lifecycle !== 'retired' && q.queryType === 'get') &&
-        ref(q.sourceEntity) === entity.entityId,
-    );
-    const selected = new Set(
-      ((getQuery?.selections ?? []) as Record<string, unknown>[]).map((s) =>
-        ref(s.field),
-      ),
-    );
-    const listed = rows('surfaces').flatMap((surface) => {
-      const list = surface.list;
-      const query = rows('queries').find(
-        (q) => q.queryId === ref(surface.dataSource),
-      );
-      return surface.lifecycle !== 'retired' &&
-        isRecord(list) &&
-        Array.isArray(list.columns) &&
-        query &&
-        ref(query.sourceEntity) === entity.entityId
-        ? (list.columns as Record<string, unknown>[]).flatMap((column) =>
-            column.role === 'title' ? [String(column.field)] : [],
-          )
-        : [];
-    });
-    const fieldId = listed.find((id) => selected.has(id));
-    return entity.columns.find(
-      (column) =>
-        column.canonicalFieldId === fieldId &&
-        column.fieldContract.fieldKind === 'textFieldType',
-    );
-  };
+  const titleColumn = (entity: StorageEntity, readQueryId?: string) =>
+    listTitleColumn(definition, entity, readQueryId);
   const ownTitleColumn = titleColumn(source);
   const ownTitle = ownTitleColumn
     ? ((
@@ -8193,6 +8182,53 @@ async function guardMoveRefusal(
       : `${binding.rule.message} (${targetType} ${title} is ${stage}.)`,
     blocking: { title, stage, more: false },
   };
+}
+
+/**
+ * A record's title is its list's title column, a text field its get selects
+ * (A8: never a field the reader's get does not show).
+ */
+function listTitleColumn(
+  definition: GuardMoveLabels,
+  entity: StorageEntity,
+  readQueryId?: string,
+) {
+  const rows = (name: keyof GuardMoveLabels) => definition[name];
+  const ref = (value: unknown) =>
+    isRecord(value) ? String(value.targetId) : '';
+  const getQuery = rows('queries').find(
+    (q) =>
+      (readQueryId
+        ? q.queryId === readQueryId
+        : q.lifecycle !== 'retired' && q.queryType === 'get') &&
+      ref(q.sourceEntity) === entity.entityId,
+  );
+  const selected = new Set(
+    ((getQuery?.selections ?? []) as Record<string, unknown>[]).map((s) =>
+      ref(s.field),
+    ),
+  );
+  const listed = rows('surfaces').flatMap((surface) => {
+    const list = surface.list;
+    const query = rows('queries').find(
+      (q) => q.queryId === ref(surface.dataSource),
+    );
+    return surface.lifecycle !== 'retired' &&
+      isRecord(list) &&
+      Array.isArray(list.columns) &&
+      query &&
+      ref(query.sourceEntity) === entity.entityId
+      ? (list.columns as Record<string, unknown>[]).flatMap((column) =>
+          column.role === 'title' ? [String(column.field)] : [],
+        )
+      : [];
+  });
+  const fieldId = listed.find((id) => selected.has(id));
+  return entity.columns.find(
+    (column) =>
+      column.canonicalFieldId === fieldId &&
+      column.fieldContract.fieldKind === 'textFieldType',
+  );
 }
 
 /**
@@ -9032,13 +9068,7 @@ async function executeMutationOnClient(
         );
       movedCompanies.set(
         request,
-        await transitionRecordState(
-          client,
-          entity,
-          request.view,
-          request.definition,
-          input,
-        ),
+        await transitionRecordState(client, storage, entity, request, input),
       );
       break;
   }
@@ -10035,11 +10065,12 @@ async function setRecordLink(
  */
 async function transitionRecordState(
   client: PoolClient,
+  storage: StorageTargetPayloadV1,
   entity: StorageEntity,
-  view: SemanticOperationExecutionRequest['view'],
-  definition: SemanticOperationExecutionRequest['definition'],
+  request: SemanticOperationExecutionRequest,
   input: MutationInput,
 ): Promise<string | null> {
+  const { view, definition } = request;
   if (definition.effect.kind !== 'transitionStateEffect') {
     throw failure('MODULE_FIELD_UNSUPPORTED', 'effect is not a transition');
   }
@@ -10080,6 +10111,14 @@ async function transitionRecordState(
     recordId: input.recordId,
     legalEntityId: typeof stored === 'string' ? stored : null,
   });
+  await requireNotHeld(
+    client,
+    storage,
+    entity,
+    request,
+    input.recordId,
+    typeof stored === 'string' ? stored : null,
+  );
   if (entity.legalEntity) {
     // ADR-0073 A1 (O1): name this move with the company the row was written in.
     const company = (result.rows[0] as { company?: unknown } | undefined)
@@ -10103,6 +10142,70 @@ async function transitionRecordState(
     return company;
   }
   return null;
+}
+
+/**
+ * BOOKING-EDGES-1: a record two others hold out of service goes back only
+ * when both let go. Asked under the row lock this move's UPDATE took, for a
+ * press by hand, a linked step, an approved request and a workflow alike.
+ */
+async function requireNotHeld(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  recordId: string,
+  company: string | null,
+): Promise<void> {
+  const holders = holdersOfMove(
+    parsePinnedOperationCatalog(request.view.projections.operation.payload),
+    request.definition.effect,
+  );
+  if (!holders.length) return;
+  const held = await readRecordHolders(
+    client,
+    storage,
+    holders,
+    recordId,
+    company,
+  );
+  if (!held.length) return;
+  const labels = (storage as Partial<PinnedStorageTarget>).guardLabels;
+  const typeLabel = (entityId: string) =>
+    String(labels?.entities.find((e) => e.entityId === entityId)?.label ?? '');
+  const title = async (of: StorageEntity, id: string, readQueryId?: string) => {
+    const column = labels && listTitleColumn(labels, of, readQueryId);
+    if (!column) return '';
+    const { rows } = await client.query<{ title: string | null }>(
+      `SELECT ${quoted(column.physicalName)}::text AS title
+         FROM north_star_module.${quoted(of.physicalTableName)}
+        WHERE ${quoted(of.recordIdentity.column)} = $1`,
+      [id],
+    );
+    return rows[0]?.title?.trim() ?? '';
+  };
+  const readable = holderReads.get(request);
+  const names = [];
+  for (const one of held) {
+    const readQueryId = holders.find(
+      (h) => h.entityId === one.entityId,
+    )!.readQueryId;
+    const name = readable?.has(readQueryId)
+      ? await title(
+          requiredEntity(storage, one.entityId),
+          one.recordId,
+          readQueryId,
+        )
+      : '';
+    names.push(name ? `${typeLabel(one.entityId)} ${name}` : null);
+  }
+  const subject =
+    (await title(entity, recordId)) || typeLabel(entity.entityId) || 'This';
+  throw failure(
+    RECORD_STILL_HELD,
+    `${subject} stays as it is: ${stillHeldBy(names)}. Finish that first. Nothing was changed.`,
+    request.definition.operationId,
+  );
 }
 
 async function setArchiveState(
@@ -16860,11 +16963,20 @@ export async function loadPinnedStorageTarget(
   // CROSS-RECORD-RULES S1: a guard guardMove wrote names its blocking record
   // in words, so the labels it needs are read here, as the runtime login and
   // once per pinned release, never by the module role inside a write.
+  const catalog = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  );
   const guarded =
-    request.view.projections.formulaRule !== undefined &&
-    parseFormulaValidationBindings(
-      request.view.projections.formulaRule.payload,
-    ).some((binding) => linkedInGuardShape(binding.rule) !== null);
+    (request.view.projections.formulaRule !== undefined &&
+      parseFormulaValidationBindings(
+        request.view.projections.formulaRule.payload,
+      ).some((binding) => linkedInGuardShape(binding.rule) !== null)) ||
+    // BOOKING-EDGES-1: so does the refusal of a move another record holds.
+    catalog.some(
+      (operation) =>
+        operation.lifecycle !== 'retired' &&
+        holdersOfMove(catalog, operation.effect).length > 0,
+    );
   const dated = validated.entities.some(
     (entity) => dateTimeChecks(entity).length,
   );
@@ -18451,6 +18563,20 @@ export function translateModuleProviderError(
     const subjectId = uniquePhysicalName
       ? canonicalUniqueSubject(storage, uniquePhysicalName)
       : entity.entityId;
+    // BOOKING-EDGES-1 (C2): the field by its own name, so the form says it
+    // beside the field. The key covers archived records too, and the sentence
+    // never says which record has the value.
+    const label =
+      subjectId === entity.entityId
+        ? undefined
+        : (storage as Partial<PinnedStorageTarget>).fieldLabels?.get(subjectId);
+    if (label)
+      return failure(
+        'MODULE_UNIQUE_VIOLATION',
+        `"${label}" already has this value on another record, which may be archived. Enter a different one.`,
+        subjectId,
+        { fieldId: subjectId },
+      );
     return failure(
       'MODULE_UNIQUE_VIOLATION',
       'module uniqueness contract rejected the value',

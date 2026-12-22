@@ -14,6 +14,12 @@ import { linkTarget, recordComposition } from './apply/editor.js';
 import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
 import { bookingClassTargets } from './booking-class.js';
 import {
+  applySlotPeriod,
+  slotPeriodChoices,
+  slotPeriodDraft,
+  slotPeriodRevision,
+} from './booking-slot-period.js';
+import {
   applySlotStock,
   slotStockChoices,
   slotStockDraft,
@@ -158,12 +164,13 @@ const slotTasksChoices = z.strictObject({
   bookings: bookingsChoice,
 });
 /** BOOKING-SLOT-UI §3.1: gives an existing role the Tasks it lacks. UNIT-STOCK-2:
- * or says what stock its Hand over and Return move (null: none). */
+ * or says what stock its Hand over and Return move (null: none).
+ * BOOKING-EDGES-1: or which two dates of the owner its Hold starts from. */
 export const BookingSlotTasksPatch = z.strictObject({
   kind: z.literal('addBookingSlotTasks'),
   slotId: id,
   revision: id,
-  choices: z.union([slotTasksChoices, slotStockChoices]),
+  choices: z.union([slotTasksChoices, slotStockChoices, slotPeriodChoices]),
 });
 type ResourcePatch = z.infer<typeof BookableResourcePatch>;
 type ResourceChoices = z.infer<typeof resourceChoices>;
@@ -200,6 +207,7 @@ export const BookingSlotTasksDraft = z.strictObject({
       slotId: z.string().max(200),
     }),
     ...slotStockDraft,
+    ...slotPeriodDraft,
   ]),
 });
 export const BookingSlotDraft = z.strictObject({
@@ -642,6 +650,7 @@ export const BOOKING_SLOT_REFUSALS = {
     'This change was drafted against an older version of this role; draft it again.',
   tasksPresent: 'The {Owner} page already has every booking button for {role}.',
   slotStock: '{sentence}',
+  slotPeriod: '{sentence}',
   ownerNoPage:
     'The {Owner} page is built in, so it gets no booking buttons; the assistant can still book.',
 } as const;
@@ -1454,6 +1463,18 @@ export function applyBookingSlotTasks(
         }
       : null;
   }
+  if ('period' in patch.choices) {
+    if (slotPeriodRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotPeriod(authored, patch.slotId, patch.choices);
+    return problem
+      ? {
+          cause: 'slotPeriod',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
   if (slotTasksRevision(patch.slotId, patch.choices) !== patch.revision)
     return { cause: 'slotTasksRevision', subject: patch.revision, words };
   const ids = ownerBookingsIds(c.owner.entityId);
@@ -1494,7 +1515,9 @@ export function draftBookingSlotTasks(
 ): SlotTasksPatch & { choices: z.infer<typeof slotTasksChoices> } {
   const { bookingSlotTasks: d } = BookingSlotTasksDraft.parse(input);
   if (d.action !== 'add')
-    throw new Error('Stock is drafted from the listed roles, not here.');
+    throw new Error(
+      'Stock and dates are drafted from the listed roles, not here.',
+    );
   const slot = slots.findLast((p) => p.slotId === d.slotId);
   if (!slot) throw new Error('Choose a declared booking role: ' + d.slotId);
   const ids = ownerBookingsIds(slot.choices.owner.entityId);

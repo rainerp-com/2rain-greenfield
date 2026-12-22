@@ -11,6 +11,7 @@ import {
 } from '../../canonical-model/src/linked-step.js';
 import type { AcceptedMutationCommand } from '../../platform-runtime/src/trust/contracts.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type {
   LinkedMoveReviewLine,
   LinkedMoveTarget,
@@ -23,6 +24,12 @@ import type {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
 import { buildBookingCommand } from './booking-capability-executor.js';
+import {
+  holdersOfMove,
+  readRecordHolders,
+  RECORD_STILL_HELD,
+  type RecordHolder,
+} from './record-holds.js';
 
 /**
  * LINKED-STEP S1 + S2 (docs/design-notes/LINKED-STEP.md §3, §11): the serving
@@ -363,7 +370,8 @@ export async function readMoveTarget(
   storage: StorageLike,
   target: Pick<LinkedMoveTarget, 'definition' | 'stepId'>,
   recordId: string,
-  share: boolean,
+  /** BOOKING-EDGES-1: `update` waits for another holder letting go at once. */
+  share: boolean | 'update',
 ): Promise<{
   readonly revision: number;
   readonly company: string | null;
@@ -390,7 +398,7 @@ export async function readMoveTarget(
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
         AND ${q(entity.recordIdentity.column)} = $1
-        AND ${q(entity.archive.archivedAtColumn)} IS NULL${share ? '\n      FOR SHARE' : ''}`,
+        AND ${q(entity.archive.archivedAtColumn)} IS NULL${share === 'update' ? '\n      FOR UPDATE' : share ? '\n      FOR SHARE' : ''}`,
     [recordId],
   );
   const found = row.rows[0];
@@ -401,6 +409,36 @@ export async function readMoveTarget(
         state: found.state,
       }
     : null;
+}
+
+/**
+ * BOOKING-EDGES-1: the other records that hold B when A's step would let it
+ * go; read under the module role, A itself left out. The storage a runner is
+ * handed is the pinned target, so every column the read names is there.
+ */
+async function otherHolders(
+  client: PoolClient,
+  storage: StorageLike,
+  view: LinkedStepPreviewRequest['view'],
+  target: Pick<LinkedMoveTarget, 'definition'>,
+  targetId: string,
+  company: string | null,
+  sourceId: string,
+): Promise<readonly RecordHolder[]> {
+  const holders = holdersOfMove(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    target.definition.effect,
+  );
+  return holders.length
+    ? readRecordHolders(
+        client,
+        storage as Parameters<typeof readRecordHolders>[1],
+        holders,
+        targetId,
+        company,
+        sourceId,
+      )
+    : [];
 }
 
 /**
@@ -417,6 +455,8 @@ export function refusalForMoveCode(
     case 'MODULE_REVISION_CONFLICT':
     case 'MODULE_MUTATION_PRECONDITION_FAILED':
     case 'MODULE_OPERATION_PRECONDITION_REFUSED':
+    // BOOKING-EDGES-1: another record took hold of B since the review.
+    case RECORD_STILL_HELD:
       return 'stale';
     // HOLD-WRITERS-1 (review L1): a linked hold move with stock short (or a
     // hold rule) refuses as the step's rule, with its sentence.
@@ -519,6 +559,30 @@ export async function previewLinkedSteps(
         continue;
       }
       const reached = linkedMoveOutcome(target, b.state);
+      const heldBy =
+        reached === 'move'
+          ? await withModuleRole(() =>
+              otherHolders(
+                client,
+                storage,
+                request.view,
+                target,
+                a.target!,
+                b.company,
+                request.recordId,
+              ),
+            )
+          : [];
+      if (heldBy.length) {
+        moveLines.push({ ...moveLine('stillHeld', b.state), heldBy });
+        reviewed.push({
+          stepId: step.stepId,
+          targetRecordId: a.target,
+          targetRevision: b.revision,
+          expect: 'stillHeld',
+        });
+        continue;
+      }
       const outcome =
         reached === 'move' &&
         target.definition.effect.approval &&
@@ -756,7 +820,7 @@ export interface LinkedStepRun {
 export interface LinkedMoveRun {
   readonly stepId: string;
   readonly targetRecordId: string;
-  readonly outcome: 'moved' | 'alreadyMoved';
+  readonly outcome: 'moved' | 'alreadyMoved' | 'stillHeld';
   /** B's accepted command (moved only): its child invocation's evidence. */
   readonly command: AcceptedMutationCommand | null;
 }
@@ -843,7 +907,9 @@ export async function runLinkedMove(
       storage,
       target,
       a.target!,
-      reviewed.expect === 'alreadyMoved',
+      reviewed.expect === 'stillHeld'
+        ? 'update'
+        : reviewed.expect === 'alreadyMoved',
     ),
   );
   // Amendment 4: B's company is the company A's UPDATE returned.
@@ -859,7 +925,27 @@ export async function runLinkedMove(
   // item 8), so a change after this read refuses there too.
   const expectedRevision = reviewed.targetRevision;
   if (b.revision !== expectedRevision) throw refuse('stale');
-  if (linkedMoveOutcome(target, b.state) !== reviewed.expect)
+  // BOOKING-EDGES-1: B stays only while another record really holds it, read
+  // again under B's lock; when the last one let go meanwhile, review again.
+  const stays = reviewed.expect === 'stillHeld';
+  if (linkedMoveOutcome(target, b.state) !== (stays ? 'move' : reviewed.expect))
+    throw refuse('stale');
+  if (
+    stays &&
+    !(
+      await withModuleRole(() =>
+        otherHolders(
+          client,
+          storage,
+          request.view,
+          target,
+          a.target!,
+          b.company,
+          recordId,
+        ),
+      )
+    ).length
+  )
     throw refuse('stale');
   // Amendment 8a: the epoch is locked here and must be A's decision epoch.
   if ((await hooks.lockedEpoch()) !== policyVersion) throw refuse('tryAgain');
@@ -897,7 +983,7 @@ export async function runLinkedMove(
   return {
     stepId: step.stepId,
     targetRecordId: a.target,
-    outcome: reviewed.expect === 'move' ? 'moved' : 'alreadyMoved',
+    outcome: reviewed.expect === 'move' ? 'moved' : reviewed.expect,
     command,
   };
 }

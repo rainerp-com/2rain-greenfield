@@ -16,6 +16,7 @@
 import {
   offsetLabel,
   resolveTypedEntry,
+  zoneOffsetSeconds,
 } from '../../../packages/canonical-model/src/date-time-field.js';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
 import {
@@ -502,18 +503,111 @@ export function bookingNotices(
   composition: SurfaceComposition,
   bookings: LiveBookings | undefined,
   owner: string,
+  /** BOOKING-EDGES-1: reads a value of the page's own record. */
+  value: (fieldId: string) => unknown = () => null,
 ): readonly { readonly kind: string; readonly sentence: string }[] {
   if (!usesBookingValues(composition)) return [];
   if (!bookings || bookings.status !== 'ready') {
     const cause = bookings?.cause ?? 'failed';
     return [{ kind: cause, sentence: bookingReadSentence(cause, owner) }];
   }
-  return [...bookings.slots.values()]
-    .filter((b) => b.groupId)
-    .map((b) => ({
-      kind: 'group',
-      sentence: `${slotBinding(view, b.slotId)?.roleLabel ?? 'This role'} is booked with a group; change it from the group.`,
-    }));
+  return [...bookings.slots.values()].flatMap((b) => {
+    const role = slotBinding(view, b.slotId)?.roleLabel ?? 'This role';
+    if (b.groupId)
+      return [
+        {
+          kind: 'group',
+          sentence: `${role} is booked with a group; change it from the group.`,
+        },
+      ];
+    // BOOKING-EDGES-1 (N3): the record's dates and the booked hours no longer
+    // agree. Said, never acted on.
+    const from = composition.actions
+      .filter((a) => actionBookingSlot(a) === b.slotId)
+      .flatMap((a) => a.inputs)
+      .find((i) => i.periodFrom)?.periodFrom;
+    const says = from && recordPeriod(from, value, bookings.zone);
+    if (!says || samePeriod(says, b.agreed)) return [];
+    return [
+      {
+        kind: 'period',
+        sentence: `${role} is booked for ${periodWords(b.agreed, bookings.zone)}, but this ${owner} says ${periodWords(says, bookings.zone)}. The booking was not moved. ${b.state === 'inUse' ? 'It is handed over already and keeps its hours.' : `To book the ${owner}'s hours, cancel the booking and hold again.`}`,
+      },
+    ];
+  });
+}
+
+// ---- BOOKING-EDGES-1 (N3): the hours the record itself says ----
+
+export interface Period {
+  readonly start: string;
+  readonly end: string;
+}
+/** The record's two dates as the hours of a booking, with the wall times the
+ * form shows; null while either is empty, unreadable or not in order. */
+export function recordPeriod(
+  from: Period,
+  value: (fieldId: string) => unknown,
+  zone: string | null,
+): (Period & { readonly entry: IntervalEntry }) | null {
+  if (!zone) return null;
+  const read = (fieldId: string) => {
+    try {
+      const at = Date.parse(String(value(fieldId)));
+      return Number.isNaN(at) ? null : at - (at % 60_000);
+    } catch {
+      return null;
+    }
+  };
+  const [start, end] = [read(from.start), read(from.end)];
+  if (start === null || end === null || end <= start) return null;
+  const typed = (at: number) => {
+    const offset = zoneOffsetSeconds(zone, at);
+    const civil = new Date(at + offset * 1000).toISOString().slice(0, 16);
+    return {
+      civil,
+      offset: repeatedOffsets(civil, zone).length ? String(offset) : '',
+    };
+  };
+  const [s, e] = [typed(start), typed(end)];
+  return {
+    start: new Date(start).toISOString(),
+    end: new Date(end).toISOString(),
+    entry: {
+      start: s.civil,
+      end: e.civil,
+      startOffset: s.offset,
+      endOffset: e.offset,
+    },
+  };
+}
+const minuteOf = (instant: string) => Math.floor(Date.parse(instant) / 60_000);
+export const samePeriod = (a: Period, b: Period): boolean =>
+  minuteOf(a.start) === minuteOf(b.start) &&
+  minuteOf(a.end) === minuteOf(b.end);
+export const periodWords = (p: Period, zone: string | null): string =>
+  `${zoned(p.start, zone)} to ${zoned(p.end, zone)}`;
+
+/** What the review says when the person chose other hours than the record's;
+ * null when they are the same or the record says none. */
+export function periodCompared(
+  from: Period | undefined,
+  value: (fieldId: string) => unknown,
+  chosen: string,
+  zone: string | null,
+  owner: string,
+): string | null {
+  const says = from && recordPeriod(from, value, zone);
+  const typed = intervalValue(chosen);
+  if (!says || !typed || !zone) return null;
+  const at = (civil: string, offset?: number) => {
+    const read = resolveTypedEntry(civil, zone, offset);
+    return read.status === 'resolved' ? read.instant : null;
+  };
+  const start = at(typed.start, typed.startOffsetSeconds);
+  const end = at(typed.end, typed.endOffsetSeconds);
+  if (!start || !end || samePeriod(says, { start, end })) return null;
+  return `This ${owner} says ${periodWords(says, zone)}. You chose ${periodWords({ start, end }, zone)}. The ${owner}'s own dates are not changed.`;
 }
 
 // ---- T1: the interval input ----

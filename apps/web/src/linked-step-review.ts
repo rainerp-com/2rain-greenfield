@@ -4,6 +4,7 @@ import type {
   LinkedStepReviewLine,
   LinkedStepRunLine,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { stillHeldBy } from '../../../packages/canonical-model/src/linked-step.js';
 
 /**
  * LINKED-STEP S1 + S2 (note §4, §5, §7, §11): the plain lines a person reads about a
@@ -104,6 +105,8 @@ export interface LinkedMoveNames {
   readonly targetName: string | null;
   /** A state's label by id (falls back to a readable form of the id). */
   readonly state: (stateId: string | null | undefined) => string;
+  /** BOOKING-EDGES-1: the records that still hold B, null where unseen. */
+  readonly heldBy?: readonly (string | null)[];
 }
 
 /**
@@ -143,6 +146,8 @@ export function linkedMoveLine(
       return `This will also move ${b} from ${from} to ${to} (${step}), with the same checks as pressing ${step}. ${step}'s own checks run when you confirm.`;
     case 'alreadyMoved':
       return `${cap(b)} was already ${to}. Confirming records that; it is not moved again.`;
+    case 'stillHeld':
+      return `${cap(b)} stays ${from}: ${stillHeldBy(names.heldBy ?? [null])}. Confirming finishes this record's part only; ${step} is not done yet.`;
     case 'wrongState':
       return `${cap(b)} is ${names.state(line.currentStateId)}, so it can't be moved to ${to} (${step}). Move it back to ${from} first, or ask whoever manages Customize to change this step.`;
     case 'linkEmpty':

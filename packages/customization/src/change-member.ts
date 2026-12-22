@@ -258,6 +258,16 @@ function slotStockPhrase(member: { readonly kind: string }): string | null {
     : 'Moves stock with a booking role';
 }
 
+/** BOOKING-EDGES-1: which dates a role's Hold starts from; or null. */
+function slotPeriodPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('period' in choices)) return null;
+  return choices.period === null
+    ? 'Stops taking the hours of a booking role from the record'
+    : 'Takes the hours of a booking role from the record’s dates';
+}
+
 /** LINKED-STEP-MOVE-2 (review N2): a member that takes a step off says so. */
 function linkedStepPhrase(member: { readonly kind: string }): string | null {
   return member.kind === 'addLinkedStep' &&
@@ -271,6 +281,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
     lifecyclePhrase(member) ??
     slotStockPhrase(member) ??
+    slotPeriodPhrase(member) ??
     linkedStepPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)
       ? MEMBER_KINDS[member.kind as ChangeSetMember['kind']]

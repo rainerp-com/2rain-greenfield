@@ -326,3 +326,9 @@ export const BookingIntervalValue = z.strictObject({
  */
 export const BOOKING_TASK_SURFACE_READER = 89;
 export const BOOKING_LIVE_SURFACE_READER = 90;
+/**
+ * BOOKING-EDGES-1: an interval input that starts from the record's own dates
+ * (`periodFrom`). A runtime below it would ask for the hours again and compare
+ * nothing. Next above the base's top, renumbered at merge.
+ */
+export const BOOKING_PERIOD_SURFACE_READER = 145;

@@ -59,6 +59,8 @@ export function validationRefusalForOperation(
 const SENTENCE_CODES = [
   'MODULE_TRANSITION_GUARD_REFUSED',
   MOVE_BOOKINGS_OPEN,
+  // BOOKING-EDGES-1: another record still holds this one where it is.
+  'MODULE_RECORD_STILL_HELD',
 ] as const;
 export interface MoveRefusal {
   readonly code: (typeof SENTENCE_CODES)[number];

@@ -690,7 +690,13 @@ export interface LinkedMoveReviewLine {
   readonly operationId: string;
   readonly targetEntityId: string;
   readonly targetRecordId: string | null;
-  readonly outcome: 'move' | 'alreadyMoved' | LinkedStepRefusal;
+  readonly outcome: 'move' | 'alreadyMoved' | 'stillHeld' | LinkedStepRefusal;
+  /** BOOKING-EDGES-1: the records that still hold B (`stillHeld`), each with
+   * its ID only where the viewer may read it. */
+  readonly heldBy?: readonly {
+    readonly entityId: string;
+    readonly recordId: string | null;
+  }[];
   readonly fromStateId?: string;
   readonly toStateId?: string;
   /** B's current state, when the viewer may read B. */
@@ -1571,6 +1577,7 @@ export class SemanticOperationGateway {
     company: string,
   ): Promise<LinkedStepPreview> {
     let blocked = false;
+    let withheld = false;
     const lines: LinkedMoveReviewLine[] = [];
     for (const line of review.moveLines ?? []) {
       const base = {
@@ -1602,9 +1609,33 @@ export class SemanticOperationGateway {
         lines.push({ ...line, outcome: 'permission' });
         continue;
       }
+      if (line.heldBy) {
+        const heldBy = [];
+        for (const holder of line.heldBy) {
+          const own = readPinnedOperationCatalog(view).find(
+            (op) =>
+              op.lifecycle !== 'retired' &&
+              op.effect.kind === 'transitionStateEffect' &&
+              op.effect.entity.targetId === holder.entityId,
+          );
+          heldBy.push(
+            own &&
+              (await this.#mayReadLinkedMoveTarget(
+                view,
+                own.operationId,
+                company,
+              ))
+              ? holder
+              : { ...holder, recordId: null },
+          );
+        }
+        withheld = true;
+        lines.push({ ...line, heldBy });
+        continue;
+      }
       lines.push(line);
     }
-    if (!blocked) return review;
+    if (!blocked) return withheld ? { ...review, moveLines: lines } : review;
     return {
       recordId: review.recordId,
       expectedRevision: review.expectedRevision,

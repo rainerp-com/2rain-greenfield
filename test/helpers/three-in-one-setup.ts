@@ -31,6 +31,7 @@ import {
   draftReceiptPayable,
   draftResourceBlock,
   draftSettlement,
+  draftSlotPeriod,
   draftSlotStock,
   lineBillingKey,
   lineBillingTargets,
@@ -38,6 +39,7 @@ import {
   parseCustomizationPatch,
   pinCompiledPostings,
   preparePatchForRecording,
+  slotPeriodTargets,
   slotStockTargets,
   staffRoleChoices,
   starterChoices,
@@ -98,10 +100,8 @@ export const TECHNICIAN_ROLE = {
 } as const;
 export const APPROVER_ROLE = {
   name: 'Rental approver',
-  // The role screen shows three boxes with the words "Rental orders read
-  // (Rental orders)", so the one that opens the record is named by its ID.
   permissions: [
-    'northstar.app:permission.custom_rental_orders_read',
+    'Rental orders read (Rental orders)',
     'legal_entity read',
     'Approve Agree',
   ],
@@ -395,6 +395,20 @@ const rentalSteps: Step[] = [
         outLocation: relation(`${TYPES.unit}_out_at`),
       });
       return member;
+    },
+  },
+  {
+    // BOOKING-EDGES-1 (N3): the hours come from the order's own dates.
+    name: 'Hold takes the hours of the rental order',
+    draft: (authored) => {
+      const targets = slotPeriodTargets(authored);
+      assert.equal(targets.length, 1);
+      return draftSlotPeriod(targets, {
+        action: 'takePeriod',
+        slotId: targets[0]!.slotId,
+        start: field(`${TYPES.rental}_starts_at`),
+        end: field(`${TYPES.rental}_ends_at`),
+      });
     },
   },
   {

@@ -162,3 +162,10 @@ export * from './logic-block-draft.js';
 export * from './logic-block-review.js';
 export * from './change-member.js';
 export * from './change-set-preview.js';
+export {
+  draftSlotPeriod,
+  slotPeriodRevision,
+  slotPeriodSentence,
+  slotPeriodTargets,
+  type SlotPeriodTarget,
+} from './booking-slot-period.js';

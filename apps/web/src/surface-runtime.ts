@@ -5018,6 +5018,21 @@ async function submitSurfaceRuntimeIntentInContext(
               : null,
             state: (stateId: string | null | undefined) =>
               stateLabelFromId(stateId, line.targetEntityId),
+            heldBy: await Promise.all(
+              (line.heldBy ?? []).map(async (holder) => {
+                const name = holder.recordId
+                  ? await recordDisplayName(
+                      view,
+                      selection.surfaces,
+                      gateways,
+                      holder.entityId,
+                      holder.recordId,
+                      company ?? '',
+                    )
+                  : null;
+                return name ? `${targetLabel(holder.entityId)} ${name}` : null;
+              }),
+            ),
           };
         }),
       );

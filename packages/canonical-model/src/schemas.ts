@@ -1044,6 +1044,14 @@ const compositionInput = z.strictObject({
     ])
     .optional(),
   /**
+   * BOOKING-EDGES-1: an interval input's starting value: two date-and-time
+   * fields of the record, read when the Task opens. The person may change it;
+   * the review and the record's page then compare. Optional v6 key.
+   */
+  periodFrom: z
+    .strictObject({ start: CanonicalIdSchema, end: CanonicalIdSchema })
+    .optional(),
+  /**
    * Asked once for each row of the Task's declared `rows`, such as the
    * quantity received on each line of a truck: rows start empty, a row left
    * empty is skipped, and `fillFrom` lets one control fill every row from a

@@ -30,6 +30,7 @@ import {
   draftDocumentGenerationFromInput,
   lineBillingKey,
 } from './document-generation-draft.js';
+import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
 import { draftReport } from './report-revision.js';
@@ -642,6 +643,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for the stock each moves (addBookingSlotTasks with action linkStock or unlinkStock): the Item links (items) and Location links (locations) of the booked record (mayBeEmpty: a record that leaves it empty cannot be handed over), the roles changed with it (together), what it moves today (linked), and why it cannot be linked as the app is now (problem):',
           ...targets.bookingSlotStock.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotPeriods?.length
+      ? [
+          'Booking roles whose Hold can start from two dates of the record that books (addBookingSlotTasks with action takePeriod or leavePeriod): its date-and-time fields (dates) and the two it takes today (taken):',
+          ...targets.bookingSlotPeriods.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.timelines?.length
@@ -2028,7 +2035,9 @@ function convertMember(
       const { bookingSlotTasks: setting } = BookingSlotTasksDraft.parse(input);
       return setting.action === 'add'
         ? [draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input)]
-        : draftSlotStock(local().bookingSlotStock ?? [], setting);
+        : setting.action === 'takePeriod' || setting.action === 'leavePeriod'
+          ? [draftSlotPeriod(local().bookingSlotPeriods ?? [], setting)]
+          : draftSlotStock(local().bookingSlotStock ?? [], setting);
     }
     case 'bindRatePlan':
       return [

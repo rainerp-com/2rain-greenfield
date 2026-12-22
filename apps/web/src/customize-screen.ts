@@ -76,6 +76,11 @@ import {
   draftBookingSlot,
 } from '../../../packages/customization/src/booking-slot.js';
 import {
+  draftSlotPeriod,
+  slotPeriodSentence,
+  type SlotPeriodTarget,
+} from '../../../packages/customization/src/booking-slot-period.js';
+import {
   draftSlotStock,
   slotStockSentence,
   type SlotStockTarget,
@@ -255,6 +260,7 @@ interface CustomizationTargets {
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
+  readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -1206,6 +1212,31 @@ export async function renderCustomizeScreen(
         }
         if (
           submission.kind === 'addBookingSlotTasks' &&
+          submission.periodAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotPeriod(
+                (await loadTargets()).bookingSlotPeriods ?? [],
+                submission.periodAction === 'leavePeriod'
+                  ? {
+                      action: 'leavePeriod',
+                      slotId: String(submission.slotId ?? ''),
+                    }
+                  : {
+                      action: 'takePeriod',
+                      slotId: String(submission.slotId ?? ''),
+                      start: String(submission.periodStart ?? ''),
+                      end: String(submission.periodEnd ?? ''),
+                    },
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
           submission.stockAction
         ) {
           const members = draftSlotStock(
@@ -2020,6 +2051,7 @@ function overviewGroups(
         bookingRoleForm(targets),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
         bookingSlotStockForms(targets.bookingSlotStock ?? []),
+        bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
         metricPicker(targets),
@@ -3665,7 +3697,11 @@ function describe(patch: PatchSummary): string {
         ? choices.stock
           ? 'Hand over and Return move stock'
           : 'Hand over and Return stop moving stock'
-        : 'Adds Hold, Confirm and Cancel to the record page';
+        : choices && 'period' in choices
+          ? choices.period
+            ? 'Hold takes its hours from the record’s dates'
+            : 'Hold no longer takes its hours from the record'
+          : 'Adds Hold, Confirm and Cancel to the record page';
     }
     case 'limitBookingStates':
       return 'When a booking role may be booked';
@@ -5960,6 +5996,23 @@ function bookingSlotStockForms(targets: readonly SlotStockTarget[]): string {
         ? `<form method="post"><fieldset class="panel"><legend>Stop moving stock with ${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}</legend><p>Hand over and Return stay, and move no stock. This cannot go live while a ${escapeHtml(t.resourceLabel)} is handed over: return it first.</p>${head}<input type="hidden" name="stockAction" value="unlinkStock"><button>Review removal</button></fieldset></form>`
         : '';
       return link + stop;
+    })
+    .join('');
+}
+
+/** BOOKING-EDGES-1 (N3): the two dates of the record a role's Hold takes. */
+function bookingSlotPeriodForms(targets: readonly SlotPeriodTarget[]): string {
+  return targets
+    .map((t) => {
+      const head = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}">`;
+      const on = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const pick = (label: string, name: string, chosen: string | undefined) =>
+        `<label>${label} <select name="${name}" required><option value="">Choose a date of the ${escapeHtml(t.ownerLabel)}</option>${t.dates.map((d) => `<option value="${escapeHtml(d.id)}"${d.id === chosen ? ' selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}</select></label>`;
+      return `<form method="post"><fieldset class="panel"><legend>Hours of ${on}</legend><p>${escapeHtml(slotPeriodSentence(t))}</p>${head}<input type="hidden" name="periodAction" value="takePeriod">${pick('When the booking starts', 'periodStart', t.taken?.start)}${pick('When the booking ends', 'periodEnd', t.taken?.end)}<button>Review booking hours</button></fieldset></form>${
+        t.taken
+          ? `<form method="post"><fieldset class="panel"><legend>Stop taking the hours of ${on} from its dates</legend><p>Hold asks for both times again. Bookings stay as they are.</p>${head}<input type="hidden" name="periodAction" value="leavePeriod"><button>Review removal</button></fieldset></form>`
+          : ''
+      }`;
     })
     .join('');
 }

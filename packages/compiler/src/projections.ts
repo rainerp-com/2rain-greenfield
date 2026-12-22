@@ -1,6 +1,7 @@
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import {
   BOOKING_LIVE_SURFACE_READER,
+  BOOKING_PERIOD_SURFACE_READER,
   BOOKING_TASK_SURFACE_READER,
 } from '../../canonical-model/src/booking-binding-schema.js';
 import {
@@ -2132,6 +2133,13 @@ function surfaceManifestPayload(
       (surface) => 'popupActions' in surface && surface.popupActions,
     )
       ? POPUP_READER
+      : 0,
+    [...compositions.values()].some((value) =>
+      value?.actions.some((action) =>
+        action.inputs.some((input) => input.periodFrom),
+      ),
+    )
+      ? BOOKING_PERIOD_SURFACE_READER
       : 0,
     // BOOKING-SLOT-UI (§2.1): a booking value needs the live bookings read;
     // an interval input alone needs the Task reader that renders it.

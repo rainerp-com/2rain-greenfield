@@ -76,6 +76,8 @@ import {
   bookingHandedOverAt,
   bookingVerbWords,
   bookingNotices,
+  periodCompared,
+  recordPeriod,
   bookingValue,
   firstStepBooking,
   intervalEntry,
@@ -2832,6 +2834,7 @@ export function renderCompositionActions(
     surface.composition!,
     data.bookings,
     ownerLabel(surface),
+    (fieldId) => recordValue(data.record, fieldId),
   )
     .map(
       (notice) =>
@@ -4567,13 +4570,31 @@ async function submitTaskStage(
       })
       .join('')}</tbody></table></div>`;
   };
+  // BOOKING-EDGES-1 (N3): hours other than the record's own are compared.
+  const periodReview = () =>
+    headerInputs
+      .map((input) =>
+        periodCompared(
+          input.periodFrom,
+          (fieldId) => recordValue(current.data.record, fieldId),
+          current.inputs[input.inputId] ?? '',
+          bookingZone(current.data),
+          ownerLabel(surface),
+        ),
+      )
+      .filter((words) => words !== null)
+      .map(
+        (words) =>
+          `<p class="composition-task-booking" data-task-period-differs>${h(words)}</p>`,
+      )
+      .join('');
   const previewInputs = (figures = true) =>
     current.action.presentation?.task && current.prepared?.presentation
       ? renderTaskConfirmation(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -5866,7 +5887,16 @@ async function submitTaskStage(
           input.inputId,
           input.label,
           value,
-          intervalEntries[input.inputId] ?? null,
+          intervalEntries[input.inputId] ??
+            // BOOKING-EDGES-1 (N3): until the person types, the record's own.
+            (!value && input.periodFrom && submission.taskStage !== 'prepare'
+              ? (recordPeriod(
+                  input.periodFrom,
+                  (fieldId) =>
+                    recordValue((renderData ?? current.data).record, fieldId),
+                  bookingZone(current.data),
+                )?.entry ?? null)
+              : null),
           bookingZone(current.data),
           problem,
           intervalOffsets[input.inputId] ?? {},

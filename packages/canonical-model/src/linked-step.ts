@@ -123,7 +123,9 @@ export const ReviewedLinkedMove = z.strictObject({
   stepId: id,
   targetRecordId: z.uuid(),
   targetRevision: z.int().min(1),
-  expect: z.enum(['move', 'alreadyMoved']),
+  // BOOKING-EDGES-1: `stillHeld` = another record keeps B where it is, so A
+  // lets go of its own hold and B does not move.
+  expect: z.enum(['move', 'alreadyMoved', 'stillHeld']),
 });
 export type ReviewedLinkedMove = z.infer<typeof ReviewedLinkedMove>;
 export const ReviewedLinkedSteps = z
@@ -135,7 +137,11 @@ export const ReviewedLinkedSteps = z
 export function isReviewedLinkedMove(
   step: ReviewedLinkedStep | ReviewedLinkedMove,
 ): step is ReviewedLinkedMove {
-  return step.expect === 'move' || step.expect === 'alreadyMoved';
+  return (
+    step.expect === 'move' ||
+    step.expect === 'alreadyMoved' ||
+    step.expect === 'stillHeld'
+  );
 }
 
 type Ref = { readonly targetId: string };
@@ -530,4 +536,21 @@ export function compiledLinkedSteps(revision: StepSource): {
     }
   }
   return { moves, endpoints, problem };
+}
+
+/** BOOKING-EDGES-1: what still holds a record, in words: named only where the person may read. */
+export function stillHeldBy(
+  /** Each holder's type and title, or null where it may not be named. */
+  holders: readonly (string | null)[],
+): string {
+  const named = holders.filter((name): name is string => name !== null);
+  const others = holders.length - named.length;
+  const parts = [
+    ...named.slice(0, 3),
+    ...(others || named.length > 3
+      ? [named.length ? 'another record' : 'another record you cannot see']
+      : []),
+  ];
+  const many = parts.length > 1;
+  return `${parts.join(' and ')} still ${many ? 'hold' : 'holds'} it`;
 }
