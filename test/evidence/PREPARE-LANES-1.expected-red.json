@@ -6,8 +6,8 @@
       "name": "area-uses-its-own-context",
       "file": "packages/postgres-provider/src/verification-areas.ts",
       "claim": "A checking area's scenarios write only in that area: were its lane to run under the company's own context, its test records would be written among the company's records, and the count per environment says so.",
-      "original": "        const identity = { ...pick(home), environmentId };",
-      "replacement": "        const identity = {\n          ...pick(home),\n          environmentId: locked.length ? environmentId : home.environmentId,\n        };",
+      "original": "      const identity = { ...pick(home), environmentId };",
+      "replacement": "      const identity = {\n        ...pick(home),\n        environmentId: locked.length ? environmentId : home.environmentId,\n      };",
       "test": {
         "files": ["test/postgres/verification-lanes.test.ts"],
         "namePattern": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean"
