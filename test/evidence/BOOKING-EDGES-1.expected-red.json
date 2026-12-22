@@ -264,8 +264,8 @@
       "name": "be-cannot-let-go-elsewhere",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "claim": "A record that holds a unit always lets go, also when the unit was moved to another stage since: were its step refused there, the unit would be held for good.",
-      "original": "  if (reached === 'alreadyMoved' || !blocked || b.state === null)",
-      "replacement": "  if (reached !== 'move' || !blocked || b.state === null)",
+      "original": "  if (reached === 'alreadyMoved' || !back || b.state === null)",
+      "replacement": "  if (reached !== 'move' || !back || b.state === null)",
       "test": {
         "files": ["test/postgres/booking-edges-stages.test.ts"],
         "namePattern": "a rental and a job hold one unit; the job finishes first, and the rental brings it back from where it stands|the rental finishes first although the unit is in another stage by then|without a move from where the unit stands the hold ends all the same, and the unit is free to be moved by hand"
@@ -472,8 +472,8 @@
       "name": "be-task-does-not-warn",
       "file": "apps/web/src/surface-composition.ts",
       "claim": "A Task that makes the move shows the same warning before Confirm.",
-      "original": "      const warned = looked.length\n",
-      "replacement": "      const warned = looked.length < 0\n",
+      "original": "        ...(looked.length\n",
+      "replacement": "        ...(looked.length < 0\n",
       "test": {
         "files": ["test/postgres/booking-edges-moves.test.ts"],
         "namePattern": "a Task and the person asked to approve read the same warning"
