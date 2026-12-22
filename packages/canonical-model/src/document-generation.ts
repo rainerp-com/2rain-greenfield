@@ -13,7 +13,6 @@ import type {
   DocumentGenerationDeclaration,
   DocumentGenerationMapping,
   DocumentGenerationTakenLines,
-  DocumentGenerationRelationLines,
   DocumentGenerationTimeLines,
 } from './document-generation-schema.js';
 import { canonicalize } from './canonicalize.js';

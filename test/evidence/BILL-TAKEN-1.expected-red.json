@@ -331,7 +331,7 @@
         {
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a person who may not read bills is not told a bill number",
-          "expected": "Void CB-"
+          "expected": "a bill was named to a person who may not read bills"
         }
       ]
     },
