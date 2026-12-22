@@ -23,7 +23,7 @@
     {
       "name": "carry-ignores-original-take",
       "claim": "A put back asks again when the take it reverses changed: its journal mirrors that take.",
-      "file": "db/migrations/0229_stock_routes_carry.sql",
+      "file": "db/migrations/0239_document_send_back.sql",
       "original": "'block',act.block,'issue',act.issue,",
       "replacement": "'block',act.block,",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "carry-ignores-field-shape",
       "claim": "A price or quantity with other decimals is another meaning, although the action still names the same field.",
-      "file": "db/migrations/0229_stock_routes_carry.sql",
+      "file": "db/migrations/0239_document_send_back.sql",
       "original": "WHERE k->>'canonicalFieldId' IN (SELECT id FROM named)),",
       "replacement": "WHERE false),",
       "test": {

@@ -44,7 +44,7 @@
     {
       "name": "x9-return-scope",
       "claim": "The stored movement basis withholds a location for which the caller has no current grant.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0239_document_send_back.sql",
       "original": "IF issue IS NULL OR EXISTS (SELECT FROM jsonb_array_elements(route->'reads')",
       "replacement": "IF issue IS NULL OR false AND EXISTS (SELECT FROM jsonb_array_elements(route->'reads')",
       "test": {
