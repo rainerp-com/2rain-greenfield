@@ -57,7 +57,12 @@ import {
   declaresRecognition,
   RECOGNITION_OPERATION_READER,
 } from './recognition.js';
-import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
+import {
+  hasLabourRates,
+  hasTimeClock,
+  LABOUR_RATE_OPERATION_READER,
+  TIME_CLOCK_OPERATION_READER,
+} from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import {
   declaresDivision,
@@ -225,6 +230,8 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_HOLD_HISTORY_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
+  // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.
+  if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.

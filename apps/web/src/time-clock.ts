@@ -25,9 +25,26 @@ export interface TimeClockMineView {
   readonly entries: readonly TimeClockOpenEntryView[];
 }
 
+/** LABOUR-COST-2: one pay-rate line, as the server sends it to a holder. */
+export interface PayRateRowView {
+  readonly lineId: string;
+  readonly workerRecordId: string;
+  readonly personName: string | null;
+  readonly effectiveFrom: string;
+  readonly rate: string;
+  readonly currency: string;
+  readonly addedBy: string;
+  readonly state: 'inForce' | 'later' | 'earlier' | 'corrected';
+}
+
 /** The runtime's own-clock service as the page uses it (structural). */
 export interface TimeClockPageGateway {
   myOpenEntries(view: never): Promise<TimeClockMineView>;
+  /** The record's pay rates; null when the viewer may not read them. */
+  payRates?(
+    view: never,
+    input: { readonly entityId: string; readonly recordId: string },
+  ): Promise<readonly PayRateRowView[] | null>;
   ownClockOut(
     view: never,
     input: { readonly entryId: string; readonly entryRevision: number },
@@ -107,6 +124,8 @@ export interface TimeClockSentenceContext {
   readonly elsewhere?: TimeClockOpenEntryView | null;
   /** The elsewhere record's words when it cannot be read ("a Repair order"). */
   readonly elsewhereFallback?: string;
+  /** LABOUR-COST-2: the refused operation is Add a pay rate. */
+  readonly payRate?: boolean;
 }
 
 /** One plain sentence per refusal code; unknown codes say what to do. */
@@ -142,7 +161,20 @@ export function timeClockSentence(
     case 'timeClock.recordArchived':
       return `This ${type} is archived. Time cannot be added.`;
     case 'timeClock.humanOnly':
-      return 'Only a person can clock in or out.';
+      return context.payRate
+        ? 'Only a person can add a pay rate.'
+        : 'Only a person can clock in or out.';
+    // LABOUR-COST-2: the accepted form, never the typed value.
+    case 'timeClock.rateDateRefused':
+      return 'The pay rate was not added: the from date must be a real date written YYYY-MM-DD, for example 2031-05-01.';
+    case 'timeClock.rateAmountRefused':
+      return 'The pay rate was not added: the rate per hour must be a plain number with up to 4 decimals and no currency sign or comma, for example 42.50.';
+    case 'timeClock.rateCurrencyUnknown':
+      return 'The pay rate was not added: the currency is not one this system keeps books in. Use its three capital letters, for example CAD.';
+    case 'timeClock.ratePersonUnknown':
+      return 'The pay rate was not added: that person is no longer there. Choose the person again.';
+    case 'timeClock.rateRefused':
+      return 'The pay rate was not added. Fill in the person, from date, rate per hour and currency, then try again.';
     case 'timeClock.rulesUndeclared':
       return 'Time rules are missing. Add them in Customize.';
     case 'timeClock.rulesUnsupported':
@@ -155,7 +187,9 @@ export function timeClockSentence(
     case 'timeClock.stalePolicy':
       return 'This page is out of date. Reload it and try again.';
     default:
-      return 'Time could not be recorded. Try again.';
+      return context.payRate
+        ? 'The pay rate was not added. Try again.'
+        : 'Time could not be recorded. Try again.';
   }
 }
 

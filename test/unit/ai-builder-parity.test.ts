@@ -1024,6 +1024,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // drafter's own conversion; form-drafter parity is asserted in
   // declare-permission-by-name-customize.test.ts.
   'declarePermissionByName',
+  // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
+  // is asserted in declare-labour-cost-customize.test.ts.
+  'declareLabourCost',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [

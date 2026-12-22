@@ -9,6 +9,7 @@ import {
   documentMatchTargets,
 } from './document-match-targets.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { LabourCostOffer } from './change-kinds/declare-labour-cost.js';
 import type { PermissionByNameOffer } from './change-kinds/declare-permission-by-name.js';
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
@@ -259,6 +260,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly labourCostOffers?: readonly LabourCostOffer[];
   readonly permissionByNameOffers?: readonly PermissionByNameOffer[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];

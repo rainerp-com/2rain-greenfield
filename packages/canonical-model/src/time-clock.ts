@@ -47,7 +47,7 @@ const id = z
     /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
   );
 
-export const TimeClockOperationBinding = z.strictObject({
+const clockBinding = z.strictObject({
   bindingVersion: z.literal(TIME_ENTRY_BINDING_VERSION),
   operation: z.enum(['clockIn', 'clockOut']),
   /** `ns:time.<own>`: the block, permanent. */
@@ -57,9 +57,38 @@ export const TimeClockOperationBinding = z.strictObject({
   /** The record type's read permission; clock in checks it in SQL (A2). */
   recordReadPermission: id,
 });
+/**
+ * LABOUR-COST-2: "Add a pay rate" of one time block. It appends one dated
+ * rate line for a person (the worker record their sign-in is linked to) in
+ * the record's company; it never changes a time entry or a record. The rate
+ * read permission is the block's "See … pay rates", given by name only.
+ */
+const setRateBinding = z.strictObject({
+  bindingVersion: z.literal(TIME_ENTRY_BINDING_VERSION),
+  operation: z.literal('setRate'),
+  blockId: id,
+  entityId: id,
+  recordReadPermission: id,
+  /** Who may read rates and labour cost on this block's records. */
+  rateReadPermission: id,
+  /** The record type a rate's person is (the worker their sign-in links to). */
+  workerEntityId: id,
+});
+export const TimeClockOperationBinding = z.discriminatedUnion('operation', [
+  clockBinding,
+  setRateBinding,
+]);
 export type TimeClockOperationBinding = z.infer<
   typeof TimeClockOperationBinding
 >;
+export type TimeClockClockBinding = z.infer<typeof clockBinding>;
+export type TimeClockSetRateBinding = z.infer<typeof setRateBinding>;
+
+/**
+ * Reader rung 142 (operation family): a runtime that cannot read `setRate`
+ * would refuse the catalog, so a catalog that carries one names this floor.
+ */
+export const LABOUR_RATE_OPERATION_READER = 142;
 
 /**
  * The business's rules (§5.2). The schema names every value the design
@@ -98,6 +127,8 @@ export const TIME_CLOCK_COMPILER_SENTENCES = {
   selfCorrect: 'Correcting your own time is not available yet.',
   block:
     'Time entries need one Clock in and one Clock out on one company-owned record type you built.',
+  rates:
+    'Pay rates need one Add a pay rate on a record type with time entries, under add and read permissions given by name only.',
   entries: 'The Time list of a record type must be the one Customize wrote.',
 } as const;
 
@@ -213,7 +244,7 @@ export function timeClockDeclarationProblem(
     return fail(TIME_CAPABILITY, TIME_CLOCK_COMPILER_SENTENCES.block);
   const blocks = new Map<
     string,
-    { entityId: string; clockIn: number; clockOut: number }
+    { entityId: string; clockIn: number; clockOut: number; setRate: number }
   >();
   for (const op of operations) {
     const block = TIME_CLOCK_COMPILER_SENTENCES.block;
@@ -256,8 +287,13 @@ export function timeClockDeclarationProblem(
       entityId: b.entityId,
       clockIn: 0,
       clockOut: 0,
+      setRate: 0,
     };
     if (seen.entityId !== b.entityId) return fail(b.blockId, block);
+    if (b.operation === 'setRate') {
+      const rateProblem = setRateProblem(pkg, op, b);
+      if (rateProblem) return fail(op.operationId, rateProblem);
+    }
     seen[b.operation] += 1;
     blocks.set(b.blockId, seen);
   }
@@ -269,9 +305,110 @@ export function timeClockDeclarationProblem(
       perEntity.has(seen.entityId)
     )
       return fail(blockId, TIME_CLOCK_COMPILER_SENTENCES.block);
+    if (seen.setRate > 1)
+      return fail(blockId, TIME_CLOCK_COMPILER_SENTENCES.rates);
     perEntity.add(seen.entityId);
   }
   return null;
+}
+
+/**
+ * LABOUR-COST-2: a rate operation's add permission and the rate read are
+ * permissions of the block's record type, distinct from every other
+ * permission of it, and BOTH given by name only, so no role with all
+ * permissions holds either (the brief's rule; owner seat and naming roles
+ * only). The person is an active record type.
+ */
+function setRateProblem(
+  pkg: Extract<
+    VersionedNormalizedApplicationPackage,
+    { languageVersion: 'v6' }
+  >,
+  op: { readonly permission: { readonly targetId: string } },
+  b: TimeClockSetRateBinding,
+): string | null {
+  const byName = (permissionId: string, action?: string) =>
+    pkg.permissions.some(
+      (p) =>
+        p.permissionId === permissionId &&
+        p.lifecycle === 'active' &&
+        p.resource.targetId === b.entityId &&
+        (action === undefined || p.action === action) &&
+        (p as { byNameOnly?: unknown }).byNameOnly === true,
+    );
+  if (
+    !byName(b.rateReadPermission, 'read') ||
+    !byName(op.permission.targetId) ||
+    op.permission.targetId === b.rateReadPermission ||
+    b.rateReadPermission === b.recordReadPermission ||
+    !pkg.entities.some(
+      (e) => e.entityId === b.workerEntityId && e.lifecycle === 'active',
+    )
+  )
+    return TIME_CLOCK_COMPILER_SENTENCES.rates;
+  return null;
+}
+
+/**
+ * LABOUR-COST-2: the pay rates of a record type's time block, from the
+ * package itself (its active Add a pay rate). `null` when it has none. The
+ * permission the SQL checks comes from here, in the compiled release, never
+ * from a request.
+ */
+export function labourRateRead(
+  pkg: { readonly operations: readonly unknown[] },
+  entityId: string,
+): {
+  readonly blockId: string;
+  readonly operationId: string;
+  readonly rateReadPermission: string;
+  readonly workerEntityId: string;
+} | null {
+  for (const operation of rows({ operations: pkg.operations }, 'operations')) {
+    if (operation.lifecycle === 'retired') continue;
+    const parsed = TimeClockOperationBinding.safeParse(operation.timeClock);
+    if (
+      parsed.success &&
+      parsed.data.operation === 'setRate' &&
+      parsed.data.entityId === entityId
+    )
+      return Object.freeze({
+        blockId: parsed.data.blockId,
+        operationId: String(operation.operationId),
+        rateReadPermission: parsed.data.rateReadPermission,
+        workerEntityId: parsed.data.workerEntityId,
+      });
+  }
+  return null;
+}
+
+/**
+ * The pay-rate permissions of a definition: the rate read and the add
+ * permission of every Add a pay rate. Each stands on its own: holding one
+ * says nothing about reading the record type.
+ */
+export function payRatePermissionIds(value: unknown): ReadonlySet<string> {
+  return new Set(
+    rows(value, 'operations').flatMap((operation) =>
+      record(operation.timeClock) && operation.timeClock.operation === 'setRate'
+        ? [
+            String(operation.timeClock.rateReadPermission),
+            ...(record(operation.permission)
+              ? [String(operation.permission.targetId)]
+              : []),
+          ]
+        : [],
+    ),
+  );
+}
+
+/** Whether a definition or catalog carries an Add a pay rate. */
+export function hasLabourRates(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    (operation) =>
+      record(operation.timeClock) &&
+      operation.timeClock.operation === 'setRate',
+  );
 }
 
 /** Whether a query is a Time list read (the q2 the block mints). */

@@ -91,6 +91,7 @@ import {
   wallDay,
   wallTime,
   type TimeClockMineView,
+  type PayRateRowView,
   type TimeClockPageGateway,
   type TimeEntryRowView,
 } from './time-clock.js';
@@ -232,6 +233,11 @@ export interface CompositionData {
     readonly label: string;
     readonly rows: readonly TimeEntryRowView[] | null;
   };
+  /**
+   * LABOUR-COST-2: the pay rates of the record's company. Present only for a
+   * viewer the server lets read them; `null` rows when the read failed.
+   */
+  payRates?: { readonly rows: readonly PayRateRowView[] | null };
   /**
    * WORK-LOG T-viewer: the signed-in person's display name, resolved on the
    * server when a Task reads the viewer value. 'failed' makes it unavailable,
@@ -695,6 +701,14 @@ export async function loadSurfaceComposition(
       : 'failed';
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
   if (timeEntries) data.timeEntries = timeEntries;
+  const payRates = await loadPayRates(
+    view,
+    record,
+    scope,
+    gateways,
+    composition,
+  );
+  if (payRates) data.payRates = payRates;
   if (usesViewerValues(composition))
     data.viewer = gateways.viewer
       ? await gateways.viewer
@@ -1270,6 +1284,73 @@ async function loadTimeEntries(
     return { label, rows: null };
   }
 }
+/** The active Add a pay rate operation of a record type, or undefined. */
+function payRateOperation(view: RequestRuntimeView, entityId: string) {
+  return parsePinnedOperationCatalog(view.projections.operation.payload).find(
+    (op) =>
+      op.lifecycle === 'active' &&
+      'timeClock' in op &&
+      op.timeClock?.operation === 'setRate' &&
+      op.timeClock.entityId === entityId,
+  );
+}
+/**
+ * LABOUR-COST-2: the Pay rates list of a record page. The server answers null
+ * to anyone who may not read rates, and then the page has no section at all.
+ * A person without a sign-in is named through the Add a pay rate picker, under
+ * the viewer's own read permission.
+ */
+async function loadPayRates(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+  composition: SurfaceComposition,
+): Promise<CompositionData['payRates']> {
+  const operation = payRateOperation(view, record.entityId);
+  if (!operation || !gateways.timeClock?.payRates) return undefined;
+  let rows: readonly PayRateRowView[] | null;
+  try {
+    rows = await gateways.timeClock.payRates(view as never, {
+      entityId: record.entityId,
+      recordId: record.recordId,
+    });
+  } catch {
+    return { rows: null };
+  }
+  if (rows === null) return undefined;
+  if (rows.every((row) => row.personName !== null)) return { rows };
+  const input = composition.actions
+    .find((action) =>
+      action.steps.some(
+        (step) => step.operation.targetId === operation.operationId,
+      ),
+    )
+    ?.inputs.find((candidate) => candidate.type === 'reference');
+  const names = new Map<string, string>();
+  if (input?.labelField)
+    try {
+      for (const person of await referenceChoices(
+        view,
+        gateways,
+        scope,
+        input,
+        record.recordId,
+      ))
+        names.set(
+          person.recordId,
+          text(recordValue(person, input.labelField.targetId)),
+        );
+    } catch {
+      // A viewer who may not read people sees the rates without those names.
+    }
+  return {
+    rows: rows.map((row) => ({
+      ...row,
+      personName: row.personName ?? names.get(row.workerRecordId) ?? null,
+    })),
+  };
+}
 /** The record type's work-log read, when its type declares a work log. */
 function workLogQuery(view: RequestRuntimeView, entityId: string) {
   const queries = (
@@ -1348,6 +1429,10 @@ export function renderCompositionTimeEntries(data: CompositionData): string {
   return data.timeEntries
     ? renderTimeEntries(data.timeEntries.label, data.timeEntries.rows)
     : '';
+}
+/** The Pay rates list of a record page (empty for everyone but a holder). */
+export function renderCompositionPayRates(data: CompositionData): string {
+  return data.payRates ? renderPayRates(data.payRates.rows) : '';
 }
 /**
  * BOOKING-SLOT-UI §3.7 (C5): the composition's own resolver for a placed
@@ -2393,7 +2478,9 @@ export function renderCompositionChildren(
     datasets +
     (region === 'rail'
       ? ''
-      : renderCompositionTimeEntries(data) + renderCompositionWorkLog(data));
+      : renderCompositionTimeEntries(data) +
+        renderCompositionPayRates(data) +
+        renderCompositionWorkLog(data));
   return rail.length > 0
     ? `${children}<section class="panel composition-rail" aria-labelledby="composition-rail-title"><h2 id="composition-rail-title" class="composition-rail__title">Linked documents</h2>${rail.join('')}</section>`
     : children;
@@ -4864,7 +4951,7 @@ async function submitTaskStage(
             else (current.rowResults[run.row] ??= {})[step.stepId] = readBack;
             pendingDone = {
               run: current.next,
-              produced: readBack as unknown as ImmutableJsonValue,
+              produced: journalReadBack(readBack),
             };
             continue;
           }
@@ -4914,7 +5001,7 @@ async function submitTaskStage(
         if (current.journaled)
           pendingDone = {
             run: current.next,
-            produced: result.readBack as unknown as ImmutableJsonValue,
+            produced: journalReadBack(result.readBack),
           };
       }
       // A finished Task's journal is erased at once, in the statement that
@@ -5079,6 +5166,9 @@ async function submitTaskStage(
           typeLabel: entityWords(current.data.record.entityId),
           here: mine?.entries.find((e) => e.recordId === recordId) ?? null,
           elsewhere: mine?.entries.find((e) => e.recordId !== recordId) ?? null,
+          payRate:
+            payRateOperation(view, current.data.record.entityId)
+              ?.operationId === current.action.steps[0]?.operation.targetId,
         });
         return taskDocument(
           () =>
@@ -5706,6 +5796,16 @@ export function reviewChangedRefusal(error: unknown): boolean {
   return false;
 }
 
+/**
+ * What a Task's journal stores of a step's read-back: the record without
+ * labour (LABOUR-COST-2), so a labour figure is never written down.
+ */
+export function journalReadBack(record: SemanticRecordDto): ImmutableJsonValue {
+  const kept: { labourCost?: unknown } = { ...record };
+  delete kept.labourCost;
+  return kept as unknown as ImmutableJsonValue;
+}
+
 interface CompositionGateways {
   readonly taskInputReview?: TaskInputReviewGateway;
   readonly taskJournal?: TaskJournalGateway;
@@ -5786,6 +5886,28 @@ export function renderWorkLog(section: WorkLogSectionView): string {
   const first = cards.slice(0, WORK_LOG_PAGE_SIZE).join('');
   const older = cards.slice(WORK_LOG_PAGE_SIZE).join('');
   return `<section class="panel work-log" data-work-log><h2>${label}</h2>${hint}${first}${older ? `<details class="work-log-older"><summary>Show older</summary>${older}</details>` : ''}</section>`;
+}
+
+const PAY_RATE_STATES = {
+  inForce: 'In force',
+  later: 'Not yet in force',
+  earlier: 'Earlier rate',
+  corrected: 'Replaced by a correction',
+} as const;
+/** LABOUR-COST-2: the Pay rates list, closed until its holder clicks it. */
+export function renderPayRates(rows: readonly PayRateRowView[] | null): string {
+  const open = '<section class="panel pay-rates" data-pay-rates>';
+  if (rows === null)
+    return `${open}<h2>Pay rates</h2><p>Pay rates could not be read. Try again.</p></section>`;
+  if (rows.length === 0)
+    return `${open}<h2>Pay rates</h2><p>No pay rate has been added in this company yet.</p></section>`;
+  const body = rows
+    .map(
+      (row) =>
+        `<tr data-pay-rate="${h(row.lineId)}"><td>${h(row.personName ?? 'Name not shown to you')}</td><td>${h(row.effectiveFrom)}</td><td>${h(row.rate)}</td><td>${h(row.currency)}</td><td>${h(row.addedBy)}</td><td>${h(PAY_RATE_STATES[row.state])}</td></tr>`,
+    )
+    .join('');
+  return `${open}<h2>Pay rates</h2><details><summary>Show ${rows.length === 1 ? '1 pay rate' : `${String(rows.length)} pay rates`} in this company</summary><table><thead><tr><th scope="col">Person</th><th scope="col">From</th><th scope="col">Rate per hour</th><th scope="col">Currency</th><th scope="col">Added by</th><th scope="col">Today</th></tr></thead><tbody>${body}</tbody></table></details></section>`;
 }
 
 /** The record page's Time list (§6.3), rendered from the read's rows. */
