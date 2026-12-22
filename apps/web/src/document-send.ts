@@ -127,6 +127,8 @@ export interface ListSending {
   /** Issued documents of the company not marked as sent; null: not counted. */
   readonly notSent: number | null;
   readonly active: boolean;
+  /** The document's state field: the column follows it, where it is shown. */
+  readonly after: string;
 }
 
 export function sentTexts(
@@ -150,7 +152,7 @@ export function sentTexts(
   );
 }
 
-/** The list with its "Sent" column last, under every saved layout. */
+/** The list with its "Sent" column beside the status, in every saved layout. */
 export function withSentColumn(
   list: SurfaceList,
   records: readonly SemanticRecordDto[],
@@ -160,7 +162,16 @@ export function withSentColumn(
   readonly records: readonly SemanticRecordDto[];
 } {
   if (!sending) return { list, records };
-  const last = Math.max(...list.columns.map((column) => column.orderKey));
+  const status = list.columns.find((column) => column.field === sending.after);
+  const order =
+    status?.orderKey ??
+    Math.max(...list.columns.map((column) => column.orderKey));
+  const beside = (ids: readonly (typeof SENT_COLUMN)[]) => {
+    const at = status ? ids.indexOf(status.columnId) + 1 : 0;
+    return at
+      ? [...ids.slice(0, at), SENT_COLUMN, ...ids.slice(at)]
+      : [...ids, SENT_COLUMN];
+  };
   return {
     list: {
       ...list,
@@ -170,7 +181,7 @@ export function withSentColumn(
           columnId: SENT_COLUMN,
           field: SENT_COLUMN,
           label: 'Sent',
-          orderKey: last + 1,
+          orderKey: order + 0.5,
           priority: list.columns.length + 1,
           sortable: false,
         } as SurfaceList['columns'][number],
@@ -181,7 +192,7 @@ export function withSentColumn(
               ...view,
               layout: {
                 ...view.layout,
-                columns: [...view.layout.columns, SENT_COLUMN],
+                columns: beside(view.layout.columns),
               },
             }
           : view,

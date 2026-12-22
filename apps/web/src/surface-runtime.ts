@@ -3916,6 +3916,7 @@ async function listSending(
 ): Promise<ListSending> {
   return {
     active,
+    after: send.stateFieldId,
     notSent: await count().catch(() => null),
     texts: await gateway(
       view,
@@ -3968,7 +3969,7 @@ export function documentSendPanel(input: {
   const mark =
     state === 'issued' && !now
       ? input.may.sent
-        ? `<form method="post" action="${escapeHtml(input.path)}">${hidden('sent')}<label>Sent on<input type="date" name="sentOn" value="${escapeHtml(input.today)}" max="${escapeHtml(input.today)}" required></label><label>How it was sent<select name="way" required><option value="">Choose</option>${Object.entries(
+        ? `<form method="post" action="${escapeHtml(input.path)}">${hidden('sent')}<div class="form-fields"><label><span>Sent on</span><input type="date" name="sentOn" value="${escapeHtml(input.today)}" max="${escapeHtml(input.today)}" required></label><label><span>How it was sent</span><select name="way" required><option value="">Choose</option>${Object.entries(
             DOCUMENT_SEND_WAYS,
           )
             .map(
@@ -3977,12 +3978,12 @@ export function documentSendPanel(input: {
             )
             .join(
               '',
-            )}</select></label><label>Sent to<input name="sentTo" maxlength="${String(DOCUMENT_SEND_TO_MAXIMUM)}" autocomplete="off" required></label><button type="submit">${DOCUMENT_SEND_LABEL.sent}</button></form>`
+            )}</select></label><label><span>Sent to</span><input name="sentTo" maxlength="${String(DOCUMENT_SEND_TO_MAXIMUM)}" autocomplete="off" required></label></div><button type="submit">${DOCUMENT_SEND_LABEL.sent}</button></form>`
         : '<p>Only somebody who may issue this document can record that it was sent.</p>'
       : '';
   const undo =
     now && input.may.notSent
-      ? `<details><summary>${DOCUMENT_SEND_LABEL.notSent}</summary><form method="post" action="${escapeHtml(input.path)}">${hidden('notSent')}<label>Why it was not sent<input name="reason" maxlength="${String(DOCUMENT_SEND_REASON_MAXIMUM)}" autocomplete="off" required></label><button type="submit">Review ${DOCUMENT_SEND_LABEL.notSent.toLowerCase()}</button></form></details>`
+      ? `<details><summary>${DOCUMENT_SEND_LABEL.notSent}</summary><form method="post" action="${escapeHtml(input.path)}">${hidden('notSent')}<div class="form-fields"><label><span>Why it was not sent</span><input name="reason" maxlength="${String(DOCUMENT_SEND_REASON_MAXIMUM)}" autocomplete="off" required></label></div><button type="submit">Review ${DOCUMENT_SEND_LABEL.notSent.toLowerCase()}</button></form></details>`
       : '';
   const earlier = sends.filter((send) => send.withdrawn !== null);
   const history = earlier.length
