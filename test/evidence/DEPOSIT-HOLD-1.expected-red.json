@@ -113,9 +113,9 @@
     {
       "name": "funded-hold-not-voided",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "claim": "A hold is not voided while its money is still applied, so nothing is given back twice.",
-      "original": "        applied !== 0n ||\n",
-      "replacement": "        false &&\n",
+      "claim": "A hold is not voided while its money is still applied (its state and its applied amount are both checked), so nothing is given back twice.",
+      "original": "      if (\n        stateBefore !== states.open &&\n        !(\n          stateBefore === states.settled &&\n          units(\n            row[unquote(item.column(binding.item.totalFieldId))] ?? null,\n            scale,\n          ) === 0n\n        )\n      )\n        return refused('openItem.notOpen');\n      const applied = units(\n        row[unquote(item.column(binding.item.appliedFieldId))] ?? null,\n        scale,\n      );\n      if (applied === null) return refused('openItem.figureMissing');\n      if (\n        applied !== 0n ||\n        (await this.#ledgerSum(\n          client,\n          request,\n          binding.ledger,\n          prepared.recordId,\n          scale,\n        )) !== 0n\n      )\n        return refused('openItem.applied');\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/staff-held-money.test.ts"],
         "namePattern": "money held for a record is owed back, used in parts, and never lost or doubled"
