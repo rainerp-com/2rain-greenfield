@@ -4513,7 +4513,9 @@ async function submitSurfaceRuntimeIntentInContext(
   if (approvalMove && typeof submission.confirmationGrant !== 'string') {
     const approvals = gateways.recordApprovals!;
     let step: MoveApprovalStep | null;
+    let declined: string | null = null;
     if (submission[ASK_APPROVAL_FIELD] === 'yes') {
+      step = 'asked';
       try {
         await approvals.submit(
           view,
@@ -4525,12 +4527,16 @@ async function submitSurfaceRuntimeIntentInContext(
         );
       } catch (error) {
         const ref = operationMessageRef(error);
-        return renderApplicationDiagnostic(
-          ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
-          ref,
-        );
+        // This version is already asked for or approved, perhaps by someone
+        // whose request this person is not shown: go on to the confirmation,
+        // which moves nothing without a usable approval.
+        if (ref.subject !== MOVE_APPROVAL_ALREADY_REQUESTED)
+          return renderApplicationDiagnostic(
+            ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
+            ref,
+          );
+        step = operation.confirmation === 'humanRequired' ? null : 'unusable';
       }
-      step = 'asked';
     } else
       step = await approvals
         .history(view, {
@@ -4542,11 +4548,17 @@ async function submitSurfaceRuntimeIntentInContext(
           const own = requests.filter(
             (request) => request.operationId === operation.operationId,
           );
-          const has = (status: string) =>
-            own.some((request) => request.status === status);
-          // An approval on hand goes on to the ordinary confirmation, which
-          // uses it only if the record is still as it was approved.
-          return has('APPROVED') ? null : has('PENDING') ? 'waiting' : 'ask';
+          // Oldest first. Which version each is for is not shown here, so
+          // the newest open one decides what the page says: an old approval
+          // never hides a newer request. An approval goes on to the ordinary
+          // confirmation, which uses it only if it is for this version.
+          const open = own.findLast(
+            ({ status }) => status === 'APPROVED' || status === 'PENDING',
+          );
+          if (open) return open.status === 'APPROVED' ? null : 'waiting';
+          const last = own.at(-1);
+          if (last?.status === 'DECLINED') declined = last.decisionReason ?? '';
+          return 'ask';
         })
         // Unread requests: the ordinary confirmation, which still refuses.
         .catch(() => null);
@@ -4557,6 +4569,7 @@ async function submitSurfaceRuntimeIntentInContext(
         submission,
         requestUrl,
         step,
+        declined,
       );
   }
   if (
@@ -4606,7 +4619,7 @@ async function submitSurfaceRuntimeIntentInContext(
       gateways.operationMediation.issueInvocation(view, 'UI'),
     );
   } catch (error) {
-    // The approval on hand was for an earlier version of the record.
+    // No approval can be used: none was given yet, or it is out of date.
     if (
       approvalMove &&
       error instanceof Error &&
@@ -4618,7 +4631,7 @@ async function submitSurfaceRuntimeIntentInContext(
         operation,
         submission,
         requestUrl,
-        'changed',
+        'unusable',
       );
     // LINKED-STEP S1: the move and its step rolled back together; the page
     // reviews again and says why (a stale review mints a fresh key).
@@ -7562,7 +7575,10 @@ function renderConfirmationTransition(
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
   const preserved = Object.entries(submission)
-    .filter(([key]) => key !== 'confirmationGrant' && key !== 'confirmed')
+    .filter(
+      ([key]) =>
+        !['confirmationGrant', 'confirmed', ASK_APPROVAL_FIELD].includes(key),
+    )
     .map(
       ([key, value]) =>
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
@@ -7580,7 +7596,11 @@ function renderConfirmationTransition(
 /** The button that asks for an approval posts this beside the move itself. */
 const ASK_APPROVAL_FIELD = 'askApproval';
 
-type MoveApprovalStep = 'ask' | 'waiting' | 'asked' | 'changed';
+type MoveApprovalStep = 'ask' | 'waiting' | 'asked' | 'unusable';
+
+/** The approval service's refusal of a second request for one version. */
+const MOVE_APPROVAL_ALREADY_REQUESTED =
+  'MODULE_MOVE_APPROVAL_ALREADY_REQUESTED';
 
 /** The record type of an active move that needs an approval, or undefined. */
 function moveNeedingApproval(
@@ -7608,24 +7628,32 @@ function renderMoveApproval(
   submission: SurfaceRuntimeSubmission,
   requestUrl: string,
   step: MoveApprovalStep,
+  /** Why the last request was declined ('' when no reason is shown). */
+  declined: string | null = null,
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = escapeHtml(
     `${requestLocation.pathname}${requestLocation.search}`,
   );
   const label = escapeHtml(operation.label);
-  const asking = step === 'ask' || step === 'changed';
-  const title = asking
-    ? `${label} needs an approval`
-    : step === 'asked'
-      ? 'Approval asked for'
-      : `${label} is waiting for approval`;
+  const title =
+    step === 'ask' || step === 'unusable'
+      ? `${label} needs an approval`
+      : step === 'asked'
+        ? 'Approval asked for'
+        : `${label} is waiting for approval`;
   const text =
-    step === 'changed'
-      ? 'This record changed after it was approved, so that approval no longer counts. Ask again.'
+    step === 'unusable'
+      ? 'There is no approval that can be used for this record as it is now. The request may still be waiting for a decision. If the record or the application changed after it was approved, or whoever approved it may no longer do so, that approval does not count.'
       : step === 'ask'
         ? 'Someone who may approve it must say yes first. Asking changes nothing on the record. If the record changes before you use the approval, ask again.'
         : 'Nothing has changed on the record yet. Whoever may approve it finds the request under Record approvals in the account menu. Once it is approved, press the same button on the record again.';
+  const more =
+    step === 'waiting'
+      ? '<p>If the record or the application changed after that request, it no longer counts. Ask again.</p>'
+      : declined !== null
+        ? `<p>The last request was declined${declined ? `: ${escapeHtml(declined)}` : '.'}</p>`
+        : '';
   const preserved = Object.entries(submission)
     .filter(
       ([key]) =>
@@ -7637,8 +7665,8 @@ function renderMoveApproval(
     )
     .join('');
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1><p>${text}</p>${asking ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">Ask for approval</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
-    statusCode: step === 'changed' ? 409 : 200,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1><p>${text}</p>${more}${step !== 'asked' ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">${step === 'waiting' ? 'Ask again' : 'Ask for approval'}</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
+    statusCode: step === 'unusable' ? 409 : 200,
   });
 }
 
