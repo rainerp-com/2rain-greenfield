@@ -1,54 +1,63 @@
 Verdict: REVISE
-9ec5c0e5e164d19a40337733bd2599a07ae57845
+e1010c927b92b36c4dbb7f227f39b0bf66e4e919
 
-Read: the packet's own commits `cacd284d7..acb279b80`, the two record commits, and the merge `e0244a392` of BATCH-251L `b242149d0` (no hand changes in it). By reading only; nothing was run.
+Round 2. Read: the first review (at 9ec5c0e5e), then only the five commits after it, and for the "same fault elsewhere" question every comparison in `render.ts` and the apply code behind it. By reading only; nothing was run.
 
-The running part (both or neither, the person's right, a second press, chains) is sound. The blocking defect is in what the approver of a design is told.
+**B1 of round 1 is closed at its cause.** What is left is one point: the ruling also asked for the same fault in other blocks, fixed or listed by name. The record says workflows are "compared by content already". They are not: the trigger is left out. It is an old fault (the same lines are on `main`), not made by this packet. It is a change of a few lines.
 
 ## Blocking
 
-**B1 (medium). Exchanging one linked move for another is signed as "No change a person would see."**
-- Where: `packages/customization/src/render.ts:2852-2853` and `2928-2929`. `linkedStepSentences` compares steps by `stepId` only. The ID holds only the record type and the action (`packages/customization/src/apply/linked-step.ts:30-36, 85-96`), so taking a step off "Complete" and putting another linked move on "Complete" gives the same ID (`...linkedstep.custom_delivery_complete.move`). Both loops skip it, no other part of the renderer describes a changed move, and `render.ts:2147-2148` then writes the fallback sentence.
-- Why it is this packet's: before it no form and no assistant draft could take a step off. Now the assistant can (`ai-draft.ts:1821-1826`), and inside one change set its list of targets is worked out again after each member (`ai-draft.ts:1702-1703`). So [take off, put on] in one set is accepted, and the texts lead there ("take it off first to change it").
-- Scenario: Delivery "Complete" also does "Send out" on the linked Visit. The owner asks: "Completing a delivery should cancel the visit instead." The assistant drafts a set of two members. The text the approval is bound to reads "No change a person would see. Stored data: nothing changes." It goes live, and every Complete now cancels the Visit. The same happens when the exchange is between Hand over and Return, when only the link changes, or when a move with an approval is exchanged for one without.
-- What softens it: for a change set the Customize draft page also shows a section for each member, and those are right. But the main text, the "Approved" page (`customize-screen.ts:1663`), the assistant's chat text and the stored `reviewed_diff` carry only the false sentence. The Decisions page shows only that stored text (`apps/api/src/staff-identity-http.ts:198`), so it is all a second person would see once such sets are sent there (I did not find a screen that sends this set today; STAFF-PUBLISH-SET-1 is widening that).
-- OWNER-APPROVER-1 already treats this same fault as a defect with its own control ("never 'No change a person would see.'").
-- Fix: treat a step as changed when its operation, link or kind differs, not only when its ID is new. Say the old step is gone and give the full sentence for the new one.
-- Test: in `test/unit/linked-move-approval.test.ts`, compile the chain [..., step] and then one set [take off, put on another Visit move]. The rendered text must name the new move and must not match /No change a person would see/. Do the same for Hand over exchanged for Return. Add one expected-red control that puts the ID-only comparison back.
+**B2 (medium). A workflow can get another trigger and the approver is told nothing, or something untrue.**
+- Where: `packages/customization/src/render.ts:1100-1121`. A workflow counts as unchanged when `bodyDigest` and `grants` are equal; `trigger` is not compared. `saveWorkflow` replaces the workflow with the same ID (`apply/workflow.ts:12-25`). `bodyDigest` covers the script, its tests, the author and the executable (`workflow-bundle.ts:22-31`), not the trigger. The tests' events do not hold a condition, "once / each time", or a date offset, and do not tell "from any stage" from "from Reserved" (`workflow-trigger-events.ts`, `fixtureEventMatchesTrigger`).
+- Second half: when the digest does differ, the sentence always ends "A posted goods receipt starts it." (`render.ts:1117`), although there are five other kinds of trigger. The workflow review joined to the text (`workflow-review.ts`) never names the trigger either. The Customize list of workflows does, but only for live ones.
+- Scenario 1: "chase-late-invoice" runs 30 days after the due date. It is saved again with the same script and tests and an offset of 1 day before. The bound text reads "No change a person would see. Stored data: nothing changes.", then the script. It goes live and every customer is chased before the invoice is due.
+- Scenario 2: the assistant writes it again with new tests, starting when Total is above 10 instead of above 1,000. The text reads "Updates workflow ... A posted goods receipt starts it."
+- How likely: scenario 1 needs byte-equal tests, so a typed draft more than the assistant. Scenario 2 is certain for every workflow not started by a receipt, new ones included. Some operations a workflow uses run without asking a person.
+- Why here: the ruling named notification blocks; the record answers that workflows are the notification block and are safe. An integrator would believe it.
+- Fix: compare the trigger too (canonical form), and say it in words in place of the fixed receipt sentence: record type, stage, date field with its offset, condition with "once" or "each time", by label. For a change, say the old and the new one. Correct the record.
+- Test: in `test/unit/linked-move-approval.test.ts`, or beside `workflow-triggers.test.ts`, render from and to with the same body and grants and (a) another offset, (b) another condition, (c) once against each time. The text must not match /No change a person would see/ nor /posted goods receipt/, and must name the new trigger. One control that leaves the trigger out of the comparison.
+- If the orchestrator prefers a separate packet: correct the record's sentence, name the gap at the top of the record, and this branch is fit to join as it is.
 
-## Not blocking (N1 and N2 belong in the same fix)
+## Round 1 defects
 
-- N1. Claim 1 is not true in one order. When the step is live and an approval is put on "Send out" afterwards, the approver reads only `Visit "Send out": now needs an approval` (`render.ts:2792`). Nothing says that Delivery "Complete" will now stop until a Visit approval exists. Compile refused this order before. It fails closed and the delivery page says why, so it is not silent for users. The unit test compiles both orders but reads the sentence only in the first. Add a sentence when the approval of an already linked move is put on or taken off.
-- N2. A member that takes a step off is titled "Adds a linked step between records" (`change-member.ts:180`) in the effects list, in the set's sections and in the chat. That is the opposite of what it does. Title it by `remove`, as `lifecyclePhrase` does for `extendLifecycle`.
-- N3. "Neither record moves without an approval" is slightly too strong: a Visit already Out needs none, and the Delivery moves. The sentence just before it covers this.
-- N4. The review takes a short row lock on the linked record before the person's right on it is checked. The rollback releases it and nothing is shown; no harm found.
+- **B1, closed.** `linkedStepSentences` compares the whole step (operation, link, kind). An exchange says what comes, what goes, and the full sentence of the new step. A hand-over exchanged for a move has another ID and was right already. Draft page, Approved page, stored text and chat all carry the one rendered text; A7 reads the first three through PostgreSQL, and I followed the chat (`assistant-endpoint.ts:887-890`).
+- **The new test fails without the fix**: with the ID-only comparison both step loops skip, no other part speaks, and `said()` meets the fallback sentence.
+- **N1, closed.** An approval put on or taken off a move that a live step does names the first record too. **N2, closed** in effects, sections, chat and Decisions title. **N3 and N4** answered as asked.
+- Nothing new is wrong. The new lines only add text; no compile rule, grant or runtime path changed. A draft that waits for approval over the upgrade may get another text and must be reviewed again (fails closed).
 
-## What was checked and holds
+## The list of other blocks, checked one by one
 
-- **Both or neither.** The linked move runs on the first move's connection, in its transaction, and every refusal raises. The approval is consumed there too, so a later refusal by the linked record's own rule gives it back (A4 reads both stored stages and the approval's status).
-- **The person's right on the second record.** Unchanged and still asked twice: at the review (reading it and pressing its move, `semantic-operation-gateway.ts` `#reviewLinkedMoves`) and at confirm on the write's own connection and policy version. A person who may not read the record gets "can't be found" and one who may not press it gets "You can't"; neither is told about the approval.
-- **The approval.** Same function as by hand, bound to record, company, action, release, fence and image. The review calls it with the same input and rolls back to a savepoint. Linked moves take no typed values, so the two calls agree. A first record that is a line of the linked record would change the image between review and confirm, but admission refuses shared owners.
-- **Second press.** A repeated key is answered from the receipt. A second Delivery reviewed against the same Visit meets a changed revision and is refused as stale.
-- **Chains and circles.** A linked move with a step of its own is refused, whichever was put on first. So are a step onto the same record type and two types stepping into each other. A first move that itself needs an approval still cannot carry a step.
-- **Release check.** The witnesses for a linked step and for an approval are both still required and do not meet. The packet does not touch the verifier.
-- No migration, grant, permission or reader rung. No industry word in runtime code. The three edited assertions stated the lifted rule itself; no other test was weakened. For every control in the repository that mutates a file this packet changed (288 mutations), the `original` text still occurs exactly once.
+- Right, compared by content: approval (approver, asker, stages, now values), posting rules, stages a booking holds in, resource plans, blocks, eligibility, item flows, structures, customer links, computed values, calculations, time clock rules, staff roles, held-stock settings, entered units.
+- Right, a second declaration is refused: ledger posting, tax, match, document buttons, price plan versions and bindings, booking roles, line fills, progress, time entries, work logs.
+- Fixed here and right: values on an approval, a new action on a lifecycle.
+- **Wrong: workflows (B2).**
+- **Missing from the list, not harmful today: carry-in of opening amounts** (`open-item-role.ts`, `applyDeclareOpenItemCarryIn`). It changes an open-item type under the same ID and adds a "Carry in" action with the Issue permission; `render.ts` never reads `openItems` or new actions, so alone it most likely reads "No change a person would see." The action is refused at run time until OO-2b. List it, and OO-2b must say it before it can run.
+- Also missing, harmless: save checks and move rules (by rule ID; a second one is refused), files fields, upload categories, metric cards, saved views, calculated displays.
+
+## Not blocking
+
+- "New action on ..." has a test but no control; one line in the evidence file would do.
+- The branch "the approval no longer covers ..." cannot be reached today: taking an approval off keeps the move's values.
+- `linked-step-exchange-said` proves the unit text only; A7 has no control of its own. Enough.
 
 ## Controls
 
-- **`linked-move-atomic` (GUARD-WITNESS-1, section 3): NOT touched.** `test/evidence/LINKED-MOVE-REDO-1.expected-red.json` and `test/postgres/linked-step-move.test.ts` are unchanged. It still turns the permission refusal into "moved" and dies in M-T7 on "Missing expected rejection", so it still proves only that a denial is raised. This record cites it as "re-run, 2/2 red" without saying so; that line is not evidence for "both or neither".
-- **`linked-approval-atomic` is better but its name says too much.** It dies on a real state sentence ("one half was done"), but the mutant simply never runs the linked move. It proves the step cannot be skipped unseen, not that the two commit together. Rename it, for example `linked-move-skipped`.
-- **News for LINKED-MOVE-ATOMIC-1.** The record says swallowing the linked refusal fails safe: the confirm fails and neither record moves. That is nearly the design's second new control, `linked-move-refusal-swallowed`, so that one will probably not go red on its state sentence. Likely reason, from reading: `#runLinkedMove` puts the first move's `north_star.creation_action` back only on success. The design's first control, `linked-move-own-transaction` with M-T17, was not tried here and is still owed.
-- `linked-approval-current`, `linked-wrong-record`, `linked-changed-record`, `linked-review-keeps-approval`: genuine by reading; each removes the protection it names. `linked-changed-record` dies on "Missing expected rejection", which is weaker than a state sentence.
+- The three new ones are genuine by reading: each removes the one comparison it names and dies on its own sentence. `linked-move-skipped` is renamed honestly, and the record says plainly what `linked-move-atomic` does not prove. `linked-changed-record` now dies on a state sentence; the edited test M-T4b keeps every earlier assertion (`refusedWith` asserts, it does not only return).
+- For every control that mutates `render.ts`, `change-member.ts`, `change-title.ts` or `linked-step-runner.ts` (49 here), the `original` text occurs exactly once. `render.ts` as merged with BATCH-253 (2cb5443c5): 32 of 32, once each.
 
-## Join notes
+## What the integrator must watch, merging into BATCH-253 (2cb5443c5)
 
-- PostgreSQL shard 189 is already used on `packet/BATCH-252` (189 to 195 are taken there). Renumber, then regenerate `ci.yml`, `package.json`, `run-matrix.sh`.
-- `CLASSIFIED` in `expected-red-live-target.test.ts` (1542 here) must be counted again after the join.
-- BATCH-252 also edits `customize-screen.ts`, `ai-draft.ts`, `ai-draft-kinds.ts`, `targets.ts`, `render.ts` and `change-member.ts`.
+Trial merge without a checkout: eight files conflict. `render.ts`, `customize-screen.ts`, `ai-draft.ts`, `ai-draft-kinds.ts` and `targets.ts` merge by themselves.
+1. `packages/customization/src/change-member.ts`: keep BOTH functions and BOTH lines in `changeMemberTitle` (`slotStockPhrase` from UNIT-STOCK-2, `linkedStepPhrase` from here). Taking this side whole breaks `changeMemberKindEffects`, which still calls `slotStockPhrase`; taking the other side titles a removal "Adds a linked step" again.
+2. `packages/postgres-provider/src/change-title.ts`: keep BOTH `if` blocks (`addRatePlanVersion`, `addLinkedStep`). They share the closing brace in the conflict, so write it out twice.
+3. PostgreSQL shard 189 is taken by `starter-install` (720 s) and 190 to 198 are used: give `linked-move-approval.test.ts` (260 s) the next free one, 199 today. Then regenerate `ci.yml`, `package.json`, `run-matrix.sh` and `reachability-producers.ts`; do not merge them by hand.
+4. `CLASSIFIED` is 1560 there and 1542 here: count again. Also `repository-hygiene.test.ts`.
+5. No migration here. `linked-approval-current` mutates `0222_named_approver.sql`; 0223 to 0227 there do not replace its functions, so the control still aims at the live text; check again if a later one joins.
+6. Approver texts gain lines (new action on a lifecycle, values of an approval). I found no test that pins the whole text, but run the batch's lifecycle and approval files (`hold-edit`, `hold-writers`, `approval-composes`, `named-approver`, `move-kind`, `cancel-effects`).
+7. The batch makes booking stock settings changeable under the same ID (UNIT-STOCK-2); it compares their content, so it is right. BUILDER-EXISTING-1, BILL-TAKEN-1, MENU-VISIBILITY-1 and RUNNING-CHARGE-2 also add to `render.ts`; no conflict in product code with this branch, each tried alone. Any of them that lets an owner change a block in place must compare its content.
 
 ## Not verified
 
-- Nothing was run: no test, control, typecheck or browser. The gate counts are the record's own.
-- B1 is traced through the code, not reproduced. The test above settles it.
-- The six architecture tests that failed in the lane's sandbox still need a GitHub run. Full CI was not dispatched.
-- Two people confirming at the same moment on the approval path.
+- Nothing was run: no test, control or typecheck. B2 is traced through the code, not reproduced; the test above settles it.
+- That the carry-in alone gives the fallback sentence (read, not rendered).
+- The gate counts are the record's own; the six architecture tests that failed in the lane's sandbox still need GitHub. Full CI was not dispatched.
