@@ -759,6 +759,44 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         );
         assert.deepEqual(await staged(), []);
 
+        // CONTROLS-MAIN-1: a staging cut before its own clean-up could run
+        // (the retire is refused here, as if the process had died) leaves its
+        // storage prepared; the next staging expires it before preparing its
+        // own, so one upgrade never has two live generations.
+        await pool.query(`
+          CREATE FUNCTION north_star_internal.cut_test_retire() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'test cut before the clean-up'; END $$;
+          CREATE TRIGGER cut_test_retire BEFORE UPDATE ON north_star_internal.module_storage_generations
+            FOR EACH ROW WHEN (NEW.state = 'EXPIRED')
+            EXECUTE FUNCTION north_star_internal.cut_test_retire()`);
+        try {
+          await review.activations({
+            release,
+            seams: {
+              afterStagedStorage: async () => {
+                throw new Error('test cut after storage');
+              },
+            },
+            staging: new Map(),
+          });
+        } finally {
+          await pool.query(
+            'DROP TRIGGER cut_test_retire ON north_star_internal.module_storage_generations',
+          );
+        }
+        const cutGenerations = (
+          await pool.query<{ generation_id: string }>(
+            `SELECT generation_id FROM north_star_internal.module_storage_generations
+              WHERE tenant_id=$1 AND environment_id=$2 AND target_release_id=$3 AND state='PREPARED'`,
+            [tenantId, environmentId, candidate],
+          )
+        ).rows;
+        assert.equal(
+          cutGenerations.length,
+          1,
+          'the cut staging left no prepared storage to clean up',
+        );
+
         // The old release's worker stages nothing; the new one (restarted:
         // an empty memory) stages once.
         assert.deepEqual(await review.activations(), []);
@@ -783,6 +821,21 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         assert.deepEqual(
           lostReply.map((row) => row.status),
           ['FAILED'],
+        );
+        assert.deepEqual(
+          (
+            await pool.query<{ state: string }>(
+              'SELECT state FROM north_star_internal.module_storage_generations WHERE generation_id=$1',
+              [cutGenerations[0]!.generation_id],
+            )
+          ).rows,
+          [{ state: 'EXPIRED' }],
+          'storage a cut upgrade staging left behind was kept beside the new one',
+        );
+        assert.equal(
+          await preparedGenerations(),
+          1,
+          'the staging after a cut did not leave exactly one prepared generation',
         );
         assert.deepEqual(await review.activations({ release }), []);
         assert.deepEqual(await review.activations({ release }), []);

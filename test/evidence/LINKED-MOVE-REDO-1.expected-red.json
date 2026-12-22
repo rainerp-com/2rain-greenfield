@@ -3,8 +3,8 @@
   "packet": "LINKED-MOVE-REDO-1",
   "entries": [
     {
-      "name": "linked-move-atomic",
-      "claim": "The step and the linked move commit together or not at all: a refusal of B's move raises inside A's transaction, so A never completes while B stays where it was. The mutant returns instead when B's move is refused for permission; M-T7 sees the confirm succeed with the delivery moved and the visit not.",
+      "name": "linked-move-denial-raises",
+      "claim": "A denied right on B's move raises inside A's transaction: the confirm is refused. The mutant returns \"moved\" instead of raising when B's move is denied; M-T7 misses the refusal. This proves the denial is raised, not that both records commit together: linked-move-own-transaction and linked-move-refusal-kept-half prove that on the stored states.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "  if (decision === 'deny') throw refuse('permission');\n",
       "replacement": "  if (decision === 'deny')\n    return { stepId: step.stepId, targetRecordId: a.target, outcome: 'moved', command: null };\n",
@@ -17,6 +17,42 @@
           "file": "test/postgres/linked-step-move.test.ts",
           "name": "M-T7: Send out permission is required -- revoked after the review, the confirm is refused; the review says so up front",
           "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-own-transaction",
+      "claim": "The linked move runs on the first move's connection, inside its transaction, so when the first move fails at commit the linked record has not moved either. The mutant runs the linked move as a complete command of its own, with its own evidence, which commits first; M-T17 reads the stored stages: the visit is Out although the delivery rolled back.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "              run: (target, recordId, expectedRevision, company) =>\n                this.#runLinkedMove(\n                  client,\n                  currentStorage,\n                  request,\n                  target,\n                  recordId,\n                  expectedRevision,\n                  company,\n                  policyVersion,\n                  parent.correlationId,\n                ),\n",
+      "replacement": "              run: async (target, recordId, expectedRevision) => {\n                const input = { recordId, expectedRevision };\n                await this.#executeOperation(\n                  {\n                    channel: request.channel,\n                    context: request.context,\n                    definition: target.definition,\n                    idempotencyKey: crypto.randomUUID(),\n                    input,\n                    inputDigest: digestOperationInput(input),\n                    parentGuards: request.parentGuards,\n                    policyVersion,\n                    readBackDefinition: target.readBackDefinition,\n                    view: request.view,\n                  } as SemanticOperationExecutionRequest,\n                  () => Promise.resolve(policyVersion),\n                );\n                return null as never;\n              },\n",
+      "test": {
+        "files": ["test/postgres/linked-step-move.test.ts"],
+        "namePattern": "^M-T17 \\(LINKED-MOVE-REDO-1\\): the delivery fails at commit after the visit moved -> neither record moves$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move.test.ts",
+          "name": "M-T17 (LINKED-MOVE-REDO-1): the delivery fails at commit after the visit moved -> neither record moves",
+          "expected": "the visit moved although the delivery rolled back"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-refusal-kept-half",
+      "claim": "A refusal by the linked record's own rule takes the first move back with it. The mutant swallows the refusal, puts the first move's role and action back and carries on; M-T18 reads the stored records: the delivery completed although the visit stayed Reserved.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "              run: (target, recordId, expectedRevision, company) =>\n                this.#runLinkedMove(\n                  client,\n                  currentStorage,\n                  request,\n                  target,\n                  recordId,\n                  expectedRevision,\n                  company,\n                  policyVersion,\n                  parent.correlationId,\n                ),\n",
+      "replacement": "              run: (target, recordId, expectedRevision, company) =>\n                this.#runLinkedMove(\n                  client,\n                  currentStorage,\n                  request,\n                  target,\n                  recordId,\n                  expectedRevision,\n                  company,\n                  policyVersion,\n                  parent.correlationId,\n                ).catch(async () => {\n                  await client.query('RESET ROLE');\n                  await client.query(\n                    \"SELECT set_config('north_star.creation_action', $1, true)\",\n                    [request.definition.operationId],\n                  );\n                  return null as never;\n                }),\n",
+      "test": {
+        "files": ["test/postgres/linked-step-move.test.ts"],
+        "namePattern": "^M-T18 \\(LINKED-MOVE-ATOMIC-1\\): the visit refuses its own move at confirm -> the delivery is not completed alone$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move.test.ts",
+          "name": "M-T18 (LINKED-MOVE-ATOMIC-1): the visit refuses its own move at confirm -> the delivery is not completed alone",
+          "expected": "the delivery completed although the visit stayed"
         }
       ]
     },

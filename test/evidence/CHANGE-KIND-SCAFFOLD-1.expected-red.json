@@ -31,6 +31,16 @@
           "file": "test/unit/change-kind-descriptors.test.ts",
           "name": "declareBookingSet: apply dispatches to the descriptor's own apply",
           "expected": "\\{\"kind\":\"declareBookingSet\""
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declarePermissionByName: apply dispatches to the descriptor's own apply",
+          "expected": "\\{\"kind\":\"declarePermissionByName\""
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declareLabourCost: apply dispatches to the descriptor's own apply",
+          "expected": "\\{\"kind\":\"declareLabourCost\""
         }
       ]
     },
@@ -67,6 +77,16 @@
         {
           "file": "test/unit/change-kind-descriptors.test.ts",
           "name": "declareBookingSet: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declarePermissionByName: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declareLabourCost: each derived registry holds the descriptor's entry",
           "expected": "the AI drafter repairs exactly what the descriptor allows"
         }
       ]
