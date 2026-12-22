@@ -101,8 +101,8 @@ test(
             location: {
               [f('location_code')]: 'EXT904',
               [f('location_name')]: 'Rack 904',
-              [f('location_type')]: `${NS}:option.location_type_warehouse`,
-              [f('location_status')]: `${NS}:option.location_status_available`,
+              [f('location_type')]: `${NS}:option.warehouse`,
+              [f('location_status')]: `${NS}:option.location_status_usable`,
             },
           };
           for (const local of ['item', 'location'] as const) {
