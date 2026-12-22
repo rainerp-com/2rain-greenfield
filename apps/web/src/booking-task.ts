@@ -29,7 +29,12 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  parsePinnedOperationCatalog,
+  type SemanticOperationGateway,
+  type UnitStockPreview,
+  type UnitStockRecord,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
   bookingVerb,
@@ -40,6 +45,7 @@ import {
 // runtime package so the operations assistant reads the same table.
 export {
   BOOKING_REFUSALS,
+  LATE_RECORD_NOTE,
   bookingHandedOverAt,
   bookingRefusal,
   zoned,
@@ -253,7 +259,18 @@ async function resourceTitle(
   isText: (fieldId: string) => boolean,
 ): Promise<string | null> {
   const get = resourceGet(view, binding);
-  if (!get) return null;
+  return get ? recordTitle(view, get, resourceId, scope, invoke, isText) : null;
+}
+
+/** A record's title under the person's own read: its name, else its first text. */
+async function recordTitle(
+  view: RequestRuntimeView,
+  get: NonNullable<ReturnType<typeof registeredSemanticQueryFromPinnedView>>,
+  resourceId: string,
+  scope: string | null,
+  invoke: Invoke,
+  isText: (fieldId: string) => boolean,
+): Promise<string | null> {
   const result = await invoke(view, {
     schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
     queryId: get.queryId,
@@ -393,6 +410,89 @@ export function bookingReview(
             : booking.state,
     deadline: booking.state === 'hold' ? booking.deadline : null,
   };
+}
+
+/**
+ * UNIT-STOCK-2: what each step of a Task moves in stock, read when the person
+ * reviews it: the item and both places by name, under their own reads, and the
+ * three records the confirmed input carries. Another item or place at the
+ * confirmation is refused. A name the person may not see is a refusal, so
+ * nobody confirms a movement they cannot read.
+ */
+export interface StockReview {
+  readonly lines: readonly string[];
+  /** By step: added to that step's arguments when it is confirmed. */
+  readonly arguments: Readonly<Record<string, UnitStockPreview['arguments']>>;
+}
+export async function stockReview(
+  view: RequestRuntimeView,
+  action: Action,
+  bookings: LiveBookings | undefined,
+  recordId: string,
+  scope: string | null,
+  gateways: {
+    readonly operationGateway: Pick<
+      SemanticOperationGateway,
+      'previewUnitStock'
+    >;
+    readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
+  },
+  isText: (fieldId: string) => boolean,
+): Promise<StockReview | { readonly refusal: string } | null> {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const lines: string[] = [];
+  const args: Record<string, UnitStockPreview['arguments']> = {};
+  for (const step of action.steps) {
+    const booking = (
+      catalog.find((op) => op.operationId === step.operation.targetId) as
+        | { booking?: { slotId?: string; stock?: { operationId: string } } }
+        | undefined
+    )?.booking;
+    if (!booking?.stock || !booking.slotId || !scope) continue;
+    const moved = await gateways.operationGateway.previewUnitStock(
+      view as never,
+      step.operation.targetId,
+      recordId,
+      String(bookingValue(bookings, booking.slotId, 'bookingId')),
+      scope,
+    );
+    if (!moved) {
+      lines.push(
+        'This moves no stock: the unit went out before its role moved stock.',
+      );
+      continue;
+    }
+    const name = async (of: UnitStockRecord) => {
+      const get = registeredSemanticQueryFromPinnedView(view, of.queryId);
+      return get
+        ? await recordTitle(
+            view,
+            get,
+            of.recordId,
+            scope,
+            gateways.queryGateway.invoke.bind(gateways.queryGateway),
+            isText,
+          ).catch(() => null)
+        : null;
+    };
+    const [item, from, to] = [
+      await name(moved.item),
+      await name(moved.from),
+      await name(moved.to),
+    ];
+    if (!item || !from || !to)
+      return {
+        refusal:
+          'You cannot see the item or the places this moves stock between, so it cannot be confirmed here. Ask whoever manages roles.',
+      };
+    lines.push(
+      `Stock: ${moved.quantity} ${moved.unit} of ${item} moves from ${from} to ${to}.`,
+    );
+    args[step.stepId] = moved.arguments;
+  }
+  return lines.length ? { lines, arguments: args } : null;
 }
 
 /** The page's booking notices: an unreadable read's sentence, and each role
@@ -547,6 +647,147 @@ export function intervalValue(value: string) {
     return null;
   }
 }
+
+// ---- BOOKING-TIMES-1: when a hand-over or a return happened ----
+
+/** The form fields of the stated time. They are the Task's own, not declared
+ * inputs, so every bookable record has them without a new release. */
+export const WHEN_AT = 'bookingWhen';
+export const WHEN_OFFSET = 'bookingWhenOffset';
+
+/** The booking a Task's first step acts on, from the live release. */
+export interface StepBooking {
+  readonly bindingVersion?: string;
+  readonly kind?: string;
+  readonly operation?: string;
+}
+export function firstStepBooking(
+  view: RequestRuntimeView,
+  action: Action,
+): StepBooking | undefined {
+  return (
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (op) => op.operationId === action.steps[0]?.operation.targetId,
+    ) as { booking?: StepBooking } | undefined
+  )?.booking;
+}
+
+/** The hand-over or return whose time a person may state, and the input that
+ * carries the note a late record needs. */
+export interface StatableMove {
+  readonly stepId: string;
+  readonly operation: 'start' | 'return';
+  readonly noteInputId: string;
+}
+/**
+ * A Task that does one hand-over or return and nothing else, and does not set
+ * the time itself. A class is handed over as of now only (0221), and a Task of
+ * several steps does each as of now, so neither is asked; nor is a Task whose
+ * own confirmation layout would not show the time.
+ */
+export function statableMove(
+  action: Action,
+  booking: StepBooking | undefined,
+): StatableMove | null {
+  const [step, ...others] = action.steps;
+  if (!step || others.length || step.each || action.rows) return null;
+  if (action.presentation?.task) return null;
+  const bound = (key: string) =>
+    step.bindings.find((b) => b.path.join('.') === `arguments.${key}`)?.value;
+  const note = bound('reason');
+  return booking?.bindingVersion === 'booking.fulfilment/v1' &&
+    booking.kind !== 'class' &&
+    (booking.operation === 'start' || booking.operation === 'return') &&
+    note?.source === 'input' &&
+    !bound('effectiveAt')
+    ? {
+        stepId: step.stepId,
+        operation: booking.operation,
+        noteInputId: note.inputId,
+      }
+    : null;
+}
+
+export type WhenOutcome =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'value'; readonly instant: string }
+  | { readonly kind: 'problem'; readonly problem: string };
+/** The offsets to choose from when a wall time happens twice; else none. */
+export function repeatedOffsets(
+  civil: string,
+  zone: string | null,
+): readonly number[] {
+  const read = civil && zone ? resolveTypedEntry(civil, zone) : null;
+  return read?.status === 'refused' && read.code === 'DATE_TIME_AMBIGUOUS'
+    ? (read.offsets ?? [])
+    : [];
+}
+/** The typed wall time as one instant of the business calendar's zone. A time
+ * that happens twice is asked about, never guessed (S6). */
+export function resolveWhen(
+  civil: string,
+  offset: string,
+  zone: string | null,
+): WhenOutcome {
+  if (!civil) return { kind: 'empty' };
+  const problem = (sentence: string) => ({
+    kind: 'problem' as const,
+    problem: sentence,
+  });
+  if (!zone)
+    return problem(
+      'The business calendar has no time zone yet, so a time cannot be entered.',
+    );
+  // An offset counts only for a time that happens twice and has that offset.
+  const offsets = repeatedOffsets(civil, zone);
+  const result = resolveTypedEntry(
+    civil,
+    zone,
+    offsets.find((o) => String(o) === offset),
+  );
+  if (result.status === 'resolved')
+    return { kind: 'value', instant: result.instant };
+  const time = wall(civil).slice(11);
+  if (offsets.length)
+    return problem(
+      `Which ${time}? It happens twice on that day in ${zone}; choose ${offsets.map(offsetLabel).join(' or ')}.`,
+    );
+  return problem(
+    result.code === 'DATE_TIME_NONEXISTENT'
+      ? `${time} does not exist on that day in ${zone}.`
+      : 'Enter a date and time.',
+  );
+}
+
+/** When the move is confirmed to have happened: read back from the instant
+ * that is sent, never from what was typed. With none stated it says so, since
+ * a browser sends a half-typed time as an empty one. */
+export function whenWords(
+  operation: StatableMove['operation'],
+  instant: string | null,
+  zone: string | null,
+): string {
+  const verb = operation === 'start' ? 'Handed over' : 'Came back';
+  if (!instant || !zone) return `${verb} at the moment this is confirmed.`;
+  const at = zoned(instant, zone);
+  const day = new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+    .format(new Date(instant))
+    // Some ICU versions write a comma after the weekday; the words do not vary.
+    .replace(',', '');
+  const civil = at.replace(' ', 'T');
+  const which = repeatedOffsets(civil, zone).find((o) => {
+    const one = resolveTypedEntry(civil, zone, o);
+    return one.status === 'resolved' && one.instant === instant;
+  });
+  return `${verb} on ${day} at ${at.slice(11)}${which === undefined ? '' : ` ${offsetLabel(which)}`} (${zone}).`;
+}
+
 /** How a reviewed interval reads: both wall times, offsets when chosen, the zone by name. */
 export function shownInterval(value: string, zone: string | null): string {
   const v = intervalValue(value);

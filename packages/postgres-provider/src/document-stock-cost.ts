@@ -20,6 +20,7 @@ import {
   replayInventoryValue,
   zero,
   type CostMovement,
+  type FrozenCostBook,
   type Fraction,
   type ReceiptCost,
   type ValuationEffect,
@@ -55,7 +56,7 @@ export interface BookInputs {
 const wire = (v: Fraction): Rational => ({ n: String(v.n), d: String(v.d) });
 const read = (r: Rational) => fraction(BigInt(r.n), BigInt(r.d));
 const inverse = (r: Rational) => wire(neg(read(r)));
-function exponent(inputs: BookInputs, currency: string) {
+function exponent(inputs: Pick<BookInputs, 'minorUnits'>, currency: string) {
   const scale = inputs.minorUnits[currency];
   if (scale === undefined)
     throw new InventoryPostingError(
@@ -160,7 +161,7 @@ function checkCostOrder(inputs: BookInputs, proposed: CostMovement[]) {
     )
       throw new InventoryPostingError(
         'INVENTORY_DOCUMENT_COST_ORDER',
-        'Valued stock must follow its existing cost facts.',
+        'Stock of this item has already moved at a later date and time, and its cost is fixed. Enter a date and time after that, then try again.',
       );
   }
   return affected;
@@ -265,6 +266,26 @@ export function freezeReceiptCosts(
   return Object.fromEntries(costs);
 }
 
+/** The stored costs as the replay reads them, in the currency's minor unit:
+ * one reading for the posting kernel and for the inventory value page. */
+export function frozenCostBook(
+  facts: ReadonlyMap<string, FrozenCost>,
+  minorUnits: BookInputs['minorUnits'],
+) {
+  return {
+    stored: new Map([...facts].map(([id, c]) => [id, storedEffect(c)])),
+    poisoned: new Set(
+      [...facts]
+        .filter(([, c]) => c.coverageReason === invalidPool)
+        .map(([id]) => id),
+    ),
+    round: (v: Fraction, currency: string) => {
+      const scale = power(exponent({ minorUnits }, currency));
+      return fraction(rounded(multiply(v, fraction(scale))), scale);
+    },
+  } satisfies FrozenCostBook;
+}
+
 export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
   const ordered = [...proposed].sort(compareCostMovements);
   const first = ordered[0]!;
@@ -272,22 +293,8 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
   const prior = inputs.history.filter(
     (m) => affected.has(m.item) && compareCostMovements(m, first) < 0,
   );
-  const stored = new Map(
-    [...inputs.facts].map(([id, c]) => [id, storedEffect(c)]),
-  );
-  const poisoned = new Set(
-    [...inputs.facts]
-      .filter(([, c]) => c.coverageReason === invalidPool)
-      .map(([id]) => id),
-  );
-  const book = {
-    stored,
-    poisoned,
-    round: (v: Fraction, currency: string) => {
-      const scale = power(exponent(inputs, currency));
-      return fraction(rounded(multiply(v, fraction(scale))), scale);
-    },
-  };
+  const book = frozenCostBook(inputs.facts, inputs.minorUnits);
+  const { stored, poisoned } = book;
   const base = replayInventoryValue(
     prior,
     inputs.receipts,

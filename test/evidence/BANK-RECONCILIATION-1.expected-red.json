@@ -84,6 +84,11 @@
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "reopening a completed reconciliation is its own permission, needs a reason and is audited",
           "expected": "a reconcile-only principal reopened a completed reconciliation: admitted"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
+          "expected": "ledger\\.unavailable"
         }
       ]
     },

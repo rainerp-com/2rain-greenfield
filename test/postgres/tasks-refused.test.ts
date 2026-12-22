@@ -87,6 +87,10 @@ function hidden(html: string, name: string): string {
   assert.ok(value, `no ${name}: ${said(html)}`);
   return value;
 }
+/** The page without its scripts: their comments are no words to a person. */
+function shown(html: string): string {
+  return html.replace(/<script\b[\s\S]*?<\/script>/giu, ' ');
+}
 function said(html: string): string {
   const alerts = [
     ...html.matchAll(
@@ -709,7 +713,7 @@ test(
               );
               const page = await get(B.baseUrl, orderPath(order));
               assert.match(page.html, /may already be done/u, why);
-              assert.doesNotMatch(page.html, /was refused/u, why);
+              assert.doesNotMatch(shown(page.html), /was refused/u, why);
               const again = await open(B.baseUrl, order);
               assert.equal(again.token, undefined, `${why}: not blocked`);
               assert.match(
@@ -834,7 +838,7 @@ test(
             assert.equal(after.refused_run, row.next_run);
             assert.notEqual(after.step_attempt, row.step_attempt);
             const again = await get(B.baseUrl, orderPath(order), task);
-            assert.match(again.html, /was refused/u);
+            assert.match(shown(again.html), /was refused/u);
             assert.match(again.html, dismissButton);
           },
         );
@@ -914,7 +918,7 @@ test(
           );
           const page = await get(B.baseUrl, orderPath(order));
           assert.match(page.html, /may already be done/u, why);
-          assert.doesNotMatch(page.html, /was refused/u, why);
+          assert.doesNotMatch(shown(page.html), /was refused/u, why);
           const again = await open(B.baseUrl, order);
           assert.equal(again.token, undefined, `${why}: not blocked`);
           return row;

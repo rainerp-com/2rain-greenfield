@@ -16,6 +16,7 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import test from 'node:test';
+import { checkDiscoveryStep } from '../helpers/discovery-step.js';
 
 import {
   renderCustomizeScreen,
@@ -115,11 +116,7 @@ test('the rental + repair walkthrough, built step by step through Customize', as
       const kind = step.kind.startsWith('none exists')
         ? ''
         : step.kind.split(/[ (]/u)[0]!;
-      assert.equal(
-        kind !== '' && isDrafterKind(kind),
-        step.registered ?? step.drafter,
-        `${step.id}: drafter coverage of ${kind || 'a missing kind'} changed`,
-      );
+      checkDiscoveryStep(t, step, kind, kind !== '' && isDrafterKind(kind));
       if (step.id.startsWith('S36b ')) {
         const targets = customizationTargets(
           normalizeApplicationPackage(authored) as never,

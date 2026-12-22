@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "UNIT-LINK-LATER-1",
+  "entries": [
+    {
+      "name": "unit-link-empty-named",
+      "claim": "A unit with an empty link is refused before anything is booked, by the name of the empty link. Without the check on the item, the person is told only that the booking is gone.",
+      "file": "packages/postgres-provider/src/document-stock-custody.ts",
+      "original": "if (row?.item_empty)",
+      "replacement": "if (row === undefined)",
+      "test": {
+        "files": ["test/postgres/unit-link-later.test.ts"],
+        "namePattern": "^(?:a\\ type\\ in\\ use\\,\\ whose\\ links\\ may\\ be\\ empty\\,\\ is\\ linked\\ to\\ stock\\ on\\ the\\ Customize\\ screen\\;\\ an\\ empty\\ link\\ is\\ refused\\ before\\ anything\\ is\\ booked\\ out)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-link-later.test.ts",
+          "name": "a type in use, whose links may be empty, is linked to stock on the Customize screen; an empty link is refused before anything is booked out",
+          "expected": "booking\\.stockItemEmpty"
+        }
+      ]
+    },
+    {
+      "name": "unit-link-cleared-under-locks",
+      "claim": "A link cleared after the press read it does not move stock to the place it used to name. The unit is read again under the locks; with the earlier image reused, that reading is lost and only the check at the end of the posting stops it.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "const image = await readCustodyImage(\n          client,\n          context,\n          posting.custody,\n          u.subject,\n        );",
+      "replacement": "const image = u.image;",
+      "test": {
+        "files": ["test/postgres/unit-link-later.test.ts"],
+        "namePattern": "^(?:a\\ type\\ in\\ use\\,\\ whose\\ links\\ may\\ be\\ empty\\,\\ is\\ linked\\ to\\ stock\\ on\\ the\\ Customize\\ screen\\;\\ an\\ empty\\ link\\ is\\ refused\\ before\\ anything\\ is\\ booked\\ out)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-link-later.test.ts",
+          "name": "a type in use, whose links may be empty, is linked to stock on the Customize screen; an empty link is refused before anything is booked out",
+          "expected": "booking\\.stockOutLocationEmpty"
+        }
+      ]
+    },
+    {
+      "name": "unit-link-transfer-only",
+      "claim": "Only a hand-over may read a link that can be empty. Without the rule for the other engines, a take of stock goes live on a line whose item or place may be empty.",
+      "file": "packages/canonical-model/src/document-posting.ts",
+      "original": "(role.required && !link.required) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/unit-stock-compile.test.ts"],
+        "namePattern": "^(?:UNIT\\-LINK\\-LATER\\-1\\:\\ a\\ take\\,\\ a\\ return\\ and\\ a\\ receipt\\ still\\ need\\ links\\ that\\ are\\ never\\ empty)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-stock-compile.test.ts",
+          "name": "UNIT-LINK-LATER-1: a take, a return and a receipt still need links that are never empty",
+          "expected": "Missing expected exception"
+        }
+      ]
+    }
+  ]
+}

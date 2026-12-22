@@ -686,13 +686,21 @@ function fieldsWithStockEffects(
           (o) => o.optionId === member.transfer,
         );
         if (!peer) return field;
+        // UNIT-STOCK-2: a unit's transfer uses the options stock already has
+        // and adds none, so a role can start and stop moving stock without a
+        // stored field gaining options it could then never lose.
+        const own = stockIssue.operations.filter(
+          (o) => o.block.effect !== 'transfer',
+        );
         const effects: ('issue' | 'return' | 'receive')[] = receiveMembers(
           stockIssue,
         )
           ? ['issue', 'return', 'receive']
-          : 'members' in stockIssue
+          : own.some((o) => o.block.bindingVersion !== 'documentStock/v1')
             ? ['issue', 'return']
-            : ['issue'];
+            : own.length
+              ? ['issue']
+              : [];
         const options = effects.map((effect, index) => ({
           ...peer,
           label: effect,

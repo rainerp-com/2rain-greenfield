@@ -130,6 +130,8 @@ export function draftBookingSlotTasksChoice(
   input: unknown,
 ): z.infer<typeof BookingSlotTasksPatch> {
   const { bookingSlotTasks: choice } = BookingSlotTasksDraft.parse(input);
+  if (choice.action !== 'add')
+    throw new Error('Choose the stock a role moves from the listed roles.');
   const target = targets.find((t) => t.slotId === choice.slotId);
   if (!target)
     throw new Error(

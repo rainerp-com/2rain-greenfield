@@ -55,10 +55,10 @@
     },
     {
       "name": "x2-equal-states",
-      "claim": "A second part-payment succeeds when the state stays partially settled.",
+      "claim": "A second part-payment succeeds when the state stays partially settled. Two guards each keep an equal-state write from the transition recorder, which refuses it: this comparison and the net-move filter before recording. The mutation sends the write past both.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "    if (from !== written.state)",
-      "replacement": "    if (true)",
+      "original": "    if (from !== written.state) {",
+      "replacement": "    if (from === written.state)\n      await recordTransitions(\n        client,\n        item.entity,\n        unquote(stateColumn),\n        written.company,\n        recordId,\n        from,\n        written.state,\n      );\n    if (from !== written.state) {",
       "test": {
         "files": ["test/postgres/workflow-engine-transition.test.ts"]
       },

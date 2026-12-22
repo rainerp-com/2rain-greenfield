@@ -3,9 +3,13 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { afterEach } from 'node:test';
 import { promisify } from 'node:util';
 
 import pg from 'pg';
+
+// No extension: Playwright loads this file as CommonJS and does not map .js to .ts.
+import { printablePostgresLog } from './postgres-failure-log';
 
 const execFileAsync = promisify(execFile);
 const postgresGuardianPath = join(__dirname, 'postgres-container-guardian.mjs');
@@ -103,6 +107,46 @@ export async function startTestPostgres(
   }
 }
 
+/** The databases now running, and how much of each one's log is printed. */
+const runningDatabases = new Map<string, number>();
+
+/**
+ * STORAGE-DEADLOCK-1: prints what is new and safe to print in the database's
+ * log (test/helpers/postgres-failure-log.ts). It never throws: the test's own
+ * failure is the one to report.
+ */
+async function printDatabaseLog(containerName: string): Promise<void> {
+  try {
+    const { stderr, stdout } = await containerLogs(containerName);
+    const log = `${stdout}\n${stderr}`;
+    const lines = printablePostgresLog(
+      log.slice(runningDatabases.get(containerName) ?? 0),
+    );
+    runningDatabases.set(containerName, log.length);
+    console.error(
+      [
+        `--- database log of ${containerName} (row values withheld) ---`,
+        ...(lines.length > 0 ? lines : ['(no new errors)']),
+        '---',
+      ].join('\n'),
+    );
+  } catch {
+    console.error(`the database log of ${containerName} could not be read`);
+  }
+}
+
+// A failed subtest does not reach `withEphemeralPostgres`: node:test records
+// it and the outer test body goes on. Only where the process is a test file: in
+// Playwright, a script or a child process of a test, a hook would start a test
+// runner and change how an uncaught error ends the process.
+if (/\.test\.[cm]?[jt]s$/u.test(process.argv[1] ?? '')) {
+  afterEach(async (context) => {
+    if (!('passed' in context) || context.passed) return;
+    for (const name of [...runningDatabases.keys()])
+      await printDatabaseLog(name);
+  });
+}
+
 export async function withEphemeralPostgres<T>(
   label: string,
   run: (database: EphemeralPostgres) => Promise<T>,
@@ -153,6 +197,7 @@ export async function withEphemeralPostgres<T>(
         : [],
     );
     started = true;
+    runningDatabases.set(containerName, 0);
 
     const { stdout } = await docker(['port', containerName, '5432/tcp']);
     const port = Number.parseInt(stdout.trim().split(':').at(-1) ?? '', 10);
@@ -177,7 +222,9 @@ export async function withEphemeralPostgres<T>(
     };
   } catch (error) {
     outcome = { error, ok: false };
+    if (started) await printDatabaseLog(containerName);
   }
+  runningDatabases.delete(containerName);
 
   const cleanupErrors: unknown[] = [];
   if (pool) {
@@ -464,7 +511,7 @@ function isRemovalInProgressError(error: unknown): boolean {
 
 async function containerLogs(containerName: string): Promise<DockerResult> {
   try {
-    return await docker(['logs', containerName]);
+    return await docker(['logs', containerName], 64 * 1024 * 1024);
   } catch (error) {
     if (isMissingDockerContainerError(error, containerName)) {
       return { stderr: '', stdout: '' };
@@ -500,11 +547,14 @@ function isPgIsReadyWaitingResult(error: unknown): boolean {
   );
 }
 
-async function docker(arguments_: readonly string[]): Promise<DockerResult> {
+async function docker(
+  arguments_: readonly string[],
+  maxBuffer = 2 * 1024 * 1024,
+): Promise<DockerResult> {
   try {
     return await execFileAsync('docker', [...arguments_], {
       encoding: 'utf8',
-      maxBuffer: 2 * 1024 * 1024,
+      maxBuffer,
     });
   } catch (error) {
     throw new Error(`docker ${arguments_[0] ?? ''} failed`, { cause: error });
