@@ -11,7 +11,8 @@ import type { PoolClient } from 'pg';
 
 import {
   blockedStatesOf,
-  holdStates,
+  holdSteps,
+  type HoldMove,
 } from '../../canonical-model/src/record-hold.js';
 import type {
   RegisteredOperationDefinition,
@@ -35,83 +36,153 @@ interface HolderType {
 }
 
 type Move = RegisteredTransitionOperationDefinition;
+type Effect = RegisteredOperationDefinition['effect'];
 const moveOf = (operation: RegisteredOperationDefinition): Move[] =>
   operation.lifecycle !== 'retired' &&
   operation.effect.kind === 'transitionStateEffect'
     ? [operation as Move]
     : [];
 
+/** Every type whose linked steps move this one, by link: its own moves with a
+ * step, the stages each step goes between, and what `holdSteps` says. */
+function linkedHolds(
+  catalog: readonly RegisteredOperationDefinition[],
+  effect: Move['effect'],
+  blocked: ReadonlySet<string>,
+) {
+  interface Own extends HoldMove {
+    readonly move: Move;
+  }
+  const moves = catalog.flatMap(moveOf);
+  const own = moves.map((move): Own => ({
+    move,
+    from: move.effect.fromStateId,
+    to: move.effect.toStateId,
+    cancels: move.effect.cancels === true,
+  }));
+  const byLink = new Map<string, { own: Own; from: string; to: string }[]>();
+  for (const one of own)
+    for (const step of one.move.effect.linkedSteps ?? []) {
+      if (
+        step.operationKind !== 'move' ||
+        step.targetEntityId !== effect.entity.targetId
+      )
+        continue;
+      const target = moves.find((m) => m.operationId === step.operationId);
+      if (target?.effect.stateFieldId !== effect.stateFieldId) continue;
+      const { fromStateId: from, toStateId: to } = target.effect;
+      byLink.set(step.relationId, [
+        ...(byLink.get(step.relationId) ?? []),
+        { own: one, from, to },
+      ]);
+    }
+  return [...byLink].map(([relationId, steps]) => {
+    const { move } = steps[0]!.own;
+    const type = own.filter(
+      (m) =>
+        m.move.effect.entity.targetId === move.effect.entity.targetId &&
+        m.move.effect.stateFieldId === move.effect.stateFieldId,
+    );
+    return { relationId, move, ...holdSteps(steps, type, blocked) };
+  });
+}
+
 /**
- * The blocked states of the record this move brings back to a state in which
- * it can be booked; null when the move gives nothing back.
+ * Whether this record's linked step gives the linked record back, and the
+ * stages in which that one cannot be booked; null when it takes it, or does
+ * an unrelated move. Out of the blocked stages it always gives back; between
+ * two of them when this type's own earlier step put it there (`holdSteps`).
  */
 export function givesBack(
   catalog: readonly RegisteredOperationDefinition[],
-  effect: RegisteredOperationDefinition['effect'],
-): ReadonlySet<string> | null {
+  /** The holder's own move, and its step's move of the linked record. */
+  source: { readonly operationId: string },
+  relationId: string,
+  effect: Effect,
+): {
+  readonly blocked: ReadonlySet<string>;
+  /** A later step of the holder takes the record out of the new stage: it
+   * holds it on until then. */
+  readonly keeps: boolean;
+} | null {
   if (effect.kind !== 'transitionStateEffect') return null;
   const blocked = blockedStatesOf(
     catalog,
     effect.entity.targetId,
     effect.stateFieldId,
   );
-  return blocked.has(effect.fromStateId) && !blocked.has(effect.toStateId)
-    ? blocked
+  if (!blocked.has(effect.fromStateId)) return null;
+  if (!blocked.has(effect.toStateId)) return { blocked, keeps: false };
+  const link = linkedHolds(catalog, effect, blocked).find(
+    (one) => one.relationId === relationId,
+  );
+  const isOwn = (own: { readonly move: Move }) =>
+    own.move.operationId === source.operationId;
+  return link?.gives.some(isOwn)
+    ? { blocked, keeps: link.takes.some(isOwn) }
     : null;
 }
 
+/** Whether a move goes from one blocked stage to another. */
+export function betweenBlockedStates(
+  catalog: readonly RegisteredOperationDefinition[],
+  effect: Move['effect'],
+): boolean {
+  const blocked = blockedStatesOf(
+    catalog,
+    effect.entity.targetId,
+    effect.stateFieldId,
+  );
+  return blocked.has(effect.fromStateId) && blocked.has(effect.toStateId);
+}
+
+/** The record types that may hold a record of the type this move moves, and
+ * the states they hold it in. */
+export function holderTypes(
+  catalog: readonly RegisteredOperationDefinition[],
+  effect: Effect,
+): readonly HolderType[] {
+  if (effect.kind !== 'transitionStateEffect') return [];
+  const blocked = blockedStatesOf(
+    catalog,
+    effect.entity.targetId,
+    effect.stateFieldId,
+  );
+  if (!blocked.size) return [];
+  return linkedHolds(catalog, effect, blocked).flatMap(
+    ({ relationId, move, states }) =>
+      states.length
+        ? [
+            {
+              entityId: move.effect.entity.targetId,
+              relationId,
+              stateFieldId: move.effect.stateFieldId,
+              states,
+              readQueryId: move.readBackQueryId,
+            },
+          ]
+        : [],
+  );
+}
+
 /**
- * The record types that may hold the record this move would let go, and the
- * states they hold it in; empty when the move does not take a bookable record
- * out of its blocked states (`holdStates`).
+ * The same, for a move that takes a bookable record out of its blocked
+ * states; empty for any other. The state writer refuses such a move, by hand
+ * or by a step, while one of them holds the record.
  */
 export function holdersOfMove(
   catalog: readonly RegisteredOperationDefinition[],
-  effect: RegisteredOperationDefinition['effect'],
+  effect: Effect,
 ): readonly HolderType[] {
   if (effect.kind !== 'transitionStateEffect') return [];
-  const entityId = effect.entity.targetId;
-  const blocked = givesBack(catalog, effect);
-  if (!blocked) return [];
-  const moves = catalog.flatMap(moveOf);
-  const byLink = new Map<string, { takes: Move[]; gives: Move[] }>();
-  for (const move of moves)
-    for (const step of move.effect.linkedSteps ?? []) {
-      if (step.operationKind !== 'move' || step.targetEntityId !== entityId)
-        continue;
-      const target = moves.find((m) => m.operationId === step.operationId);
-      if (target?.effect.stateFieldId !== effect.stateFieldId) continue;
-      const found = byLink.get(step.relationId) ?? { takes: [], gives: [] };
-      byLink.set(step.relationId, found);
-      if (blocked.has(target.effect.toStateId)) found.takes.push(move);
-      else if (blocked.has(target.effect.fromStateId)) found.gives.push(move);
-    }
-  return [...byLink].flatMap(([relationId, { takes, gives }]) => {
-    const first = takes[0];
-    if (!first || !gives.length) return [];
-    const own = moves.filter(
-      (m) =>
-        m.effect.entity.targetId === first.effect.entity.targetId &&
-        m.effect.stateFieldId === first.effect.stateFieldId,
-    );
-    const edge = ({ effect: { fromStateId, toStateId, cancels } }: Move) => ({
-      from: fromStateId,
-      to: toStateId,
-      cancels: cancels === true,
-    });
-    const states = holdStates(takes.map(edge), gives.map(edge), own.map(edge));
-    return states.length
-      ? [
-          {
-            entityId: first.effect.entity.targetId,
-            relationId,
-            stateFieldId: first.effect.stateFieldId,
-            states,
-            readQueryId: first.readBackQueryId,
-          },
-        ]
-      : [];
-  });
+  const blocked = blockedStatesOf(
+    catalog,
+    effect.entity.targetId,
+    effect.stateFieldId,
+  );
+  return blocked.has(effect.fromStateId) && !blocked.has(effect.toStateId)
+    ? holderTypes(catalog, effect)
+    : [];
 }
 
 type HoldStorage = {

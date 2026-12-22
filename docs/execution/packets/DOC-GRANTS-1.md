@@ -1,7 +1,7 @@
 # DOC-GRANTS-1 — the company owner may open, make, send and void documents
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch). The owner agreed on 2026-12-22, 17:36 UTC ("Yes, give the rights"), to the full statement below, for the owner seat only.
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51171528792
 Branch `packet/DOC-GRANTS-1`, with BATCH-253 and `claude/older-controls-254` merged. Tier: Critical (a permission change, migration 0233, number of BATCH-254). **Never in a batch with CONTRACT-DRAFT-1 before that packet's round-2 ACCEPT.** The owner's yes covers no colleague and no technician.
 
 ## What the owner agreed to

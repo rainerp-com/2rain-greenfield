@@ -5300,12 +5300,22 @@ async function submitTaskStage(
       // BOOKING-EDGES-1 (N8): a move among the steps is warned of here too,
       // for every record it is asked to move that is known by now.
       const looked: string[] = [];
-      const moves = parsePinnedOperationCatalog(
+      const unlooked = new Set<string>();
+      const pinned = parsePinnedOperationCatalog(
         view.projections.operation.payload,
-      ).filter(
-        ({ effect }) =>
-          effect.kind === 'transitionStateEffect' &&
-          (effect.conditions !== undefined || effect.linkedSteps !== undefined),
+      );
+      const ruled = ({ effect }: (typeof pinned)[number]) =>
+        effect.kind === 'transitionStateEffect' &&
+        effect.conditions !== undefined;
+      const moves = pinned.filter(
+        (operation) =>
+          ruled(operation) ||
+          (operation.effect.kind === 'transitionStateEffect' &&
+            (operation.effect.linkedSteps ?? []).some((linked) =>
+              pinned.some(
+                (one) => one.operationId === linked.operationId && ruled(one),
+              ),
+            )),
       );
       for (const step of current.action.steps) {
         if (!moves.some((m) => m.operationId === step.operation.targetId))
@@ -5314,10 +5324,18 @@ async function submitTaskStage(
           (binding) =>
             binding.path.length === 1 && binding.path[0] === 'recordId',
         )?.value;
+        // A record an earlier step makes, or a value only the run knows, is
+        // not there to be looked at: that is said, never passed over.
+        const known =
+          bound?.source === 'record' ||
+          bound?.source === 'input' ||
+          bound?.source === 'selected' ||
+          bound?.source === 'literal';
+        if (!known) unlooked.add(step.operation.targetId);
         const ids =
           step.each && bound?.source === 'selected'
             ? includedRows
-            : bound?.source === 'record' || bound?.source === 'input'
+            : known
               ? [resolveValue(bound, current.data, inputs, {}, {})]
               : [];
         for (const id of ids)
@@ -5335,9 +5353,17 @@ async function submitTaskStage(
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
         );
-      const warned = looked.length
-        ? `<p role="alert" data-move-warning>${h(MOVE_CONDITION_SENTENCES.warned([...new Set(looked)].join(' ')))}</p>`
-        : '';
+      const warned = [
+        ...(looked.length
+          ? [
+              `<p role="alert" data-move-warning>${h(MOVE_CONDITION_SENTENCES.warned([...new Set(looked)].join(' ')))}</p>`,
+            ]
+          : []),
+        ...[...unlooked].map(
+          (operationId) =>
+            `<p role="alert" data-move-unlooked>${h(MOVE_CONDITION_SENTENCES.unlooked(moves.find((m) => m.operationId === operationId)?.label ?? 'A step'))}</p>`,
+        ),
+      ].join('');
       const stepHtml = stepPreview
         ? `${reviewAgain ? '<div role="alert" data-task-review-changed><p>What this would do has changed since you reviewed it. Nothing was done. Review it again and confirm.</p></div>' : ''}<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
             stepPreview.rows.length
