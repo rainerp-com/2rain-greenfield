@@ -225,7 +225,13 @@ export class PostgresDocumentGateway implements DocumentGateway {
             definitionId: link.definitionId,
             kind: link.purpose.kind,
             canEnroll: Boolean(authority?.can_enroll),
-            versions: choices.rows,
+            // BOOKED-STAGES-1: outside its signing stages nothing is offered
+            // to send. What was made before cannot be signed there anyway.
+            versions:
+              link.purpose.kind === 'sign' &&
+              outsideSigningStages(view, link.purpose.templateId, record.record)
+                ? []
+                : choices.rows,
             ...(link.purpose.kind === 'submitFiles' && { request: true }),
           });
         }
@@ -1438,6 +1444,22 @@ function documentDefinition(view: RequestRuntimeView) {
     : null;
 }
 
+/** The rule that keeps this document to its signing stages, when the record is
+ * in none of them; null when the document may be made and sent now. */
+function outsideSigningStages(
+  view: RequestRuntimeView,
+  templateId: string,
+  record: SemanticRecordDto,
+) {
+  const rule = documentDefinition(view)?.signingStages?.find(
+    (entry) => entry.templateId === templateId,
+  );
+  const state = rule && record.values[rule.stateFieldId];
+  return rule && !rule.states.some(({ stateId }) => stateId === state)
+    ? rule
+    : null;
+}
+
 /**
  * BOOKED-STAGES-1: a document to sign is made only in the stages its design
  * names. The record cannot leave that stage under it: the same revision is
@@ -1448,12 +1470,8 @@ function requireSigningStage(
   template: DocumentTemplateRevision,
   record: SemanticRecordDto,
 ) {
-  const rule = documentDefinition(view)?.signingStages?.find(
-    (entry) => entry.templateId === template.templateId,
-  );
+  const rule = outsideSigningStages(view, template.templateId, record);
   if (!rule) return;
-  const state = record.values[rule.stateFieldId];
-  if (rule.states.some(({ stateId }) => stateId === state)) return;
   const names = rule.states.map(({ label }) => `“${label}”`).join(' or ');
   throw new DocumentRequestError(
     409,
