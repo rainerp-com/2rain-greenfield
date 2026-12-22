@@ -306,6 +306,7 @@ export const reachabilityProducers = [
     'test/unit/billing-many-bindings.test.ts',
     'test/unit/staff-drafting-setting.test.ts',
     'test/unit/rate-prices.test.ts',
+    'test/unit/app-being-updated.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -39,7 +39,9 @@ export type StaffRefundSaveOutcome =
   | 'refused'
   | { readonly status: 'saved' | 'reused'; readonly reviewToken: string }
   /** Review r2 R4: storage reviews off for this change; shown, not offered. */
-  | { readonly status: 'saved' | 'reused'; readonly withheld: string };
+  | { readonly status: 'saved' | 'reused'; readonly withheld: string }
+  /** GO-LIVE-WAIT-1: a change is going live; why, and nothing was saved. */
+  | { readonly status: 'notSent'; readonly message: string };
 
 /** Review r2 R4: `notSent` carries the refusal's sentence for the page. */
 export type StaffRefundSubmitOutcome =

@@ -25,6 +25,7 @@ import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import {
   staffReviewNotSent,
   staffReviewOffer,
+  staffSaveWaits,
   submitConfirmedStaffChange,
   type StaffReviewNotSent,
 } from './staff-refund-draft.js';
@@ -79,6 +80,7 @@ export type StaffRoleDraftResult =
               readonly reviewToken: string;
             }
           | { readonly status: 'saved' | 'reused'; readonly withheld: string }
+          | StaffReviewNotSent
         >;
         submit?(
           token: string,
@@ -372,11 +374,14 @@ export function staffRoleDraft(
           if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
           if (!timingSafeEqual(Buffer.from(supplied, 'hex'), token))
             return 'stale' as const;
-          const outcome = await drafts.write(
-            composed.change,
-            context,
-            generation,
-          );
+          let outcome: Awaited<ReturnType<typeof drafts.write>>;
+          try {
+            outcome = await drafts.write(composed.change, context, generation);
+          } catch (error) {
+            const waits = submit && staffSaveWaits(error);
+            if (waits) return waits;
+            throw error;
+          }
           if (outcome.status === 'drafted') {
             const status = outcome.reused
               ? ('reused' as const)
