@@ -349,7 +349,7 @@
         {
           "file": "test/postgres/rate-card.test.ts",
           "name": "three weeks billed every seven days: 400, 400, then 200, and the last bill says why",
-          "expected": "800.00 will be on the bills before this one"
+          "expected": "the page calls money billed that no invoice holds"
         }
       ]
     }

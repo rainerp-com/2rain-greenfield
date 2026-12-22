@@ -660,7 +660,7 @@ test(
                     '3 weeks: monthly rate 1,000.00, cheaper than 3 x 400.00. The monthly rate takes over: 800.00 will be on the bills before this one, so this bill will be 200.00 instead of 400.00.',
                   ].join(' '),
                 ),
-                before.slice(-2500),
+                `the page calls money billed that no invoice holds: ${before.slice(-2500)}`,
               );
               assert.doesNotMatch(
                 before,
