@@ -397,11 +397,10 @@ export function documentSendReader(pool: Pool): DocumentSendReader {
           withdrawn_reason: string | null;
           withdrawn_by: string | null;
           withdrawn_on: string | null;
-        }>('SELECT * FROM platform.open_item_sends_of($1,$2::uuid[],$3::uuid[])', [
-          entityId,
-          companies,
-          recordIds,
-        ]);
+        }>(
+          'SELECT * FROM platform.open_item_sends_of($1,$2::uuid[],$3::uuid[])',
+          [entityId, companies, recordIds],
+        );
         for (const row of rows) {
           if (!isDocumentSendWay(row.way))
             throw new Error('a recorded send has an unknown way');

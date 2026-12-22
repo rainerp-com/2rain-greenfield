@@ -165,9 +165,9 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
       operation.lifecycle === 'active' &&
       // MARK-SENT-1: known to the assistant exactly when its Issue is.
       discovered.has(
-        ('documentSend' in operation && operation.documentSend
+        'documentSend' in operation && operation.documentSend
           ? operation.documentSend.issueOperationId
-          : operation.operationId),
+          : operation.operationId,
       ),
   );
   const queries = (

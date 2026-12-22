@@ -7552,9 +7552,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     })
     .join('');
   const emptyViewHref =
-    narrowed ||
-    state.sending ||
-    (activeView && !viewIsUnfiltered(activeView))
+    narrowed || state.sending || (activeView && !viewIsUnfiltered(activeView))
       ? (input.unfilteredHref ?? allRecordsHref(base, list))
       : null;
   const empty =
