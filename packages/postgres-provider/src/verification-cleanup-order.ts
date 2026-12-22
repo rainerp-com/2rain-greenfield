@@ -28,7 +28,7 @@
  * | statement | reads/locks beyond the record | ordered by |
  * |---|---|---|
  * | readability get (`#archiveProbeRecord`) | none (plain get by id) | nothing needed |
- * | fixture-clear update (quantity-mutation.ts `resolve`, :173-226) | base unit row by code, FOR SHARE; conversion and owner rows; a 2nd pool connection (`#quantityGrant` -> current-policy.ts:228) | `quantityEntryCouplings`: subject, unit, conversion and owner of EVERY quantity entry are one group (newest first = serial); `cleanupWorkers` keeps a connection for it |
+ * | fixture-clear update (quantity-mutation.ts `resolve`, :173-226) | base unit row by code, FOR SHARE; conversion and owner rows; the unit's grant, read on this connection (HELD-SESSION-2) | `quantityEntryCouplings`: subject, unit, conversion and owner of EVERY quantity entry are one group (newest first = serial); `cleanupWorkers` still keeps the connection it needed before |
  * | archive: live dependents, parent guards, progress floor, nothing-waiting, bookings, selection overlap, funded receipt | declared relations (packet record of 6661a99e4) | relation edges |
  * | archive: open-invoice lock (docgen-invoiced-guard.ts) | invoice line in platform.open_item_supplied_lines | `archiveGuardCouplings` |
  * | archive: `lockTotalledParents` (module-runtime-interpreter.ts) | header rows FOR NO KEY UPDATE, in each line entity's relation order | `totalledCouplings`: lines sharing a header with a line that locks two headers are one group |
