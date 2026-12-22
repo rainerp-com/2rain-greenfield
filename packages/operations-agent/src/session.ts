@@ -3243,7 +3243,8 @@ function usesQuery(value: ImmutableJsonValue, queryId: string): boolean {
   );
 }
 
-function compactRecord(
+/** The record as the model sees it: its ID, archived flag and values only (LABOUR-COST-2: never labour or profit panels). */
+export function compactRecord(
   record: SemanticRecordDto,
   selection: readonly string[] | null = null,
 ): ImmutableJsonValue {

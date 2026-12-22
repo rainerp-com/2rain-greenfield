@@ -215,9 +215,9 @@
     {
       "name": "x42-s2-decide-authority",
       "claim": "An approval decision re-checks the decider's live authority in the record's company, so a role revoked after the view was taken decides nothing (re-point after redefinition of x42-s2-approval-current-policy).",
-      "file": "db/migrations/0119_record_move_approvals.sql",
-      "original": "p_approval)\n     AND a.record_type = p_record_type AND a.record_id = p_record\n     AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity\n   FOR UPDATE;\n  IF NOT FOUND OR NOT north_star_internal.move_approval_holds(\n       principal, target.decider_permission_id, target.decider_resource_id,\n       target.legal_entity_id, p_decider_excluded) THEN\n    RETURN 'notDecidable'; END IF;\n  IF NOT target.requester_may_decide AND target.requested_by = principal THEN",
-      "replacement": "p_approval)\n     AND a.record_type = p_record_type AND a.record_id = p_record\n     AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity\n   FOR UPDATE;\n  IF NOT FOUND THEN\n    RETURN 'notDecidable'; END IF;\n  IF NOT target.requester_may_decide AND target.requested_by = principal THEN",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "  IF NOT north_star_internal.move_approval_holds(p_principal, p_target.decider_permission_id,\n       p_target.decider_resource_id, p_target.legal_entity_id, p_excluded) THEN\n    RETURN NULL; END IF;\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/staff-company-memberships.test.ts"]
       },
@@ -247,7 +247,7 @@
     {
       "name": "x42-s2-decide-policy-hold",
       "claim": "An uncommitted approval decision holds the live policy epoch, so a revoke cannot commit between its authority check and its write.",
-      "file": "db/migrations/0119_record_move_approvals.sql",
+      "file": "db/migrations/0222_named_approver.sql",
       "original": "    RAISE EXCEPTION 'move approval decision is APPROVED or DECLINED'; END IF;\n  PERFORM north_star_internal.move_approval_hold_policy();",
       "replacement": "    RAISE EXCEPTION 'move approval decision is APPROVED or DECLINED'; END IF;",
       "test": {

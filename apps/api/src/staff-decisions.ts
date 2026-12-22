@@ -652,6 +652,9 @@ async function verifiedAttempt(
 const WAITING_CODES = new Set([
   'CUSTOMIZE_ACTIVATION_WAITING',
   'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
+  // BATCH-250C fix round 1 (review J2): another change held the one storage
+  // lock while this go-live ran its storage; it clears by itself.
+  'MIGRATION_LOCK_TIMEOUT',
 ]);
 const NODE_NETWORK_CODES = new Set([
   'ECONNREFUSED',
@@ -721,6 +724,8 @@ export function waitingReason(code: unknown): string {
     return 'Other changes were still being saved. The staff worker keeps trying.';
   if (text === 'CUSTOMIZE_ACTIVATION_UNCONFIRMED')
     return 'The switch is not confirmed yet. The staff worker keeps trying.';
+  if (text === 'MIGRATION_LOCK_TIMEOUT')
+    return "Another change's stored tables were being prepared. The staff worker keeps trying; the approval stays usable.";
   return 'The database asked the staff worker to try again. It keeps trying.';
 }
 

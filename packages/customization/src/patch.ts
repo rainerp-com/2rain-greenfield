@@ -34,6 +34,7 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { LabourCostPatch } from './change-kinds/declare-labour-cost.js';
 import { PermissionByNamePatch } from './change-kinds/declare-permission-by-name.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
@@ -45,6 +46,7 @@ import {
   FormulaValidationRuleDefinitionSchema,
   canonicalize,
   OperationRoleKeySchema,
+  ApprovalApproverSchema,
   type CalculatedDisplayField,
   type FormulaValidationRule,
 } from '@north-star/canonical-model';
@@ -329,7 +331,14 @@ const requireApproval = z
     changes: z.literal(true).optional(),
     whileIn: z.array(label).min(1).max(12).optional(),
     requesterMayDecide: z.boolean().optional(),
+    // OWNER-APPROVER-1: the approver the owner names (a staff role of this
+    // application). Given on an approval that already exists, it changes who
+    // approves and nothing else.
+    approver: ApprovalApproverSchema.optional(),
     required: z.boolean().optional(),
+  })
+  .refine((patch) => !patch.approver || patch.required !== false, {
+    message: 'an approver belongs to an approval that is put on',
   })
   .refine(
     (patch) =>
@@ -643,6 +652,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   CalendarResourceRowsRevisionSchema,
   TimelineViewRevisionSchema,
   PermissionByNamePatch,
+  LabourCostPatch,
   BookingSetPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,

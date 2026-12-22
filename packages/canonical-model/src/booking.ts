@@ -808,6 +808,27 @@ export function bookingDeclarationProblem(
           : permission.permissionId === steward.permissionId)
       )
         return operation.operationId;
+      // UNIT-STOCK-1: only a tracked unit role's Hand over and Return move
+      // stock, and the stock operation names them back (its own admission,
+      // documentPostingDeclarationProblem, checks the rest of the role).
+      if (b.stock) {
+        const stock = b.stock.operationId;
+        const moves = pkg.operations.find((o) => o.operationId === stock);
+        const block =
+          moves?.lifecycle === 'active' && 'documentPosting' in moves
+            ? moves.documentPosting
+            : undefined;
+        if (
+          b.kind !== 'unit' ||
+          (b.operation !== 'start' && b.operation !== 'return') ||
+          !block ||
+          !('custody' in block) ||
+          block.custody.slotId !== b.slotId ||
+          block.custody[b.operation === 'start' ? 'out' : 'back'] !==
+            operation.operationId
+        )
+          return operation.operationId;
+      }
       // Slice 1 of G19: a class claim is swapped by assignment and is never
       // imported or corrected by evidence (it has no unit of its own).
       if (

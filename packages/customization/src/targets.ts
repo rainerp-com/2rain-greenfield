@@ -9,6 +9,7 @@ import {
   documentMatchTargets,
 } from './document-match-targets.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { LabourCostOffer } from './change-kinds/declare-labour-cost.js';
 import type { PermissionByNameOffer } from './change-kinds/declare-permission-by-name.js';
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
@@ -259,6 +260,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly labourCostOffers?: readonly LabourCostOffer[];
   readonly permissionByNameOffers?: readonly PermissionByNameOffer[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
@@ -350,6 +352,15 @@ export interface CustomizationTargets {
   readonly builtInLinkSources?: readonly {
     readonly entityId: string;
     readonly label: string;
+  }[];
+  /**
+   * OWNER-APPROVER-1: the staff roles an approval may name as its approver
+   * (requireApproval `approver.roleKey`), with the permissions each one names.
+   */
+  readonly approverRoles?: readonly {
+    readonly roleKey: string;
+    readonly label: string;
+    readonly permissions: 'all' | readonly string[];
   }[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
@@ -518,6 +529,7 @@ export function customizationTargets(definition: {
   readonly languageVersion?: string;
   readonly operations?: readonly Json[];
   readonly permissions?: readonly Json[] | undefined;
+  readonly staffRoles?: readonly unknown[] | undefined;
   readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
   readonly queries: readonly Json[];
   readonly relations?: readonly Json[];
@@ -1580,6 +1592,20 @@ export function customizationTargets(definition: {
     forms,
     linkTargets,
     ...(builtInLinkSources.length ? { builtInLinkSources } : {}),
+    ...(definition.staffRoles?.length
+      ? {
+          approverRoles: (definition.staffRoles as readonly Json[]).map(
+            (role) => ({
+              roleKey: String(role.roleKey),
+              label: String(role.label),
+              permissions:
+                role.applicationPermissions === 'all'
+                  ? ('all' as const)
+                  : (role.applicationPermissions as readonly string[]),
+            }),
+          ),
+        }
+      : {}),
     lists,
     recordTypes,
     ...childLifecycleOffers(definition),

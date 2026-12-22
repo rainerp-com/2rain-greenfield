@@ -10,7 +10,10 @@ import {
 import { stockAccountingProblem } from '../../canonical-model/src/stock-accounting.js';
 import { ledgerCostObjectCatalog } from '../../canonical-model/src/ledger-cost-object.js';
 import { ledgerDimensionCatalog } from '../../canonical-model/src/ledger-dimension.js';
-import { documentStockDependencies } from './document-stock-dependencies.js';
+import {
+  documentStockDependencies,
+  receiveMembers,
+} from './document-stock-dependencies.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
   lineStockDeclarationProblem,
@@ -564,6 +567,11 @@ export function documentPostingReleaseProblem(
   const gets = rows(queries, 'queries');
   for (const o of expected?.operations ?? []) {
     const receive = o.block.effect === 'receive';
+    if (
+      o.block.effect === 'transfer' &&
+      o.reads.some((r) => !r.queryId || !r.permissionId || !r.resourceId)
+    )
+      return { operationId: o.operationId, reason: 'dependencies' };
     if (!receive && o.block.costing !== 'movingAverage') continue;
     for (const r of o.reads) {
       if (!r.queryId || !r.permissionId || !r.resourceId)
@@ -646,13 +654,11 @@ export function documentPostingReleaseProblem(
     }
   }
   if (storage === undefined) return undefined;
-  if (expected?.version === 8 || expected?.version === 9) {
+  const receives = receiveMembers(expected);
+  if (receives) {
     // The new movement and its companion must use their own enum members.
     // Check the concrete fields as well as the copy in the dependency set.
-    for (const member of [
-      expected.members.movement,
-      expected.members.transaction,
-    ]) {
+    for (const member of [receives.movement, receives.transaction]) {
       const columns = rows(storage, 'entities')
         .flatMap((entity) => rows(entity, 'columns'))
         .filter((c) => c.canonicalFieldId === member.field);

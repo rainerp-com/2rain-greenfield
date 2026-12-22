@@ -4466,6 +4466,55 @@ test('the drafting banner shows the author each review request with its status s
   });
 });
 
+// BATCH-250C fix round 2 (review D2): a change the worker closed is not said
+// to be refused, the page says what works to try it again, and its author's
+// line neither waits nor promises that it goes live.
+test('the drafting banner tells a closed change from a refused one and says how to try again', async () => {
+  await demoEntry().run({}, (view) => {
+    const component = previewRenderer(view);
+    const banner = (activationGiveUps: readonly unknown[]) =>
+      component('draftBanner', {
+        base: 'a'.repeat(64),
+        back: '/',
+        entityLabel: 'Record',
+        invalid: false,
+        activationGiveUps,
+      } as never);
+    const reason =
+      'Its go-live ended without switching it on, so the staff worker closed it.';
+    const closed = banner([
+      { reason, failures: 1, attempt: 'a1', change: 'Bay <1>', closed: true },
+      {
+        reason: 'Approved, but it did not go live: ' + reason,
+        failures: 0,
+        request: { label: 'Bay', status: 'NOT_LIVE' },
+      },
+    ]);
+    assert.match(
+      closed,
+      /“Bay &lt;1&gt;”<\/strong> \(attempt <code>a1<\/code>\)\. It did not go live and will not be retried: Its go-live ended/u,
+    );
+    assert.doesNotMatch(closed, /It was refused|send the change for review/u);
+    assert.match(
+      closed,
+      /<p>To try a change again, fix the cause and draft it again\. If nothing else has gone live since, make some difference in it/u,
+    );
+    assert.match(
+      closed,
+      /data-review-request="NOT_LIVE"><strong>Bay<\/strong>: Approved, but it did not go live: /u,
+    );
+    assert.doesNotMatch(
+      closed,
+      /data-review-requests-waiting|data-review-waiting/u,
+    );
+    const upgrade = banner([
+      { reason: 'x', failures: 5, attempt: 'a2', change: 'an upgrade' },
+    ]);
+    assert.match(upgrade, /It was refused 5 times and will not be retried: x/u);
+    assert.doesNotMatch(upgrade, /draft it again/u);
+  });
+});
+
 // OWNER-JOURNEYS-5 review round (rulings 5, 6): a request line says plainly
 // what it waits for; "Ready on Decisions" links to Decisions at the
 // configured identity origin only; the list marks itself as changing by

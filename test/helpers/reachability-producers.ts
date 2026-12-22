@@ -119,6 +119,8 @@ export const reachabilityProducers = [
     'test/unit/change-title.test.ts',
     'test/unit/from-blank-debts.test.ts',
     'test/unit/retired-plan-cache.test.ts',
+    'test/unit/declare-labour-cost-customize.test.ts',
+    'test/unit/unit-stock-compile.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -207,6 +209,8 @@ export const reachabilityProducers = [
     'test/unit/close-in-order.test.ts',
     'test/unit/long-list-words.test.ts',
     'test/unit/zone-data-entries.test.ts',
+    'test/unit/labour-cost-routes.test.ts',
+    'test/unit/named-approver.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -295,6 +299,7 @@ export const reachabilityProducers = [
     'test/unit/decisions-title-reads.test.ts',
     'test/unit/label-key.test.ts',
     'test/unit/zone-data-guard.test.ts',
+    'test/unit/billing-many-bindings.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

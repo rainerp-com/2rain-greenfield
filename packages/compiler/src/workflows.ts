@@ -132,7 +132,7 @@ export interface MachineSource {
     readonly documentPosting?:
       | {
           readonly header: { readonly entity: string };
-          readonly state: {
+          readonly state?: {
             readonly field: string;
             readonly from: string;
             readonly to: string;
@@ -163,6 +163,8 @@ export function blockMovedMachines(revision: MachineSource): {
     if (operation.lifecycle === 'retired' || !operation.documentPosting)
       continue;
     const { header, state } = operation.documentPosting;
+    // UNIT-STOCK-1: a stock transfer moves no state of its unit.
+    if (!state) continue;
     if (header?.entity) entities.add(header.entity);
     if (state?.field) stateFields.add(state.field);
   }
@@ -282,11 +284,12 @@ export function workflowTransitionTargets(
     if (
       blocks.some(
         ({ operationId, documentPosting: block }) =>
-          block?.header.entity === machine.entity.targetId &&
+          block?.state &&
+          block.header.entity === machine.entity.targetId &&
           !engine.some(
             (move) =>
               move.operationId === operationId &&
-              move.from === block.state.from &&
+              move.from === block.state?.from &&
               move.to === block.state.to,
           ),
       )

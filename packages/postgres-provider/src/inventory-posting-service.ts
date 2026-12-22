@@ -11,6 +11,8 @@ import {
   DOCUMENT_VALUED_DEPENDENCY_ROOT,
   DOCUMENT_RECEIVE_DEPENDENCY_ROOT,
   DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT,
+  DOCUMENT_TRANSFER_DEPENDENCY_ROOT,
+  receiveMembers,
 } from '../../compiler/src/document-stock-dependencies.js';
 import {
   approvalRequired,
@@ -22,6 +24,17 @@ import {
   type DocumentStockImage,
   DocumentReferenceChanged,
 } from './document-stock.js';
+import {
+  CustodyBookingRefused,
+  CustodyImageChanged,
+  readCustodyImage,
+  type CustodyBinding,
+  type CustodyBookingCommand,
+  type CustodyBookingResult,
+  type CustodyImage,
+  type CustodyPhase,
+  type CustodySubject,
+} from './document-stock-custody.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import { setTrustedIdentity } from './request-context.js';
 import { recordCreations } from './record-creation-occurrences.js';
@@ -30,6 +43,7 @@ import {
   lineStockHoldIdentityKey,
   lineStockHoldReadBackColumns,
   lineStockHoldReliefAt,
+  lockLineStockHost,
   planLineStockHoldRelief,
   planLineStockPutBackHold,
   type LineStockHoldRelief,
@@ -379,6 +393,8 @@ export interface InventoryRecordedAtAuthority {
 
 export interface InventoryPostingRegistrationV1 {
   readonly documentStock?: DocumentStockBinding & StateWriter;
+  /** UNIT-STOCK-1: the booked unit's transfer this service posts. */
+  readonly custody?: CustodyBinding;
   readonly capabilityId:
     | typeof INVENTORY_POSTING_CAPABILITY_ID
     | typeof RECEIVING_CAPABILITY_ID
@@ -979,6 +995,29 @@ export interface DocumentStockRequest extends PostingAdmission {
   readonly idempotencyKey: string;
   readonly authorization: InventoryPostingAuthorizationV1;
 }
+/**
+ * UNIT-STOCK-1 (ruling K1): a booked unit's stock transfer. `booking` is the
+ * reviewed Hand over or Return, applied by the booking engine on the kernel's
+ * own connection; the transfer commits with it or not at all.
+ */
+export interface UnitTransferRequest extends PostingAdmission {
+  readonly image: CustodyImage;
+  readonly subject: CustodySubject;
+  readonly booking: CustodyBookingCommand;
+  readonly grantId: string;
+  readonly humanId: string;
+  readonly releaseId: string;
+  readonly channel: InvocationChannel;
+  readonly idempotencyKey: string;
+  readonly authorization: InventoryPostingAuthorizationV1;
+}
+type UnitTransferPosting = {
+  readonly postingRole: 'transfer';
+  readonly family: ResolvedPostingFamily;
+  readonly command: InventoryTransferPostingCommandV1;
+  readonly unit: UnitTransferRequest;
+  readonly custody: CustodyBinding;
+};
 type DeclaredStockPosting = {
   readonly postingRole: 'issue' | 'return' | 'receive';
   readonly family: ResolvedPostingFamily;
@@ -995,8 +1034,18 @@ function isDocumentPosting(
     posting.postingRole === 'receive'
   );
 }
+function isUnitTransfer(
+  posting: ParsedPosting,
+): posting is UnitTransferPosting {
+  return 'custody' in posting;
+}
+/** Both spend their own reviewed document grant in this transaction. */
+function isReviewedDocument(posting: ParsedPosting): boolean {
+  return isDocumentPosting(posting) || isUnitTransfer(posting);
+}
 type ParsedPosting =
   | DeclaredStockPosting
+  | UnitTransferPosting
   | {
       readonly command: DerivedShipmentCommand;
       readonly family: ResolvedPostingFamily;
@@ -1122,6 +1171,72 @@ export class PostgresInventoryPostingService {
         lines,
       },
     });
+  }
+
+  /**
+   * UNIT-STOCK-1: the confirmed Hand over or Return of a unit that is stock.
+   * One transaction: stock locks, request key, release, receipt, then the
+   * booking engine (its own lock order intact), then the paired movements.
+   */
+  async postUnitTransfer(
+    context: TrustedRequestContext,
+    actor: TrustedActorEnvelope,
+    request: UnitTransferRequest,
+  ): Promise<InventoryPostingResultV1 & { booking: CustodyBookingResult }> {
+    const custody = this.registration.custody;
+    if (
+      !custody ||
+      this.registration.capabilityId !== INVENTORY_POSTING_CAPABILITY_ID ||
+      this.registration.releaseId !== request.releaseId ||
+      custody.block.custody[request.subject.phase] !==
+        request.booking.operationId
+    )
+      return unavailable();
+    const { line } = request.image;
+    const transactionId = request.subject.transactions[request.subject.phase];
+    const posted = await this.#post(context, actor, request, {
+      postingRole: 'transfer',
+      family: this.#familyFor('document_stock'),
+      unit: request,
+      custody,
+      command: {
+        authorization: request.authorization,
+        channel: request.channel,
+        // Replaced by the posting's own recorded instant when the person
+        // stated none (see `#post`).
+        effectiveAt: request.subject.effectiveAt ?? '',
+        idempotencyKey: request.idempotencyKey,
+        legalEntityId: request.subject.company,
+        lines: [
+          {
+            fromLocationId: line.fromLocationId,
+            itemId: line.itemId,
+            quantity: line.quantity,
+            sourceLine: '1',
+            toLocationId: line.toLocationId,
+            transactionLineId: unitTransferCompanionId(
+              custody,
+              this.#binding.transactionLine.entityId,
+              request.subject.bookingId,
+              request.subject.phase,
+            ),
+            unitId: line.unitId,
+          },
+        ],
+        reason: {
+          code: request.subject.phase === 'out' ? 'HAND_OVER' : 'HAND_BACK',
+          narrative: null,
+        },
+        sourceId: transactionId,
+        sourceRevision: request.image.revision,
+        sourceType: 'documentStock',
+        stockDimensionSetVersion: 'v1',
+        transactionId,
+      },
+    });
+    return posted.booking
+      ? { ...posted, booking: posted.booking }
+      : unavailable();
   }
 
   async postAdjustment(
@@ -1433,18 +1548,22 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     admission: PostingAdmission,
-    posting: ParsedPosting,
+    received: ParsedPosting,
     approval?: LegacyStockApproval,
-  ): Promise<InventoryPostingResultV1> {
+  ): Promise<InventoryPostingResultV1 & { booking?: CustodyBookingResult }> {
     assertTrustedRequestContext(context);
     assertTrustedActorEnvelope(actorEnvelope);
     assertActorContext(context, actorEnvelope);
-    const parsed = posting.command;
+    let posting = received;
+    let parsed = posting.command;
+    let booking: CustodyBookingResult | undefined;
     const legacyApproval =
       approval?.binding.effect === posting.postingRole ? approval : undefined;
     const action = isDocumentPosting(posting)
       ? posting.request.operationId
-      : this.registration.capabilityId;
+      : isUnitTransfer(posting)
+        ? posting.custody.operationId
+        : this.registration.capabilityId;
     const movements = plannedMovements(posting, this.mintUuid);
     const identities = movements.map((movement) =>
       stockIdentity(context, parsed.legalEntityId, movement),
@@ -1499,7 +1618,7 @@ export class PostgresInventoryPostingService {
         parsed.idempotencyKey,
       );
       if (!receipt) {
-        if (!isDocumentPosting(posting))
+        if (!isReviewedDocument(posting))
           await assertActiveRelease(client, context, this.registration);
         // WRITE-FENCE-1 (ruling A1): the one exact-generation fence, after the
         // stored-receipt miss and before any posting row lock. The admitting
@@ -1517,7 +1636,7 @@ export class PostgresInventoryPostingService {
             WRITE_FENCE_REFUSAL_MESSAGE,
           );
       } else if (
-        (approval || isDocumentPosting(posting)) &&
+        (approval || isReviewedDocument(posting)) &&
         !(await holdBusinessWriteFence(client, {
           ...admission,
           releaseId: this.registration.releaseId,
@@ -1560,24 +1679,12 @@ export class PostgresInventoryPostingService {
         // Bind the reading authority and the storage resolution to the same live
         // pointer, locked epoch and stored company on fresh posts and replays.
         await assertActiveRelease(client, context, this.registration);
-        const missing = await client.query(
-          `SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text)
-           WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships member
-             JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
-             JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-             WHERE (member.tenant_id,member.environment_id,member.principal_id)=($1,$2,$3)
-               AND (member.legal_entity_id IS NULL OR member.legal_entity_id=$4)
-               AND member.revoked_at IS NULL AND role.revoked_at IS NULL AND g.revoked_at IS NULL
-               AND (g.permission_id,g.resource_id)=(need."permissionId",need."resourceId")) LIMIT 1`,
-          [
-            context.tenantId,
-            context.environmentId,
-            context.principalId,
-            r.company,
-            JSON.stringify(posting.binding.dependencies.reads),
-          ],
+        await requireDocumentReads(
+          client,
+          context,
+          r.company,
+          posting.binding.dependencies.reads,
         );
-        if (missing.rowCount) return unavailable();
         await assumeModuleRole(client);
         documentImage = await readDocumentStock(
           client,
@@ -1600,14 +1707,63 @@ export class PostgresInventoryPostingService {
           return stale();
         await resetModuleRole(client);
       }
+      if (isUnitTransfer(posting)) {
+        const u = posting.unit;
+        if (!receipt)
+          await client.query(
+            'SELECT platform.inventory_lock_document_grant($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+            [
+              u.grantId,
+              u.releaseId,
+              u.fence,
+              action,
+              u.subject.company,
+              posting.custody.header.entityId,
+              u.subject.unitId,
+              u.image.revision,
+              u.image.digest,
+              u.channel,
+              u.humanId,
+            ],
+          );
+        // Ruling K1, amendment A: the booking engine runs BEFORE the kernel
+        // takes the policy epoch or any module row, so its own order (diary,
+        // then owner and unit rows) is the only order anyone takes them in.
+        booking = await applyUnitBooking(client, u);
+        await lockReviewedStockPolicy(
+          client,
+          context,
+          u.authorization.policyVersion,
+        );
+        await assertActiveRelease(client, context, this.registration);
+        await requireDocumentReads(
+          client,
+          context,
+          u.subject.company,
+          posting.custody.reads,
+        );
+        await assumeModuleRole(client);
+        // The unit's row is held by booking_apply's own lock now.
+        const image = await readCustodyImage(
+          client,
+          context,
+          posting.custody,
+          u.subject,
+        );
+        if (image?.digest !== u.image.digest) throw new CustodyImageChanged();
+        await resetModuleRole(client);
+      }
       // The accounting binding selects which effect it can attest. The signed
       // lines bind every effect of the operation, including a retry under its key.
       const signedLineSetDigest = isDocumentPosting(posting)
         ? posting.request.image.digest
-        : approval?.lineSetDigest;
+        : isUnitTransfer(posting)
+          ? posting.unit.image.digest
+          : approval?.lineSetDigest;
       const confirmedLineSetDigest =
         receipt?.mutation_result.confirmedLineSetDigest ??
         documentImage?.digest ??
+        (isUnitTransfer(posting) ? posting.unit.image.digest : undefined) ??
         (signedLineSetDigest === undefined
           ? undefined
           : canonicalizeAndHash(parsed.lines).contentHash);
@@ -1626,9 +1782,11 @@ export class PostgresInventoryPostingService {
         );
         if (isDocumentPosting(posting))
           await verifyDocumentFacts(client, posting, replay);
+        if (isUnitTransfer(posting))
+          await verifyUnitFacts(client, posting, replay);
         await client.query('COMMIT');
         transactionOpen = false;
-        return replay;
+        return booking ? { ...replay, booking } : replay;
       }
 
       const inputDigest: VersionedInputDigest = {
@@ -1641,6 +1799,15 @@ export class PostgresInventoryPostingService {
         this.recordedAtAuthority.currentInstant(),
         'recordedAt authority',
       );
+      // UNIT-STOCK-1: a hand-over with no stated time moves its stock when it
+      // is recorded, sampled here under the locks.
+      if (isUnitTransfer(posting) && posting.unit.subject.effectiveAt === null)
+        posting = {
+          ...posting,
+          command: { ...posting.command, effectiveAt: recordedAt },
+        };
+      parsed = posting.command;
+      const { effectiveAt } = parsed;
       const businessPeriod = await businessPeriodFor(
         client,
         context.tenantId,
@@ -1670,7 +1837,12 @@ export class PostgresInventoryPostingService {
         );
       }
       const ordered = movements
-        .map((movement) => ({ ...movement, businessPeriod, recordedAt }))
+        .map((movement) => ({
+          ...movement,
+          businessPeriod,
+          effectiveAt,
+          recordedAt,
+        }))
         .toSorted(compareInventoryMovementOrderEntries);
 
       await assumeModuleRole(client);
@@ -1733,6 +1905,9 @@ export class PostgresInventoryPostingService {
         posting,
         ordered,
       );
+      // Its booking was applied afresh above, so an earlier transfer of the
+      // same booking and phase can only be a broken pairing.
+      if (naturalReplay && isUnitTransfer(posting)) return stale();
       if (naturalReplay) {
         await resetModuleRole(client);
         const replay = await persistAdditionalReceipt(
@@ -1815,13 +1990,25 @@ export class PostgresInventoryPostingService {
       // families refuse in the same order as before. Both stored replays have
       // already returned above, and nothing has been written yet.
       enforceForwardDate(posting.postingRole, businessPeriod, recordedPeriod);
+      // The record whose stock a slip or put-back moves, before the item rows:
+      // the order a unit's hand-over takes them in (UNIT-STOCK-1).
+      if (isDocumentPosting(posting) && this.#binding.fulfillment)
+        await lockLineStockHost(
+          client,
+          this.registration.storageTarget,
+          posting.binding.view.projections.operation.payload,
+          posting.request.operationId,
+          posting.request.company,
+          posting.request.image.original?.record ?? posting.request.recordId,
+        );
       await assertPostingMasters(
         client,
         this.#binding,
         context,
         parsed.legalEntityId,
         ordered,
-        posting.postingRole === 'return',
+        posting.postingRole === 'return' ||
+          (isUnitTransfer(posting) && posting.unit.subject.phase === 'back'),
       );
       if (
         isDocumentPosting(posting) &&
@@ -1923,11 +2110,17 @@ export class PostgresInventoryPostingService {
       );
 
       // The function scan checks cutover before setting write provenance.
-      if (isDocumentPosting(posting)) {
+      if (isDocumentPosting(posting) || isUnitTransfer(posting)) {
         await client.query(
           `SELECT set_config('north_star.creation_action', $3, true)
              FROM north_star_internal.stock_check_document($1,$2)`,
-          [parsed.legalEntityId, posting.request.grantId, action],
+          [
+            parsed.legalEntityId,
+            isUnitTransfer(posting)
+              ? posting.unit.grantId
+              : posting.request.grantId,
+            action,
+          ],
         );
       } else {
         await client.query(
@@ -1941,7 +2134,11 @@ export class PostgresInventoryPostingService {
           ],
         );
       }
-      if (legacyApproval && !isDocumentPosting(posting)) {
+      if (
+        legacyApproval &&
+        !isDocumentPosting(posting) &&
+        !isUnitTransfer(posting)
+      ) {
         const human =
           actorEnvelope.actor.approvingHumanId ??
           (actorEnvelope.actor.executionPrincipal.kind === 'HUMAN'
@@ -2068,7 +2265,7 @@ export class PostgresInventoryPostingService {
             ordered,
           )
         : null;
-      if (!isDocumentPosting(posting))
+      if (!isReviewedDocument(posting))
         await client.query('SAVEPOINT inventory_posting_write');
       let transactionRevision = -1;
       let stockCountRevision: number | null = null;
@@ -2078,6 +2275,7 @@ export class PostgresInventoryPostingService {
           companionOrigin &&
           (isStockCountPosting(posting) ||
             isDocumentPosting(posting) ||
+            isUnitTransfer(posting) ||
             posting.postingRole === 'receipt' ||
             posting.postingRole === 'shipment')
         ) {
@@ -2197,10 +2395,10 @@ export class PostgresInventoryPostingService {
             );
           }
         }
-        if (!isDocumentPosting(posting))
+        if (!isReviewedDocument(posting))
           await client.query('RELEASE SAVEPOINT inventory_posting_write');
       } catch (error) {
-        if (isDocumentPosting(posting)) throw error;
+        if (isReviewedDocument(posting)) throw error;
         if (postgresCode(error) !== '23505') throw error;
         await client.query('ROLLBACK TO SAVEPOINT inventory_posting_write');
         const racedReplay = await findNaturalReplay(
@@ -2254,6 +2452,20 @@ export class PostgresInventoryPostingService {
             await applyLineStockHoldRelief(client, holdRelief),
             coverage,
           );
+        await verifyDocumentCompanions(
+          client,
+          this.#binding,
+          context,
+          posting,
+          recordedAt,
+          coverage,
+        );
+      }
+      if (isUnitTransfer(posting)) {
+        // The unit's own row is not written: its transition is the booking
+        // event, outside the module schema, which the deferred pairing check
+        // (booking_stock_paired, 0221) requires at commit.
+        stockCountRevision = parsed.sourceRevision;
         await verifyDocumentCompanions(
           client,
           this.#binding,
@@ -2364,6 +2576,22 @@ export class PostgresInventoryPostingService {
           trust: ids,
         });
       }
+      if (isUnitTransfer(posting)) {
+        await client.query(
+          'SELECT platform.inventory_finish_document($1,$2,$3,$4::jsonb)',
+          [
+            posting.unit.grantId,
+            ids.invocationId,
+            parsed.transactionId,
+            JSON.stringify(unitFacts(posting, persistedMovements)),
+          ],
+        );
+        await verifyUnitFacts(client, posting, {
+          movements: persistedMovements,
+          transactionId: parsed.transactionId,
+          trust: ids,
+        });
+      }
       if (legacyApproval) {
         await client.query('SELECT platform.stock_finish_legacy($1,$2,$3)', [
           legacyApproval.grantId,
@@ -2395,7 +2623,7 @@ export class PostgresInventoryPostingService {
       );
       await client.query('COMMIT');
       transactionOpen = false;
-      return result;
+      return booking ? { ...result, booking } : result;
     } catch (error) {
       if (transactionOpen) {
         try {
@@ -2407,7 +2635,16 @@ export class PostgresInventoryPostingService {
           );
         }
       }
-      if (isDocumentPosting(posting)) {
+      if (isUnitTransfer(posting)) {
+        if (
+          error instanceof CustodyBookingRefused ||
+          error instanceof CustodyImageChanged
+        )
+          throw error;
+        const refusal = unitBookingRefusal(error);
+        if (refusal) throw refusal;
+      }
+      if (isReviewedDocument(posting)) {
         if (
           error instanceof Error &&
           'constraint' in error &&
@@ -2439,6 +2676,76 @@ export class PostgresInventoryPostingService {
       }
     }
   }
+}
+
+/** The person's own live grants on every record type the posting reads. */
+async function requireDocumentReads(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  company: string,
+  reads: readonly {
+    readonly permissionId: string | null;
+    readonly resourceId: string | null;
+  }[],
+) {
+  const missing = await client.query(
+    `SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text)
+           WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships member
+             JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
+             JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+             WHERE (member.tenant_id,member.environment_id,member.principal_id)=($1,$2,$3)
+               AND (member.legal_entity_id IS NULL OR member.legal_entity_id=$4)
+               AND member.revoked_at IS NULL AND role.revoked_at IS NULL AND g.revoked_at IS NULL
+               AND (g.permission_id,g.resource_id)=(need."permissionId",need."resourceId")) LIMIT 1`,
+    [
+      context.tenantId,
+      context.environmentId,
+      context.principalId,
+      company,
+      JSON.stringify(reads),
+    ],
+  );
+  if (missing.rowCount) return unavailable();
+}
+
+/**
+ * UNIT-STOCK-1: the booking half, on the posting's own connection. A returned
+ * `{refused}` and a raised `booking.*` both throw, so the stock half and the
+ * booking half roll back together. A retry of a committed press gets the
+ * booking engine's own stored receipt back.
+ */
+async function applyUnitBooking(
+  client: PoolClient,
+  request: UnitTransferRequest,
+): Promise<CustodyBookingResult> {
+  const { rows } = await client
+    .query<{ result: CustodyBookingResult & { refused?: string } }>(
+      'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
+      [
+        request.releaseId,
+        request.fence,
+        request.booking.operationId,
+        request.idempotencyKey,
+        request.booking.command,
+        request.booking.actor,
+      ],
+    )
+    .catch((error: unknown) => {
+      throw unitBookingRefusal(error) ?? error;
+    });
+  const { refused, ...result } = rows[0]!.result;
+  if (refused) throw new CustodyBookingRefused(refused);
+  return result;
+}
+
+/** A named booking refusal raised by the engine or its deferred pairing. */
+function unitBookingRefusal(error: unknown): CustodyBookingRefused | null {
+  const message = postgresErrorProperty(error, 'message');
+  return postgresCode(error) === 'P0001' &&
+    typeof message === 'string' &&
+    /^booking\.[A-Za-z]+$/u.test(message)
+    ? new CustodyBookingRefused(message)
+    : null;
 }
 
 async function lockReviewedStockPolicy(
@@ -2516,28 +2823,32 @@ function validateRegistration(
         registration.capabilityVersion === FULFILLMENT_CAPABILITY_VERSION)
     ) ||
     registration.dependencySetRoot !==
-      (registration.documentStock
+      (registration.documentStock || registration.custody
         ? registration.storageTarget.documentStock?.dependencySetRoot
         : INVENTORY_POSTING_DEPENDENCY_SET_ROOT) ||
-    (registration.documentStock &&
+    ((registration.documentStock || registration.custody) &&
       registration.dependencySetRoot !==
         (registration.storageTarget.documentStock?.operations.some(
-          (o) => o.block.bindingVersion === 'documentStock/v5',
+          (o) => o.block.bindingVersion === 'documentStock/v6',
         )
-          ? DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT
+          ? DOCUMENT_TRANSFER_DEPENDENCY_ROOT
           : registration.storageTarget.documentStock?.operations.some(
-                (o) => o.block.bindingVersion === 'documentStock/v4',
+                (o) => o.block.bindingVersion === 'documentStock/v5',
               )
-            ? DOCUMENT_RECEIVE_DEPENDENCY_ROOT
+            ? DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT
             : registration.storageTarget.documentStock?.operations.some(
-                  (o) => o.block.bindingVersion === 'documentStock/v3',
+                  (o) => o.block.bindingVersion === 'documentStock/v4',
                 )
-              ? DOCUMENT_VALUED_DEPENDENCY_ROOT
+              ? DOCUMENT_RECEIVE_DEPENDENCY_ROOT
               : registration.storageTarget.documentStock?.operations.some(
-                    (o) => o.block.bindingVersion === 'documentStock/v2',
+                    (o) => o.block.bindingVersion === 'documentStock/v3',
                   )
-                ? DOCUMENT_RETURN_DEPENDENCY_ROOT
-                : DOCUMENT_STOCK_DEPENDENCY_ROOT))
+                ? DOCUMENT_VALUED_DEPENDENCY_ROOT
+                : registration.storageTarget.documentStock?.operations.some(
+                      (o) => o.block.bindingVersion === 'documentStock/v2',
+                    )
+                  ? DOCUMENT_RETURN_DEPENDENCY_ROOT
+                  : DOCUMENT_STOCK_DEPENDENCY_ROOT))
   ) {
     throw postingError(
       'INVENTORY_POSTING_CAPABILITY_MISMATCH',
@@ -2659,8 +2970,20 @@ function resolvePostingStorage(
   const movementPostingRoleByOption = new Map<string, InventoryPostingRoleV1>();
   for (const family of families.values()) {
     for (const role of family.roles.values()) {
+      const claimed = postingRoles.get(role.postingRole);
+      // UNIT-STOCK-1: a unit's transfer is the same stock effect as an
+      // authored transfer, on the same two released options. Nothing else may
+      // be claimed twice, and never with another option.
       if (
-        postingRoles.has(role.postingRole) ||
+        claimed &&
+        role.postingRole === 'transfer' &&
+        family.familyId === 'document_stock' &&
+        claimed.movementPostingRoleOption === role.movementPostingRoleOption &&
+        claimed.transactionTypeOption === role.transactionTypeOption
+      )
+        continue;
+      if (
+        claimed ||
         movementPostingRoleByOption.has(role.movementPostingRoleOption)
       ) {
         throw postingError(
@@ -3392,23 +3715,18 @@ function resolvePostingFamilies(
             uniqueEntity('inventory_movement').entityId.split(':')[0]!,
           );
     const roles = new Map<InventoryPostingRoleV1, ResolvedPostingRole>();
+    const receives = receiveMembers(target.documentStock);
     const effects = new Set(
       target.documentStock.operations.map((o) => o.block.effect),
     );
     for (const effect of effects) {
       const movementPostingRoleOption =
           effect === 'receive'
-            ? target.documentStock.version === 8 ||
-              target.documentStock.version === 9
-              ? target.documentStock.members.movement.receive
-              : unavailable()
+            ? (receives?.movement.receive ?? unavailable())
             : pins.movement[effect],
         transactionTypeOption =
           effect === 'receive'
-            ? target.documentStock.version === 8 ||
-              target.documentStock.version === 9
-              ? target.documentStock.members.transaction.receive
-              : unavailable()
+            ? (receives?.transaction.receive ?? unavailable())
             : pins.transaction[effect];
       if (
         !movementPostingRoleField.enumOptionIds.includes(
@@ -3716,6 +4034,21 @@ export function documentStockCompanionId(
     familyId: 'document_stock|' + binding.header.entityId,
     companionFamilyId: entity,
     sourceRecordId: source,
+  });
+}
+
+/** UNIT-STOCK-1: one derived transaction (and line) per booking and phase. */
+export function unitTransferCompanionId(
+  binding: CustodyBinding,
+  entity: string,
+  bookingId: string,
+  phase: CustodyPhase,
+) {
+  return deriveInventoryPostingCompanionId({
+    capabilityId: binding.block.engine,
+    familyId: `document_stock|${binding.header.entityId}|${phase}`,
+    companionFamilyId: entity,
+    sourceRecordId: bookingId,
   });
 }
 
@@ -4517,7 +4850,7 @@ function enforceReasonAndApproval(
   actor: ResolvedActorAttribution,
   posting: ParsedPosting,
 ): void {
-  if (isDocumentPosting(posting)) return; // Declared stock operations spend their own reviewed grant.
+  if (isDocumentPosting(posting) || isUnitTransfer(posting)) return; // Declared stock operations spend their own reviewed grant.
   const { command } = posting;
   const postingRole =
     posting.postingRole === 'receipt' || posting.postingRole === 'shipment'
@@ -6844,12 +7177,38 @@ async function verifyGoodsReceiptPosting(
   }
 }
 
+/** A transfer's line names both locations; every other line names one side. */
+function companionLineSides(
+  command: DerivedPostingCommand,
+  line: DerivedPostingCommand['lines'][number],
+): { from: string | null; to: string | null; quantity: string } {
+  if ('fromLocationId' in line)
+    return {
+      from: line.fromLocationId,
+      to: line.toLocationId,
+      quantity: line.quantity,
+    };
+  const quantity =
+    'quantityDelta' in line ? line.quantityDelta : line.varianceQuantity;
+  const location =
+    'locationId' in line
+      ? line.locationId
+      : 'locationId' in command
+        ? command.locationId
+        : null;
+  return quantity.startsWith('-')
+    ? { from: location, to: null, quantity }
+    : { from: null, to: location, quantity };
+}
+
 async function verifyQuantityCompanions(
   binding: PostingStorageBinding,
-  posting: Extract<
-    ParsedPosting,
-    { postingRole: 'receipt' | 'issue' | 'return' | 'receive' }
-  >,
+  posting:
+    | Extract<
+        ParsedPosting,
+        { postingRole: 'receipt' | 'issue' | 'return' | 'receive' }
+      >
+    | UnitTransferPosting,
   recordedAt: string,
   actorId: string,
   verify: (
@@ -6882,12 +7241,7 @@ async function verifyQuantityCompanions(
     ] = value;
   await verify(binding.transaction, command.transactionId, header);
   for (const line of command.lines) {
-    const location =
-      'locationId' in line
-        ? line.locationId
-        : 'locationId' in command
-          ? command.locationId
-          : null;
+    const { from, to, quantity } = companionLineSides(command, line);
     const expected: Record<string, unknown> = {
       ...base(line.transactionLineId),
       [binding.transactionLineRelationToTransactionColumn]:
@@ -6896,12 +7250,9 @@ async function verifyQuantityCompanions(
     for (const [name, value] of [
       ['line_number', line.sourceLine],
       ['item_id', line.itemId],
-      [
-        'from_location_id',
-        line.quantityDelta.startsWith('-') ? location : null,
-      ],
-      ['to_location_id', line.quantityDelta.startsWith('-') ? null : location],
-      ['quantity', numeric(line.quantityDelta)],
+      ['from_location_id', from],
+      ['to_location_id', to],
+      ['quantity', numeric(quantity)],
       ['unit_id', line.unitId],
     ] as const)
       expected[
@@ -6918,10 +7269,11 @@ async function verifyDocumentCompanions(
   client: PoolClient,
   binding: PostingStorageBinding,
   context: TrustedRequestContext,
-  posting: DeclaredStockPosting,
+  posting: DeclaredStockPosting | UnitTransferPosting,
   recordedAt: string,
   coverage: ExecutedVerifierCoverage,
 ) {
+  const company = posting.command.legalEntityId;
   const verify = async (
     entity: EntityBinding,
     id: string,
@@ -6932,7 +7284,7 @@ async function verifyDocumentCompanions(
     } = await client.query(
       `SELECT t.*,(SELECT relname FROM pg_class WHERE oid=t.tableoid) AS "__relation"
       FROM ${table(binding, entity)} t WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)`,
-      [context.tenantId, context.environmentId, posting.request.company, id],
+      [context.tenantId, context.environmentId, company, id],
     );
     if (!row) return stale();
     const { __relation, ...actual } = row;
@@ -6963,7 +7315,7 @@ async function verifyDocumentCompanions(
     (id) => ({
       tenant_id: context.tenantId,
       environment_id: context.environmentId,
-      legal_entity_id: posting.request.company,
+      legal_entity_id: company,
       record_id: id,
       revision: '1',
       archived_at: null,
@@ -7030,23 +7382,101 @@ async function verifyDocumentFacts(
   >,
 ) {
   const r = posting.request;
+  await requireDocumentMatch(client, [
+    result.trust.invocationId,
+    result.transactionId,
+    r.releaseId,
+    r.fence,
+    r.operationId,
+    r.company,
+    posting.binding.header.entityId,
+    r.recordId,
+    r.expectedRevision,
+    r.image.digest,
+    JSON.stringify(documentFacts(posting, result.movements)),
+  ]);
+}
+
+/** The two movements of the reviewed transfer, and nothing else. */
+function unitFacts(
+  posting: UnitTransferPosting,
+  movements: readonly PostedInventoryMovementV1[],
+) {
+  const { image, subject } = posting.unit;
+  const { line } = image;
+  const sides = new Map([
+    ['1:out', { location: line.fromLocationId, delta: '-' + line.quantity }],
+    ['1:in', { location: line.toLocationId, delta: line.quantity }],
+  ]);
+  if (movements.length !== sides.size) return stale();
+  return movements.map((m) => {
+    const side = sides.get(m.sourceLine);
+    if (
+      !side ||
+      m.itemId !== line.itemId ||
+      m.locationId !== side.location ||
+      m.unitId !== line.unitId ||
+      m.quantityDelta !== side.delta ||
+      m.sourceType !== 'documentStock' ||
+      m.sourceId !== posting.command.transactionId ||
+      m.sourceRevision !== image.revision ||
+      m.effectiveAt !== (subject.effectiveAt ?? m.recordedAt) ||
+      m.postingRole !== 'transfer' ||
+      m.reversalOfMovementId !== undefined
+    )
+      return stale();
+    sides.delete(m.sourceLine);
+    return {
+      movement_id: m.movementId,
+      reversal_of_movement_id: null,
+      source_line_entity_id: posting.custody.header.entityId,
+      source_line_id: line.id,
+      cost_object_entity_id: null,
+      cost_object_record_id: null,
+      item_id: m.itemId,
+      location_id: m.locationId,
+      base_unit_id: m.unitId,
+      quantity_delta: m.quantityDelta,
+      effective_at: m.effectiveAt,
+      recorded_at: m.recordedAt,
+      business_day: m.businessPeriod,
+    };
+  });
+}
+
+async function verifyUnitFacts(
+  client: PoolClient,
+  posting: UnitTransferPosting,
+  result: Pick<
+    InventoryPostingResultV1,
+    'movements' | 'transactionId' | 'trust'
+  >,
+) {
+  const { unit, custody } = posting;
+  await requireDocumentMatch(client, [
+    result.trust.invocationId,
+    result.transactionId,
+    unit.releaseId,
+    unit.fence,
+    custody.operationId,
+    unit.subject.company,
+    custody.header.entityId,
+    unit.subject.unitId,
+    unit.image.revision,
+    unit.image.digest,
+    JSON.stringify(unitFacts(posting, result.movements)),
+  ]);
+}
+
+async function requireDocumentMatch(
+  client: PoolClient,
+  values: readonly unknown[],
+) {
   const {
     rows: [row],
   } = await client.query<{ ok: boolean }>(
     'SELECT platform.inventory_document_matches($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS ok',
-    [
-      result.trust.invocationId,
-      result.transactionId,
-      r.releaseId,
-      r.fence,
-      r.operationId,
-      r.company,
-      posting.binding.header.entityId,
-      r.recordId,
-      r.expectedRevision,
-      r.image.digest,
-      JSON.stringify(documentFacts(posting, result.movements)),
-    ],
+    [...values],
   );
   if (!row?.ok)
     throw postingError(
@@ -7061,19 +7491,21 @@ async function writeCompanionTransaction(
   context: TrustedRequestContext,
   actorEnvelope: TrustedActorEnvelope,
   family: ResolvedPostingFamily,
-  posting: Extract<
-    ParsedPosting,
-    {
-      postingRole:
-        | 'correction'
-        | 'count'
-        | 'receipt'
-        | 'shipment'
-        | 'issue'
-        | 'return'
-        | 'receive';
-    }
-  >,
+  posting:
+    | Extract<
+        ParsedPosting,
+        {
+          postingRole:
+            | 'correction'
+            | 'count'
+            | 'receipt'
+            | 'shipment'
+            | 'issue'
+            | 'return'
+            | 'receive';
+        }
+      >
+    | UnitTransferPosting,
   recordedAt: string,
 ): Promise<number> {
   const { command } = posting;
@@ -7151,23 +7583,12 @@ async function writeCompanionTransaction(
     [command.transactionId],
   );
   for (const line of command.lines) {
-    const quantity =
-      'quantityDelta' in line ? line.quantityDelta : line.varianceQuantity;
-    const negative = quantity.startsWith('-');
-    const location =
-      'locationId' in line
-        ? line.locationId
-        : 'locationId' in command
-          ? command.locationId
-          : null;
+    const { from, to, quantity } = companionLineSides(command, line);
     const lineFields = [
       ['inventory_transaction_line_line_number', line.sourceLine],
       ['inventory_transaction_line_item_id', line.itemId],
-      [
-        'inventory_transaction_line_from_location_id',
-        negative ? location : null,
-      ],
-      ['inventory_transaction_line_to_location_id', negative ? null : location],
+      ['inventory_transaction_line_from_location_id', from],
+      ['inventory_transaction_line_to_location_id', to],
       ['inventory_transaction_line_quantity', quantity],
       ['inventory_transaction_line_unit_id', line.unitId],
     ] as const;
@@ -10122,7 +10543,9 @@ async function persistAdditionalReceipt(
 ): Promise<InventoryPostingResultV1> {
   const action = isDocumentPosting(posting)
     ? posting.request.operationId
-    : registration.capabilityId;
+    : isUnitTransfer(posting)
+      ? posting.custody.operationId
+      : registration.capabilityId;
   const existing = await findReceipt(client, context, action, idempotencyKey);
   if (existing)
     return validateReceiptReplay(
@@ -10288,7 +10711,9 @@ async function persistAcceptedEvidence(
   const eventVersion = `${namespace}-${postingRole}-posted/v1`;
   const recordType = isDocumentPosting(posting)
     ? posting.binding.header.entityId
-    : `${namespace}:record.${postingRole === 'receipt' ? 'goods_receipt' : isStockCountPosting(posting) ? 'stock_count' : postingRole}`;
+    : isUnitTransfer(posting)
+      ? posting.custody.header.entityId
+      : `${namespace}:record.${postingRole === 'receipt' ? 'goods_receipt' : isStockCountPosting(posting) ? 'stock_count' : postingRole}`;
   const metadata = redactEvidenceMetadata({
     capabilityVersion: classified('INTERNAL', registration.capabilityVersion),
     configurationReleaseRoot: classified(
@@ -10334,9 +10759,11 @@ async function persistAcceptedEvidence(
       'state',
       isDocumentPosting(posting)
         ? posting.binding.block.state.from
-        : isStockCountPosting(posting)
+        : isUnitTransfer(posting)
           ? 'reviewed'
-          : 'draft',
+          : isStockCountPosting(posting)
+            ? 'reviewed'
+            : 'draft',
       isDocumentPosting(posting) ? posting.binding.block.state.to : 'posted',
     ),
     businessChange('recordedAt', null, result.recordedAt),
@@ -10498,11 +10925,13 @@ async function persistAcceptedEvidence(
       recordType,
       isDocumentPosting(posting)
         ? posting.request.recordId
-        : isStockCountPosting(posting)
-          ? posting.command.stockCountId
-          : postingRole === 'receipt' || postingRole === 'shipment'
-            ? command.sourceId
-            : command.transactionId,
+        : isUnitTransfer(posting)
+          ? posting.unit.subject.unitId
+          : isStockCountPosting(posting)
+            ? posting.command.stockCountId
+            : postingRole === 'receipt' || postingRole === 'shipment'
+              ? command.sourceId
+              : command.transactionId,
       transactionRevision,
       JSON.stringify(changes),
       actorColumns.executionPrincipalKind,
@@ -10689,7 +11118,7 @@ function naturalEffects(
 }
 
 function currentCommandDigest(posting: ParsedPosting): VersionedInputDigest {
-  const version = isDocumentPosting(posting)
+  const version = isReviewedDocument(posting)
     ? 7
     : posting.postingRole === 'receipt' || posting.postingRole === 'shipment'
       ? posting.postingRole === 'receipt'
@@ -10720,6 +11149,23 @@ function digestCommand(posting: ParsedPosting, version: number): string {
           lineDigest: r.image.digest,
           ...(r.image.costDigest ? { costDigest: r.image.costDigest } : {}),
           channel: r.channel,
+        }),
+      )
+      .digest('hex');
+  }
+  if (isUnitTransfer(posting)) {
+    if (version !== 7) return unsupportedReceiptVersion(version);
+    const u = posting.unit;
+    return createHash('sha256')
+      .update(
+        canonicalize({
+          operationId: posting.custody.operationId,
+          releaseId: u.releaseId,
+          fence: u.fence,
+          bookingOperationId: u.booking.operationId,
+          command: u.booking.command,
+          lineDigest: u.image.digest,
+          channel: u.channel,
         }),
       )
       .digest('hex');
@@ -10833,7 +11279,9 @@ function requiredRecordedPostingRole(
     version === 7 &&
     (postingRole === 'issue' ||
       postingRole === 'return' ||
-      postingRole === 'receive')
+      postingRole === 'receive' ||
+      // UNIT-STOCK-1: a booked unit's transfer.
+      postingRole === 'transfer')
   )
     return postingRole;
   if (version === 5 && postingRole === 'receipt') return postingRole;

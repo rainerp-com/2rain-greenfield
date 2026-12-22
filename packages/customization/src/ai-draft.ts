@@ -636,6 +636,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.approverRoles?.length
+      ? [
+          'Staff roles an approval may name (requireApproval approver.roleKey), with the permissions each holds:',
+          ...targets.approverRoles.map(
+            ({ roleKey, label, permissions }) =>
+              `- ${roleKey} — ${label}: ${permissions === 'all' ? 'all, except those given by name only' : permissions.join(', ')}`,
+          ),
+        ]
+      : []),
     'Choice fields you can add a choice to:',
     ...(targets.choiceFields.length === 0
       ? ['- (none yet)']
