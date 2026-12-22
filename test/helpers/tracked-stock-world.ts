@@ -231,7 +231,10 @@ export async function trackedStockWorld(f: Fixture) {
   };
 
   // --- selling ----------------------------------------------------------------
-  const sell = async (lines: readonly (readonly [string, string])[]) => {
+  const sell = async (
+    lines: readonly (readonly [string, string])[],
+    release = true,
+  ) => {
     const now = new Date().toISOString();
     const order = await f.create('sales_order', {
       customer_party_id: f.customer,
@@ -263,7 +266,7 @@ export async function trackedStockWorld(f: Fixture) {
           )
         ).recordId,
       );
-    await operate('sales_order_release', order);
+    if (release) await operate('sales_order_release', order);
     return { orderId: order.recordId, lines: ids };
   };
   const salesPage = (orderId: string) =>

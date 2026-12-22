@@ -390,6 +390,7 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   item: 'frozen',
   location: 'frozen',
   outLocation: 'frozen',
+  trackingNumber: 'frozen',
   // RETURN-PART-1: what a part return's line puts back, and how much.
   originalLine: 'frozen',
   quantity: 'frozen',

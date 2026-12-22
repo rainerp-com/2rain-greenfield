@@ -433,6 +433,41 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
     );
 
     await t.test(
+      'LOT-SERIAL-2 counter sale: the numbers handed over are the ones chosen',
+      async () => {
+        const over = await w.sell(
+          [
+            [drill, '1'],
+            [paint, '3'],
+          ],
+          false,
+        );
+        const [one, three] = over.lines as [string, string];
+        const counter = (fill: Record<string, string>) =>
+          w.task(w.salesPage(over.orderId), 'counter_sale_account', {
+            counter_location: f.location,
+            [`counter_quantity@${one}`]: '1',
+            [`counter_quantity@${three}`]: '3',
+            ...fill,
+          });
+        const without = await counter({});
+        assert.match(words(without.review), /serial number of each piece/u);
+        const run = await counter({
+          [`counter_numbers@${one}~D-77`]: '1',
+          [`counter_numbers@${three}~P-7`]: '2',
+          [`counter_numbers@${three}~P-8`]: '1',
+        });
+        const done = await run.confirm();
+        assert.deepEqual(
+          await w.stock(drill),
+          { 'D-1': '1', 'D-3': '1' },
+          words(done).slice(0, 800),
+        );
+        assert.deepEqual(await w.stock(paint), { 'P-7': '6' });
+      },
+    );
+
+    await t.test(
       'LOT-SERIAL-2 trace: only what the reader may see, and never a name they may not',
       async () => {
         const { queryGateway } = f.app.runtime;

@@ -186,7 +186,7 @@ What v2 declares (the frozen contract `stockDimensionSet.v2`, validated by the c
   version does not know refuses the number, so the key never depends on which version wrote it. That form is the stock identity and the key of every uniqueness rule:
   `S-001`, `s-001` and a spelling with a zero-width space are one stock. The form as typed
   stays on the document line for display only. An empty canonical form is refused.
-  (`canonicalStockTrackingNumber`, `packages/domain/src/inventory/contracts.ts`.)
+  (`canonicalStockTrackingNumber`, `packages/canonical-model/src/stock-tracking.ts`.)
 - **The door is a company setting, off by default** (migration 0237): "Track lots and
   serial numbers". Only the owner seat turns it on (a signed-in staff owner; there is no
   permission for it, so no role, not even one with "all", can hold it, and an AI employee is
@@ -210,9 +210,13 @@ forever and the tracking-number member of stock identity can never be removed fr
 database; before that nothing in the stock ledger is permanent (existing rows are not
 edited; the release adds empty columns and one enum option, and the company switch row).
 
-The owner's yes covers the kernel member, its canonical form, the switch and the built-in
-stock documents (adjustment, transfer). Not yet built (follow-ups, each blocked on this
-decision): the re-baseline operation that assigns numbers to existing "Not tracked" stock;
-tracking capture on goods receipts, shipments, owner-built stock documents (Customize line
-stock, form and AI drafter), counts and holds (those families refuse a tracked item today,
-fail-closed); the lot trace report; expiry on the tracking number.
+The owner's yes ("Yes, add serial and lot tracking, also returns", 2026-12-22) covers the
+kernel member, its canonical form, the switch, and a number on every way stock moves:
+adjustment and transfer, goods receipt and return to the supplier, shipment and its
+correction, stock count, a sales order's hold, the stock documents an owner builds, and a
+booked record's hand-over and return (LOT-SERIAL-2). Where a path cannot name a number yet
+it refuses a followed item in words: the hold a record's own step places by quantity, and a
+take-from-stock setup made before its lines had a number.
+
+Not built (follow-ups): the re-baseline operation that assigns numbers to existing "Not
+tracked" stock, and expiry on the tracking number. Cost stays the item's moving average.
