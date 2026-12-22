@@ -36,8 +36,7 @@ No migration. No permission or grant added or widened. Surface reader rung 120 (
 - One answer, not a stream: a disagreement between files is only known at the end. More than 20 pages is refused, not cut to the first 20.
 - "1,200" in a CSV stays text unless its column proves a decimal comma; so does "1.200" in a file with another separator than the comma, or with
   decimal commas elsewhere, unless its column proves decimal points. Month names are read in 15 languages; "9:00" without am/pm reads two ways. Sheet names over 31 characters are refused.
-- Small edits outside the topic: both composition roots (one optional service), the PDF worker prints its page count, form labels moved into one
-  function (`formFieldLabels`), the staff test fixture takes `formFill`, `learn-tour` lists the three buttons.
+- Small edits outside the topic: both composition roots, the PDF worker prints its page count, `formFieldLabels`, staff test fixture, `learn-tour`.
 
 ## Review round 1 (`claude/review-FILL-FROM-FILE-2`, REVISE): both defects confirmed, red first, fixed at the cause
 - B1 (a guessed date, choice or yes/no shown as certain): the proof is now `packages/runtime/src/file-quote.ts`; an empty quote proves nothing. B2: `file-table.mjs`, as decided.
@@ -49,20 +48,20 @@ No migration. No permission or grant added or widened. Surface reader rung 120 (
 fill-page-never-saves, fill-bank-field-never-offered, fill-route-uses-the-form-set, fill-file-text-is-data, fill-permission-before-read,
 fill-page-company-only, fill-edit-reads-the-record, fill-hidden-form-closed (now shows the button and the route red separately), fill-form-token,
 fill-unsure-stays-empty, fill-files-disagree, fill-scan-verdict, fill-cell-not-model, fill-thousands-separator (comma), fill-hidden-needs-its-reader,
-fill-popup-person-types, fill-popup-never-fill. New: fill-date-two-readings, fill-quote-carries-value, fill-guessed-choice, fill-dotted-thousand,
-fill-marks-survive-refusal, fill-record-link-never-offered.
+fill-popup-person-types, fill-popup-never-fill. New: fill-date-two-readings, fill-quote-carries-value, fill-guessed-choice, fill-dotted-thousand, fill-marks-survive-refusal, fill-record-link-never-offered.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 through fake-docker)
 Review round 1: typecheck, `tsconfig.build.json`, `check:boundaries`, eslint and prettier on touched files clean; `regen-shared --check` current;
-`form-fill.test.ts` (PostgreSQL) 14 of 14; the form-fill unit files and `learn-tour` 73 of 73. INTERIM: the full unit run and the last
-PostgreSQL controls are still running; their results replace this sentence.
+`form-fill.test.ts` (PostgreSQL) 14 of 14; the form-fill unit files and `learn-tour` 73 of 73. At `fddc7347e`
+(only tests changed since) 263 unit files and 5 more: 3426 of 3431 with subtests. The five: `compile-perf-combined` (4) went over its 90 s limit on the
+loaded machine and is 5 of 5 alone; one hygiene test needs a real `docker ps`. Controls: 16 ran at `fddc7347e`, the 7 others at `7260cd24b`.
 Not run again this round: `check:app-release`, `document-http`, `customization-equipment-upgrade`, `staff-owner-seat-journey`, the other architecture
 files (all green or explained before the review). Never run: `check:language-coverage` as a whole, `test:performance`, browser specs.
 
 ## Test it yourself (about 3 minutes)
 1. `node --import tsx --test test/unit/form-fill.test.ts test/unit/form-fill-sheet.test.ts test/unit/form-fill-customize.test.ts`
 2. `node --import tsx --test test/postgres/form-fill.test.ts`: the owner signs in, fills a "Site visit" made in Customize from a PDF, sees three
-   marked fields, one unsure and one kept, undoes, fills again, corrects and saves; then a pop-up.
+   marked fields, one unsure and one kept, undoes, fills again, corrects and saves; then a refused save and a pop-up.
 
 ## Follow-ups (listed, not built)
 - **Owner decisions:** the AI provider that reads files, its daily limit and an on/off setting; the log of files sent to it; how an unsaved file is
@@ -71,7 +70,6 @@ files (all green or explained before the review). Never run: `check:language-cov
 - From the review, listed: the reader is not told a field's currency or unit (EUR 100 can be proposed in a USD field, "Check this" from a PDF only);
   a second upload replaces an untouched earlier value; bank words miss other languages and "Due date"; reading places are shared by everyone.
 - A pop-up's review page lists values without marks. A refused pop-up shows no form at all. Filled values are not shown as they are read.
-- `import-profile/file-table.ts` states a subset of this parser's table and can now re-export it (AI-IMPORT-S1's file).
 
 ## Not verified
 No real model has read a file. No real phone or photo was tried; pictures are covered by the existing content check. One company was open for
