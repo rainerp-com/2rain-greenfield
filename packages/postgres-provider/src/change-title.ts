@@ -81,6 +81,23 @@ export function customizeChangeTitle(change: unknown): string {
     return 'A change to the application';
   const record = change as Record<string, unknown>;
   if (record.kind === 'changeSet' && Array.isArray(record.patches)) {
+    // STAFF-PUBLISH-SET-1: a set of saved designs is named by its designs.
+    if (Array.isArray(record.designs)) {
+      let at = 0;
+      const names = record.designs.map((design: unknown) => {
+        const changes = (design as { changes?: unknown } | null)?.changes;
+        const from = at;
+        at += typeof changes === 'number' ? changes : 0;
+        const first = (record.patches as unknown[])[from] as
+          Record<string, unknown> | undefined;
+        return (
+          (first?.kind === 'addRecordType' && text(first.label)) ||
+          (first && memberTitle(first)) ||
+          'Unnamed'
+        );
+      });
+      return `${names.join(', ')}: ${String(names.length)} designs in one review`;
+    }
     const members = record.patches.filter(
       (member): member is Record<string, unknown> =>
         typeof member === 'object' && member !== null,

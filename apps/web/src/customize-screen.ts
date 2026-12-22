@@ -94,6 +94,11 @@ import {
   type ReuseProposal,
 } from '../../../packages/customization/src/record-type-reuse.js';
 import type { ReuseReport } from '../../../packages/customization/src/record-type-reuse-schema.js';
+import type { StaffDesignSetResult } from '../../../packages/postgres-provider/src/staff-design-set.js';
+import {
+  designSetPage,
+  type DesignSetForm,
+} from './staff-design-set-screen.js';
 import { NO_EFFECT_DETECTED } from '../../../packages/customization/src/change-set-preview.js';
 import {
   popupCommand,
@@ -4407,6 +4412,20 @@ export function renderStaffReviewWithdrawn(
         ? '<p class="panel" role="status" data-review-withdrawn>Withdrawn. It no longer counts against your limit, and nobody can approve it. Open the change again and choose Send for review to send it again.</p>'
         : '<p class="panel" role="status" data-review-not-withdrawn>Nothing was withdrawn: the request was already decided, refused or lapsed.</p>'),
   );
+}
+
+/** STAFF-PUBLISH-SET-1: several saved designs as one review. */
+export function renderStaffDesignSet(
+  result: StaffDesignSetResult,
+  form: DesignSetForm,
+  stylesheetHref: string,
+) {
+  const page = designSetPage(
+    result,
+    form,
+    result.status === 'preview' ? changeSetEffects(result.effects) : '',
+  );
+  return renderPage(stylesheetHref, page.title, page.body, '', page.status);
 }
 
 export function renderStaffActivationSettings(

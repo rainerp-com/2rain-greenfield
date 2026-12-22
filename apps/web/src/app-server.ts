@@ -69,9 +69,11 @@ import { CSRF_REQUEST_HEADER, mountDocumentHttp } from './document-http.js';
 import {
   renderCustomizeScreen,
   renderStaffActivationSettings,
+  renderStaffDesignSet,
   renderStaffReviewWithdrawn,
   type CustomizeScreenService,
 } from './customize-screen.js';
+import { designSetForm } from './staff-design-set-screen.js';
 import {
   loadWorkflowApprovals,
   workflowStepReadState,
@@ -487,6 +489,50 @@ async function handleRequest(
           code: 'OPERATION_PERMISSION_DENIED',
         }),
       );
+    writeHtml(response, result);
+    return;
+  }
+  // STAFF-PUBLISH-SET-1: the ticked saved designs as one review. The first
+  // POST saves the set and shows it whole; the second sends it.
+  if (
+    gateways?.designSet &&
+    readSnapshot &&
+    url.pathname === '/' &&
+    url.searchParams.get('customize') === 'design-set'
+  ) {
+    const chosen =
+      request.method === 'POST' && form && sameOriginRequest(request)
+        ? designSetForm(form)
+        : null;
+    if (!chosen) {
+      writeHtml(
+        response,
+        renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        }),
+      );
+      return;
+    }
+    const designSet = gateways.designSet;
+    const result = await readSnapshot(
+      (finishReads) =>
+        entry.run({ headers: request.headers }, async (view) => {
+          const shown = await designSet(
+            view,
+            chosen.designs,
+            chosen.token,
+            finishReads,
+          );
+          return shown
+            ? renderStaffDesignSet(shown, chosen, SURFACE_STYLESHEET.href)
+            : renderApplicationDiagnostic(403, {
+                code: 'OPERATION_PERMISSION_DENIED',
+              });
+        }),
+      { retry: false },
+    ).catch(() =>
+      renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' }),
+    );
     writeHtml(response, result);
     return;
   }

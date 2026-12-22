@@ -82,6 +82,7 @@ export interface StaffReviewNotSent {
 const NOT_SENT_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_STORAGE_REVIEWS_OFF',
   'CUSTOMIZE_REVIEW_LIMIT',
+  'CUSTOMIZE_DESIGN_SET_REFUSED',
   'CUSTOMIZE_RELEASE_REVISION_CONFLICT',
 ]);
 

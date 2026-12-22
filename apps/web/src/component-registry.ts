@@ -23,6 +23,11 @@ import {
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { savedChargeDifferences } from './saved-charge-differences.js';
+import {
+  builtOnNote,
+  savedDesignsPanel,
+  type StaffSavedDesign,
+} from './staff-design-set-screen.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
   effectiveMeasures,
@@ -318,6 +323,10 @@ export type SurfaceDataRenderState =
       readonly chargeSources?: ChargeSourceValues;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
+        /** STAFF-PUBLISH-SET-1: saved designs, and those built on here. */
+        readonly savedDesigns?: readonly StaffSavedDesign[];
+        readonly builtOn?: readonly string[];
+        readonly here?: string;
         readonly stockAvailable?: true;
         readonly stockCostAvailable?: true;
         readonly plans?: readonly StaffStockPlan[];
@@ -2317,6 +2326,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     refund,
     activationGiveUps = [],
     role,
+    savedDesigns = [],
+    builtOn,
+    here = '',
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
@@ -2753,7 +2765,14 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '</section>'
         : '';
       const notices =
-        givenUp + stillWaiting + notReady + requests + selfApproved + settings;
+        builtOnNote(builtOn, here) +
+        givenUp +
+        stillWaiting +
+        notReady +
+        requests +
+        savedDesignsPanel(savedDesigns, here) +
+        selfApproved +
+        settings;
       // Review r2 R4: a refused "Send for review" says why, on this page.
       if (reviewRefusal !== undefined)
         return `${notices}<section class="panel" role="alert" data-review-not-sent><h2>${saveRefused ? 'Not saved' : 'Not sent for review'}</h2><p>${escapeHtml(reviewRefusal)}</p><p>${saveRefused ? 'Nothing was saved.' : 'Nothing was sent; the saved draft is kept.'}</p></section>`;

@@ -47,6 +47,8 @@ import {
   hasStockCostInputs,
   staffLineReferenceTargets,
   parseCustomizationPatch,
+  composeDesignSet,
+  designParts,
   customerCreditRefundPreview,
   refundReferenceTargets,
 } from '@north-star/customization';
@@ -61,7 +63,15 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
-import { customizeChangeTitleFromPayload } from './change-title.js';
+import {
+  customizeChangeTitle,
+  customizeChangeTitleFromPayload,
+} from './change-title.js';
+import {
+  designSetReadable,
+  savedDesignBase,
+  staffSavedDesigns,
+} from './staff-design-set.js';
 
 // The active, verified release an environment author may build on: the
 // pointer, fence and content the issued view pins, under the same snapshot.
@@ -521,7 +531,7 @@ export function staffReviewWithdraw(
 // in the same snapshot as the record, never a revision supplied by the page.
 export function staffFieldPreview(
   pool: Pool,
-  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  liveQueries: Pick<SemanticQueryGateway, 'previewEligibility'>,
   drafts?: {
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
@@ -542,6 +552,8 @@ export function staffFieldPreview(
       readonly builderSurfaceId: string;
       readonly queryId: string;
       readonly entityId: string;
+      /** STAFF-PUBLISH-SET-1: the author's saved design to build on. */
+      readonly on?: string;
       readonly label?: string;
       readonly previewBase?: string;
       readonly fieldType?: StaffLineValueType;
@@ -601,12 +613,34 @@ export function staffFieldPreview(
           )),
           ...(await ownApprovedChanges(client, context)),
         ];
+        // STAFF-PUBLISH-SET-1: the author's saved designs not out for review,
+        // and the one this page builds on.
+        const { rows: live } = await client.query<{ revision: string }>(
+          `SELECT app_package_revision_id AS revision FROM platform.tenant_releases
+            WHERE tenant_id = $1 AND environment_id = $2 AND release_id = $3`,
+          [context.tenantId, context.environmentId, view.release.releaseId],
+        );
+        const designs =
+          drafts?.submit && live[0]
+            ? await staffSavedDesigns(client, context, live[0].revision)
+            : [];
+        const on = target.on
+          ? await savedDesignBase(
+              client,
+              context,
+              view.release.releaseId,
+              target.on,
+            )
+          : undefined;
+        if (on === null) return null;
         return {
+          designs,
+          on,
           givenUp,
           definition,
           policyEpoch: snapshot.policyVersion,
           saved:
-            drafts && target.label === undefined
+            drafts && target.label === undefined && !on
               ? await savedStaffChanges(
                   client,
                   snapshot,
@@ -631,9 +665,35 @@ export function staffFieldPreview(
         })),
       );
     if (target) {
-      const definition = parseNormalizedApplicationPackageJson(
-        source.definition,
-      );
+      const live = parseNormalizedApplicationPackageJson(source.definition);
+      // STAFF-PUBLISH-SET-1: with a saved design to build on, the form is
+      // offered and rebuilt on the application that design leaves. A read of
+      // something only that design adds has no live query yet: it is the
+      // author's own. Everything live is still asked of the live gateway.
+      const definition = source.on
+        ? parseNormalizedApplicationPackageJson(source.on.definition)
+        : live;
+      const liveIds = new Set<string>(live.queries.map((q) => q.queryId));
+      const queries: typeof liveQueries = source.on
+        ? {
+            previewEligibility: async (asked, id, company) =>
+              liveIds.has(id)
+                ? liveQueries.previewEligibility(asked, id, company)
+                : 'eligible',
+          }
+        : liveQueries;
+      const onParts = source.on ? designParts(source.on.row.change) : [];
+      if (
+        !onParts ||
+        (source.on &&
+          !(await designSetReadable(
+            liveQueries,
+            view,
+            canonicalAuthoredProjection(live),
+            onParts,
+          )))
+      )
+        return null;
       const entity = pairedBuilderEntity(definition, target);
       if (!entity) return null;
       const entityLabel = entity.label;
@@ -719,6 +779,10 @@ export function staffFieldPreview(
           });
       }
       const choices = {
+        ...(source.designs.length && { savedDesigns: source.designs }),
+        ...(onParts.length && {
+          builtOn: onParts.map(({ change }) => customizeChangeTitle(change)),
+        }),
         ...(source.givenUp.length && { activationGiveUps: source.givenUp }),
         referenceChoices,
         ...(chargeChoices.length && { chargeChoices }),
@@ -1011,6 +1075,12 @@ export function staffFieldPreview(
         label: target.label.trim(),
       };
       if (!drafts || !target.previewBase) return preview;
+      // STAFF-PUBLISH-SET-1: built on a saved design, it is saved with it.
+      const change = source.on
+        ? composeDesignSet([source.on.row], parsed.patch)
+        : parsed.patch;
+      if (!change)
+        return { status: 'invalid' as const, entityLabel, ...choices };
 
       // A separate form submits the reviewed label and type. Authenticate the exact
       // server-built change and the record/read generation across replicas.
@@ -1038,7 +1108,7 @@ export function staffFieldPreview(
             context.principalId,
             generation,
             target.previewBase,
-            parsed.patch,
+            change,
           ]),
         )
         .digest();
@@ -1062,7 +1132,7 @@ export function staffFieldPreview(
               return 'stale' as const;
             let outcome: Awaited<ReturnType<typeof drafts.write>>;
             try {
-              outcome = await drafts.write(parsed.patch, context, generation);
+              outcome = await drafts.write(change, context, generation);
             } catch (error) {
               // BATCH-250: a save pressed while a change is going live is
               // refused under the release lock. Nothing was saved, and it is
@@ -1097,7 +1167,11 @@ export function staffFieldPreview(
             }
             // FIELD-ID-CHOICE-1 (review F4): the one plain sentence is shown
             // on the page; nothing was saved.
-            if (submit && outcome.code === 'CUSTOMIZE_LABEL_KEY_TWO_STEPS')
+            if (
+              submit &&
+              (outcome.code === 'CUSTOMIZE_LABEL_KEY_TWO_STEPS' ||
+                outcome.code === 'CUSTOMIZE_DESIGN_SET_REFUSED')
+            )
               return Object.freeze({
                 status: 'notSent' as const,
                 message: outcome.message,
@@ -1133,7 +1207,7 @@ export function staffFieldPreview(
                     patchId,
                     context,
                     generation,
-                    parsed.patch,
+                    change,
                   );
                 else await submit(patchId, context, generation);
                 return 'submitted' as const;

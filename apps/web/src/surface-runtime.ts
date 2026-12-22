@@ -202,6 +202,8 @@ import {
   type SurfaceRelationPickerOption,
   type SurfaceRelationPickerState,
 } from './component-registry.js';
+import type { StaffSavedDesign } from './staff-design-set-screen.js';
+import type { StaffDesignSetResult } from '../../../packages/postgres-provider/src/staff-design-set.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
 import { LEDGER_STYLES, RESOURCE_TIMELINE_STYLES } from './ledger-styles.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
@@ -378,6 +380,13 @@ export interface SurfaceRuntimeResponse {
   }[];
 }
 
+/** STAFF-PUBLISH-SET-1: this Customize page on the live application. */
+function withoutDesignBase(url: URL): string {
+  const here = new URL(url);
+  here.searchParams.delete('on');
+  return here.pathname + here.search;
+}
+
 type FieldDraftOutcome =
   | 'saved'
   | 'reused'
@@ -474,6 +483,13 @@ export interface SurfaceRuntimeGateways {
     view: RuntimeViewContract.RequestRuntimeView,
     patchId: string,
   ) => Promise<boolean>;
+  /** STAFF-PUBLISH-SET-1: saved designs as one review (design-set page). */
+  readonly designSet?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    designs: readonly string[],
+    token: string | undefined,
+    finishReads: () => Promise<void>,
+  ) => Promise<StaffDesignSetResult | null>;
   // BUILDER-REFUND-SCREEN-1: the customer credit refund draft provider.
   readonly refundDraft?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -512,6 +528,8 @@ export interface SurfaceRuntimeGateways {
       builderSurfaceId: string;
       queryId: string;
       entityId: string;
+      /** STAFF-PUBLISH-SET-1: the saved design this page builds on. */
+      on?: string;
       label?: string;
       previewBase?: string;
       fieldType?: StaffLineValueType;
@@ -527,6 +545,8 @@ export interface SurfaceRuntimeGateways {
     | {
         status: 'ready' | 'invalid';
         entityLabel: string;
+        savedDesigns?: readonly StaffSavedDesign[];
+        builtOn?: readonly string[];
         referenceChoices?: readonly StaffLineReference[];
         chargeChoices?: readonly StaffChargeTarget[];
         chainChoices?: readonly StaffChainTarget[];
@@ -581,6 +601,8 @@ export interface SurfaceRuntimeGateways {
         stockCostAvailable?: true;
         plans?: readonly StaffStockPlan[];
         entityLabel: string;
+        savedDesigns?: readonly StaffSavedDesign[];
+        builtOn?: readonly string[];
         referenceChoices?: readonly StaffLineReference[];
         chargeChoices?: readonly StaffChargeTarget[];
         chainChoices?: readonly StaffChainTarget[];
@@ -2098,6 +2120,12 @@ async function renderSurfaceRuntimeWithDataInContext(
         );
       const link = href.pathname + href.search;
       if (building) {
+        const on = url.searchParams.get('on');
+        if (
+          on !== null &&
+          !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(on)
+        )
+          return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
         // A stale-page guard only. The current record read and the author's
         // live grant are independently required on every request.
         const base = createHash('sha256')
@@ -2115,6 +2143,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               record.recordId,
               record.revision,
               link,
+              ...(on ? [on] : []),
             ]),
           )
           .digest('hex');
@@ -2127,6 +2156,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           builderSurfaceId: pair.builder.surfaceId,
           queryId: binding.query.queryId,
           entityId: record.entityId,
+          ...(on && { on }),
           // A refund or role previews no field: the field gateway checks
           // access only.
           ...(reads.preview &&
@@ -2374,6 +2404,13 @@ async function renderSurfaceRuntimeWithDataInContext(
               back: link,
               base,
               entityLabel: result.entityLabel,
+              ...(result.savedDesigns && {
+                savedDesigns: result.savedDesigns,
+              }),
+              ...(result.builtOn && { builtOn: result.builtOn }),
+              ...((result.savedDesigns || result.builtOn) && {
+                here: withoutDesignBase(url),
+              }),
               ...(result.status === 'preview' &&
                 result.stockAvailable === true && {
                   stockAvailable: true as const,
@@ -2440,6 +2477,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         const refundRequest = reads.preview?.refund;
         if (
           gateways.refundDraft &&
+          !on &&
           data.status === 'READY' &&
           data.fieldPreview &&
           (!reads.preview || refundRequest)
@@ -2524,6 +2562,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         const roleRequest = reads.preview?.role;
         if (
           gateways.roleDraft &&
+          !on &&
           data.status === 'READY' &&
           data.fieldPreview &&
           (!reads.preview || roleRequest)

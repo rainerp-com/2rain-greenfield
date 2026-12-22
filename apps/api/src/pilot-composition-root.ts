@@ -5,6 +5,7 @@ import {
   staffFieldPreview,
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import { staffDesignSet } from '../../../packages/postgres-provider/src/staff-design-set.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
 import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
@@ -191,6 +192,15 @@ export async function createPilotApplication(options: {
           withdrawReview: staffReviewWithdraw(
             options.drafting.withdrawStaffReview,
           ),
+        }),
+        // STAFF-PUBLISH-SET-1: saved designs ticked into one review.
+        ...(options.drafting && {
+          designSet: staffDesignSet(pool, queryGateway, {
+            key: options.rateKey,
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
+          }),
         }),
         fieldPreview: staffFieldPreview(
           pool,

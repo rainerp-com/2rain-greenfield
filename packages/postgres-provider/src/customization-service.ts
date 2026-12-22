@@ -6,7 +6,10 @@ import {
 } from './verification-leftovers.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
-import { customizeChangeTitleFromPayload } from './change-title.js';
+import {
+  customizeChangeTitle,
+  customizeChangeTitleFromPayload,
+} from './change-title.js';
 import { projectionBinding } from './serving-gateways.js';
 import { chooseLabelKeysFromCatalog } from './label-key-choice.js';
 import { AuthenticatedRequestEntryAdapter } from '../../runtime/src/request-context.js';
@@ -101,6 +104,9 @@ import {
   type GuideAudience,
   staffLineReferenceTargets,
   draftedRoleMissingRead,
+  designParts,
+  designSetText,
+  isDesignSet,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -191,6 +197,7 @@ import {
   readableLineReferences,
   readableRefundReferences,
 } from './staff-field-preview.js';
+import { designSetRefusal, withdrawStaleSets } from './staff-design-set.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -281,7 +288,8 @@ export type CustomizationRefusalCode =
   // STAFF-DRAFTS-1 (review P2): the same change was saved by someone else first.
   | 'CUSTOMIZE_DRAFTED_BY_ANOTHER'
   // STAFF-DRAFTS-1 (ruling 4): too many reviews are already waiting.
-  | 'CUSTOMIZE_REVIEW_LIMIT';
+  | 'CUSTOMIZE_REVIEW_LIMIT'
+  | 'CUSTOMIZE_DESIGN_SET_REFUSED';
 
 /**
  * BOM-3a fix round (finding 4): a structure declared, or changed, over lines
@@ -584,7 +592,7 @@ const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
   Record<StaffReviewRefusalCode, string>
 > = Object.freeze({
   STALE:
-    'the application changed after you saved it, so it no longer applies as saved; preview it again',
+    'the application, or a design it holds, changed after you saved it, so it no longer applies as saved; preview it again',
   GRANT_LOST: 'you no longer hold Customize author permission',
   SESSION_ENDED: 'you signed out before it was prepared',
   ACCOUNT_INACTIVE: 'your staff account is not active',
@@ -3147,6 +3155,18 @@ export class PostgresCustomizationService {
       });
     }
     const context = await this.#context(actor);
+    // STAFF-PUBLISH-SET-1: only the signed-in Builder puts a person's own
+    // saved designs together.
+    if (
+      isDesignSet(parsed.patch) &&
+      (channel !== 'visualBuilder' || !preview || !isStaffRequest(context))
+    )
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_DESIGN_SET_REFUSED',
+        message:
+          'Saved designs are put together in Customize, by the person who saved them.',
+      });
     const active = await this.#active(context);
     if (preview && !matchesStaffPreview(active, preview))
       return {
@@ -3204,7 +3224,16 @@ export class PostgresCustomizationService {
     // shape no live item holds, once more with the key chosen here (stored in
     // the change, never chosen again).
     const prepare = async (input: CustomizationPatch) => {
-      const admitted = await this.#admitChange(context, active, input);
+      // STAFF-PUBLISH-SET-1: a saved design carries the IDs the server gave
+      // it, so the replay below (`#designSetRefusal`) is its check, as it is
+      // for a saved change in the staff worker.
+      const admitted = isDesignSet(input)
+        ? {
+            status: 'admitted' as const,
+            workflowReview: undefined,
+            change: input as CustomizationPatch,
+          }
+        : await this.#admitChange(context, active, input);
       if (admitted.status !== 'admitted') return admitted;
       await this.#assertCurrentBase(context, active);
       const reproduced = await this.#reproduce(context, active);
@@ -3346,6 +3375,18 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_POSTING_CONFLICT',
         message:
           'The posting target is missing or changed. Review the document and its posting together.',
+      };
+    const setRefused = await this.#designSetRefusal(
+      context,
+      active.revisionId,
+      prepared.live,
+      patch,
+    );
+    if (setRefused)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_DESIGN_SET_REFUSED',
+        message: setRefused.message,
       };
     // STAFF-DRAFTS-1: the ERP has no materializer login; the worker checks
     // report indexes before it prepares the review (REPORT_INDEX_UNAVAILABLE).
@@ -3538,6 +3579,9 @@ export class PostgresCustomizationService {
             proposal,
           );
           if (staffPatch) {
+            // STAFF-PUBLISH-SET-1: a design saved again withdraws the
+            // author's undecided review of any set holding the old one.
+            await withdrawStaleSets(client, context, active.revisionId, patch);
             signal?.throwIfAborted();
             return staffPatch;
           }
@@ -3586,7 +3630,10 @@ export class PostgresCustomizationService {
     });
     if (recorded.status === 'refused') return recorded;
     const rendered = withReuseReport(
-      withWorkflowReview(step.rendered.text, workflowReview).renderedText,
+      withDesignList(
+        withWorkflowReview(step.rendered.text, workflowReview).renderedText,
+        patch,
+      ),
       reuse,
     );
     return Object.freeze({
@@ -3632,6 +3679,32 @@ export class PostgresCustomizationService {
       chain: await this.#readPatches(context, active.chain),
       change: parsed.patch,
     });
+  }
+
+  /** STAFF-PUBLISH-SET-1: why a set of saved designs may not be sent. */
+  async #designSetRefusal(
+    author: TrustedRequestContext,
+    parentRevisionId: string,
+    parent: ParsedRelease,
+    set: CustomizationPatch,
+    setPatchId?: string,
+  ) {
+    if (!isDesignSet(set)) return null;
+    const authored = canonicalAuthoredProjection(
+      parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
+    );
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      author,
+      (client) =>
+        designSetRefusal(
+          client,
+          author,
+          { revisionId: parentRevisionId, authored },
+          set,
+          setPatchId,
+        ),
+    );
   }
 
   /**
@@ -4081,6 +4154,25 @@ export class PostgresCustomizationService {
           record.payloadDigest
       )
         throw unavailable();
+    }
+    // STAFF-PUBLISH-SET-1: every design of a set is judged again now; the
+    // staff worker judges them once more before anybody can approve.
+    if (record.kind === 'changeSet') {
+      const [stored] = await this.#readPatches(actor, [record]);
+      const refused =
+        stored &&
+        (await this.#designSetRefusal(
+          actor,
+          record.parentRevisionId,
+          await this.#loadRelease(actor, preview.releaseId as MintedUuid),
+          stored,
+          record.patchId,
+        ));
+      if (refused)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_DESIGN_SET_REFUSED',
+          refused.message,
+        );
     }
     const rows = await withTrustedRequestTransaction(
       this.connection.runtimePool,
@@ -4566,7 +4658,19 @@ export class PostgresCustomizationService {
         record.payloadDigest
       )
         return 'NOT_REPRODUCIBLE';
-      if (stored.kind === 'changeSet') {
+      if (isDesignSet(stored)) {
+        // STAFF-PUBLISH-SET-1: every design by the same matcher, on what the
+        // ones before it leave; the author's own, unchanged and newest.
+        const refused = await this.#designSetRefusal(
+          author,
+          active.revisionId,
+          parent,
+          stored,
+          record.patchId,
+        );
+        if (refused)
+          return refused.kind === 'stale' ? 'STALE' : 'KIND_NOT_ADMITTED';
+      } else if (stored.kind === 'changeSet') {
         // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
         // every other change set keeps the linked-document replay. Their
         // members carry server-assigned IDs, so the replay is their check.
@@ -7358,12 +7462,31 @@ export function staffReviewNotReproducible(
 export function withStoredSharingReport<
   B extends { readonly renderedText: string; readonly renderedDigest: string },
 >(binding: B, patch: CustomizationPatch | undefined): B {
+  if (patch && isDesignSet(patch)) {
+    const renderedText = withDesignList(binding.renderedText, patch);
+    return {
+      ...binding,
+      renderedText,
+      renderedDigest: renderedDiffDigest(renderedText),
+    };
+  }
   return patch?.kind === 'changeSet' && patch.reuseReport?.length
     ? {
         ...binding,
         ...withReuseReport(binding.renderedText, patch.reuseReport),
       }
     : binding;
+}
+
+/** STAFF-PUBLISH-SET-1: a set's designs, in order, above what they change. */
+function withDesignList(diff: string, patch: CustomizationPatch): string {
+  const parts = isDesignSet(patch) ? designParts(patch) : null;
+  return parts
+    ? [
+        designSetText(parts.map((part) => customizeChangeTitle(part.change))),
+        diff,
+      ].join('\n\n')
+    : diff;
 }
 
 function withReuseReport(diff: string, report?: readonly ReuseReport[]) {

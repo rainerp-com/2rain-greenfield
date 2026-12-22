@@ -881,6 +881,8 @@ export type SingleCustomizationPatch =
  * payload stays under the 64 KiB record limit (refused plainly before it).
  */
 export const MAX_CUSTOMIZATION_CHANGE_PATCHES = 100;
+/** STAFF-PUBLISH-SET-1: saved designs one review may hold. */
+export const MAX_DESIGNS_PER_SET = 8;
 const changeSet = z
   .strictObject({
     kind: z.literal('changeSet'),
@@ -894,6 +896,23 @@ const changeSet = z
     // SHARED-RECORD-TYPE-1: the resolution's report, recorded with the
     // resolved change so every approver sees it; never applied.
     reuseReport: ReuseReportListSchema.optional(),
+    // STAFF-PUBLISH-SET-1: which members are which saved design, in order
+    // (design-set.ts). Written only when a signed-in author's own saved
+    // designs are put together, and checked again before every review.
+    designs: z
+      .array(
+        z.strictObject({
+          saved: z.uuid().optional(),
+          changes: z
+            .number()
+            .int()
+            .min(1)
+            .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
+        }),
+      )
+      .min(2)
+      .max(MAX_DESIGNS_PER_SET)
+      .optional(),
   })
   .superRefine((set, context) => {
     // Two or more members; a sharing choice (resolved before drafting) or
