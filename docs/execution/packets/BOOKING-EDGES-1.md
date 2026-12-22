@@ -40,3 +40,21 @@ Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-cont
 - RATE-CARD-1 edits the same rows of `ChargesPreviewed`: keep its reason column and this packet's From/To words.
 - THREE-IN-ONE-1 is being revised: its rows N3, N5, N7, N8, C1, C2 are marked here; its fleet journey now reads the list's own words.
 - Edited outside the topic, kept small: `staff-role-selection.ts` (words), `billing-quote.ts` and `billing-generate.ts` (words).
+
+## Controls (`test/evidence/BOOKING-EDGES-1.expected-red.json`; 9/9 red for the declared reason and restored in the sandbox)
+`be-hold-of-another-record-forgotten`, `be-hold-only-on-the-step`, `be-guard-only-on-the-page`, `be-booking-named-to-a-stranger`, `be-taken-named-to-a-stranger`, `be-blocked-offered-as-free`, `be-booking-differs-without-a-word`, `be-other-hours-without-a-word`, `be-wording-changes-the-amount`. Re-pointed because their lines moved, same meaning, not run here: `cancel-effects-hold-ignored`, `cancel-effects-line-booking-ignored`, `bl2-revoked-grant-read`, `board-hides-held-money`.
+
+## Gates (Node 22.22.2, sandbox PostgreSQL 16, Chromium)
+@@GATES@@
+
+## Test it yourself
+1. Customize, on the type that is booked, "Rule on an action: ... while it is booked": choose the action and Refuse or Warn. On the type that books, "Hours of ...": choose its start and end dates. Send, approve, wait for Live.
+2. Take one unit into two jobs; let the first go. It says which job still holds the unit, and the unit stays in repair until the second lets go.
+3. On an order press Hold: the hours are filled in and the list says which units are not free. Book one, then change the order's end date: the page shows both.
+4. Or run it (about 4 minutes), after `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`: `node --import tsx --test test/postgres/three-in-one-service.test.ts`.
+
+## Decisions
+- When one of two holders finishes, its own move goes ahead and only the unit stays: refusing it would leave neither able to let go.
+- The hold is read from the two linked steps and the blocked states the owner already chose, so nothing new is configured.
+- A rule on an action covers every move into the same stage, except one whose own linked step brings the linked record there.
+- Test helper `refused` (owner-clicks) takes out only a 422 a journey expects; every other journey stays as strict.
