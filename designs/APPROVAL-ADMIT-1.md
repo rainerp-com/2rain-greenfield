@@ -10,7 +10,7 @@ The gap is real and still open on every branch in the brief. An approval change 
 2. CS:4606-4608: a change with no storage is refused unless it is a `saveStaffRole`.
 3. 0217:147, in `staff_release_terms`: without a prepared storage generation only `saveStaffRole` is shown to a reviewer. 0195 narrowed this on purpose, and the control `staff-review-without-storage-any-kind` holds it.
 
-Nothing else on the path names a kind: the request (0207:141), the insert (0207:447), the pre-check (0207:551), the no-storage preparation and the approval trigger are general. `KIND_NOT_ADMITTED` is already an allowed refusal code (0207:52). So I found no fourth gate by reading; only a run proves it.
+No other step refuses by kind: the request (0207:141), the insert (0207:447), the pre-check (0207:551), the no-storage preparation and the approval trigger are general (0207:416 names `saveStaffRole` only for its own author rule). `KIND_NOT_ADMITTED` is already an allowed refusal code (0207:52). So I found no fourth gate by reading; only a run proves it.
 
 Protections already there, which stay as they are:
 - **Author.** Must be an active account, hold Customize author for all companies, and not be an AI employee (0207:114, 369-380); asked when the change is sent and again in the transaction that shows it to reviewers. The only staff-path grant of that right I found is the owner seat (`0192_staff_owner_seat.sql:136`), and a composed role cannot contain it. **So today every author on the staff path is an owner.** That is a fact about the grants, not a rule of this gate.
@@ -46,7 +46,7 @@ Three things found while reading that the packet record does not say:
 
 **Option 2. Add the kind name `requireApproval` beside `saveStaffRole`.** Cost: one migration and two lines of code. Goes wrong with finding A: a saved draft with `argumentFields` is approved by someone who was never told, and later taking the approval off leaves a move that writes fields freely.
 
-**Option 3. A named list, where each kind brings its own exact shape and its own author rule (chosen).** Cost: one migration that restates `staff_release_terms`, one small SQL helper, one replay function, and eight older controls pointed at the new file. Goes wrong if the SQL shape and the form drift apart: then a good change is refused with "this kind of change cannot be reviewed this way yet". That is a visible failure, never a silent one.
+**Option 3. A named list, where each kind brings its own exact shape and its own author rule (chosen).** Cost: one migration that restates `staff_release_terms`, one small SQL helper, one replay function, and nine older controls pointed at the new file. Goes wrong if the SQL shape and the form drift apart: then a good change is refused with "this kind of change cannot be reviewed this way yet". That is a visible failure, never a silent one.
 
 Rejected without a full option: hiding the approval in a set together with a dummy field so that it has storage. It leaves a field nobody wanted and avoids the gate instead of answering it.
 
@@ -69,9 +69,9 @@ Rules, in the order they are asked:
 No permission, no grant and no table. The change does widen which designs reach an approver, so the migration is Critical and wants a read.
 
 ### OWNER questions
-- **OWNER 1. Who may take an approval off or change who approves?** (a) An owner writes the change and it is approved as any design: recommended, and what the brief builds because it gives nobody anything an owner did not choose. (b) Anybody who may write designs, with a second person: looser. (c) An owner must also be the one who approves it: strictest; with one owner and a second approver it leaves only (a)'s case blocked, because the owner cannot approve their own change.
+- **OWNER 1. Who may take an approval off or change who approves?** (a) An owner writes the change and it is approved as any design: recommended, and what the brief builds because it gives nobody anything an owner did not choose. (b) Anybody who may write designs, with a second person: looser. (c) An owner must be the one who APPROVES it: strictest, but a company with one owner and a second approver could then never take an approval off, because the owner wrote the change and may not approve it.
 - **OWNER 2. May "the asker may also decide" be offered on this form?** The engine and the form have it. It makes an approval a note rather than a check. Recommended: keep it, because the design's reviewer reads the sentence and it is still more than no approval.
-Neither question stops slice 1: (a) is the safe reading of both until the owner answers.
+Neither question stops the build: 1(a) is built and changes nobody's access without an owner; 2 changes nothing that exists.
 
 ## 4. Build brief
 
@@ -82,11 +82,12 @@ Files:
 - `db/migrations/<next free>_staff_review_approval_change.sql` (0223 on this base; UNIT-STOCK-2 and STORAGE-ON-1 also take numbers, integration renumbers):
   - `north_star_internal.staff_reviewable_without_storage(change jsonb) RETURNS boolean`, IMMUTABLE, revoked from PUBLIC, granted to nobody. True for `saveStaffRole`; true for `requireApproval` when `jsonb_typeof(change->'action')='string'` and `change - ARRAY['kind','entity','action','required','approver','requesterMayDecide'] = '{}'`. Anything else, NULL included, is false.
   - `staff_release_terms` restated from 0217:85 with two edits only. The no-storage branch asks the helper instead of naming the kind. A new clause inside the staff-review block: when the kind is `requireApproval`, the shape must hold, and when `required` is false or `approver` is present, `platform.staff_has_role(t,e,author,'staff-owner')` must be true.
-  - `staff_review_refusal` (0207:369) is not edited: a change the terms refuse is never offered.
-- `customization-service.ts`: `STAFF_REVIEWABLE`; in `#prepareRequest` a replay branch for the kind before `#admitChange` (which still runs), then the no-storage test through a small named list. Refusal: the existing `KIND_NOT_ADMITTED`. Ask the owner-seat rule here too, returning `GRANT_LOST`, so that the author reads a refusal instead of waiting for a review that never appears.
+  - `staff_review_refusal` (0207:369) is not edited. If Customize author is ever given to somebody who is not an owner, that packet adds the refusal there, so that the author is told instead of waiting.
+- `customization-service.ts`: `STAFF_REVIEWABLE`; in `#prepareRequest` a replay branch for the kind before `#admitChange` (which still runs), then the no-storage test through a small named list. Refusal: the existing `KIND_NOT_ADMITTED`. No owner-seat check here: this login may not call `staff_has_role`, and losing the seat already answers `GRANT_LOST` (0207:380).
 - `packages/customization/src/move-approval-draft.ts` (from FORM): add `matchesMoveApproval(definition, authored, stored)`: `savedMoveApproval`, the move is in `moveApprovalTargets`, `composeMoveApproval` proposes the same bytes. Make `composeMoveApproval` refuse "off" on an approval with entered values: "This approval also collects values, so it cannot be taken off here." Export it in `index.ts`.
 - One short amendment in `docs/decisions/ADR-0081-staff-sign-in-and-decision-authority.md`: the list, the shape, rule 5.
-- Point these eight controls at the new migration, same mutation, and run each red: BUILDER-REVIEW-1 `builder-review-direct-alias`, `builder-review-upgrade`; LABOUR-COST-1 `lcr3-unmark-terms-author-holds`; OWNER-SEAT-2 `second-approver-replayed-patch-authored`; ROLE-PUBLISH-SIGNED-1 `staff-review-without-storage-any-kind`, `role-reviewable-after-author-lost-permission`, `role-without-storage-not-reviewable`; STAFF-APPROVAL-MERGE-1 `lapsed-review-leaves-decisions`; STAFF-DRAFTS-1 `withdrawn-review-offered`. (That is nine names; the first two share a file. `storage-change-prepared-without-storage` anchors on CS:4606-4608 and needs its text updated as well.)
+- Point these nine controls at the new migration, same mutation, and run each red: BUILDER-REVIEW-1 `builder-review-direct-alias`, `builder-review-upgrade`; LABOUR-COST-1 `lcr3-unmark-terms-author-holds`; OWNER-SEAT-2 `second-approver-replayed-patch-authored`; ROLE-PUBLISH-SIGNED-1 `staff-review-without-storage-any-kind`, `role-reviewable-after-author-lost-permission`, `role-without-storage-not-reviewable`; STAFF-APPROVAL-MERGE-1 `lapsed-review-leaves-decisions`; STAFF-DRAFTS-1 `withdrawn-review-offered`. A tenth, ROLE-PUBLISH-SIGNED-1 `storage-change-prepared-without-storage`, is anchored on CS:4606-4608: update its text and run it red too.
+- Regenerate `db/schema.snapshot.json`.
 
 Test: new `test/postgres/staff-review-approval-change.test.ts`, with the real request, worker and decision functions: on, role named, off, each live after a second person's decision; and each refusal in the table of section 1.
 
@@ -97,15 +98,15 @@ Files: `staff-approval-draft.ts` (remove `APPROVAL_REVIEW_WITHHELD`; add `submit
 New `test/postgres/owner-clicks-approval-people.test.ts`, honesty rules of `owner-clicks-second-approver.test.ts`, blank company, deployed processes, no operator step beyond the two hosting debts. Use `clickRecordDesign`, `clickRoleDesign`, `inviteStaff`, `giveRole`, `secondComputer`.
 1. The owner clicks a quote-like record live, without the "Opening a record needs an approval" box.
 2. Approval of a move: "Quotes: Open", needed, anyone who may. Send, approve as the only approver, live.
-3. A role "Quote desk" with "Approve Open", the right to read quotes and to open them. Live. A second role without "Approve Open". Live.
+3. A role "Quote desk" with "Approve Open", and the right to read quotes. Live. A second role without "Approve Open". Live.
 4. Name "Quote desk" as the approver. The reviewer's page shows the sentence. Live.
 5. Invite Sam (Quote desk) and Lee (the second role); each enrols at their own computer.
 6. The owner opens a quote, presses Open, Ask for approval. The owner is offered no Approve button.
 7. Lee opens the quote's address: no decision form. Sam opens it: reads what is asked and by whom, and approves.
 8. The owner takes Sam out of the role before using it. The quote says "No longer counts"; the owner, now the only person with the right, presses Replace approval, and Open runs.
 9. The owner takes the approval off, sends it, approves it, live. A second quote opens with no question.
-Read on pages first, then in storage: one audit row per decision, the second marked sole-owner and naming Sam; four own design approvals for the approval and role changes plus the ones for the record and the second role.
-Known limits to state in the record: Sam and Lee get the address from the owner (SHARED-LISTS-1); every publication voids a waiting request, so ask only after the last design; the sign-in limit is 30 in 15 minutes per address (REPAIR gap 8), so count sign-ins first. Use `LINEAGE_INSTALL_VOLUME`: seven or more releases.
+Read on pages first, then in storage: one audit row per decision, the second marked sole-owner and naming Sam; six own design approvals (record, approval on, two roles, approver named, approval off).
+Known limits to state in the record: Sam and Lee get the address from the owner (SHARED-LISTS-1); every publication voids a waiting request, so ask only after the last design; the sign-in limit is 30 in 15 minutes per address (REPAIR gap 8), so count sign-ins first. Use `LINEAGE_INSTALL_VOLUME`: at least six releases after the install.
 
 The two-person design rule belongs in slice 1's service test: with a second design approver present, the owner's own approval change is refused to the owner and accepted from that person.
 
