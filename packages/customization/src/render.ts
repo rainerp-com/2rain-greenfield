@@ -631,6 +631,20 @@ export function renderReleaseDiff(input: {
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
         fieldId,
     );
+  // BATCH-254: two printed fields with one name are told apart by the record
+  // type they are on, so "exactly these fields" says which.
+  const printedLabels = (definition: DiffDefinition, ids: readonly string[]) =>
+    ids.map((id) => {
+      const label = fieldLabel(definition, id);
+      if (
+        ids.filter((other) => fieldLabel(definition, other) === label).length <
+        2
+      )
+        return label;
+      const owner = definition.fields.find((field) => field.fieldId === id)
+        ?.entity as Json | undefined;
+      return `${label} (${owner ? entityLabel(definition, String(owner.targetId)) : id})`;
+    });
   // INVENTORY-FOR-CUSTOM-APPS-1: an entered unit and its stock conversion.
   type Entered = {
     entityId: string;
@@ -1052,11 +1066,11 @@ export function renderReleaseDiff(input: {
         link.maximumLifetimeHours +
         ' hours.',
       'The PDF shows the company name and ' +
-        purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)).join(', ') +
+        printedLabels(to, purpose.disclosedFieldIds).join(', ') +
         '. The Record records each authorized read.',
       customerLinkAccess(
         link.label,
-        purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)),
+        printedLabels(to, purpose.disclosedFieldIds),
       ),
     );
     // FAB-GAPS-2: a record with no line table is locked after a decision

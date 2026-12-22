@@ -6973,7 +6973,7 @@ test('the Builder carries the chosen invoice and receipt terms through save and 
       receiptChoices: [{ ...receiptChoices[1]!, recognized: true }],
     });
     assert.doesNotMatch(none, /previewCreditRole/u);
-    assert.match(none, /is not offered here: its revenue is recognized/u);
+    assert.match(none, /is not offered here: its lines can be recognized/u);
     const credited = {
       ...base,
       receiptChoices,

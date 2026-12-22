@@ -74,7 +74,7 @@
       "name": "customer-link-access-named",
       "claim": "A document link is never approved without the sentence that the owner seat gains the right to send it with these fields (wider grant).",
       "file": "packages/customization/src/render.ts",
-      "original": "      customerLinkAccess(\n        link.label,\n        purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)),\n      ),\n",
+      "original": "      customerLinkAccess(\n        link.label,\n        printedLabels(to, purpose.disclosedFieldIds),\n      ),\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/signature-slot-customize.test.ts"],
