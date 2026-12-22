@@ -389,10 +389,34 @@ export interface ProposedReturn {
 /** An item whose value a proposed return would leave unstated, and why: what
  * the goods leave at beside what is left, in one currency or uncosted units. */
 export interface UnstatedReturn {
-  readonly item: string;
+  readonly name: string;
   readonly currency: string | null;
   readonly leaving: string;
   readonly held: string;
+}
+
+/** The released query that states one item's value, if this release has it:
+ * found by its read model, with the plain lists it is worked out from. */
+export function itemValueQuery(view: ModelContext['view']) {
+  const payload = view.projections.query.payload as {
+    queries?: readonly {
+      queryId?: unknown;
+      queryType?: unknown;
+      readModel?: { binding?: unknown };
+    }[];
+  } | null;
+  const found = payload?.queries?.find(
+    (query) =>
+      query.queryType === 'get' &&
+      query.readModel?.binding === VALUATION_ITEM_BINDING,
+  )?.queryId;
+  const definition =
+    typeof found === 'string'
+      ? registeredSemanticQueryFromPinnedView(view, found)
+      : undefined;
+  return definition?.queryType === 'get' && definition.legalEntityScope
+    ? { ...definition, legalEntityScope: definition.legalEntityScope }
+    : undefined;
 }
 
 /**
@@ -405,28 +429,29 @@ export async function unstatedByReturn(
   pool: Pool,
   view: ModelContext['view'],
   gateway: ModelContext['gateway'],
-  ns: string,
   company: string,
   lines: readonly ProposedReturn[],
 ): Promise<readonly UnstatedReturn[]> {
-  const definition = registeredSemanticQueryFromPinnedView(
-    view,
-    `${ns}:query.inventory_value_get`,
-  );
+  const definition = itemValueQuery(view);
   // A release without the value page has no value to lose.
-  if (definition?.queryType !== 'get' || !definition.legalEntityScope)
-    return [];
+  if (!definition) return [];
+  const { parameterId } = definition.legalEntityScope.operand;
   const args = {
     recordId: lines[0]!.item,
     includeArchived: false,
-    [definition.legalEntityScope.operand.parameterId]: company,
+    [parameterId]: company,
   };
-  // The person must be allowed to read item values at all.
-  await gateway.invoke(view, {
-    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-    queryId: definition.queryId,
-    arguments: args,
-  });
+  // The page's own answer for one item: refused to a person who may not read
+  // item values, and it names the item.
+  const page = async (recordId: string) =>
+    (
+      await gateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: definition.queryId,
+        arguments: { ...args, recordId },
+      })
+    ).records[0];
+  await page(args.recordId);
   const reader = valuationReader({
     view,
     definition,
@@ -463,9 +488,10 @@ export async function unstatedByReturn(
   );
   const stated = (state: ItemValuation | undefined) =>
     !!state?.complete && state.landedComplete !== false;
-  return [...new Set(lines.map((line) => line.item))].flatMap((item) => {
+  const found: UnstatedReturn[] = [];
+  for (const item of new Set(lines.map((line) => line.item))) {
     const [before, after] = [now.items.get(item), then.items.get(item)];
-    if (!before || !after || !stated(before) || stated(after)) return [];
+    if (!before || !after || !stated(before) || stated(after)) continue;
     const gone = proposed
       .filter((m) => m.item === item)
       .map((m) => then.effects.get(m.id)!);
@@ -477,10 +503,12 @@ export async function unstatedByReturn(
     )?.[0];
     const total = (of: (effect: ValuationEffect) => Fraction) =>
       neg(gone.reduce((sum, effect) => add(sum, of(effect)), zero));
-    return [
-      short === undefined
+    const row = await page(item);
+    const name = row && reader.value(row, 'item', 'name');
+    found.push({
+      name: typeof name === 'string' ? name : 'This product',
+      ...(short === undefined
         ? {
-            item,
             currency: null,
             leaving: display(
               total((e) => e.unvalued),
@@ -490,16 +518,16 @@ export async function unstatedByReturn(
             held: display(before.unvalued, 18, true),
           }
         : {
-            item,
             currency: short,
             leaving: display(
               total((e) => e.pools.get(short)?.value ?? zero),
               2,
             ),
             held: display(before.pools.get(short)?.value ?? zero, 2),
-          },
-    ];
-  });
+          }),
+    });
+  }
+  return found;
 }
 
 /**

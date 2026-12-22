@@ -13,6 +13,7 @@ import {
 } from '../../runtime/src/list-behavior/index.js';
 import { SUPPLIER_RETURN_CAPABILITY_ID } from './goods-receipt.js';
 import {
+  itemValueQuery,
   unstatedByReturn,
   type ProposedReturn,
   type UnstatedReturn,
@@ -23,10 +24,12 @@ import type {
 } from './stock-setup-review.js';
 
 /** The sentence for one item the return leaves without a value. */
-export function unstatedReturnSentence(
-  name: string,
-  { currency, leaving, held }: UnstatedReturn,
-): string {
+export function unstatedReturnSentence({
+  name,
+  currency,
+  leaving,
+  held,
+}: UnstatedReturn): string {
   const figures = currency
     ? `these goods leave at ${currency} ${leaving}, the cost they were received at, while the stock on hand is valued at ${currency} ${held}`
     : `${leaving} received without a cost go back, while only ${held} on hand are without a cost`;
@@ -56,24 +59,8 @@ export function supplierReturnReview(
         ?.capability?.targetId === SUPPLIER_RETURN_CAPABILITY_ID
     );
   };
-  const nameOf = async (
-    view: RequestRuntimeView,
-    ns: string,
-    item: string,
-  ): Promise<string> => {
-    const read = await gateway
-      .invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: `${ns}:query.item_get`,
-        arguments: { recordId: item, includeArchived: false },
-      })
-      .catch(() => null);
-    const name = read?.records[0]?.values[`${ns}:field.item_name`];
-    return typeof name === 'string' ? name : 'This product';
-  };
   const notice = async (
     view: RequestRuntimeView,
-    ns: string,
     company: string,
     lines: readonly ProposedReturn[],
   ): Promise<string | undefined> => {
@@ -82,16 +69,10 @@ export function supplierReturnReview(
         pool,
         view,
         gateway as SemanticQueryGateway,
-        ns,
         company,
         lines,
       );
-      const sentences: string[] = [];
-      for (const each of found)
-        sentences.push(
-          unstatedReturnSentence(await nameOf(view, ns, each.item), each),
-        );
-      return sentences.join(' ') || undefined;
+      return found.map(unstatedReturnSentence).join(' ') || undefined;
     } catch (error) {
       return error instanceof SemanticQueryPolicyDeniedError
         ? 'You may not read stock values, so this page cannot say whether this return leaves a product without a value.'
@@ -124,17 +105,15 @@ export function supplierReturnReview(
       );
       if (!post) return null;
       const ns = post.operation.targetId.split(':')[0]!;
-      const line = action.steps.find(
-        (step) =>
-          step.operation.targetId ===
-          `${ns}:operation.goods_receipt_line_create`,
-      );
-      const bound = (local: string) =>
-        line?.bindings.find(
+      // The step that writes a line: the one that binds a line's quantity.
+      const value = (step: (typeof action.steps)[number], local: string) =>
+        step.bindings.find(
           (binding) =>
             binding.path[0] === 'values' &&
             binding.path[1] === `${ns}:field.goods_receipt_line_${local}`,
         )?.value;
+      const line = action.steps.find((step) => value(step, 'quantity'));
+      const bound = (local: string) => line && value(line, local);
       const input = bound('quantity')?.inputId;
       if (!context?.company || !context.rows.length || !input)
         return {
@@ -144,20 +123,20 @@ export function supplierReturnReview(
       const rowInputs: Record<string, Record<string, string>> = {};
       const lines: ProposedReturn[] = [];
       for (const row of context.rows) {
-        const value = (local: string) => {
+        const stated = (local: string) => {
           const field = bound(local)?.field;
           return field === undefined ? '' : String(row.values[field] ?? '');
         };
         const quantity = row.inputs[input] ?? '';
         rowInputs[row.rowId] = { [input]: `-${quantity}` };
         lines.push({
-          item: value('item_id'),
-          unit: value('unit_id'),
-          movement: value('reversal_of_movement_id'),
+          item: stated('item_id'),
+          unit: stated('unit_id'),
+          movement: stated('reversal_of_movement_id'),
           quantity,
         });
       }
-      const said = await notice(view, ns, context.company, lines);
+      const said = await notice(view, context.company, lines);
       return {
         kind: 'reviewed',
         inputs: {},
@@ -175,10 +154,12 @@ export function supplierReturnReview(
     ): Promise<string | undefined> {
       if (!returns(view, operationId)) return undefined;
       const ns = operationId.split(':')[0]!;
-      const query = registeredSemanticQueryFromPinnedView(
-        view,
-        `${ns}:query.goods_receipt_line_list`,
-      );
+      // The receipt line list the value page itself reads.
+      const list =
+        itemValueQuery(view)?.readModel?.queries['goods_receipt_line']
+          ?.targetId;
+      if (!list) return undefined;
+      const query = registeredSemanticQueryFromPinnedView(view, list);
       const records: SemanticRecordDto[] = [];
       try {
         if (!query?.legalEntityScope) throw new Error('No receipt line list');
@@ -231,7 +212,7 @@ export function supplierReturnReview(
             ]
           : [];
       });
-      return lines.length ? notice(view, ns, company, lines) : undefined;
+      return lines.length ? notice(view, company, lines) : undefined;
     },
   };
 }
