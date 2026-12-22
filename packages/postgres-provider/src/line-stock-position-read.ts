@@ -141,10 +141,15 @@ export function lineStockPositionRead(
                   back,
                 ).catch(() => new Set<string>())
               : new Set<string>();
+          const asOrdered = asOrderedButton(
+            view.projections.surface.payload,
+            binding,
+          );
           return {
             ...base,
             status: 'ready' as const,
             ...figures,
+            ...(asOrdered !== undefined && { billsAsOrdered: asOrdered }),
             lines: figures.lines.map((line) => ({
               ...line,
               ...(billed && { billed: billed.get(line.lineId) ?? null }),
@@ -157,6 +162,34 @@ export function lineStockPositionRead(
       }),
     );
   };
+}
+
+/** RETURN-PART-2: the label of the released button that bills the lines of this
+ * record as they are ordered, when there is one. */
+export function asOrderedButton(
+  surfaces: unknown,
+  binding: LineStockBinding,
+): string | undefined {
+  return (
+    (
+      surfaces as {
+        documentGenerations?: readonly {
+          label: string;
+          sourceEntityId: string;
+          target: {
+            kind: string;
+            lines?: { kind?: string; relationId?: string };
+          };
+        }[];
+      }
+    ).documentGenerations ?? []
+  ).find(
+    ({ sourceEntityId, target }) =>
+      sourceEntityId === binding.host.entity &&
+      target.kind === 'bill' &&
+      target.lines?.kind === 'relation' &&
+      target.lines.relationId === binding.host.lines,
+  )?.label;
 }
 
 /** The lines a live bill bills, for a person who may read every bill type a

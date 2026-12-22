@@ -121,6 +121,12 @@ test('RETURN-PART-2: a change to part returns is rolled back only while no retur
         };
         const partReturns = () =>
           w.ship(lineStockMember({ noun: 'parts' }, { partReturns: true }));
+        const remark = (label: string) =>
+          w.ship({
+            kind: 'addField',
+            entity: HOST,
+            field: { label, type: 'text' },
+          });
         const newOrder = async (name: string, qty: string) => {
           const o = await w.order(name, [
             { description: 'Kits', qty, item: kit },
@@ -140,6 +146,8 @@ test('RETURN-PART-2: a change to part returns is rolled back only while no retur
               ...['4', '4', '4', '0', '4'],
             ]);
             await partReturns();
+            assert.equal(await rollback(), 'rolledBack');
+            await remark('Remark one');
             assert.equal(await rollback(), 'rolledBack');
             assert.deepEqual(await order(whole.id, whole.line), [
               ...['4', '4', '4', '0', '4'],
@@ -248,11 +256,7 @@ test('RETURN-PART-2: a change to part returns is rolled back only while no retur
         await t.test(
           'a later change that has nothing to do with it is rolled back as before, and keeps the setting',
           async () => {
-            await w.ship({
-              kind: 'addField',
-              entity: HOST,
-              field: { label: 'Remark', type: 'text' },
-            });
+            await remark('Remark two');
             assert.equal(await rollback(), 'rolledBack');
             assert.deepEqual(await order(seven.id, seven.line), [
               ...['7', '7', '2', '2', '0'],

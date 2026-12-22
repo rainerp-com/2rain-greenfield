@@ -1,6 +1,7 @@
-import type {
-  LineStockFigures,
-  SlipStockFigures,
+import {
+  billsAsOrdered,
+  type LineStockFigures,
+  type SlipStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
@@ -104,6 +105,12 @@ export function linePositionWords(
         : notAgain && position.lines.some((line) => line.putBack !== '0')
           ? [NOTHING_CREDITED]
           : []),
+      // What is not sent again is still ordered, so a button that bills lines
+      // whole bills it too.
+      ...(position.billsAsOrdered !== undefined &&
+      position.lines.some((line) => line.notAgain !== undefined && !line.onBill)
+        ? [billsAsOrdered(position.billsAsOrdered)]
+        : []),
     ],
   };
 }

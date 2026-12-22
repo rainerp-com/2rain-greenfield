@@ -193,9 +193,12 @@ async function offerPutBack(
     action: {
       ...action,
       description:
-        slip.status === 'ready'
+        (slip.status === 'ready'
           ? action.description
-          : `${action.description} The quantities are not shown to you, so this prepares everything still out.`,
+          : `${action.description} The quantities are not shown to you, so this prepares everything still out.`) +
+        (setAside === null
+          ? ' The places for goods that are not to be offered again could not be read, so these goods can only go back where they were taken from. Open this again to choose a place.'
+          : ''),
       inputs: [
         ...out.map((line, index) => ({
           inputId: boxId(line.lineId),
@@ -218,7 +221,7 @@ async function offerPutBack(
             ],
           },
         },
-        ...(setAside.length
+        ...(setAside?.length
           ? [
               {
                 inputId: PLACE as Input['inputId'],
@@ -239,13 +242,15 @@ async function offerPutBack(
   };
 }
 
-/** The company's own places whose stock is not offered, by name. */
+/** The places whose stock is not offered, by name; null when they could not be
+ * read, which the form says. */
 async function placesOf(queryId: string | null, read: ReadPlaces) {
   if (!queryId) return [];
   const field = (local: string) =>
     `${queryId.split(':')[0]!}:field.location_${local}`;
   const usable = `${queryId.split(':')[0]!}:option.location_status_usable`;
-  const rows = await read(queryId, field('name')).catch(() => []);
+  const rows = await read(queryId, field('name')).catch(() => null);
+  if (rows === null) return null;
   return rows
     .flatMap(({ recordId, values }) => {
       const status = values[field('status')];

@@ -1,6 +1,8 @@
 import { readStockCosts } from './document-stock-cost-inputs.js';
 import { display, fraction } from './inventory-valuation.js';
+import { billsAsOrdered } from '../../canonical-model/src/line-stock.js';
 import { frozenLineStockBindings } from './line-stock-guard.js';
+import { asOrderedButton } from './line-stock-position-read.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { type StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
@@ -326,12 +328,17 @@ export class DocumentStockExecutor {
     // RETURN-PART-2: what the return itself answered, in the sentence the
     // person confirms: a place that is not offered, and whether it is owed.
     const answers = () => {
-      const again = frozenLineStockBindings(
+      const owner = frozenLineStockBindings(
         request.view.projections.operation.payload,
       ).find(
         ({ binding: b }) =>
           b.return.returnOperation === request.definition.operationId,
-      )?.binding.return.sendAgain;
+      )?.binding;
+      const again = owner?.return.sendAgain;
+      const asOrdered =
+        owner && again && header.values[again.field] === again.no
+          ? asOrderedButton(request.view.projections.surface.payload, owner)
+          : undefined;
       const places = new Set(
         image.lines.flatMap((l) =>
           l.returnPlace ? [locations.get(l.returnPlace)!] : [],
@@ -349,6 +356,7 @@ export class DocumentStockExecutor {
                 ? 'They are not sent again: they are no longer owed.'
                 : 'They are owed again until they are sent.',
               'Nothing is credited: if they were billed, credit the customer separately.',
+              ...(asOrdered === undefined ? [] : [billsAsOrdered(asOrdered)]),
             ]
           : []),
       ]

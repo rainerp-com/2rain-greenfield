@@ -1583,9 +1583,10 @@ export const PART_RETURNS_SENTENCE =
   'Put back asks how many of each line come back, never more than is still out, and whether they are sent again: if not, that much is no longer owed, and the ordered quantity stays as it was. Goods that are not to be offered again can go to a place whose stock is not offered. Putting back credits no bill.';
 
 /** RETURN-PART-2: the button that bills a line whole bills what is ordered,
- * whatever came back (BILL-TAKEN-1 owns another way of billing). */
+ * whatever came back (BILL-TAKEN-1 owns another way of billing). True of a line
+ * that is billed already too, so it tells nobody whether it is. */
 export const billsAsOrdered = (button: string): string =>
-  `\u201c${button}\u201d still bills each line as ordered: if it is not billed yet and fewer are to be billed, change the quantity on the line first.`;
+  `\u201c${button}\u201d still bills each line as ordered, whatever came back. If less is to be billed, change the line before billing, or credit the rest afterwards.`;
 
 export const SEND_AGAIN_UNANSWERED =
   'Say whether these goods are to be sent again.';

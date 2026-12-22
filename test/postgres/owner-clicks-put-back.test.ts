@@ -70,7 +70,7 @@ test('ship 7: 2 come back to the shelf, 1 is set aside and sent again, and the b
     });
     assert.match(
       shelf.said,
-      /Restore 2 of 7 and reverse CAD 6\.67 .*They are not sent again: they are no longer owed\. Nothing is credited/u,
+      /Restore 2 of 7 and reverse CAD 6\.67 .*They are not sent again: they are no longer owed\. Nothing is credited: if they were billed, credit the customer separately\. “Bill lines” still bills each line as ordered, whatever came back\./u,
     );
     const aside = await putBack(o, slip, {
       [box('5')]: '1',
@@ -147,5 +147,26 @@ test('ship 7: 2 come back to the shelf, 1 is set aside and sent again, and the b
     // JOIN (CREDIT-PART-1): the order page offers its credit note here, filled
     // with the invoice, its line and the 2 that came back for good.
     mark('books and stock agree');
+
+    // An order that is not billed yet: the page says what "Bill lines" does.
+    const unbilled = await sell(o, {
+      name: 'Order 2',
+      item: ITEM,
+      quantity: '1',
+      price: '5',
+    });
+    const second = await ship(o, unbilled, 'Order 2');
+    const kept = await putBack(o, second.slip, {
+      [box('1')]: '1',
+      [AGAIN]: 'No, they are no longer owed',
+    });
+    assert.match(kept.said, /“Bill lines” still bills each line as ordered/u);
+    await o.visit(unbilled);
+    assert.match(
+      await o.text(),
+      /“Bill lines” still bills each line as ordered, whatever came back\. If less is to be billed, change the line before billing, or credit the rest afterwards\./u,
+      'the page is silent about goods that came back and will be billed',
+    );
+    mark('an order not billed yet');
   });
 });

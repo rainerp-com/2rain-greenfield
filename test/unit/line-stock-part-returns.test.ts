@@ -2,11 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  billsAsOrdered,
   chosenSlipQuantity,
+  closedAfterEdit,
+  closedByReturn,
   lineStockFigures,
   lineStockPosition,
   stillOutOf,
 } from '../../packages/canonical-model/src/line-stock.js';
+import { linePositionWords } from '../../apps/web/src/line-position.js';
 import {
   compileInSandbox,
   draftLineStock,
@@ -335,4 +339,109 @@ test('RETURN-PART-2: no more comes back than is still out, after what is back al
   );
   assert.equal(stillOutOf({ ...taken, returned: true }), '0');
   assert.deepEqual(typed('0.001'), { problem: 'enter at most 2 decimals.' });
+});
+
+test('RETURN-PART-2: "No" closes only what was owed, in every order of steps', () => {
+  // The model beside it keeps no closed quantity: it follows what the order
+  // still asks for, as a person would on paper. `owed` below zero: too many out.
+  const steps = [
+    ['order', 1n],
+    ['order', 2n],
+    ['order', -1n],
+    ['order', -2n],
+    ['no', 1n],
+    ['no', 2n],
+    ['yes', 1n],
+    ['take', 0n],
+  ] as const;
+  let visited = 0;
+  const walk = (
+    s: { ordered: bigint; out: bigint; closed: bigint; owed: bigint },
+    path: readonly string[],
+  ) => {
+    assert.equal(
+      s.ordered - s.out - s.closed,
+      s.owed,
+      `after ${path.join(', ')}`,
+    );
+    assert.ok(s.closed >= 0n);
+    visited += 1;
+    if (path.length === 6) return;
+    for (const [kind, by] of steps) {
+      const next = { ...s };
+      if (kind === 'order') {
+        if (s.ordered + by < 0n) continue;
+        next.ordered += by;
+        next.closed = closedAfterEdit(s.closed, next.ordered, s.out);
+        // A raise counts in full. A lowering first takes what is still owed,
+        // then what was closed, and only then asks for goods back.
+        next.owed =
+          by > 0n || s.owed + by >= 0n
+            ? s.owed + by
+            : s.owed > 0n || s.closed > 0n
+              ? s.owed + by + s.closed >= 0n
+                ? 0n
+                : s.owed + by + s.closed
+              : s.owed + by;
+      } else if (kind === 'take') {
+        if (s.owed <= 0n) continue;
+        next.out += s.owed;
+        next.owed = 0n;
+      } else {
+        if (s.out < by) continue;
+        next.out -= by;
+        const open = next.ordered - next.out - s.closed;
+        if (kind === 'no') next.closed += closedByReturn(by, open);
+        // Sent again: all that came back. Not: nothing more than before, and
+        // goods that were too many are simply no longer out.
+        next.owed =
+          kind === 'yes'
+            ? s.owed + by
+            : s.owed + by < 0n
+              ? s.owed + by
+              : s.owed > 0n
+                ? s.owed
+                : 0n;
+      }
+      walk(next, [...path, `${kind} ${by.toString()}`]);
+    }
+  };
+  walk({ ordered: 7n, out: 7n, closed: 0n, owed: 0n }, ['7 taken of 7']);
+  assert.ok(visited > 50_000, String(visited));
+});
+
+test('RETURN-PART-2: the order page says that a button bills what is ordered, only where that is so', () => {
+  const words = (figure: object, more: object = {}) =>
+    linePositionWords({
+      takeOperationId: 'take',
+      noun: 'parts',
+      status: 'ready',
+      waiting: null,
+      strays: false,
+      lines: [
+        {
+          lineId: 'l1',
+          lineNumber: 1,
+          item: 'Kit',
+          unit: 'EA',
+          ordered: '7',
+          taken: '7',
+          putBack: '2',
+          owed: '0',
+          next: '0',
+          limit: null,
+          ...figure,
+        },
+      ],
+      ...more,
+    })!.notes;
+  const button = { billsAsOrdered: 'Bill lines' };
+  const sentence = billsAsOrdered('Bill lines');
+  assert.ok(words({ notAgain: '2' }, button).includes(sentence));
+  assert.ok(!words({ notAgain: '2' }).includes(sentence), 'no such button');
+  assert.ok(!words({}, button).includes(sentence), 'the goods are owed again');
+  assert.ok(
+    !words({ notAgain: '2', onBill: true }, button).includes(sentence),
+    'the line is billed already; the page says so',
+  );
 });
