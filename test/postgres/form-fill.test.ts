@@ -16,6 +16,7 @@ import type {
 import {
   fillFormApplication,
   NOTE_FORM,
+  REFUSED_NOTES,
   visitField,
 } from '../helpers/fill-form-fixture.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -206,6 +207,25 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
       );
 
       await t.test(
+        'a field that picks another record is not offered to a file',
+        async () => {
+          const item = await visit(
+            '/?' + new URLSearchParams({ surface: NS + 'surface.item_form' }),
+          );
+          assert.equal(item.status, 200);
+          const picks = NS + 'field.item_preferred_location_id';
+          const id = picks.replaceAll(':', '(?::|&#58;)');
+          assert.match(item.html, new RegExp(`name="value:${id}"`, 'u'));
+          assert.match(item.html, /data-fillable="/u);
+          assert.doesNotMatch(
+            item.html,
+            new RegExp(`data-fillable="${id}"`, 'u'),
+            'a file could choose another record',
+          );
+        },
+      );
+
+      await t.test(
         'a file that gives orders changes only the fields of this form',
         async () => {
           const orders =
@@ -345,7 +365,7 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             reply = (request) => [
               value(request, 'Name', 'Roof check'),
               value(request, 'Fee', '1200.50', { snippet: 'Fee 1,200.50' }),
-              value(request, 'Kind', 'Survey'),
+              value(request, 'Kind', 'Survey', { snippet: 'Roof job' }),
               value(request, 'Notes', 'Words of the file'),
               value(request, 'Visit date', '2027-01-04', {
                 confidence: 'unsure',
@@ -384,7 +404,7 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
                 'From file',
                 'Check this',
                 'File says: Words of the file',
-                'From file',
+                'Check this',
               ],
               'a filled field was not marked',
             );
@@ -408,6 +428,73 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
               (await stored()) > before,
               'the person’s Save did not save',
             );
+          });
+        },
+      );
+
+      await t.test(
+        'the marks survive a refused save, so a guess never looks typed',
+        async () => {
+          await browse(async (tab) => {
+            await tab.goto(realm.erpOrigin + '/' + page);
+            const box = (name: string) =>
+              tab.locator(`[name="value:${visitField(name)}"]`);
+            const marks = () =>
+              tab.locator('[data-fill-mark]').allTextContents();
+            await box('notes').fill(REFUSED_NOTES);
+            reply = (request) => [
+              value(request, 'Name', 'Dated visit'),
+              value(request, 'Fee', '1200.50', { snippet: 'Fee 1,200.50' }),
+              value(request, 'Kind', 'Survey', { snippet: 'Roof job' }),
+              value(request, 'Visit date', '2027-03-04', {
+                snippet: 'Visit date 03/04/2027',
+              }),
+            ];
+            await tab.locator('[data-fill-input]').setInputFiles({
+              name: 'visit.pdf',
+              mimeType: 'application/pdf',
+              buffer: textPdf(['Dated visit']),
+            });
+            const status = tab.locator('[data-fill-status]');
+            await status.filter({ hasText: 'Filled 4 fields' }).waitFor();
+            const shown = await marks();
+            assert.ok(
+              shown.includes('Check this: 3 April 2027 or 4 March 2027'),
+              `both readings were not named (${shown.join('; ')})`,
+            );
+            assert.equal(shown.length, 4);
+            // The person changes one: that one is typed, the others are not.
+            await box('name').fill('Dated visit, typed');
+            const guessed = await marks();
+            const before = await stored();
+            await tab.locator('[data-record-form-save]').click();
+            await tab.locator('[data-form-error-summary]').waitFor();
+            assert.equal(await stored(), before, 'the refused save was kept');
+            assert.equal(await box('visit_date').inputValue(), '2027-03-04');
+            assert.deepEqual(
+              await marks(),
+              guessed,
+              'a guessed value came back looking typed',
+            );
+            assert.equal(guessed.length, 3);
+            assert.equal(
+              await tab.evaluate(() => sessionStorage.length),
+              0,
+              'the file\u2019s words stayed in the browser',
+            );
+            // Refused once more, they are still there; then undo still works.
+            const again = tab.waitForEvent('load');
+            await tab.locator('[data-record-form-save]').click();
+            await again;
+            await status.filter({ hasText: 'Not saved yet' }).waitFor();
+            assert.deepEqual(await marks(), guessed);
+            await tab.getByRole('button', { name: 'Undo fill' }).click();
+            assert.equal(await box('visit_date').inputValue(), '');
+            assert.equal(await box('name').inputValue(), 'Dated visit, typed');
+            await box('notes').fill('Other notes');
+            await tab.locator('[data-record-form-save]').click();
+            await tab.getByText('Dated visit, typed').first().waitFor();
+            assert.equal(await tab.locator('[data-fill-mark]').count(), 0);
           });
         },
       );
@@ -472,6 +559,22 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             assert.equal(await input('notes').inputValue(), 'Gutter leaks');
             assert.equal(await input('bank_account').inputValue(), '');
             assert.equal(await stored(), kept, 'the pop-up saved by itself');
+
+            // A person quicker than the inline review reviews on its own page
+            // and comes back: the inputs are drawn again, still marked.
+            await dialog
+              .locator('form.composition-inputs')
+              .evaluate((form: HTMLFormElement) =>
+                form.requestSubmit(form.querySelector('[value="prepare"]')),
+              );
+            await dialog.getByRole('button', { name: 'Edit inputs' }).click();
+            await input('notes').waitFor();
+            assert.equal(await input('notes').inputValue(), 'Gutter leaks');
+            assert.deepEqual(
+              await dialog.locator('[data-fill-mark]').allTextContents(),
+              ['From file'],
+              'a pop-up came back without its marks',
+            );
           });
         },
       );
@@ -502,24 +605,26 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
         },
       );
 
+      const hidden =
+        '?' +
+        new URLSearchParams({
+          surface: NOTE_FORM,
+          [NS + 'parameter.custom_call_note_get_legal_entity_scope']: company,
+        });
+      await t.test('a form whose owner hid the button shows none', async () => {
+        const opened = await visit('/' + hidden);
+        assert.equal(opened.status, 200);
+        assert.match(opened.html, /surface-record-form/u);
+        assert.doesNotMatch(
+          opened.html,
+          /data-form-fill=""/u,
+          'a hidden button was drawn',
+        );
+      });
+
       await t.test(
-        'a form whose owner hid the button shows none and reads nothing',
+        'a form whose owner hid the button reads nothing when asked directly',
         async () => {
-          const hidden =
-            '?' +
-            new URLSearchParams({
-              surface: NOTE_FORM,
-              [NS + 'parameter.custom_call_note_get_legal_entity_scope']:
-                company,
-            });
-          const opened = await visit('/' + hidden);
-          assert.equal(opened.status, 200);
-          assert.match(opened.html, /surface-record-form/u);
-          assert.doesNotMatch(
-            opened.html,
-            /data-form-fill=""/u,
-            'a hidden button was drawn',
-          );
           const reads = scanned.length;
           const claim = {
             surface: NOTE_FORM,

@@ -48,6 +48,49 @@ export const visitPatches = [
   },
 ];
 
+/** Notes the owner's own rule refuses, so a save comes back with its values. */
+export const REFUSED_NOTES = 'Not these notes';
+const v = 'v6';
+const notesRule = {
+  kind: 'addValidation',
+  rule: {
+    kind: 'validationRule',
+    schemaVersion: v,
+    ruleId: `${local('rule')}_notes_allowed`,
+    targetId: VISIT,
+    boundOperationIds: [
+      `${local('operation')}_create`,
+      `${local('operation')}_update`,
+    ],
+    trigger: { schemaVersion: v, kind: 'afterDefaultsOrChangedFields' },
+    absence: { schemaVersion: v, kind: 'validationThreeValued' },
+    effect: 'refuse',
+    existingRecords: 'grandfather',
+    message: 'Choose other notes.',
+    fieldAnchors: [visitField('notes')],
+    predicate: {
+      schemaVersion: v,
+      kind: 'not',
+      term: {
+        schemaVersion: v,
+        kind: 'comparison',
+        operator: 'equal',
+        left: {
+          schemaVersion: v,
+          kind: 'field',
+          fieldId: visitField('notes'),
+          select: 'value',
+        },
+        right: {
+          schemaVersion: v,
+          kind: 'literal',
+          scalar: { kind: 'text', value: REFUSED_NOTES },
+        },
+      },
+    },
+  },
+};
+
 type Applied = Parameters<typeof customization.currentLayout>[0];
 export const NOTE_FORM = 'northstar.app:surface.custom_call_note_form';
 export const layoutOf = (
@@ -113,6 +156,7 @@ export function fillFormApplication(
       action: 'hideFill',
     }),
     notePopup(authored),
+    notesRule,
   ],
 ) {
   const base = JSON.parse(

@@ -71,7 +71,7 @@
         },
         {
           "file": "test/postgres/form-fill.test.ts",
-          "name": "a form whose owner hid the button shows none and reads nothing",
+          "name": "a form whose owner hid the button reads nothing when asked directly",
           "expected": "a form its owner closed to files was filled"
         }
       ]
@@ -161,8 +161,13 @@
       "kills": [
         {
           "file": "test/postgres/form-fill.test.ts",
-          "name": "a form whose owner hid the button shows none and reads nothing",
+          "name": "a form whose owner hid the button shows none",
           "expected": "a hidden button was drawn"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a form whose owner hid the button reads nothing when asked directly",
+          "expected": "a form its owner closed to files was filled"
         }
       ]
     },
@@ -263,7 +268,7 @@
     },
     {
       "name": "fill-thousands-separator",
-      "claim": "An ambiguous thousands separator is never read as a decimal point.",
+      "claim": "\"1,200\" is never read as 1.2 or 1200 unless its column proves which.",
       "file": "packages/runtime/src/file-table.mjs",
       "original": "numeric.some((v) => EURO_PROOF.test(v))",
       "replacement": "numeric.some((v) => v.includes(','))",
@@ -330,6 +335,119 @@
           "file": "test/postgres/form-fill.test.ts",
           "name": "a pop-up is filled the same way, only where the person types",
           "expected": "a pop-up offered an input the person does not type"
+        }
+      ]
+    },
+    {
+      "name": "fill-date-two-readings",
+      "claim": "A date its quote lets be read two ways says \"Check this\" and names both.",
+      "file": "packages/runtime/src/file-quote.ts",
+      "original": "    : check(distinct(stated.flatMap((one) => one.readings)));",
+      "replacement": "    : PROVEN;",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(a date that can be read two ways is never shown as certain)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "a date that can be read two ways is never shown as certain",
+          "expected": "a guessed day and month order was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-quote-carries-value",
+      "claim": "A date or time its quote does not state stays empty, however sure the reader is.",
+      "file": "packages/runtime/src/file-quote.ts",
+      "original": "  if (holding.length === 0) return ABSENT;\n  return holding.some((one) => one.sure",
+      "replacement": "  if (holding.length === 0) return PROVEN;\n  return holding.some((one) => one.sure",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(a date, time, choice or yes/no its quote does not carry stays empty)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "a date, time, choice or yes/no its quote does not carry stays empty",
+          "expected": "a value its quote does not carry was filled"
+        }
+      ]
+    },
+    {
+      "name": "fill-guessed-choice",
+      "claim": "A choice the quote does not name says \"Check this\".",
+      "file": "packages/runtime/src/file-quote.ts",
+      "original": "  if (named.length === 0) return check();",
+      "replacement": "  if (named.length === 0) return PROVEN;",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(a choice, yes/no or time is certain only in the file’s own words)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "a choice, yes/no or time is certain only in the file’s own words",
+          "expected": "a guessed choice was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-dotted-thousand",
+      "claim": "\"1.200\" is never read as 1.2 in a file that writes, or may write, decimal commas.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "ambiguous.has(c) || (dotted.has(c) && value.includes('.')),",
+      "replacement": "ambiguous.has(c),",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a dotted thousand is never read as a decimal where the file writes decimal commas)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a dotted thousand is never read as a decimal where the file writes decimal commas",
+          "expected": "an ambiguous 1.200 was read as 1.2"
+        }
+      ]
+    },
+    {
+      "name": "fill-marks-survive-refusal",
+      "claim": "A refused save keeps the marks: a guessed value never comes back looking typed.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "    if (kept && kept.key === key) {",
+      "replacement": "    if (kept && kept.key === key && false) {",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "the marks survive a refused save, so a guess never looks typed",
+          "expected": "a guessed value came back looking typed"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up is filled the same way, only where the person types",
+          "expected": "a pop-up came back without its marks"
+        }
+      ]
+    },
+    {
+      "name": "fill-record-link-never-offered",
+      "claim": "A field that picks another record is never offered to a file.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      !picksRecord.has(fieldId) &&\n      (placed ===",
+      "replacement": "      (placed ===",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a field that picks another record is not offered to a file",
+          "expected": "a file could choose another record"
         }
       ]
     }
