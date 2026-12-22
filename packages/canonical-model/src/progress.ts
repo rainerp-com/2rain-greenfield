@@ -597,11 +597,19 @@ export function bindProgress(
     ...sourceTypes,
     ...links.flatMap((l) => [l.targetHeaderType, l.targetLineType]),
   ]);
+  // SUPPLIER-CREDIT-1: a button that makes a new draft of another record type
+  // goes through that type's own create and writes nothing on this record.
+  const raises = new Set(
+    (revision.documentGenerations ?? []).flatMap((g) =>
+      g.target.kind === 'create' ? [g.operationId] : [],
+    ),
+  );
   for (const op of revision.operations) {
     if (
       op.lifecycle !== 'active' ||
       op.effect.kind !== 'registeredCapabilityEffect' ||
-      receiptSeats.has(op.operationId)
+      receiptSeats.has(op.operationId) ||
+      raises.has(op.operationId)
     )
       continue;
     const readBack = revision.queries.find(

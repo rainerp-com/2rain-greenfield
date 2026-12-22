@@ -495,6 +495,8 @@ const ADMITTED = new Set([
   // stored UTC instant; a civil-day offset keeps the wall time in the
   // company's business-calendar zone (X4-DATE-TRIGGERS).
   'workflows.trigger.fieldId',
+  // SUPPLIER-CREDIT-1: a Raise enters the moment it is pressed, a whole value.
+  'documentGenerations.target.stampFieldIds',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [
