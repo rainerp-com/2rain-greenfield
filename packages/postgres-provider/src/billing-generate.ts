@@ -182,13 +182,18 @@ export async function refuseChargedBefore(
       month: '2-digit',
       day: '2-digit',
     }).format(new Date(instant));
+  // A draft goes out whole, so every line on it must still be sendable.
+  const onIt = new Set(charges.map((c) => c.documentId));
+  const unsent = stored.filter(
+    (line) => !line.released && !line.issued && onIt.has(line.documentId),
+  );
   const states = await o.onClient((client) =>
     suppliedLineStates(
       client,
       o.storage,
       o.issued,
       o.tenantScope,
-      charges.filter((c) => !c.issued).map((c) => c.lineId),
+      unsent.map((line) => line.lineId),
     ),
   );
   /** A draft line that can still be sent as it was drafted. */
@@ -206,7 +211,6 @@ export async function refuseChargedBefore(
   };
   const drafts = charges.filter((c) => !c.issued);
   const more = charges.length - 1;
-  const onIt = new Set(charges.map((c) => c.documentId));
   const beside = stored.some(
     (line) =>
       !line.released &&
@@ -220,13 +224,13 @@ export async function refuseChargedBefore(
   );
   const back =
     'ut the earlier billing rules back, then generate charges again.';
-  const wayOut = drafts.every(sendable)
+  const wayOut = unsent.every(sendable)
     ? `${
         drafts.length === charges.length
           ? 'Issue the draft invoice that carries that charge and then void it'
           : `Void the invoice that carries that charge${drafts.length ? ' (issue it first if it is still a draft)' : ''}`
       }, or p${back}${beside ? ' Voiding an invoice takes back every charge on it; one whose billing rule is gone is not billed again until its rule is back.' : ''}`
-    : `It is on a draft invoice that can no longer be sent, because the record or the draft changed since. P${back}`;
+    : `${more ? 'One of them' : 'It'} is on a draft invoice that can no longer be sent, because the record or the draft changed since. P${back}`;
   const amount = `${first.currency} ${centsText(BigInt(first.cents))} for ${day(first.periodStart)} to ${day(first.periodEnd)}${wider ? ' (an amount that also corrects other days)' : ''}`;
   const from = quoted([...new Set(charges.map((c) => c.planId))].sort());
   throw new BillingReviewRefusal(
