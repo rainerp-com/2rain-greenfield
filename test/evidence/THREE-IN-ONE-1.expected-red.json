@@ -78,8 +78,8 @@
       "name": "tio-unit-in-repair-booked",
       "file": "db/migrations/0131_booking_member_blocks.sql",
       "claim": "A unit a job has in repair cannot be promised to a customer: were the booking writer not to refuse a blocked unit, the second rental would hold it.",
-      "original": "  IF blocked THEN RAISE EXCEPTION 'booking.resourceBlocked'; END IF; END $$;",
-      "replacement": "  IF blocked THEN RETURN; END IF; END $$;",
+      "original": "  IF blocked THEN RAISE EXCEPTION 'booking.resourceBlocked'; END IF;",
+      "replacement": "  IF blocked THEN RETURN; END IF;",
       "test": {
         "files": ["test/postgres/three-in-one-fleet.test.ts"],
         "namePattern": "a rented unit is repaired between two rentals and cannot be booked meanwhile"
