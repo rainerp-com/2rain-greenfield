@@ -9,6 +9,7 @@
  * is one plain state comparison, so the shape alone says whose limit it is.
  */
 import { requiredFieldOfRule } from '../../canonical-model/src/formula-validation-bindings.js';
+import { lockedStatesOf } from '../../canonical-model/src/locked-stages.js';
 import { anyOfTextEqualities } from '../../canonical-model/src/predicate-kernel.js';
 
 type Row = Record<string, unknown>;
@@ -241,9 +242,15 @@ export function editLimitChanges(
     if (!after || !machineOf(to, entityId)) return [];
     const was = editLimitOf(before?.precondition);
     const is = editLimitOf(after.precondition);
+    // BOOKED-STAGES-1: a stage the owner locks is always said, also where the
+    // lines of the record already stop its edits.
+    const locks = lockedStatesOf(machineOf(to, entityId)).some(
+      (state) => !lockedStatesOf(machineOf(from, entityId)).includes(state),
+    );
     if (
       was.kind !== 'signed' &&
       is.kind !== 'signed' &&
+      !locks &&
       !(decided(to, entityId) && !decided(from, entityId))
     )
       return [];

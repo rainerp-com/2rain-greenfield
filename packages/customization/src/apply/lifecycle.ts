@@ -3,7 +3,9 @@
  * apply.ts; apply.ts dispatches each member here).
  */
 import { rulesWaitingFor } from '../signed-terms.js';
-import { settleSignedTerms } from './document.js';
+import { settleEditLimits } from './document.js';
+import { lockedStatesOf } from '../../../canonical-model/src/locked-stages.js';
+import { lockedStageProblem } from '../locked-stages.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
 import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
 import { receiveLifecycleStock } from './lifecycle-receive.js';
@@ -278,8 +280,13 @@ function extendLifecycleShape(
     );
   // SIGNED-MOVE-1: a new state after a move that waits for a signature is one
   // where the record stays as signed; any other new state can be edited.
-  if (rulesWaitingFor(authored as never, patch.entity).length)
-    settleSignedTerms(authored, patch.entity);
+  // BOOKED-STAGES-1: the limit names the states that can be edited, so with a
+  // locked stage a new state has to join it.
+  if (
+    rulesWaitingFor(authored as never, patch.entity).length ||
+    lockedStatesOf(machine).length
+  )
+    settleEditLimits(authored, patch.entity);
   // BOM-5: a new state records can leave joins the record's item flows.
   const joined = joinItemFlowStates(
     authored,
@@ -557,6 +564,9 @@ export function declareLifecycle(
       'The initial state and both ends of every action must be declared, and actions must move to a different state.',
     );
   }
+  const lockProblem = lockedStageProblem(patch, lineHeader !== null);
+  if (lockProblem)
+    return unsupported('locking this stage of a lifecycle', lockProblem);
   const namespace = namespaceOf(authored);
   const local = localOf(patch.entity);
   const id = (kind: string, suffix = '') =>
@@ -610,6 +620,7 @@ export function declareLifecycle(
     machineId,
     schemaVersion: version,
     states: patch.states.map((state, index) => ({
+      ...(state.locked && { editing: 'locked' }),
       kind: 'stateDefinition',
       label: state.label,
       orderKey: (index + 1) * 10,
@@ -730,6 +741,7 @@ export function declareLifecycle(
       editorLifecycle(authored, patch.entity, machine),
     );
   }
+  if (lockedStatesOf(machine).length) settleEditLimits(authored, patch.entity);
   const listing = surfaces.find(
     (surface) => surface.surfaceId === id('surface', '_list'),
   )!.list as Json;

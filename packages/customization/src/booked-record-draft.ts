@@ -103,10 +103,10 @@ export const BOOKED_STAGES = Object.freeze({
   booking: 'Contracted',
   states: [
     { label: 'Quote' },
-    { label: 'Approved', role: 'inProgress' },
-    { label: 'Contracted', role: 'inProgress' },
-    { label: 'Closed', role: 'success' },
-    { label: 'Cancelled', role: 'blocked' },
+    { label: 'Approved', role: 'inProgress', locked: true },
+    { label: 'Contracted', role: 'inProgress', locked: true },
+    { label: 'Closed', role: 'success', locked: true },
+    { label: 'Cancelled', role: 'blocked', locked: true },
   ],
   transitions: [
     { label: 'Approve', from: 'Quote', to: 'Approved' },
@@ -995,9 +995,12 @@ export function bookedRecordSentences(
       ? [
           `Each of the ${label} starts as a Quote. ${approvalWords(authored, choice.approval)} Then Contract, then Close. An approved one can go back to Quote with Revise, and any of them can be cancelled before it is closed.`,
           `${booked} can be held, confirmed or moved only while the record is Contracted. While one is held, confirmed or out, the record cannot be closed or cancelled.`,
-          choice.contract
-            ? `While one is Approved, its fields can still be edited, and that does not ask for the approval again. The customer signs the record as it is then.`
-            : `The fields of ${label} can still be edited after it is approved or contracted, and that does not ask for the approval again.`,
+          `The fields of ${label} can be edited only while it is a Quote. To change an approved one, press Revise: it is a Quote again, the approval no longer counts, and it has to be approved again.`,
+          ...(choice.contract
+            ? [
+                `${choice.contract.title.trim()} can be made and sent only while the record is Approved. After Revise, one that was sent can no longer be signed, and one that was signed no longer counts: void that signature before you ask again.`,
+              ]
+            : []),
         ]
       : []),
     ...(choice.contract
