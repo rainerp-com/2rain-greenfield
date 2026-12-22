@@ -252,6 +252,10 @@ interface AccountedRoot {
 }
 
 interface PendingRootObjects {
+  /** physical names of the choice checks whose options this root's own
+   *  go-live has not added; the check itself may be there already, from
+   *  another company's design with fewer options */
+  readonly choiceOptions: ReadonlySet<string>;
   /** `table.column` of each folded column */
   readonly columns: ReadonlySet<string>;
   /** physical names of checks and foreign keys */
@@ -263,6 +267,7 @@ interface PendingRootObjects {
 }
 
 const NOTHING_PENDING: PendingRootObjects = Object.freeze({
+  choiceOptions: new Set<string>(),
   columns: new Set<string>(),
   constraints: new Set<string>(),
   indexes: new Set<string>(),
@@ -7404,9 +7409,10 @@ async function loadAccountedRoot(
  * What a root's own plan leaves to its go-live and has not applied, read from
  * the step rows (each written in the transaction of its DDL). An object any
  * release's step applied is never pending: nothing drops one, so one that is
- * gone is drift. The search key is the exception: it is one shared column
- * rebuilt from the roots of that moment, so only this root's own unexpired
- * go-live shows that its segments are in it.
+ * gone is drift. The search key and a choice check's options are the
+ * exception: another release's step builds the same object from its own design,
+ * so only this root's own unexpired go-live shows that this root's segments and
+ * options are in it.
  */
 async function pendingRootObjects(
   client: PoolClient,
@@ -7433,6 +7439,7 @@ async function pendingRootObjects(
   );
   const own = new Map(applied.rows.map((row) => [row.element_id, row.own]));
   const { target } = storage;
+  const choiceOptions = new Set<string>();
   const columns = new Set<string>();
   const constraints = new Set<string>();
   const indexes = new Set<string>();
@@ -7447,6 +7454,11 @@ async function pendingRootObjects(
         );
       continue;
     }
+    if (
+      element.kind === 'addNotValidConstraint' &&
+      own.get(element.elementId) !== true
+    )
+      choiceOptions.add(element.physicalObjectName);
     if (own.has(element.elementId)) continue;
     if (element.classification.preparationValidity === 'inAttemptOnly') {
       constraints.add(element.physicalObjectName);
@@ -7477,7 +7489,7 @@ async function pendingRootObjects(
       `${element.kind} cannot execute in the locking DDL family`,
     );
   }
-  return { columns, constraints, indexes, searchKeys };
+  return { choiceOptions, columns, constraints, indexes, searchKeys };
 }
 
 interface OptionalCatalogObjects {
@@ -7530,7 +7542,7 @@ function optionalCatalogObjects(
       for (const check of entity.checkConstraints ?? []) {
         if (check.checkKind !== 'enumDomain') continue;
         const key = `${table}.${check.physicalName}`;
-        if (pending.constraints.has(check.physicalName)) {
+        if (pending.choiceOptions.has(check.physicalName)) {
           pendingOptions.set(key, [
             ...(pendingOptions.get(key) ?? []),
             check.enumOptionIds,

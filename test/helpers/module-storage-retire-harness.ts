@@ -439,10 +439,46 @@ export async function goLiveThroughAttempt(
   alreadyPrepared?: StagedPreparation,
   /** BATCH-250C: the attempt runs its storage, then the go-live fails
    *  before its swap (the pointer never moves). */
-  options: { readonly failBeforeSwap?: boolean } = {},
+  options: {
+    readonly failBeforeSwap?: boolean;
+    /** STORAGE-ON-1: `recordPreparation` already ran for this one. */
+    readonly recorded?: boolean;
+  } = {},
 ): Promise<{ generationId: string }> {
-  const { generationId, preparationId, prepared } =
-    alreadyPrepared ?? (await prepareForAttempt(harness, staged));
+  const ready = alreadyPrepared ?? (await prepareForAttempt(harness, staged));
+  const { generationId, preparationId } = ready;
+  if (!options.recorded) await recordPreparation(harness, staged, ready);
+  const activationAttemptId = randomUUID() as MintedUuid;
+  await new PostgresReleaseApprovalService(harness.runtime).createApproval(
+    harness.approver,
+    {
+      activationAttemptId,
+      approvalId: randomUUID() as MintedUuid,
+      approvingHumanId: harness.approver.principalId as MintedUuid,
+      initiatingHumanId: harness.context.principalId as MintedUuid,
+      issuingActorId: harness.approver.principalId as MintedUuid,
+      preparationId: preparationId as MintedUuid,
+      targetReleaseId: staged.release,
+    },
+  );
+  const executed = await harness.materializer.executeApprovedAttempt({
+    activationAttemptId,
+    context: harness.context,
+    coordinatorId: randomUUID(),
+    generationId,
+  });
+  assert.equal(executed.disposition, 'READY_TO_SWAP');
+  if (!options.failBeforeSwap) await goLive(harness, staged);
+  return { generationId };
+}
+
+/** The review's preparation row: from here on the release is a live root,
+ *  whether or not anybody ever decides it. */
+export async function recordPreparation(
+  harness: Harness,
+  staged: Staged,
+  { generationId, preparationId, prepared }: StagedPreparation,
+): Promise<void> {
   const pointer = await harness.admin.query<{
     fence: string;
     pointer_id: MintedUuid;
@@ -545,28 +581,6 @@ export async function goLiveThroughAttempt(
       );
     },
   );
-  const activationAttemptId = randomUUID() as MintedUuid;
-  await new PostgresReleaseApprovalService(harness.runtime).createApproval(
-    harness.approver,
-    {
-      activationAttemptId,
-      approvalId: randomUUID() as MintedUuid,
-      approvingHumanId: harness.approver.principalId as MintedUuid,
-      initiatingHumanId: harness.context.principalId as MintedUuid,
-      issuingActorId: harness.approver.principalId as MintedUuid,
-      preparationId: preparationId as MintedUuid,
-      targetReleaseId: staged.release,
-    },
-  );
-  const executed = await harness.materializer.executeApprovedAttempt({
-    activationAttemptId,
-    context: harness.context,
-    coordinatorId: randomUUID(),
-    generationId,
-  });
-  assert.equal(executed.disposition, 'READY_TO_SWAP');
-  if (!options.failBeforeSwap) await goLive(harness, staged);
-  return { generationId };
 }
 
 /** Prepare a staged release's storage: the generation row and its inert DDL
