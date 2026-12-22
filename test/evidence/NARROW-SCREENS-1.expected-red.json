@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/narrow-screens.test.ts",
           "name": "the pages people use standing up work on a phone and a small tablet",
-          "expected": "outside: "
+          "expected": "toBeInViewport"
         }
       ]
     },
