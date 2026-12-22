@@ -7,7 +7,7 @@
       "file": "apps/api/src/staff-main.ts",
       "claim": "A request whose wake-up is lost is still picked up at the staff worker's next regular look: were the worker to wait only for a wake-up, the test cuts its listening connection, sends a request, and nobody ever prepares it.",
       "original": "          let timer = setTimeout(resolve, wait);",
-      "replacement": "          let timer = setTimeout(() => {}, wait);",
+      "replacement": "          let timer = setTimeout(() => void wait, 2 ** 31 - 1);",
       "test": {
         "files": ["test/postgres/staff-worker-wake.test.ts"],
         "namePattern": "an approval wakes the staff worker"
