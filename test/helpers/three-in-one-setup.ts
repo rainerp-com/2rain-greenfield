@@ -1,9 +1,9 @@
 /**
  * THREE-IN-ONE-1: one company that sells from stock, repairs and rents, set up
- * by us as design data. Every change below is drafted by the function the
- * Builder's own form or the assistant calls, over existing change kinds, and
- * goes through the same parser and apply path; nothing is written into the
- * application by hand. Goods, jobs and rentals are words of this test only:
+ * by us as design data. Most changes below are drafted by the function the
+ * Builder's own form or the assistant calls, over existing change kinds; five
+ * are change data written by hand (the record names them). All go through the
+ * same parser and apply path. Goods, jobs and rentals are words of this test only:
  * no runtime code knows them.
  *
  * One item master (Items), one stock, one set of books, ONE customer invoice
