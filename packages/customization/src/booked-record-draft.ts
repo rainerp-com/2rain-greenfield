@@ -384,17 +384,34 @@ function bookedRecordBase(authored: unknown, choice: BookedRecordChoice) {
     );
   if (
     choice.approval?.roleKey !== undefined &&
-    staffRoleLabel(authored, choice.approval.roleKey) === undefined
+    approverLabel(authored, choice.approval.roleKey) === undefined
   )
-    return sentence('Choose a listed staff role to approve.');
+    return sentence(
+      'Choose a listed staff role to approve. A role that does not have all permissions cannot approve a record type that does not exist yet: name it afterwards, with “Approval of a move”.',
+    );
   const before = applied(authored, base).authored;
   return { before, entity, label, base, booked, bookedLabel, links };
 }
 
-const staffRoleLabel = (authored: unknown, roleKey: string) =>
-  (((authored as Json).staffRoles as Json[] | undefined) ?? [])
-    .filter((role) => role.roleKey === roleKey)
-    .map((role) => String(role.label))[0];
+/**
+ * The staff roles that can be named to approve on this form. The compiler
+ * refuses an approver who may not approve or read the record, and a role that
+ * lists its permissions cannot list those of a type that does not exist yet:
+ * only a role with all permissions has them. Any other is named afterwards,
+ * with "Approval of a move".
+ */
+export function bookedApproverRoles(
+  authored: unknown,
+): readonly { readonly roleKey: string; readonly label: string }[] {
+  return (((authored as Json).staffRoles as Json[] | undefined) ?? [])
+    .filter((role) => role.applicationPermissions === 'all')
+    .map((role) => ({
+      roleKey: String(role.roleKey),
+      label: String(role.label),
+    }));
+}
+const approverLabel = (authored: unknown, roleKey: string) =>
+  bookedApproverRoles(authored).find((role) => role.roleKey === roleKey)?.label;
 
 const stagesOf = (entity: string) => ({
   kind: 'declareLifecycle',
@@ -956,7 +973,7 @@ function approvalWords(authored: unknown, approval?: BookedApproval): string {
   const role =
     approval?.roleKey === undefined
       ? undefined
-      : (staffRoleLabel(authored, approval.roleKey) ?? approval.roleKey);
+      : (approverLabel(authored, approval.roleKey) ?? approval.roleKey);
   const right = `When this goes live only the owner holds the right to approve it: add “Approve ${BOOKED_STAGES.approve}” to a staff role and give the role to the people who approve.`;
   if (role === undefined)
     return approval?.requesterMayDecide
@@ -966,7 +983,7 @@ function approvalWords(authored: unknown, approval?: BookedApproval): string {
     approval?.requesterMayDecide
       ? 'The person who asks may give it to themself, if they hold that role.'
       : 'The person who asks cannot give it.'
-  } ${NAMED_APPROVER_WAITS} When this goes live only the owner holds the right to approve it: add “Approve ${BOOKED_STAGES.approve}” to that role.`;
+  } ${NAMED_APPROVER_WAITS}`;
 }
 
 /** What a drafted design would do, for the person who asked for it. The

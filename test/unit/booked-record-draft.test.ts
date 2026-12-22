@@ -22,6 +22,7 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
+  bookedApproverRoles,
   bookedConsentId,
   bookedRecordSentences,
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
@@ -556,19 +557,9 @@ test('the new choices are refused in words', () => {
   );
 });
 
-/** The application with one staff role of the owner's making. */
-const withRole = stored(base, {
-  kind: 'saveStaffRole',
-  role: {
-    roleKey: 'desk-lead',
-    label: 'Desk lead',
-    applicationPermissions: [`${NS}permission.party_read`],
-  },
-} as unknown as CustomizationPatch).authored;
-
 test('who approves the quote is the owner’s choice, and by default never the person who asks', () => {
   const approvalOf = (choice: BookedRecordChoice) =>
-    members(draftBookedRecord(withRole, choice)).find(
+    members(draftBookedRecord(base, choice)).find(
       (m) => m.kind === 'requireApproval',
     );
   const plain = {
@@ -576,15 +567,15 @@ test('who approves the quote is the owner’s choice, and by default never the p
     entity: ORDERS,
     action: 'Approve',
   };
-  const approver = { kind: 'role', roleKey: 'desk-lead' };
+  const approver = { kind: 'role', roleKey: 'admin' };
   const words = (choice: BookedRecordChoice) =>
-    bookedRecordSentences(withRole, choice).join('\n');
+    bookedRecordSentences(base, choice).join('\n');
   for (const [approval, member, says] of [
     [undefined, plain, /asked for by one person and given by another/u],
     [
-      { roleKey: 'desk-lead' },
+      { roleKey: 'admin' },
       { ...plain, approver },
-      /given by somebody in the staff role “Desk lead”\. The person who asks cannot give it\..*unless the owner is the only person who may approve/u,
+      /given by somebody in the staff role “Admin”\. The person who asks cannot give it\..*unless the owner is the only person who may approve/u,
     ],
     [
       { requesterMayDecide: true as const },
@@ -592,7 +583,7 @@ test('who approves the quote is the owner’s choice, and by default never the p
       /The person who asks may give it to themself, so no second person/u,
     ],
     [
-      { roleKey: 'desk-lead', requesterMayDecide: true as const },
+      { roleKey: 'admin', requesterMayDecide: true as const },
       { ...plain, approver, requesterMayDecide: true },
       /may give it to themself, if they hold that role/u,
     ],
@@ -603,10 +594,9 @@ test('who approves the quote is the owner’s choice, and by default never the p
     };
     assert.deepEqual(approvalOf(choice), member);
     assert.match(words(choice), says);
-    assert.match(words(choice), /only the owner holds the right to approve/u);
     // The staff worker rebuilds the same choice and admits it.
-    const { patch } = stored(withRole, draftBookedRecord(withRole, choice));
-    assert.ok(matchesBookedRecord(withRole, patch));
+    const { patch } = stored(base, draftBookedRecord(base, choice));
+    assert.ok(matchesBookedRecord(base, patch));
     const form = {
       previewBase: 'a'.repeat(64),
       ...Object.fromEntries(
@@ -619,17 +609,19 @@ test('who approves the quote is the owner’s choice, and by default never the p
     });
     assert.equal(staffDesignChoice({ ...form, designAsker: 'maybe' }), null);
   }
+  // A role that lists its permissions cannot hold those of a new type: the
+  // compiler would refuse the design, so it is not offered or drafted.
+  assert.deepEqual(bookedApproverRoles(base), [
+    { roleKey: 'admin', label: 'Admin' },
+  ]);
+  for (const roleKey of ['mechanic-driver', 'another'])
+    assert.throws(
+      () => draftBookedRecord(base, { ...full, approval: { roleKey } }),
+      /Choose a listed staff role.*“Approval of a move”/u,
+    );
   assert.throws(
     () =>
-      draftBookedRecord(withRole, {
-        ...full,
-        approval: { roleKey: 'another' },
-      }),
-    /Choose a listed staff role/u,
-  );
-  assert.throws(
-    () =>
-      draftBookedRecord(withRole, {
+      draftBookedRecord(base, {
         ...booked,
         approval: { requesterMayDecide: true },
       }),
@@ -666,6 +658,10 @@ const signed: BookedRecordChoice = {
   },
 };
 const agreement = stored(base, draftBookedRecord(base, signed, 3));
+const named = stored(
+  base,
+  draftBookedRecord(base, { ...signed, approval: { roleKey: 'admin' } }, 3),
+);
 
 test('a contract joins the same change: the customer signs it, and Contract waits', () => {
   assert.deepEqual(kinds(agreement.patch), [
@@ -699,7 +695,7 @@ test('a contract joins the same change: the customer signs it, and Contract wait
   assert.match(words, /not compared with the published prices/u);
 });
 
-test('the whole design, with stock, stages, amounts and contract, compiles in one change set', async () => {
+test('the whole design, with stock, stages, a named approver, amounts and contract, compiles in one change set', async () => {
   const path = resolve('apps/web/release/app.authored.json');
   const compiled = await compileInSandbox({
     acknowledgement: readUnboundPermissionAcknowledgementFor(
@@ -707,7 +703,7 @@ test('the whole design, with stock, stages, amounts and contract, compiles in on
       'northstar.app:package.application',
     ),
     base,
-    chain: [agreement.patch],
+    chain: [named.patch],
     tip: serializeRelease(
       parseCompiledApplication(
         readCompiledRelease(
@@ -871,9 +867,9 @@ test('parity: the AI drafter drafts the same booked record', async () => {
 });
 
 test('parity: the AI drafter drafts the same booked record with stock, stages, its approver and amounts', async () => {
-  const form = draftBookedRecord(withRole, {
+  const form = draftBookedRecord(base, {
     ...full,
-    approval: { roleKey: 'desk-lead', requesterMayDecide: true },
+    approval: { roleKey: 'admin', requesterMayDecide: true },
   });
   const relation = (name: string) => `${NS}relation.custom_rooms_${name}`;
   const slotId = `${NS}slot.custom_service_visits_rooms`;
@@ -912,7 +908,7 @@ test('parity: the AI drafter drafts the same booked record with stock, stages, i
     },
   };
   const ai = await drafted(
-    withRole,
+    base,
     (members(form) as unknown as Row[]).map((member) => {
       const input = own[String(member.kind)];
       return input ? { kind: member.kind, ...input } : asDrafted(member);
