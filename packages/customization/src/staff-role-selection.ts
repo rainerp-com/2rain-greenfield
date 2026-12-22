@@ -208,11 +208,64 @@ export function staffRoleKey(label: string): string {
   return /^[a-z]/u.test(joined) ? joined : `r-${joined}`;
 }
 
+/**
+ * OWNER-REPAIR-1: the words that name each permission on the role screen.
+ * Two record types may both have "Open" or "Entries create"; a label more
+ * than one active permission carries also names its record type (a line
+ * table's parent), so nobody ticks another record's permission. Display
+ * only: the ID beside it is what the role stores.
+ */
+function permissionWords(
+  definition: VersionedNormalizedApplicationPackage,
+): ReadonlyMap<string, string> {
+  const uses = new Map<string, number>();
+  for (const { label, lifecycle } of definition.permissions)
+    if (lifecycle === 'active') uses.set(label, (uses.get(label) ?? 0) + 1);
+  const labels = new Map<string, string>(
+    definition.entities.map((e) => [e.entityId, e.label] as const),
+  );
+  const parents = new Map<string, string>(
+    definition.relations
+      .filter((relation) => relation.ownership === 'parentScopedChild')
+      .map((r) => [r.sourceEntity.targetId, r.targetEntity.targetId] as const),
+  );
+  const named = definition.permissions.map(
+    ({ permissionId, label, resource }) => {
+      const on = labels.get(
+        parents.get(resource.targetId) ?? resource.targetId,
+      );
+      return [
+        permissionId,
+        (uses.get(label) ?? 0) > 1 && on ? `${label} (${on})` : label,
+      ] as const;
+    },
+  );
+  // Two permissions on one record can still read the same: a button that
+  // creates it has its own. That one is named by its button.
+  const same = new Map<string, number>();
+  for (const [, words] of named) same.set(words, (same.get(words) ?? 0) + 1);
+  const buttons = new Map<string, string>(
+    definition.operations.flatMap(({ permission, label }) =>
+      label ? [[permission.targetId, label] as const] : [],
+    ),
+  );
+  return new Map(
+    named.map(([permissionId, words]) => {
+      const button = buttons.get(permissionId);
+      return [
+        permissionId,
+        (same.get(words) ?? 0) > 1 && button ? `${words}: ${button}` : words,
+      ] as const;
+    }),
+  );
+}
+
 /** Active declared application permissions the author holds, by label. */
 export function staffRoleChoices(
   definition: VersionedNormalizedApplicationPackage,
   held: ReadonlySet<string>,
 ): readonly StaffRolePermissionChoice[] {
+  const words = permissionWords(definition);
   return Object.freeze(
     definition.permissions
       .filter(
@@ -224,7 +277,7 @@ export function staffRoleChoices(
       .map((permission) =>
         Object.freeze({
           permissionId: permission.permissionId,
-          label: permission.label,
+          label: words.get(permission.permissionId) ?? permission.label,
         }),
       )
       .sort(
@@ -292,8 +345,9 @@ export function composeStaffRole(
   )
     return no({ reason: 'role.labelTaken', label });
   const applicationPermissions = [...seen].sort(compareCodeUnits);
+  const words = permissionWords(definition);
   const choice = (id: string) =>
-    Object.freeze({ permissionId: id, label: byId.get(id)?.label ?? id });
+    Object.freeze({ permissionId: id, label: words.get(id) ?? id });
   let revises: StaffRoleTerms['revises'];
   if (prior && Array.isArray(prior.applicationPermissions)) {
     const before = prior.applicationPermissions as readonly string[];

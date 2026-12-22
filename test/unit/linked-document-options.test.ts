@@ -14,8 +14,11 @@ import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-fil
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   applyCustomizationPatches,
+  composeStaffRole,
+  staffRoleChoices,
   compileCustomizationCandidate,
   draftLinkedDocument,
+  linkedDocumentStock,
   matchesLinkedDocument,
   parseCustomizationPatch,
   pinCompiledPostings,
@@ -189,6 +192,22 @@ test('the replay refuses a stored change that says less or other than its boxes'
     );
 });
 
+test('the stock choices stay offered whichever box is ticked first', () => {
+  const plain = { stock: undefined, invoice: undefined };
+  for (const boxes of [plain, { ...plain, timeEntries: true as const }]) {
+    const change = parsed(draft(boxes));
+    const applied = applyCustomizationPatches(base, [change], undefined, true);
+    assert.equal(applied.status, 'applied');
+    assert.ok(
+      linkedDocumentStock(
+        (applied as unknown as { authored: Row }).authored,
+        change,
+      ),
+      'no stock action is offered for ' + JSON.stringify(boxes),
+    );
+  }
+});
+
 test('a box that does not fit is refused, never dropped', () => {
   // Nothing opens, so nothing can wait for an approval to open.
   assert.equal(
@@ -237,4 +256,42 @@ test('a second record type clocks time under the same rules; costs go to one typ
     'the second type set the company’s time rules again',
   );
   assert.equal(compiled([draft(ALL), second]).status, 'compiled');
+});
+
+test('the role screen names the record of a permission two records share', () => {
+  const applied = compiled([draft(ALL)]);
+  assert.equal(applied.status, 'compiled');
+  const definition = parseNormalizedApplicationPackageJson(
+    (applied as unknown as { normalizedDefinitionBytes: Uint8Array })
+      .normalizedDefinitionBytes,
+  );
+  const held = new Set<string>(
+    definition.permissions.map((permission) => permission.permissionId),
+  );
+  const choices = staffRoleChoices(definition, held);
+  const words = new Map<string, string>(
+    choices.map((c) => [c.permissionId, c.label]),
+  );
+  const own = [...words].filter(([id]) => id.includes('.custom_'));
+  assert.equal(
+    new Set(own.map(([, label]) => label)).size,
+    own.length,
+    'two permissions of owner-built records read the same: ' +
+      JSON.stringify(own.map(([, label]) => label)),
+  );
+  assert.equal(
+    words.get(ns + 'permission.custom_jobs_clock'),
+    'Clock in on Jobs',
+  );
+  // The terms a reviewer reads use the same words as the boxes.
+  const id = own[0]![0];
+  const role = composeStaffRole(definition, held, {
+    label: 'Bench hand',
+    permissionIds: [id],
+  });
+  assert.equal(role.status, 'proposed');
+  assert.deepEqual(
+    (role as { terms: { permissions: unknown } }).terms.permissions,
+    [{ permissionId: id, label: words.get(id) }],
+  );
 });

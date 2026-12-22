@@ -1196,7 +1196,10 @@ export function linkedDocumentStock(
   costing: true | 'withCost' = true,
 ) {
   if (change.kind !== 'changeSet') return null;
-  const [header, link, lines, ...links] = change.patches;
+  // A ticked box (clocked time) says nothing about the lines' stock.
+  const [header, link, lines, ...links] = change.patches.filter(
+    (member) => !LINKED_DOCUMENT_OPTIONS.has(member.kind),
+  );
   const reference = links.at(-1);
   const extra = links[0];
   if (
