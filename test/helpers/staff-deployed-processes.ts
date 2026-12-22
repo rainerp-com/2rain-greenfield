@@ -138,7 +138,11 @@ export async function startDeployedStaffProcess(input: {
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  const agent = new Agent({ keepAlive: true, maxSockets: 32 });
+  // One connection per request. A kept connection can be closed by the server
+  // (5 s idle) in the moment this proxy re-uses it: that answered 502 for a
+  // stylesheet on GitHub (run 50984685790), a fault of this helper, not of the
+  // process under test.
+  const agent = new Agent({ keepAlive: false, maxSockets: 32 });
   const forward = (req: IncomingMessage, res: ServerResponse) => {
     const upstream = request(
       {
