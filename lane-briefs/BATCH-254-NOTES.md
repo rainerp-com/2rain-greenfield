@@ -1,5 +1,5 @@
 # BATCH-254: pieces and joining notes (orchestrator, not a brief yet)
-- RETURN-PART-1: ACCEPT at 8b7b4fb27 (reviews/RETURN-PART-1.md), then one test-only commit; 62 of 63 controls green in 51017673763, the last reruns. Conditions at the join:
+- RETURN-PART-1: ACCEPT at 8b7b4fb27 (reviews/RETURN-PART-1.md), then one test-only commit; all 63 controls green (51017673763, 51022530650). Conditions at the join:
   1. Reader number 144 is used twice (RUNNING_CHARGE_SURFACE_READER in 253, another file): take the next free number. Git merges this silently.
   2. The owed and put-back figures of TAKE-QUANTITY-1 (`line-stock-position-read.ts`, `lineStockFigures` in `line-stock.ts`) count any return as the whole slip: 7 taken, 2 back must read 2 put back and 2 owed. Fix AT the join, test red first, control.
   3. Migration after 0224, next free number, agreed with STOCK-BOOKS-CARRY-2 and BILL-TAKEN-1; 50 evidence entries over 13 files.
