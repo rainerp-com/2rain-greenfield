@@ -621,6 +621,8 @@ export class SemanticQueryGateway {
     view: IssuedRequestRuntimeView,
     queryId: string,
     legalEntityId: string | null,
+    /** `label`: the name a list joins to its rows, decided as that join is. */
+    read: 'label' | 'query' = 'query',
   ): Promise<'eligible' | 'ineligible'> {
     assertRequestRuntimeView(view);
     const definition = registeredSemanticQueryFromPinnedView(view, queryId);
@@ -629,9 +631,11 @@ export class SemanticQueryGateway {
       [QUERY_BOUNDARY_PERMISSION_ID, 'semanticQueryPolicyInput'],
       [
         definition.permissionId,
-        isCompanyListQuery(definition)
-          ? COMPANY_LIST_QUERY.policyInputKind
-          : 'registeredSemanticQueryPolicyInput',
+        read === 'label'
+          ? 'registeredSemanticListRelationPolicyInput'
+          : isCompanyListQuery(definition)
+            ? COMPANY_LIST_QUERY.policyInputKind
+            : 'registeredSemanticQueryPolicyInput',
       ],
     ] as const) {
       const decision = await authorizeCurrentPolicy(
@@ -2640,6 +2644,12 @@ async function authorizeSharedListProjection(
         arguments: Object.freeze({
           fieldId: relation.fieldId,
           relationId: relation.relationId,
+          // SHARED-LISTS-2: a link to a record one company owns is decided for
+          // the companies the list reads, which the join is held to as well.
+          // A link to a record every company shares names no company.
+          ...(scope && targetDefinition.legalEntityScope !== undefined
+            ? { [scope.parameterId]: Object.freeze([...scope.members]) }
+            : {}),
         }),
         kind: 'registeredSemanticListRelationPolicyInput',
         queryId: targetDefinition.queryId,

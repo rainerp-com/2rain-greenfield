@@ -119,6 +119,7 @@ import {
 } from './surface-launcher.js';
 import {
   declaredListArguments,
+  needsWithheldName,
   declaredViewerFilters,
   declaredViewFilters,
   declaredListCsv,
@@ -131,6 +132,7 @@ import {
   withheldSupplyQuery,
   type DeclaredListState,
 } from './list-declaration.js';
+import { withheldListNames } from './withheld-names.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
 import {
   moveRefusalOf,
@@ -165,6 +167,7 @@ import type {
 import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
   type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
@@ -1731,6 +1734,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           const lines = page.children.find(
             (child) =>
               child.status === 'ready' &&
+              !child.namesWithheld &&
               child.definition.parent?.ownership === 'parentScopedChild' &&
               child.definition.parent.value.source === 'record' &&
               child.definition.columns.filter((column) => column.reference)
@@ -2860,20 +2864,36 @@ async function loadFormReferences(
  * its progress (and so its supply, which extends it), or its supply alone.
  */
 interface WithheldFigures {
+  /** The label queries whose names are withheld (SHARED-LISTS-2). */
+  readonly labels: ReadonlySet<string>;
   readonly progress: string | null;
   readonly supply: string | null;
 }
 
 /**
- * The withheld figures after one more refusal, or `null` when the refusal
- * names nothing supplementary -- the List's own query, a label, or figures
- * that are the List's purpose -- and must stand.
+ * What is withheld after one more refusal, or `null` when the refusal names
+ * nothing the List can be read without -- its own query, or figures that are
+ * its purpose -- and must stand. A name is withheld before the first read;
+ * one refused only by the read itself is withheld here.
  */
 function withholding(
   list: SurfaceList,
   withheld: WithheldFigures,
   error: unknown,
+  queryId: string,
 ): WithheldFigures | null {
+  if (
+    error instanceof SemanticQueryPolicyDeniedError &&
+    error.queryId !== queryId &&
+    !withheld.labels.has(error.queryId) &&
+    list.columns.some(
+      (column) => column.reference?.query.targetId === error.queryId,
+    )
+  )
+    return {
+      ...withheld,
+      labels: new Set([...withheld.labels, error.queryId]),
+    };
   if (withheld.progress !== null) return null;
   const progress = withheldProgressQuery(list, error);
   if (progress !== null) return { ...withheld, progress };
@@ -2886,9 +2906,12 @@ function withholding(
 function viewServes(
   list: SurfaceList,
   withheld: WithheldFigures,
+  state: DeclaredListState,
   viewId: string | null,
+  sorted = false,
 ): boolean {
   return !(
+    needsWithheldName(list, state, viewId, withheld.labels, sorted) ||
     (withheld.progress !== null && viewNeedsProgress(list, viewId)) ||
     (withheld.supply !== null && viewNeedsSupply(list, viewId))
   );
@@ -2897,6 +2920,7 @@ function viewServes(
 /** The request options that leave out what is withheld. */
 function withoutWithheld(withheld: WithheldFigures) {
   return {
+    withoutLabels: withheld.labels,
     ...(withheld.progress !== null ? { withoutProgress: true } : {}),
     ...(withheld.supply !== null ? { withoutSupply: true } : {}),
   };
@@ -2905,6 +2929,7 @@ function withoutWithheld(withheld: WithheldFigures) {
 /** What the rendered List says it reads without. */
 function withheldRenderData(withheld: WithheldFigures) {
   return {
+    ...(withheld.labels.size === 0 ? {} : { labelsWithheld: withheld.labels }),
     ...(withheld.progress === null
       ? {}
       : { progressWithheld: withheld.progress }),
@@ -2924,6 +2949,8 @@ function withheldRenderData(withheld: WithheldFigures) {
  * open rows -- which only the figures can judge -- is refused and uncounted.
  * Its supply (SUPPLY-WARNINGS) is withheld the same way, alone: the progress
  * still serves, and only the views that keep covered or short rows refuse.
+ * A linked record's name the person may not read is not asked for: its column
+ * says so, and a request that sorts, searches or narrows by it is refused.
  */
 async function declaredListData(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -2978,7 +3005,7 @@ async function declaredListData(
       Object.keys(state.filterValues).length === 0;
     const cachedViews = new Set<string>();
     for (const listView of list.views) {
-      if (!viewServes(list, withheld, listView.viewId)) continue;
+      if (!viewServes(list, withheld, state, listView.viewId)) continue;
       const queue = unfiltered
         ? launcher?.tiles.find(
             (tile) =>
@@ -2994,7 +3021,16 @@ async function declaredListData(
       if (queueCount !== null) counts[listView.viewId] = queueCount;
     }
     const savedViews = list.views.filter(
-      (candidate) => candidate.layout && !cachedViews.has(candidate.viewId),
+      (candidate) =>
+        candidate.layout &&
+        !cachedViews.has(candidate.viewId) &&
+        !needsWithheldName(
+          list,
+          state,
+          candidate.viewId,
+          withheld.labels,
+          false,
+        ),
     );
     if (savedViews.length > 0) {
       try {
@@ -3030,7 +3066,7 @@ async function declaredListData(
       if (
         listView.layout ||
         cachedViews.has(listView.viewId) ||
-        !viewServes(list, withheld, listView.viewId)
+        !viewServes(list, withheld, state, listView.viewId)
       )
         continue;
       try {
@@ -3048,26 +3084,35 @@ async function declaredListData(
     }
     return counts;
   };
-  let withheld: WithheldFigures = { progress: null, supply: null };
+  let withheld: WithheldFigures = {
+    labels: await withheldListNames(
+      view,
+      queryGateway,
+      list,
+      legalEntitySelectionForSurface(binding, url),
+    ),
+    progress: null,
+    supply: null,
+  };
   let result: SemanticQueryResultEnvelope | undefined;
   while (result === undefined) {
+    if (!viewServes(list, withheld, state, state.viewId, true))
+      return {
+        code: 'QUERY_PERMISSION_DENIED',
+        declaredList: {
+          counts: await viewCounts(withheld),
+          now,
+          ...withheldRenderData(withheld),
+          state,
+        },
+        status: 'DIAGNOSTIC',
+      };
     try {
       result = await readPage(state, withheld);
     } catch (error) {
-      const next = withholding(list, withheld, error);
+      const next = withholding(list, withheld, error, binding.query.queryId);
       if (next === null) throw error;
       withheld = next;
-      if (!viewServes(list, withheld, state.viewId))
-        return {
-          code: 'QUERY_PERMISSION_DENIED',
-          declaredList: {
-            counts: await viewCounts(withheld),
-            now,
-            ...withheldRenderData(withheld),
-            state,
-          },
-          status: 'DIAGNOSTIC',
-        };
     }
   }
   const coverage = result.listCoverage;
@@ -3131,16 +3176,30 @@ async function exportDeclaredList(
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
     });
   let result: SemanticQueryResultEnvelope | undefined;
+  let withheld: WithheldFigures = {
+    labels: await withheldListNames(
+      view,
+      queryGateway,
+      list,
+      legalEntitySelectionForSurface(binding, url),
+    ),
+    progress: null,
+    supply: null,
+  };
+  if (!viewServes(list, withheld, state, state.viewId, true))
+    return renderApplicationDiagnostic(422, {
+      code: 'QUERY_PERMISSION_DENIED',
+    });
   try {
-    let withheld: WithheldFigures = { progress: null, supply: null };
     while (result === undefined) {
       try {
         result = await exported(withheld);
       } catch (error) {
         // Supplementary figures withheld: the file keeps their columns empty,
         // as the page reads "—"; a view only they judge refuses.
-        const next = withholding(list, withheld, error);
-        if (next === null || !viewServes(list, next, state.viewId)) throw error;
+        const next = withholding(list, withheld, error, binding.query.queryId);
+        if (next === null || !viewServes(list, next, state, state.viewId, true))
+          throw error;
         withheld = next;
       }
     }
@@ -3178,6 +3237,7 @@ async function exportDeclaredList(
             view.projections.connector?.payload,
           ).data?.bindings.map((b) => b.fieldId),
         ),
+        withheld.labels,
       ),
       contentType: 'text/csv; charset=utf-8' as const,
       fileName: exportFileName(surface.label, now),
