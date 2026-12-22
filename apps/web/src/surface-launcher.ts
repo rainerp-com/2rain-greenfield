@@ -429,7 +429,7 @@ function starterInvitePanel(invite: StarterInvitation): string {
     `</h2><p>${h(invite.label)}: ` +
     (invite.live
       ? `${String(invite.live)} of ${String(invite.total)} steps are live.`
-      : `${String(invite.total)} steps, each one approved by you or your reviewer.`) +
+      : `${String(invite.total)} steps, each one reviewed and approved.`) +
     '</p>' +
     (invite.first
       ? `<p>First add a ${h(invite.first)}. Then open it and choose Customize, or come back here.</p><p><a class="primary-action" href="${h(invite.href)}">Add the first ${h(invite.first)}</a></p>`

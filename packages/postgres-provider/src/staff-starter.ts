@@ -8,9 +8,9 @@ import type { Pool, PoolClient } from 'pg';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
 import {
-  createdRecordTypes,
   isStarterChange,
   requestedStarterStep,
+  starterInvites,
   starterProgress,
   type StarterChange,
   type StarterDefinition,
@@ -120,6 +120,7 @@ async function withStarterRequests(
   // Older than the request lines the page shows, or never sent.
   const unknown = kept.filter((change) => !change.live && !line(change));
   const asked = new Map<string, string>();
+  const givenUp = new Map<string, string>();
   if (unknown.length)
     await withTrustedRequestTransaction(pool, context, async (client) => {
       for (const { patchId } of unknown) {
@@ -132,6 +133,28 @@ async function withStarterRequests(
           )) ?? [];
         if (found) asked.set(patchId, found.status);
       }
+      // As the request lines do: an approved change the worker closed or gave
+      // up never goes live, so its step stops waiting.
+      const approved = [...asked].flatMap(([patchId, status]) =>
+        status === 'APPROVED' ? [patchId] : [],
+      );
+      if (approved.length) {
+        const { rows } = await client.query<{
+          patch_id: string;
+          reason: string;
+        }>(
+          `SELECT DISTINCT ON (prep.staff_review_patch_id)
+                  prep.staff_review_patch_id AS patch_id, given.reason
+             FROM platform.release_activation_preparations AS prep
+             JOIN platform.release_approvals AS approval USING (tenant_id, environment_id, preparation_id)
+             JOIN platform.staff_activation_give_ups AS given USING (tenant_id, environment_id, activation_attempt_id)
+            WHERE prep.tenant_id = $1 AND prep.environment_id = $2
+              AND prep.staff_review_patch_id = ANY($3)
+            ORDER BY prep.staff_review_patch_id, given.recorded_at DESC`,
+          [context.tenantId, context.environmentId, approved],
+        );
+        for (const row of rows) givenUp.set(row.patch_id, row.reason);
+      }
     });
   return kept.map((change) => {
     if (change.live) return change;
@@ -140,6 +163,15 @@ async function withStarterRequests(
       return {
         ...change,
         request: { status: shown.status, sentence: shown.sentence },
+      };
+    const reason = givenUp.get(change.patchId);
+    if (reason !== undefined)
+      return {
+        ...change,
+        request: {
+          status: 'NOT_LIVE',
+          sentence: `Approved, but it did not go live: ${reason}`,
+        },
       };
     const status = asked.get(change.patchId);
     return status === undefined
@@ -214,8 +246,8 @@ export async function staffStarter(
 
 /**
  * Today's way to the starter: how many of its steps are live, for a person
- * who may customize; null for anybody else and once every step is live. It
- * reads what went live only, not the application's definition, so a landing
+ * who may customize; null for anybody else, once every step is live, and for
+ * an application of somebody's own design. It reads what went live only, not the application's definition, so a landing
  * page stays cheap; the Builder's panel is the exact account.
  */
 export function staffStarterInvite(
@@ -237,22 +269,13 @@ export function staffStarterInvite(
       },
     );
     if (!changes) return null;
-    const active = new Map(
-      changes
-        .filter((one) => one.live)
-        .flatMap((one) =>
-          createdRecordTypes(namespace, one.change).map(
-            (type) => [type.entityId, type.label] as const,
-          ),
-        ),
-    );
-    const { live } = starterProgress(namespace, starter, active, changes);
-    return live.size === starter.steps.length
+    const live = starterInvites(namespace, starter, changes);
+    return live === null
       ? null
       : {
           label: starter.label,
           on: `${namespace}:entity.${starter.on}`,
-          live: live.size,
+          live,
           total: starter.steps.length,
         };
   };

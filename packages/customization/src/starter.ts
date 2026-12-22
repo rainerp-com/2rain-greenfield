@@ -242,9 +242,11 @@ function membersOf(change: unknown): readonly Member[] {
 
 /**
  * The names a saved change gives `step`, or null when it is not that step
- * under any names: every choice the step fixes (its links, line fields,
- * stock action, billing and settlement targets) must be read back from the
- * saved change as the step has it.
+ * under any names: the links, line fields, stock action, billing and
+ * settlement targets the step fixes must be read back from the saved change.
+ * It does not compare number formats, extra columns, the stock limit,
+ * progress, entered units or the invoice's amount label, so a person's own
+ * design with the same links and labels can read as the step.
  */
 export function savedStarterStep(
   namespace: string,
@@ -462,6 +464,31 @@ export function starterProgress(
       : { ...shared, state: 'open', names: starterNames(step) };
   });
   return { steps, live };
+}
+
+/**
+ * How many steps are live for Today's link, from what went live alone; null
+ * when there is nothing to offer: every step is live, or none is and people
+ * have already made record types of their own.
+ */
+export function starterInvites(
+  namespace: string,
+  starter: StarterDefinition,
+  changes: readonly StarterChange[],
+): number | null {
+  const active = new Map(
+    changes
+      .filter((one) => one.live)
+      .flatMap((one) =>
+        createdRecordTypes(namespace, one.change).map(
+          (type) => [type.entityId, type.label] as const,
+        ),
+      ),
+  );
+  const { live } = starterProgress(namespace, starter, active, changes);
+  return live.size === starter.steps.length || (!live.size && active.size)
+    ? null
+    : live.size;
 }
 
 /** Whether a saved change is any step of the starter, under any names. */
