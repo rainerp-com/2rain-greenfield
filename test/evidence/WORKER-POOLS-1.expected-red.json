@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "packet": "WORKER-POOLS-1",
+  "entries": [
+    {
+      "name": "wp1-scanner-survives-a-lost-connection",
+      "claim": "An ended database connection never ends the document scanner process. The mutant leaves its pool without the listener.",
+      "file": "apps/api/src/staged-scanner-worker.ts",
+      "original": "  const pool = survivePoolClientErrors(\n    new pg.Pool({\n      connectionString: databaseUrl,\n      max: 2,\n      connectionTimeoutMillis: 3000,\n    }),\n  );\n",
+      "replacement": "  const pool = new pg.Pool({\n    connectionString: databaseUrl,\n    max: 2,\n    connectionTimeoutMillis: 3000,\n  });\n",
+      "test": {
+        "files": ["test/postgres/worker-pools.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/worker-pools.test.ts",
+          "name": "the document scanner outlives an ended database connection and never calls an unfinished scan clean",
+          "expected": "the service process ended"
+        }
+      ]
+    },
+    {
+      "name": "wp1-interrupted-scan-is-never-clean",
+      "claim": "A scan the scanner did not finish is never answered \"clean\". The mutant answers 204 when the scan fails.",
+      "file": "apps/api/src/staged-scanner-worker.ts",
+      "original": "        res.statusCode = 503;\n",
+      "replacement": "        res.statusCode = 204;\n",
+      "test": {
+        "files": ["test/postgres/worker-pools.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/worker-pools.test.ts",
+          "name": "the document scanner outlives an ended database connection and never calls an unfinished scan clean",
+          "expected": "an unfinished scan was answered"
+        }
+      ]
+    },
+    {
+      "name": "wp1-sealer-survives-a-lost-connection",
+      "claim": "An ended idle database connection never ends the receipt sealer process. The mutant leaves its pool without the listener.",
+      "file": "apps/api/src/receipt-sealer.ts",
+      "original": "  const pool = survivePoolClientErrors(\n    new pg.Pool({\n      connectionString: url,\n      max: 2,\n      connectionTimeoutMillis: 3000,\n    }),\n  );\n",
+      "replacement": "  const pool = new pg.Pool({\n    connectionString: url,\n    max: 2,\n    connectionTimeoutMillis: 3000,\n  });\n",
+      "test": {
+        "files": ["test/postgres/contract-signatures.test.ts"],
+        "namePattern": "a named contact signs the exact issued version|a sealer whose database connection ends"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "a sealer whose database connection ends, idle or busy, stays up and seals each signature once",
+          "expected": "the service process ended"
+        },
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "a named contact signs the exact issued version",
+          "expected": "subtest"
+        }
+      ]
+    },
+    {
+      "name": "wp1-sealer-reads-again-after-a-lost-read",
+      "claim": "A work read lost with its connection does not stop the running sealer. The mutant stops it.",
+      "file": "apps/api/src/receipt-sealer.ts",
+      "original": "      if (run.once || !lostConnection(error)) throw error;\n",
+      "replacement": "      throw error;\n",
+      "test": {
+        "files": ["test/postgres/contract-signatures.test.ts"],
+        "namePattern": "a named contact signs the exact issued version|a sealer whose database connection ends"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "a sealer whose database connection ends, idle or busy, stays up and seals each signature once",
+          "expected": "the service process ended"
+        },
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "a named contact signs the exact issued version",
+          "expected": "subtest"
+        }
+      ]
+    },
+    {
+      "name": "wp1-sealer-never-skips-a-lost-write",
+      "claim": "A seal whose write was lost with its connection is written on a later read, not skipped. The mutant skips the signature for the life of the process.",
+      "file": "apps/api/src/receipt-sealer.ts",
+      "original": "      alarm({\n        alarm: 'seal-refused',",
+      "replacement": "      skipped.add(row.outcome_id);\n      alarm({\n        alarm: 'seal-refused',",
+      "test": {
+        "files": ["test/postgres/contract-signatures.test.ts"],
+        "namePattern": "a named contact signs the exact issued version|a sealer whose database connection ends"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "a sealer whose database connection ends, idle or busy, stays up and seals each signature once",
+          "expected": "timed out waiting for a seal"
+        },
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "a named contact signs the exact issued version",
+          "expected": "subtest"
+        }
+      ]
+    }
+  ]
+}
