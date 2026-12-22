@@ -38,22 +38,20 @@ Migrations: none of its own. The joined ones are numbered on this branch only, t
 - `contract-sign-browser` no longer needs the fixture's permissions: the owner holds them (DOC-GRANTS-1), and the test checks each one.
 
 ## Controls (`test/evidence/BOOKED-STAGES-1.expected-red.json`)
-18. Run red and restored in the sandbox: 16, on the code of 568d3c78a or, for five of the lock's, on the same code before the last test edits.
-- The lock: bs1-lock-page-only (the page), bs1-signed-amount-changed (the server), bs1-lock-lines-open (the lines), bs1-approved-unlocked, bs1-locked-stage-still-edited, bs1-locked-stage-old-reader, bs1-lock-goes-with-a-new-stage.
-- Approval and signature: bs1-old-approval-counts (approved again at 1,450, then changed to 1,000), bs1-paper-from-a-quote, bs1-handed-over-unsigned, bs1-asker-decides-unasked. A decision already used is guarded three times over, so no single fault brings it back; the control takes the one that is not used yet.
+22, each run red and restored in the sandbox. PENDING_ONE
+- The lock: bs1-lock-page-only (page), bs1-signed-amount-changed (server), bs1-lock-lines-open (lines), bs1-approved-unlocked, bs1-locked-stage-still-edited, bs1-locked-stage-old-reader, bs1-lock-goes-with-a-new-stage.
+- Approval and signature: bs1-old-approval-counts, bs1-paper-from-a-quote, bs1-handed-over-unsigned, bs1-asker-decides-unasked. A decision already used is guarded three times over; the control takes the one not used yet.
+- Changed contract and money: bs1-contract-never-changed, bs1-hours-not-warned, bs1-refusal-names-no-way, bs1-closed-unbilled-untold, bs1-time-billed-twice, bs1-deposit-left-on-books. Under the last mutation the void is refused, so that harm cannot happen unseen.
 - The form: bs1-whole-change-compared, bs1-no-stages-unasked, bs1-any-consent, bs1-quote-not-booked, bs1-booking-given-back.
-- After the review's fix: bs1-handed-over-unsigned (now also a contract changed after it was signed) and bs1-old-approval-counts again, red and restored.
-- PENDING_CONTROLS
+- Run on 568d3c78a and not again after the review's fix: page-only, signed-amount, lines-open, paper-from-a-quote, quote-not-booked, booking-given-back.
 
-## Gates (Node 22.22.2, sandbox PostgreSQL 16)
-- PostgreSQL, passed/failed: owner-clicks-contract 1/0 (alone on the machine, 21 minutes, 762 MB; one earlier run beside other suites stopped on a 20 s page timeout), booked-stages-lock 5/0, booked-stages 5/0, owner-clicks-booked-stages 1/0, signed-move 10/0, contract-draft 4/0, contract-signatures 27/0, contract-sign-browser 1/0, customer-link-views 1/0, document-templates 10/0 (at 05dec4e59, with the production build, so nothing is skipped).
-- Unit, all 284 files: no failure left. Two first failures were real and are fixed: the language ledger did not name the new setting, and the test shards were not packed.
-- Architecture, 38 files, after the review's fix: 6 failures, all from the sandbox (3 container guards, 1 lock deadline, 2 leases). A seventh was real and is fixed: the closing sentence used the posted action without looking it up in the page's own list.
-- After the review's fix: owner-clicks-contract 1/0 (707 s beside other suites, 460 MB), booked-stages-lock 6/0, booked-stages-billing 3/0.
-- Typecheck, eslint and prettier on touched files, `regen-shared --check`, shard packing, `expected-red validate` (5150 entries): clean; production build, `check:app-release` and `check:demo-release` at 05dec4e59: clean. No schema change of its own.
+## Gates (Node 22.22.2, sandbox PostgreSQL 16, after the review's fix unless said)
+- PostgreSQL, passed/failed: owner-clicks-contract 1/0 (687 and 707 s) and owner-clicks-contract-money 1/0 (758 s), both beside other suites, so over the 500 s aimed at, QUIET; booked-stages 5/0, booked-stages-lock 6/0, booked-stages-billing 3/0, owner-clicks-booked-stages 1/0, billing-binding-possession 16/0, booking-slot-ui-tasks 4/0, charge-so-far-possession 6/0, staff-deposit-settlement 1/0, document-templates 10/0. On 568d3c78a: signed-move 10/0, contract-draft 4/0, contract-signatures 27/0, contract-sign-browser 1/0, customer-link-views 1/0, owner-clicks-rental.
+- Unit, all files: 3545 passed, 0 failed. Architecture, 38 files: 6 failures, all from the sandbox (3 container guards, 1 lock deadline, 2 leases).
+- Typecheck, eslint, prettier, `regen-shared --check`, shard packing, `expected-red validate` (5154 entries), production build, `check:app-release`, `check:demo-release`: clean. No schema change of its own.
 
 ## Not verified
-Full CI. Run on the joined tree at ba4ab52e4 (B1's fix in, before 35d158917), 15 PostgreSQL files of the joined packets, 0 failed: owner-clicks-deposit, -unit-stock, -repair, -approval-form, -approval-people, -second-approver, staff-owner-seat-journey, staff-owner-document-grants, named-approver-standing, staff-approval-draft, staff-review-approval-change, staff-review-requests, rate-price-form, charge-so-far, staff-signin. owner-clicks-rental and contract-sign-browser passed at 568d3c78a.
+Full CI. Run on the joined tree at ba4ab52e4 (B1's fix in, before 35d158917), 15 PostgreSQL files of the joined packets, 0 failed: owner-clicks-deposit, -unit-stock, -repair, -approval-form, -approval-people, -second-approver, staff-owner-seat-journey, staff-owner-document-grants, named-approver-standing, staff-approval-draft, staff-review-approval-change, staff-review-requests, rate-price-form, charge-so-far, staff-signin.
 
 ## Owner may change
 - The stage names and moves are fixed by the design, the lock on Approved too. "Change the contract" has its own right, as every action has: give it to whoever may Revise.
