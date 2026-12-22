@@ -96,8 +96,8 @@
       "name": "unit-quantity-not-one",
       "claim": "A serial line moving half a unit passes both the on-hand-once bound and the negative check (0.5 is neither above one nor below zero), so the unit-quantity rule is its only guard: weakening it to refuse only zero lets +0.5 of a serial commit.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "  if (mode === 'unit' && absolute(movement.quantityScaled) !== SCALED_ONE)",
-      "replacement": "  if (mode === 'unit' && movement.quantityScaled === 0n)",
+      "original": "    absolute(movement.quantityScaled) !== SCALED_ONE &&\n    !(counting",
+      "replacement": "    movement.quantityScaled === 0n &&\n    !(counting",
       "test": {
         "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "LOT-SERIAL-1 tracked stock"
@@ -276,8 +276,8 @@
       "name": "hold-on-tracked-item",
       "claim": "A hold carries no tracking number yet, so a hold on a lot- or serial-tracked item would be placed, its shipment would then refuse, and the live hold would block that item's other movements at the place. The reserve path refuses it; deleting the refusal places the hold.",
       "file": "packages/postgres-provider/src/fulfillment-lifecycle.ts",
-      "original": "  if (\n    mode !== null &&\n    (mode.endsWith(':option.item_tracking_batch') ||",
-      "replacement": "  if (\n    mode === 'never' &&\n    (mode.endsWith(':option.item_tracking_batch') ||",
+      "original": "  if (followed && held === null)",
+      "replacement": "  if (followed && held === '')",
       "test": {
         "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "LOT-SERIAL-1 tracked stock"

@@ -118,7 +118,7 @@
     {
       "name": "unassigned-character-dropped",
       "claim": "A character this Unicode version does not know must refuse the number. Dropped instead, the permanent key depends on the version that wrote it, and two numbers become one stock.",
-      "file": "packages/domain/src/inventory/contracts.ts",
+      "file": "packages/canonical-model/src/stock-tracking.ts",
       "original": "  if (/\\p{Cn}/u.test(entered)) return '';",
       "replacement": "  entered = entered.replaceAll(/\\p{Cn}/gu, '');",
       "test": {

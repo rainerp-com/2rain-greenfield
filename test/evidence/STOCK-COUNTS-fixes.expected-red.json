@@ -137,8 +137,8 @@
       "name": "stock-count-review-accepts-duplicates",
       "claim": "Review refuses duplicate item lines before changing any count evidence.",
       "file": "packages/postgres-provider/src/stock-count-route.ts",
-      "original": "    if (items.has(line.itemId)) {",
-      "replacement": "    if (false && items.has(line.itemId)) {",
+      "original": "    if (items.has(stockKey(line))) {",
+      "replacement": "    if (false && items.has(stockKey(line))) {",
       "test": {
         "files": ["test/postgres/inventory-stock-counts.test.ts"],
         "namePattern": "STOCK-COUNTS: Review refuses a repeated product"
