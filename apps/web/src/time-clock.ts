@@ -70,6 +70,8 @@ export interface TimeEntryRowView {
   readonly startedAt: string;
   readonly endedAt: string | null;
   readonly seconds: number | null;
+  /** What the person typed at clock out (plain text); null when nothing. */
+  readonly note: string | null;
   readonly marks: readonly string[];
 }
 

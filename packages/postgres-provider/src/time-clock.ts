@@ -314,6 +314,8 @@ export interface TimeEntryRow {
   readonly seconds: number | null;
   readonly startSource: 'clock';
   readonly endSource: 'clock' | null;
+  /** TIME-NOTES-1: what the person typed at clock out; null when nothing. */
+  readonly note: string | null;
   readonly marks: readonly string[];
 }
 

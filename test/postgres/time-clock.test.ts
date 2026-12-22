@@ -688,6 +688,115 @@ test('A2: a same-key retry after the clock permission is revoked is refused, not
   await w.clockOut(ben, REPAIR, order, String(opened.entryId), 1);
 });
 
+/** Clocks the person in and out on the record with a note; answers the entry. */
+async function noted(
+  w: TimeWorld,
+  tick: () => Promise<string>,
+  who: TimeWorld['ana'],
+  order: string,
+  note?: string,
+) {
+  await tick();
+  const opened = await w.clockIn(who, REPAIR, order);
+  await tick();
+  await w.invoke(who.actor, op(REPAIR, 'clock_out'), {
+    recordId: order,
+    arguments: {
+      entryId: opened.entryId,
+      entryRevision: 1,
+      ...(note === undefined ? {} : { note }),
+    },
+  });
+  return String(opened.entryId);
+}
+
+test('TIME-NOTES-1: each entry is read with the note typed at its own clock out, from the page or from the top bar', async () => {
+  const { w, ana, ben, tick } = await world();
+  await w.settle();
+  const order = await w.record(REPAIR, 'RO-NOTES');
+  const first = await noted(w, tick, ana, order, 'Replaced the seal');
+  const silent = await noted(w, tick, ana, order);
+  const second = await noted(w, tick, ben, order, 'Tested under load');
+  await tick();
+  const fourth = await w.clockIn(ana, REPAIR, order);
+  await tick();
+  const closed = await w.run(ana.actor, (view) =>
+    w.world.runtime.timeClock.ownClockOut(view, {
+      entryId: String(fourth.entryId),
+      entryRevision: 1,
+      note: 'Closed from the top bar',
+    }),
+  );
+  assert.ok(!('refused' in closed));
+  await tick();
+  const open = await w.clockIn(ben, REPAIR, order);
+  const rows = await w.entries(ana.actor, REPAIR, order);
+  assert.deepEqual(
+    rows.map((row) => [row.entryId, row.personName, row.note]),
+    [
+      [first, 'Ana Ruiz', 'Replaced the seal'],
+      [silent, 'Ana Ruiz', null],
+      [second, 'Ben Okafor', 'Tested under load'],
+      [fourth.entryId, 'Ana Ruiz', 'Closed from the top bar'],
+      [open.entryId, 'Ben Okafor', null],
+    ],
+    'a note was read on the wrong entry',
+  );
+  await tick();
+  await w.clockOut(ben, REPAIR, order, String(open.entryId), 1);
+});
+
+test('TIME-NOTES-1: a person who may open the record but not see its time never reads a note', async () => {
+  const { w, ana, ben, tick } = await world();
+  await w.settle();
+  const order = await w.record(REPAIR, 'RO-NOTES-HIDDEN');
+  await noted(w, tick, ana, order, 'Private to time readers');
+  const recordOnly = await memberOfRole(w, ben, 'record-without-time', [
+    `${NS}:permission.${REPAIR}_read`,
+  ]);
+  const served = await outcome(w.entries(ben.actor, REPAIR, order));
+  // Past the gateway: SQL refuses on its own.
+  const direct = await outcome(
+    w.asRuntime(ben.actor, (client, view) =>
+      client.query('SELECT platform.time_entries_for_record($1,$2,$3,$4,$5)', [
+        view.release.releaseId,
+        ENTRIES_PERMISSION(REPAIR),
+        `${NS}:entity.${REPAIR}`,
+        order,
+        COMPANY,
+      ]),
+    ),
+  );
+  await recordOnly.restore();
+  assert.notEqual(served, 'succeeded', 'the page read gave a note away');
+  assert.equal(
+    direct,
+    'timeClock.readRefused',
+    'a person without the time permission read a note',
+  );
+});
+
+test('TIME-NOTES-1: a reader in company A never reads a note of company B', async () => {
+  const { w, ana, tick } = await world();
+  await w.settle();
+  const order = await w.record(REPAIR, 'RO-NOTES-A');
+  const kept = await noted(w, tick, ana, order, 'Company A note');
+  const moved = await noted(w, tick, ana, order, 'Company B note');
+  const company = (value: string) =>
+    w.admin.query(
+      'UPDATE platform.time_entry_heads SET company_id=$1 WHERE (tenant_id,environment_id,entry_id)=($2,$3,$4)',
+      [value, w.tenant, w.environment, moved],
+    );
+  await company(w.companyB);
+  const rows = await w.entries(ana.actor, REPAIR, order, COMPANY);
+  await company(COMPANY);
+  assert.deepEqual(
+    rows.map((row) => [row.entryId, row.note]),
+    [[kept, 'Company A note']],
+    'a company A reader read a company B note',
+  );
+});
+
 test("C26: the entry's company is the record's company, for a person in two companies", async () => {
   const { w, ben, tick } = await world();
   await w.settle();

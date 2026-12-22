@@ -163,6 +163,7 @@ test('the Time list shows who, day, from, to (+1 day), hours, status and marks',
       startedAt: '2031-03-04T22:00:00Z',
       endedAt: '2031-03-05T02:00:00Z',
       seconds: 14_400,
+      note: 'Replaced <b>seal</b> & hose',
       marks: [],
     },
     {
@@ -174,6 +175,7 @@ test('the Time list shows who, day, from, to (+1 day), hours, status and marks',
       startedAt: '2031-03-05T08:02:00Z',
       endedAt: null,
       seconds: null,
+      note: null,
       marks: ['Open too long'],
     },
   ]);
@@ -181,6 +183,15 @@ test('the Time list shows who, day, from, to (+1 day), hours, status and marks',
     html,
     /<td>02:00 \+1 day<\/td><td>4\.00 h<\/td><td>Closed<\/td>/u,
   );
+  // TIME-NOTES-1: the note sits in its own entry's row, as text, never markup.
+  const row = (id: string) =>
+    html.split(`data-time-entry="${id}"`)[1]!.split('</tr>')[0]!;
+  assert.match(html, /<th scope="col">Note<\/th>/u);
+  assert.match(
+    row('a'),
+    /Replaced &lt;b&gt;seal&lt;\/b&gt; &amp; hose<\/span><\/td>$/u,
+  );
+  assert.match(row('b'), /<td><\/td>$/u);
   assert.match(html, /Open since 08:02/u);
   assert.match(html, /Open too long/u);
   assert.match(renderTimeEntries('Time', []), /No time recorded yet\./u);
