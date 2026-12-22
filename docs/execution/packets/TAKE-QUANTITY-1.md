@@ -1,7 +1,7 @@
 # TAKE-QUANTITY-1 — A person takes a chosen quantity from stock and reads what each line is still owed
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: pending full
 Base `packet/BATCH-251L` `cacd284d7` with `packet/OWNER-DISTRIBUTION-1` `6eb7d0592` merged. Slices 2 and 3 of design BILL-SHIPPED-1. No migration, no reader rung, no permission, role or grant, no Critical-list file. Shards 189 and 190 are provisional (the clicked distribution journey moved off 180, which the merge had doubled).
 
 **Exists (file evidence).** Take prepares a slip of the whole remainder, or up to a limit typed on the order line; its input was the record alone (`line-stock-draft.ts`). `lineStockPosition` (`canonical-model/src/line-stock.ts`) works out what is owed; no page showed it. The per-slip limit is already an optional field name in the order form.
