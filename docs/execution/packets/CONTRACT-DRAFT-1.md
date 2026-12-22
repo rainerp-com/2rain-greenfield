@@ -46,7 +46,7 @@ SIGNED-MOVE-1's two re-pointed controls (`sign-slot-issuer-authority`, `sign-slo
 Node 22.22.2, sandbox PostgreSQL 16, 2026-12-22, after the fixes:
 - typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate`: clean.
 - Unit: `contract-draft` 16 of 16; 23 neighbour files 585 of 585.
-- PostgreSQL: `contract-draft` 3 of 3 (no number, name not on the PDF, `Security deposit (USD): 300`, signs, Agree works), `signed-move` 9 of 9, `document-templates` 9 passed, 1 skipped by the file itself.
+- PostgreSQL: `contract-draft` 3 of 3 (no number, name not on the PDF, `Security deposit (USD): 300`, signs, Agree works), `signed-move` 9 of 9, `document-templates` 10 of 10 after `pnpm build` (one part of it needs the built app).
 - `repository-hygiene`, `expected-red-live-target`, `document-pdf`, `reader-rung-registry`: 35 of 36. The red one ("matrix lock and legacy-process waits") needs a real Docker; the first round saw it red on BATCH-252 alone too.
 - On the wip branch: typecheck clean; `booked-record-draft` 22 of 22; PostgreSQL `booked-stages` 5 of 5 and `owner-clicks-booked-stages` 1 of 1 (the owner clicks the number and "signs as"); controls `bs1-any-consent` and `bs1-whole-change-compared` red and restored.
 - Not run: full CI, the schema snapshot after 0223 became 0227. The passkey answer is supplied, not performed.
