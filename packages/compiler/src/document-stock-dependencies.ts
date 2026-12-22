@@ -16,6 +16,7 @@ import {
   STOCK_RECEIVE_BINDING_VERSION,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
   STOCK_TRANSFER_BINDING_VERSION,
+  STOCK_PART_RETURN_BINDING_VERSION,
 } from '../../canonical-model/src/document-posting-schema.js';
 
 const access = {
@@ -94,6 +95,15 @@ const transferAccess = {
 } as const;
 export const DOCUMENT_TRANSFER_DEPENDENCY_ROOT =
   canonicalizeAndHash(transferAccess).contentHash;
+
+const partReturnAccess = {
+  extends: DOCUMENT_TRANSFER_DEPENDENCY_ROOT,
+  version: 11,
+  read: [...transferAccess.read, 'returnLines', 'returnedToDate'],
+  write: [...transferAccess.write, 'partReturnLineage'],
+} as const;
+export const DOCUMENT_PART_RETURN_DEPENDENCY_ROOT =
+  canonicalizeAndHash(partReturnAccess).contentHash;
 
 export function costReads(revision: VersionedNormalizedApplicationPackage) {
   const lines = orderStockLines(revision);
@@ -256,6 +266,7 @@ export function documentStockDependencies(
         b.header.entity,
         issue.header.entity,
         relation(issue.lines.relation)?.sourceEntity.targetId,
+        ...(b.effect === 'return' && 'lines' in b ? [b.lines.entity] : []),
         ...[issue.roles.item, issue.roles.location, issue.roles.costObject].map(
           (id) => relation(id)?.targetEntity.targetId,
         ),
@@ -320,7 +331,11 @@ export function documentStockDependencies(
   const priced = operations.some(
     (o) => o.block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION,
   );
+  const partReturn = operations.some(
+    (o) => o.block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION,
+  );
   if (
+    partReturn ||
     operations.some(
       (o) => o.block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION,
     )
@@ -333,8 +348,15 @@ export function documentStockDependencies(
       ? stockReceiveMembers(ns)
       : stockDocumentMembers(ns);
     return {
-      ...transferAccess,
-      dependencySetRoot: DOCUMENT_TRANSFER_DEPENDENCY_ROOT,
+      ...(partReturn
+        ? {
+            ...partReturnAccess,
+            dependencySetRoot: DOCUMENT_PART_RETURN_DEPENDENCY_ROOT,
+          }
+        : {
+            ...transferAccess,
+            dependencySetRoot: DOCUMENT_TRANSFER_DEPENDENCY_ROOT,
+          }),
       members: {
         ...members,
         reversalField: ns + ':field.' + m.family + '_' + m.fields.reversal,

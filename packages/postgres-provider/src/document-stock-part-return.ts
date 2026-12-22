@@ -1,0 +1,100 @@
+import {
+  decimal,
+  minus,
+  sign,
+  type Rational,
+} from '../../canonical-model/src/costing/rational.js';
+import { InventoryPostingError } from './inventory-posting-error.js';
+
+/** One movement of the original issue, with what is back of it. `own` is what
+ * this return itself posted: stated only once it has. */
+interface IssuedLine {
+  readonly id: string;
+  readonly quantity: string;
+  readonly returned: string | null;
+  readonly own: string | null;
+}
+interface ReturnLine {
+  readonly id: string;
+  readonly revision: string;
+  readonly line: string | null;
+  readonly quantity: string | null;
+}
+
+const refuse = (message: string): never => {
+  throw new InventoryPostingError(
+    'INVENTORY_DOCUMENT_RETURN_QUANTITY',
+    message,
+  );
+};
+const text = (value: Rational): string => {
+  // Both operands are numeric(38,18), so the difference ends within 18 places.
+  const units = (value.n * 10n ** 18n) / value.d;
+  const digits = String(units).padStart(19, '0');
+  const fraction = digits.slice(-18).replace(/0+$/u, '');
+  return digits.slice(0, -18) + (fraction && '.' + fraction);
+};
+
+/**
+ * RETURN-PART-1: which original lines this return puts back, and how much.
+ * Typed quantities are refused, never trimmed; nothing typed is everything
+ * still out. A return that has posted answers with what it posted, so a retry
+ * is judged on its own lines and never on what later returns left.
+ */
+export function chooseReturnLines<T extends IssuedLine>(
+  issued: readonly T[],
+  typed: readonly ReturnLine[],
+): {
+  readonly rows: T[];
+  readonly part: {
+    readonly taken: Readonly<Record<string, string>>;
+    readonly lines: readonly { id: string; revision: string }[];
+  };
+} {
+  const part = {
+    taken: Object.fromEntries(issued.map((l) => [l.id, l.quantity])),
+    lines: typed.map(({ id, revision }) => ({ id, revision })),
+  };
+  if (issued.some((l) => l.own !== null))
+    return {
+      part,
+      rows: issued.flatMap((l) =>
+        l.own === null ? [] : [{ ...l, quantity: l.own }],
+      ),
+    };
+  const out = (l: IssuedLine) =>
+    minus(decimal(l.quantity), decimal(l.returned ?? l.quantity));
+  if (!typed.length) {
+    const rows = issued.flatMap((l) =>
+      sign(out(l)) > 0 ? [{ ...l, quantity: text(out(l)) }] : [],
+    );
+    return rows.length
+      ? { part, rows }
+      : refuse('Everything taken with this slip is already back.');
+  }
+  const wanted = new Map<string, string>();
+  for (const { line, quantity } of typed) {
+    const source = issued.find((l) => l.id === line);
+    if (!line || !source)
+      return refuse('A line to put back is not a line of this slip.');
+    if (wanted.has(line))
+      return refuse('Each line can be put back once on one slip.');
+    if (quantity === null || sign(decimal(quantity)) <= 0)
+      return refuse('Enter a quantity above zero for each line to put back.');
+    const left = out(source);
+    if (sign(minus(left, decimal(quantity))) < 0)
+      return refuse(
+        sign(left) > 0
+          ? `Only ${text(left)} is still out, not ${quantity}.`
+          : 'Everything taken on this line is already back.',
+      );
+    wanted.set(line, quantity);
+  }
+  return {
+    part,
+    rows: issued.flatMap((l) => {
+      const quantity = wanted.get(l.id);
+      return quantity === undefined ? [] : [{ ...l, quantity }];
+    }),
+  };
+}

@@ -12,6 +12,7 @@ import {
   DOCUMENT_RECEIVE_DEPENDENCY_ROOT,
   DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT,
   DOCUMENT_TRANSFER_DEPENDENCY_ROOT,
+  DOCUMENT_PART_RETURN_DEPENDENCY_ROOT,
   receiveMembers,
 } from '../../compiler/src/document-stock-dependencies.js';
 import {
@@ -1697,7 +1698,9 @@ export class PostgresInventoryPostingService {
         );
         if (
           documentImage.references !== r.image.references ||
-          documentImage.original?.revision !== r.image.original?.revision
+          documentImage.original?.revision !== r.image.original?.revision ||
+          canonicalize(documentImage.part?.lines ?? null) !==
+            canonicalize(r.image.part?.lines ?? null)
         )
           throw new DocumentReferenceChanged();
         if (
@@ -2657,6 +2660,12 @@ export class PostgresInventoryPostingService {
           error.constraint === 'inventory_full_return_source'
         )
           return stale();
+        // RETURN-PART-1: more came back than this review saw.
+        if (
+          error instanceof Error &&
+          error.message === 'inventory.returnExceedsIssue'
+        )
+          return stale();
         if (
           error instanceof Error &&
           error.message === 'inventory.documentApprovalRequired'
@@ -2853,26 +2862,30 @@ function validateRegistration(
     ((registration.documentStock || registration.custody) &&
       registration.dependencySetRoot !==
         (registration.storageTarget.documentStock?.operations.some(
-          (o) => o.block.bindingVersion === 'documentStock/v6',
+          (o) => o.block.bindingVersion === 'documentStock/v7',
         )
-          ? DOCUMENT_TRANSFER_DEPENDENCY_ROOT
+          ? DOCUMENT_PART_RETURN_DEPENDENCY_ROOT
           : registration.storageTarget.documentStock?.operations.some(
-                (o) => o.block.bindingVersion === 'documentStock/v5',
+                (o) => o.block.bindingVersion === 'documentStock/v6',
               )
-            ? DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT
+            ? DOCUMENT_TRANSFER_DEPENDENCY_ROOT
             : registration.storageTarget.documentStock?.operations.some(
-                  (o) => o.block.bindingVersion === 'documentStock/v4',
+                  (o) => o.block.bindingVersion === 'documentStock/v5',
                 )
-              ? DOCUMENT_RECEIVE_DEPENDENCY_ROOT
+              ? DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT
               : registration.storageTarget.documentStock?.operations.some(
-                    (o) => o.block.bindingVersion === 'documentStock/v3',
+                    (o) => o.block.bindingVersion === 'documentStock/v4',
                   )
-                ? DOCUMENT_VALUED_DEPENDENCY_ROOT
+                ? DOCUMENT_RECEIVE_DEPENDENCY_ROOT
                 : registration.storageTarget.documentStock?.operations.some(
-                      (o) => o.block.bindingVersion === 'documentStock/v2',
+                      (o) => o.block.bindingVersion === 'documentStock/v3',
                     )
-                  ? DOCUMENT_RETURN_DEPENDENCY_ROOT
-                  : DOCUMENT_STOCK_DEPENDENCY_ROOT))
+                  ? DOCUMENT_VALUED_DEPENDENCY_ROOT
+                  : registration.storageTarget.documentStock?.operations.some(
+                        (o) => o.block.bindingVersion === 'documentStock/v2',
+                      )
+                    ? DOCUMENT_RETURN_DEPENDENCY_ROOT
+                    : DOCUMENT_STOCK_DEPENDENCY_ROOT))
   ) {
     throw postingError(
       'INVENTORY_POSTING_CAPABILITY_MISMATCH',

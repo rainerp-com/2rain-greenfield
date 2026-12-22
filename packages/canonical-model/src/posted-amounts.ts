@@ -390,6 +390,9 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   item: 'frozen',
   location: 'frozen',
   outLocation: 'frozen',
+  // RETURN-PART-1: what a part return's line puts back, and how much.
+  originalLine: 'frozen',
+  quantity: 'frozen',
   // Moved only by the cores (issue, settle, void, post), never a figure.
   stateFieldId: 'free',
   field: 'free',
