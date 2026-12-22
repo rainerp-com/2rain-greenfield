@@ -8,6 +8,7 @@ import {
   DOCUMENT_TEMPLATE_MAX_ROWS,
   type DOCUMENT_TEMPLATE_RENDERER,
 } from '../../canonical-model/src/documents.js';
+import { docgenLineNumberFieldId } from '../../canonical-model/src/document-generation.js';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
 import {
   DocumentRequestError,
@@ -202,7 +203,18 @@ export async function readDocumentTemplateSources(
               pageSize: DOCUMENT_TEMPLATE_MAX_ROWS,
               search: '',
               matchMode: 'prefix',
-              sort: [],
+              // The lines print in the order the record shows them.
+              sort: query.selections.some(
+                ({ fieldId }) =>
+                  fieldId === docgenLineNumberFieldId(entity.entityId),
+              )
+                ? [
+                    {
+                      direction: 'ascending',
+                      fieldId: docgenLineNumberFieldId(entity.entityId),
+                    },
+                  ]
+                : [],
               relationLabels: [],
               parentScope: {
                 relationId: parentRelationId,
@@ -437,16 +449,22 @@ function formatField(
     case 'exactDecimalFieldType':
     case 'quantityFieldType':
     case 'moneyFieldType': {
-      const exact =
+      const saved =
         typeof value === 'number' && Number.isSafeInteger(value)
           ? String(value)
           : value;
       if (
-        typeof exact !== 'string' ||
-        !/^-?\d{1,38}(?:\.\d{1,20})?$/u.test(exact)
+        typeof saved !== 'string' ||
+        !/^-?\d{1,38}(?:\.\d{1,20})?$/u.test(saved)
       )
         throw unavailableBinding();
       const money = field.fieldKind === 'moneyFieldType';
+      // A number stored to more than two places drops its trailing zeros, as
+      // the record page does; two places read as an amount and stay.
+      const exact =
+        !money && /\.\d{3,}$/u.test(saved)
+          ? saved.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1')
+          : saved;
       if (money && field.currencyCode !== currency) throw unavailableBinding();
       const fraction = exact.split('.')[1]?.length ?? 0;
       const formatter = new Intl.NumberFormat(locale, {

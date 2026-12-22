@@ -4609,9 +4609,14 @@ export class PostgresCustomizationService {
           client.release();
         }
       }
-      // ROLE-PUBLISH-SIGNED-1: only a composed role changes no storage.
+      // ROLE-PUBLISH-SIGNED-1: only a composed role changes no storage, and
+      // (OWNER-PRINT-1, migration 0223) a document design.
       const withoutStorage = storageElements(candidate.compiled).length === 0;
-      if (withoutStorage && record.kind !== 'saveStaffRole')
+      if (
+        withoutStorage &&
+        record.kind !== 'saveStaffRole' &&
+        record.kind !== 'addDocumentTemplateRevision'
+      )
         return 'KIND_NOT_ADMITTED';
       const identity = await this.#identity(context, record.resultingReleaseId);
       // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): every refusal the
