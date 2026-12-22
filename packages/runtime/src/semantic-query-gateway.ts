@@ -21,6 +21,7 @@ import {
   stockSettlementRead,
   type StockSettlementRead,
 } from '../../canonical-model/src/item-flow.js';
+import type { OpenItemLedgerBinding } from '../../canonical-model/src/open-item-history.js';
 import type { RecordProfitabilityPosting } from '../../canonical-model/src/record-profitability.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
@@ -958,6 +959,76 @@ export class SemanticQueryGateway {
         party: false,
       })),
     ];
+    const read = await this.#authorizeWholeLists(view, inputs, company, [
+      queryId,
+    ]);
+    if (!read) return null;
+    const { maximumFacts, partyCompanyIds } = read;
+    return { binding, scope, maximumFacts, partyCompanyIds };
+  }
+
+  /**
+   * AGEING-STATEMENTS-1: the whole receivable or payable ledger of one
+   * company. It asks for nothing new: a person sees it when they may already
+   * open the ordinary, unfiltered list of every record type it adds up (the
+   * items, the applications between them, and their counterparties). One
+   * list withheld, filtered or narrowed withholds the whole answer, because a
+   * total without it would be wrong and would hint at what is hidden.
+   */
+  async authorizeOpenItemLedger(
+    view: IssuedRequestRuntimeView,
+    ledger: OpenItemLedgerBinding,
+    company: string,
+  ) {
+    assertRequestRuntimeView(view);
+    const scope = await issueLegalEntityReadScope(this.currentPolicy, view, [
+      company,
+    ]);
+    const visible: (readonly string[] | null)[] = [];
+    for (const { population, sources } of ledger.populations) {
+      const read = await this.#authorizeWholeLists(
+        view,
+        [
+          {
+            queryId: population.partyQueryId,
+            entityId: population.counterpartyEntityId,
+            fields: [],
+            party: true,
+          },
+          ...sources.map((s) => ({
+            queryId: s.queryId,
+            entityId: s.item.entityId,
+            fields: [],
+            party: false,
+          })),
+          ...ledger.applications.map((a) => ({
+            queryId: a.queryId,
+            entityId: a.entityId,
+            fields: [],
+            party: false,
+          })),
+        ],
+        company,
+        [],
+      );
+      if (!read) return null;
+      visible.push(read.partyCompanyIds);
+    }
+    return { scope, visible };
+  }
+
+  /** Every list, whole, by its own grants plus `own`; null withholds all. */
+  async #authorizeWholeLists(
+    view: IssuedRequestRuntimeView,
+    inputs: readonly {
+      readonly queryId: string;
+      readonly entityId: string;
+      readonly fields: readonly string[];
+      readonly party: boolean;
+    }[],
+    company: string,
+    own: readonly string[],
+  ) {
     let partyCompanyIds: readonly string[] | null = null;
     let maximumFacts: number = REPORT_READER_POLICY.facts;
     for (const input of inputs) {
@@ -982,7 +1053,7 @@ export class SemanticQueryGateway {
       const permissions = [
         list.permissionId,
         ...input.fields.map(reportColumnPermission),
-        ...(input.party ? [QUERY_BOUNDARY_PERMISSION_ID, queryId] : []),
+        ...(input.party ? [QUERY_BOUNDARY_PERMISSION_ID, ...own] : []),
       ];
       for (const permissionId of permissions) {
         const decision = await authorizeCurrentPolicy(
@@ -1032,7 +1103,7 @@ export class SemanticQueryGateway {
       if (!input.party)
         maximumFacts = Math.min(maximumFacts, list.maximumResultCount);
     }
-    return { binding, scope, maximumFacts, partyCompanyIds };
+    return { maximumFacts, partyCompanyIds };
   }
 
   /** A whole-population read refuses a filtered or narrowed collection. Even

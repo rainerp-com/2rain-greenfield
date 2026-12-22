@@ -5,6 +5,7 @@ import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
 import type { TimeClockGateway } from './time-clock.js';
+import type { OpenAccountsGateway } from './open-accounts.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -280,6 +281,8 @@ export interface ComposedApplicationRuntime {
   readonly recordApprovals: RecordApprovalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator, own clock-out). */
   readonly timeClock: TimeClockGateway;
+  /** AGEING-STATEMENTS-1: who owes what at a day, and one account's statement. */
+  readonly openAccounts: OpenAccountsGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
@@ -541,6 +544,7 @@ export async function createComposedApplicationRuntime(
       documents,
       timeClock,
       viewer,
+      openAccounts,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -598,6 +602,7 @@ export async function createComposedApplicationRuntime(
       recordApprovals,
       timeClock,
       viewer,
+      openAccounts,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),

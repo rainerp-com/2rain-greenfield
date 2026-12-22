@@ -18548,7 +18548,7 @@ function validatedProviderErrorMappings(
     }),
   );
 }
-async function verifyReportAuthority(
+export async function verifyReportAuthority(
   client: PoolClient,
   view: GroupedExecution['view'],
   remaining: () => number,
