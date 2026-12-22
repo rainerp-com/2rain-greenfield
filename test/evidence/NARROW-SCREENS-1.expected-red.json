@@ -6,7 +6,7 @@
       "name": "narrow-confirm-words-cut-off",
       "file": "apps/web/src/ledger-styles.ts",
       "claim": "On a phone the whole of what a person is about to confirm is on the button.",
-      "original": "main :is(button,.button,.primary-action,.secondary-action):not(.sr-only){height:auto;white-space:normal;overflow-wrap:anywhere}\nmain .composition-task-footer{flex-wrap:wrap}\nmain .composition-task-footer :is(button,a){flex:1 1 auto;max-width:100%}\n",
+      "original": "main :is(button,.button,.primary-action,.secondary-action):not(.sr-only){height:auto;flex-shrink:0;max-width:100%;white-space:normal;overflow-wrap:break-word}\nmain .composition-task-footer{flex-wrap:wrap}\nmain .composition-task-footer :is(button,a){flex:1 1 auto;max-width:100%}\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/narrow-screens.test.ts"],
