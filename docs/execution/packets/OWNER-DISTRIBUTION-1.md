@@ -37,14 +37,14 @@ Base `origin/main` `817c849c7`. One migration since review round 1 (`0219_invent
 
 ## Controls (`OWNER-DISTRIBUTION-1.expected-red.json`; each run red and restored green in the lane)
 
-`returned-slip-wrong-cost` (a return at the wrong cost), `value-page-off-the-posted-cents` and `value-page-loses-owner-cost` (page and ledger disagreeing), `slip-past-the-order` (more shipped than ordered), `distribution-request-beside-browser` (a step beside the browser). Added in round 1: `value-page-one-action-vouches` (defect 1), `value-page-beside-a-withheld-cost`, `value-page-claims-bill-charges` (defect 2). `value-page-loses-owner-cost` now names the moved line. Run red and restored green in round 1: those three, `returned-slip-wrong-cost` and `value-page-off-the-posted-cents`; `value-page-loses-owner-cost` is still to be run again.
+`returned-slip-wrong-cost` (a return at the wrong cost), `value-page-off-the-posted-cents` and `value-page-loses-owner-cost` (page and ledger disagreeing), `slip-past-the-order` (more shipped than ordered), `distribution-request-beside-browser` (a step beside the browser). Added in round 1: `value-page-one-action-vouches` (defect 1), `value-page-beside-a-withheld-cost`, `value-page-claims-bill-charges` (defect 2). `value-page-loses-owner-cost` now names the moved line. Run red and restored green in round 1: those three, `returned-slip-wrong-cost`, `value-page-off-the-posted-cents` and `value-page-loses-owner-cost`.
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
 
 Round 1 (code tip `57aa897ed`; run again because the page's read changed):
 
 - PostgreSQL: `document-stock-issue` 13/13, `staff-fresh-inflow` 3/3, `document-stock-valued` 2/2, `document-stock-return` 10/10, `stock-books-receive` 23/23, `inventory-valuation` 3/3, `staff-booked-inflow` 1/1, `engine-grants-explicit` 6/6, `application-grants` 4/4, `owner-clicks-sale` 1/1, `owner-clicks-purchase` 1/1.
-- `owner-clicks-distribution`: first run RED, all steps and figures passed but one font file answered 502 while up to five jobs shared four cores; second run still going when this was pushed.
+- `owner-clicks-distribution`: first run RED, all steps and figures passed but one font file answered 502 while up to five jobs shared four cores; second run, alone on the machine, 1/1 green.
 - `migrations` 7/10: the three snapshot comparisons are equally red on the untouched reviewed tip, because this sandbox sorts the two `attest_booking_approval` overloads the other way round. The new function's snapshot entries were generated from the database; the rest is unchanged. Full CI must confirm it.
 - Unit `inventory-valuation` 28/28; integration `surface-data-binding` 169/169; architecture 395 of 401, the same six docker and lease reds as below; `tsc` 0 errors; eslint, prettier, `expected-red validate`, `regen-shared --check` clean. The rest of the unit suite was not run again.
 
