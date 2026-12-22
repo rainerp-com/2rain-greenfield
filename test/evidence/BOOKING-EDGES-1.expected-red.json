@@ -149,7 +149,7 @@
     {
       "name": "be-wording-changes-the-amount",
       "file": "packages/postgres-provider/src/billing-quote.ts",
-      "claim": "The words of a billed period take nothing from the amount: were the agreed start they show written into the use, the days before the hand-over would be billed.",
+      "claim": "The words of a billed period take nothing from the amount: were the agreed start they show written into the use, the days before the hand-over would be billed. The refusals and the late hand-over read the same use, so they go red with it.",
       "original": "  const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;\n",
       "replacement": "  const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;\n  for (const e of snapshot.engagements)\n    for (const l of e.legs) l.start = evidence.anchor;\n",
       "test": {
@@ -158,8 +158,33 @@
       "kills": [
         {
           "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a hand-over recorded late, within the role’s two days, bills from when it happened",
+          "expected": "lost or invented days"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
           "name": "a hand-over and a return both recorded late bill the days between the two stated times",
           "expected": "the words of the period changed the amount"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a hand-over before the agreement starts is refused by name, never billed short; moving Starts at to it bills the days out",
+          "expected": "not billed short"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a cycle already issued: Starts at moved past the hand-over is refused; moved back, the rest bills",
+          "expected": "must not be re-rated"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "possession wholly before Starts at is refused by name, never an unnamed error",
+          "expected": "must be refused by name"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "possession wholly before Starts at, then a later booking: never billed short",
+          "expected": "silent under-billing"
         }
       ]
     }
