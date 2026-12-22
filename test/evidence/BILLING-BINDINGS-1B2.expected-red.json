@@ -88,8 +88,8 @@
       "name": "bb1b2-use-cursor-fence-removed",
       "claim": "A Return recorded while Generate runs (after its reviews read the possession, before its draft commits) refuses Generate billing.sourceChanged: the use cursor is compared after the draft header (silent harm: a draft priced on possession that has moved).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "            const use = reviewed.use;\n            if (use) {",
-      "replacement": "            const use = reviewed.use;\n            if (use && !use) {",
+      "original": "              const use = reviewed.use;\n              if (use) {",
+      "replacement": "              const use = reviewed.use;\n              if (use && !use) {",
       "test": {
         "files": ["test/postgres/billing-binding-possession.test.ts"]
       },

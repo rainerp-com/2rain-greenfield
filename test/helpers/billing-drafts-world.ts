@@ -26,6 +26,7 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   billingDraftsApplication,
   billingDraftsAuthored,
+  FEES_PLAN,
   WEEKLY_PLAN,
   type BillingDraftsOptions,
 } from './billing-drafts-fixture.js';
@@ -147,7 +148,7 @@ export async function previewPosting(
 
 /** The agreement's own interval: days from now, and whether on midnight. */
 export interface AgreementDates {
-  readonly starts: number;
+  readonly starts: number | null;
   readonly ends: number | null;
   readonly midnight?: boolean;
 }
@@ -204,8 +205,23 @@ export interface BillingDraftsWorld {
     changes: Partial<BillingDraftsOptions>,
   ) => Promise<void>;
   readonly generate: (recordId: string) => Promise<string>;
+  /** BILLING-MANY-1: publish the fees binding's prices (`publishLater`). */
+  readonly publishFees: () => Promise<void>;
+  /** The live drafted lines addressed to a customer. */
+  readonly linesOf: (customer: string) => Promise<readonly DraftedLine[]>;
+  /** Address an agreement to another customer, as a new revision (in SQL: no
+   * released action re-points a required link). */
+  readonly changeCustomer: (
+    recordId: string,
+    customer: string,
+  ) => Promise<void>;
+  readonly voidNote: (noteId: string) => Promise<string>;
   /** The released quote query's explanation for one agreement. */
-  readonly readQuote: (recordId: string) => Promise<{
+  readonly readQuote: (
+    recordId: string,
+    /** BILLING-MANY-1: a named binding's own quote. */
+    binding?: string,
+  ) => Promise<{
     readonly status: string;
     readonly cycle?: { readonly start: string; readonly end: string };
     readonly quote: {
@@ -370,9 +386,11 @@ export async function withBillingDraftsWorld(
                 [field('agreement_name')]: 'Hire',
                 [field('agreement_currency')]: 'CAD',
                 [CODE_FIELD]: o.code ?? 'UNUSED',
-                [STARTS]: o.dates
-                  ? civil(o.dates.starts, o.dates.midnight ?? false)
-                  : civil(options.posting ? -10 : -3, options.posting),
+                ...(o.dates?.starts !== null && {
+                  [STARTS]: o.dates
+                    ? civil(o.dates.starts, o.dates.midnight ?? false)
+                    : civil(options.posting ? -10 : -3, options.posting),
+                }),
                 ...(o.dates
                   ? o.dates.ends !== null && {
                       [ENDS]: civil(o.dates.ends, o.dates.midnight ?? false),
@@ -421,6 +439,42 @@ export async function withBillingDraftsWorld(
           );
         };
         await publishRates();
+        // BILLING-MANY-1: the fees binding's prices, through its own action.
+        const publishFees = async () => {
+          const publisher = await agreement({
+            customer: await account('Fee Holder'),
+          });
+          const fees = BillingPlanSchema.parse(
+            billingDraftsAuthored(active).authored.billingPlans.find(
+              (p: { id: string }) => p.id === FEES_PLAN,
+            ),
+          );
+          succeeded(
+            await world.invoke('custom_agreement_update', {
+              recordId: publisher.recordId,
+              expectedRevision: publisher.revision,
+              patch: {
+                [field('agreement_fees_billing_proposal')]: JSON.stringify({
+                  schemaVersion: 'northstar.billing-rate-table/v1',
+                  version: 'a',
+                  currency: 'CAD',
+                  selector: { kind: 'base' },
+                  planDigest: compileRatePlan(fees).digest,
+                  effectiveFrom: '2020-01-01T00:00:00.000Z',
+                  values: active.fees!.rates!,
+                }),
+              },
+            }),
+          );
+          succeeded(
+            await world.invoke('custom_agreement_fees_billing_publish', {
+              recordId: publisher.recordId,
+              expectedRevision: publisher.revision + 1,
+            }),
+          );
+        };
+        if (options.fees?.rates && !options.fees.publishLater)
+          await publishFees();
         await body({
           pool,
           tenant,
@@ -429,6 +483,8 @@ export async function withBillingDraftsWorld(
             return world;
           },
           publishRates,
+          publishFees,
+          linesOf: drafted,
           activateOptions: async (changes) => {
             active = { ...active, ...changes };
             const next = billingDraftsApplication(
@@ -526,13 +582,14 @@ export async function withBillingDraftsWorld(
               possession,
             };
           },
-          readQuote: async (recordId) => {
+          readQuote: async (recordId, binding) => {
+            const quote = `custom_agreement_${binding === undefined ? '' : `${binding}_`}billing`;
             const result = await world.runtime.entry.run(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
               (view) =>
                 world.runtime.queryGateway.invoke(view, {
                   schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-                  queryId: `${NS}query.custom_agreement_billing_quote`,
+                  queryId: `${NS}query.${quote}_quote`,
                   arguments: {
                     recordId,
                     [`${NS}parameter.custom_agreement_get_legal_entity_scope`]:
@@ -542,9 +599,7 @@ export async function withBillingDraftsWorld(
             );
             return JSON.parse(
               String(
-                result.records[0]!.values[
-                  `${NS}metric.custom_agreement_billing_explanation`
-                ],
+                result.records[0]!.values[`${NS}metric.${quote}_explanation`],
               ),
             );
           },
@@ -553,6 +608,24 @@ export async function withBillingDraftsWorld(
               world.invoke('custom_agreement_billing_generate', {
                 recordId,
                 expectedRevision: await revisionOf(agreements, recordId),
+              }),
+            ),
+          changeCustomer: async (recordId, customer) => {
+            const agreementTable = physical(`${NS}entity.custom_agreement`);
+            const moved = await pool.query(
+              `UPDATE ${agreementTable.table}
+                  SET ${agreementTable.relation(CUSTOMER)} = $4, revision = revision + 1
+                WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+              [tenant, environment, recordId, customer],
+            );
+            assert.equal(moved.rowCount, 1);
+          },
+          voidNote: async (noteId) =>
+            outcome(
+              world.invoke('custom_fee_note_action_void', {
+                recordId: noteId,
+                expectedRevision: await revisionOf(notes.table, noteId),
+                arguments: {},
               }),
             ),
           updateAgreement: async (recordId, patch) => {
