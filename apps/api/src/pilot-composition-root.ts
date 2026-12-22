@@ -133,6 +133,7 @@ export async function createPilotApplication(options: {
       recordTemplates,
       recordApprovals,
       viewer,
+      timeClock,
     } = composeServingGateways(
       pool,
       evidence,
@@ -253,6 +254,9 @@ export async function createPilotApplication(options: {
         taskJournal: createTaskJournal(pool),
         // The starter's name on an unfinished Task (and the viewer value).
         viewer: viewer as never,
+        // OWNER-REPAIR-1: the signed-in person's own clock, as in the local
+        // demo: it says who is clocked in, so Clock in and out are offered.
+        timeClock: timeClock as never,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

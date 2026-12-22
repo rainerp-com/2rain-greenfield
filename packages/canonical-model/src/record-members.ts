@@ -120,6 +120,15 @@ export interface StaffLineReference {
   readonly target: string;
   readonly label: string;
 }
+/**
+ * OWNER-REPAIR-1: the customer payment a new record's invoice may bring with
+ * it: its record name, number prefix and the name of its application record.
+ */
+export interface StaffInvoiceReceipt {
+  readonly label: string;
+  readonly prefix: string;
+  readonly applicationLabel: string;
+}
 const stockReceipts = [
   'receive',
   'receiveAgainstLines',

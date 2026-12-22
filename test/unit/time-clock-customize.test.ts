@@ -6,6 +6,7 @@
  * repair-specific.
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -182,6 +183,89 @@ test('the draft records the derived IDs and brings the recommended rules once', 
   assert.deepEqual(
     timeEntriesIds(repairOrderId).taskIds,
     block.choices.taskIds,
+  );
+});
+
+/**
+ * OWNER-REPAIR-1 (review N5): a stored change is applied again on every later
+ * design and upgrade, and must give the same bytes. This chain, its words and
+ * the digest were recorded at 817c849c7, before that packet.
+ */
+test('a design stored for a type named in the plural replays to the same bytes', () => {
+  const own = 'custom_jobs';
+  const rows = authored([
+    {
+      kind: 'addRecordType',
+      label: 'Jobs',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addTimeEntries',
+          entityId: at(`entity.${own}`),
+          blockId: at(`time.${own}`),
+          revision: at(
+            'revision.te_80925e87ffa518a0c0c0635a6d9a61c3608892651ab3c7049ecd9c3c37e490cc',
+          ),
+          choices: {
+            label: 'Time',
+            operationIds: {
+              clockIn: at(`operation.${own}_clock_in`),
+              clockOut: at(`operation.${own}_clock_out`),
+              correct: null,
+            },
+            taskIds: {
+              clockIn: at(`action.${own}_clock_in`),
+              clockOut: at(`action.${own}_clock_out`),
+              correct: null,
+            },
+            entries: {
+              queryId: at(`query.${own}_time_entries`),
+              readPermission: at(`permission.${own}_time_entries`),
+            },
+            permissions: {
+              clock: at(`permission.${own}_clock`),
+              correct: null,
+            },
+          },
+        },
+        {
+          kind: 'setTimeClockRules',
+          revision: at(
+            'revision.tcr_fd42b7f6684d3e0d65f8187166d2ab9cf9a7939267a1e23d2756ee83f3db1dc1',
+          ),
+          choices: {
+            overlap: 'refuse',
+            flagOpenAfterHours: 12,
+            selfCorrect: 'none',
+          },
+        },
+      ],
+    },
+  ] as unknown as CustomizationPatch[]);
+  const written = (key: string, idKey: string) =>
+    (rows[key] as Row[]).filter((row) => String(row[idKey]).includes(own));
+  const permissions = written('permissions', 'permissionId');
+  assert.deepEqual(
+    permissions.slice(-2).map((row) => row.label),
+    ['Clock in on Jobss', 'See Jobs time'],
+    'a stored design is applied with other words than before',
+  );
+  assert.equal(
+    createHash('sha256')
+      .update(
+        canonicalize({
+          permissions,
+          operations: written('operations', 'operationId'),
+          queries: written('queries', 'queryId'),
+          rules: rows.timeClockRules,
+        } as never),
+      )
+      .digest('hex'),
+    '83ee35075fb83967c3b404bac3b873ab8052a54951fd67972a0814b84938a9f2',
   );
 });
 
