@@ -30,7 +30,7 @@ ORDER (each pushed on its own merge commit; what is not ready is skipped and tri
  5. AI-NEW-RECORD-1
  6. STARTER-INSTALL-1
  7. AGEING-STATEMENTS-1 2fdb64323 (round-2 ACCEPT: ready; renumber shard 189)
- 8. PRICE-FORMS-2, BILLING-FOLLOWUPS-1 (both REVISE now: only after a round-2 ACCEPT)
+ 8. PRICE-FORMS-2 ba2fd8cfa (round-2 ACCEPT: ready); BILLING-FOLLOWUPS-1 (REVISE: only after a round-2 ACCEPT)
  9. any other packet that has a review saying ACCEPT by then. Never one whose record says STOP on the owner's decision, unless its review says the built part stands alone.
 Pieces 3 to 6 get a small fix round from lane NOTES-253, one after another (finishing commit `fix(<ID>): review round 1 done`): merge the tip you find, and merge the later tip again when it comes.
 
@@ -46,6 +46,7 @@ KNOWN TRAPS
 - BUILDER-EXISTING-1 (ACCEPT at db621f801; a fix round follows): merge only onto a BATCH-252 that holds OWNER-REPAIR-1 160379982. 11 files conflict: in customization-service.ts keep every reviewer rebuild check in the one condition joined with `&&`; in component-registry.ts "Time is not posted" replaces "not priced or posted" inside `timeEntryTerms`; in app-server.ts and staff-field-preview.ts `booking` and `additions` exclude each other; check by hand in surface-runtime.ts that the clock-only task rule, the approval pages and this packet's additions check all survive. Merge it before AI-NEW-RECORD-1.
 - FILL-FROM-FILE-2: only after a round-2 ACCEPT. It and MENU-VISIBILITY-1 both use surface reader rung 120: renumber one, or a release that only hides a menu entry is refused. Shard 179 is shared.
 - TIME-NOTES-1 879e9c02b (ACCEPT): 0223 is taken: renumber, re-point 3 new and 5 TIME-CLOCK-1 controls, regenerate the schema snapshot; in surface-runtime.ts keep both the open accounts link and the "My time" link; CLASSIFIED +3; OWNER-REPAIR-1's record sentence that no page lists the note becomes untrue. One small fix with the join, with a test: "My time" says "archived" when that is the reason an entry is not listed, not "you may not see time on its record".
+- PRICE-FORMS-2 ba2fd8cfa (round-2 ACCEPT: ready): in semantic-operation-gateway.ts keep BOTH `previewUnitStock` and the `TaskStepPreview | null` answer (without the null a committed charge looks like one that did nothing); shard 187 is taken. One small wording fix with the join, with a test: the confirmation says that the new price applies to pricing periods that OPEN on or after its first day. List the other two notes of its review as follow-ups.
 - Migrations: 252 uses numbers up to 0226. Renumber with the script, re-point every control, claim, comment, doc and test. A migration that REPLACES a function starts from the function's last definition in the joined order. A migration of batch 251 or 252 keeps its bytes.
 - Shards, reader rungs, CLASSIFIED, expectedTableCount, tenant manifest, release lineage, learn-tour button counts: recount with the scripts after the LAST merge, never by hand.
 - Clicked journeys were each written against their own base: every one must pass on the joined tree with STAFF_ERP_DRAFTING unset.
