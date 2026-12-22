@@ -185,12 +185,12 @@
       "original": "    lines: stored.lines.map((line) => {",
       "replacement": "    lines: stored.lines.slice(0, 0).map((line) => {",
       "test": {
-        "files": ["test/postgres/owner-clicks-contract.test.ts"]
+        "files": ["test/postgres/owner-clicks-contract-money.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/owner-clicks-contract.test.ts",
-          "name": "an owner alone takes one booked record from quote to signed contract, hand-over, return, bill and deposit given back",
+          "file": "test/postgres/owner-clicks-contract-money.test.ts",
+          "name": "an owner alone holds a deposit, books, bills the time once and gives the rest of the deposit back",
           "expected": "the same time was billed twice"
         }
       ]
@@ -202,12 +202,12 @@
       "original": "          isOpenItemIssue(binding) ||\n          binding.bindingVersion === 'openItem.void/v1'\n        )\n          await this.#post(",
       "replacement": "          isOpenItemIssue(binding)\n        )\n          await this.#post(",
       "test": {
-        "files": ["test/postgres/owner-clicks-contract.test.ts"]
+        "files": ["test/postgres/owner-clicks-contract-money.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/owner-clicks-contract.test.ts",
-          "name": "an owner alone takes one booked record from quote to signed contract, hand-over, return, bill and deposit given back",
+          "file": "test/postgres/owner-clicks-contract-money.test.ts",
+          "name": "an owner alone holds a deposit, books, bills the time once and gives the rest of the deposit back",
           "expected": "the deposit is still on the books"
         }
       ]
@@ -345,6 +345,89 @@
           "file": "test/unit/locked-stages.test.ts",
           "name": "a stage added later can be edited, and the locks stay",
           "expected": "paused"
+        }
+      ]
+    },
+    {
+      "name": "bs1-contract-never-changed",
+      "claim": "A contracted record can be taken back to Quote once its unit is back, and not before (silent harm: hours really used that nobody can ever bill).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "    { label: 'Change the contract', from: 'Contracted', to: 'Quote' },\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "picked up an hour early: refused, changed, then billed once",
+          "expected": "not said"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "extended, and charged until the agreed end: refused, changed, then billed once",
+          "expected": "not said"
+        }
+      ]
+    },
+    {
+      "name": "bs1-hours-not-warned",
+      "claim": "Hours the record's own dates cannot bill are said before they are recorded (silent harm: a hire recorded that is never billed).",
+      "file": "apps/web/src/booking-billing-hours.ts",
+      "original": "  if (way === null) return null;",
+      "replacement": "  if (way !== undefined) return null;",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "picked up an hour early: refused, changed, then billed once",
+          "expected": "not said"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "extended, and charged until the agreed end: refused, changed, then billed once",
+          "expected": "not said"
+        }
+      ]
+    },
+    {
+      "name": "bs1-refusal-names-no-way",
+      "claim": "The refusal to bill names the action that makes a locked record editable (silent harm: a person told to do what the page does not offer gives the charge up).",
+      "file": "packages/canonical-model/src/billing-refusals.ts",
+      "original": "  if (names === null) return error;",
+      "replacement": "  if (names !== undefined) return error;",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "picked up an hour early: refused, changed, then billed once",
+          "expected": "It cannot be edited in its present stage"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "extended, and charged until the agreed end: refused, changed, then billed once",
+          "expected": "It cannot be edited in its present stage"
+        }
+      ]
+    },
+    {
+      "name": "bs1-closed-unbilled-untold",
+      "claim": "Closing a record with time not billed says how much (silent harm: a hire closed and never charged).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    : `Not billed yet: ${charge.currency} ${charge.unbilled} before tax.",
+      "replacement": "    : `${charge.currency} ${charge.unbilled} before tax.",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "picked up an hour early: refused, changed, then billed once",
+          "expected": "Not billed yet: CAD 45"
         }
       ]
     }
