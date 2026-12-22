@@ -4265,6 +4265,37 @@ function previewRenderer(view: IssuedRequestRuntimeView) {
   };
 }
 
+test('OWNER-REPAIR-1: ticking clocked time says its rules are for the whole business', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const terms = (over: Record<string, unknown>) =>
+      render('publishDiff', {
+        base: 'a'.repeat(64),
+        back: '/',
+        entityLabel: 'Location',
+        invalid: false,
+        label: 'Visits',
+        fieldType: 'exactDecimal',
+        document: {
+          linesLabel: 'Lines',
+          valueLabel: 'Quantity',
+          timeEntries: true,
+          ...over,
+        },
+      });
+    assert.match(
+      terms({}),
+      /Time rules for the whole business: one job at a time; entries open more than 12 hours are marked\. Rules your business already has stay as they are\./u,
+      'the preview hides that the time rules are for the whole business',
+    );
+    assert.doesNotMatch(terms({ timeEntries: undefined }), /whole business/u);
+    assert.match(
+      terms({ openApproval: true }),
+      /The approval does not hold back billing/u,
+    );
+  });
+});
+
 test('the Builder keeps the selected field type in the preview, draft and review', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
