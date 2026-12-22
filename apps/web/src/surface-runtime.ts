@@ -8243,7 +8243,7 @@ const basePriceReview = (
   const day = published?.filter((other) => other.from > row.from).at(-1)?.from;
   const next = published?.find((other) => other.from === day);
   const then = next
-    ? ` From ${next.from} the price already published for that day takes over: ${next.prices.join(', ')}.`
+    ? ` For a period that starts on or after ${next.from}, the price already published for that day takes over: ${next.prices.join(', ')}.`
     : published
       ? ''
       : ' The prices already published could not be read, so one of them may take over on a later day.';

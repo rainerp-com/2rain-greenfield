@@ -245,7 +245,7 @@ function changesAfter(
       break;
     }
     told.push(
-      `From ${day} ${who} ${now.words}.${before.best ? notRevived(plan, before.best, tables, assignments, at) : ''}`,
+      `For a period that starts on or after ${day}, ${who} ${now.words}.${before.best ? notRevived(plan, before.best, tables, assignments, at) : ''}`,
     );
     before = now;
   }

@@ -471,7 +471,7 @@ test(
               });
               assert.match(
                 shown,
-                /starts on 2026-02-01, this customer is charged CAD 30\.00 per day, .* From 2026-03-01 this customer is charged CAD 45\.00 per day, because they have no price of their own and no price list with a price, so the price for everyone applies\. The earlier CAD 40\.00 per day does not come back\./u,
+                /starts on 2026-02-01, this customer is charged CAD 30\.00 per day, .* For a period that starts on or after 2026-03-01, this customer is charged CAD 45\.00 per day, because they have no price of their own and no price list with a price, so the price for everyone applies\. The earlier CAD 40\.00 per day does not come back\./u,
                 'the review hides what is charged after the last day',
               );
               const page = words(await get(march));
@@ -517,7 +517,7 @@ test(
               );
               assert.match(
                 own,
-                /From 2026-03-01 this customer is charged CAD 40\.00 per day, because a price of their own/u,
+                /For a period that starts on or after 2026-03-01, this customer is charged CAD 40\.00 per day, because a price of their own/u,
               );
               assert.match(own, /2026-02-28, then replaced/u);
               assert.doesNotMatch(own, /No end/u);
@@ -531,7 +531,7 @@ test(
               );
               assert.match(
                 everyone,
-                /From 2026-01-01 the price already published for that day takes over: CAD 45\.00 per day\./u,
+                /For a period that starts on or after 2026-01-01, the price already published for that day takes over: CAD 45\.00 per day\./u,
               );
             },
           );
@@ -557,7 +557,7 @@ test(
               );
               assert.match(
                 listed,
-                /From 2026-03-01 a customer with only this price list is charged CAD 45\.00 per day/u,
+                /For a period that starts on or after 2026-03-01, a customer with only this price list is charged CAD 45\.00 per day/u,
               );
               assert.match(
                 listed,
@@ -574,7 +574,7 @@ test(
               );
               assert.match(
                 held,
-                /From 2026-03-01 this customer is charged CAD 45\.00 per day, .* The earlier CAD 25\.00 per day does not come back\./u,
+                /For a period that starts on or after 2026-03-01, this customer is charged CAD 45\.00 per day, .* The earlier CAD 25\.00 per day does not come back\./u,
               );
               const given = await publish(march, 'assign', {
                 list: 'SPRING',
@@ -582,7 +582,7 @@ test(
               });
               assert.match(
                 given,
-                /starts on 2026-02-01, this customer is charged CAD 25\.00 per day, .* From 2026-03-01 this customer is charged CAD 45\.00 per day, .* Having been given price list SPRING earlier does not bring it back\./u,
+                /starts on 2026-02-01, this customer is charged CAD 25\.00 per day, .* For a period that starts on or after 2026-03-01, this customer is charged CAD 45\.00 per day, .* Having been given price list SPRING earlier does not bring it back\./u,
               );
               assert.match(
                 words(await get(march)),
@@ -596,7 +596,7 @@ test(
               );
               assert.match(
                 fresh,
-                /If price list ELM has a price for this rule, .* From 2026-03-01 this customer is charged CAD 45\.00 per day/u,
+                /If price list ELM has a price for this rule, .* For a period that starts on or after 2026-03-01, this customer is charged CAD 45\.00 per day/u,
               );
             },
           );

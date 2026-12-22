@@ -137,12 +137,12 @@
         {
           "file": "test/postgres/customer-price-form.test.ts",
           "name": "a price entered from an earlier day than one already published says when that one takes over",
-          "expected": "From 2026-03-01 this customer"
+          "expected": "starts on or after 2026-03-01, this customer"
         },
         {
           "file": "test/postgres/customer-price-form.test.ts",
           "name": "a list given again with a last day, and a list price with one, say what follows",
-          "expected": "From 2026-03-01 this customer"
+          "expected": "starts on or after 2026-03-01, this customer"
         }
       ]
     },
