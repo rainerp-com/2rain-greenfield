@@ -131,7 +131,7 @@
     {
       "name": "journey-outsider-offered",
       "claim": "Wider authority: a person who holds neither the Approve right nor the named role is offered no decision on the record page.",
-      "file": "db/migrations/0222_named_approver.sql",
+      "file": "db/migrations/0232_sole_owner_while_role_stands.sql",
       "original": "  IF NOT north_star_internal.move_approval_holds(p_principal, p_target.decider_permission_id,\n       p_target.decider_resource_id, p_target.legal_entity_id, p_excluded) THEN\n    RETURN NULL; END IF;\n  -- No approver named: 0119's rule and nothing else (no sole-owner exception).\n  IF p_role IS NULL THEN RETURN CASE WHEN own THEN 'selfRefused' ELSE 'holder' END; END IF;\n  IF NOT north_star_internal.move_approval_is_person(p_principal) THEN RETURN NULL; END IF;\n  IF NOT own AND north_star_internal.move_approval_named(p_principal, p_target.decider_permission_id,\n       p_target.decider_resource_id, p_target.legal_entity_id, p_excluded, p_role) THEN\n    RETURN 'named-approver'; END IF;\n",
       "replacement": "  IF NOT own AND north_star_internal.move_approval_is_person(p_principal) THEN\n    RETURN 'named-approver'; END IF;\n",
       "test": {
@@ -161,6 +161,114 @@
           "file": "test/postgres/owner-clicks-approval-people.test.ts",
           "name": "an owner puts an approval on a move, names who decides, has it decided by that person, and takes it off",
           "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    },
+    {
+      "name": "sole-owner-while-role-stands",
+      "claim": "Wider authority: the owner does not decide alone while another active person is in the named role, whatever version of it they hold; without the condition an approval taken off and put back lets the owner approve their own request beside that person.",
+      "file": "db/migrations/0232_sole_owner_while_role_stands.sql",
+      "original": "\n     AND NOT north_star_internal.move_approval_role_standing(p_principal, p_target.legal_entity_id, p_role) THEN",
+      "replacement": " THEN",
+      "test": {
+        "files": ["test/postgres/named-approver-standing.test.ts"],
+        "namePattern": "the owner never approves alone while another person stands in the role that approves"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver-standing.test.ts",
+          "name": "the owner never approves alone while another person stands in the role that approves",
+          "expected": "the owner is offered the decision while Lea Lead stands in the role"
+        }
+      ]
+    },
+    {
+      "name": "approval-default-never-stored",
+      "claim": "One approval is one saved change: were the default settings recorded as written, two spellings would name one release and neither could be sent for review.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    parsed = { ...parsed, patch: recordedApprovals(parsed.patch) };\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-approval-draft.test.ts"],
+        "namePattern": "the approval form shows an author only what they may read, and one approval is one saved change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approval-draft.test.ts",
+          "name": "the approval form shows an author only what they may read, and one approval is one saved change",
+          "expected": "the default settings of an approval are stored in a second spelling"
+        }
+      ]
+    },
+    {
+      "name": "older-approval-draft-found-again",
+      "claim": "An older draft that holds the default is found again when it is saved; without the second digest it becomes a second change of one release and can no longer be sent.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "              olderDigest ?? payloadDigest,",
+      "replacement": "              payloadDigest,",
+      "test": {
+        "files": ["test/postgres/staff-approval-draft.test.ts"],
+        "namePattern": "the approval form shows an author only what they may read, and one approval is one saved change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approval-draft.test.ts",
+          "name": "the approval form shows an author only what they may read, and one approval is one saved change",
+          "expected": "saving an old draft again made a second change of it"
+        }
+      ]
+    },
+    {
+      "name": "form-only-readable-types",
+      "claim": "Wider read: an author is shown the moves and approver only of record types they may read.",
+      "file": "packages/postgres-provider/src/staff-approval-draft.ts",
+      "original": "      if (await readable(ids)) types.push(type);",
+      "replacement": "      if (ids.length) types.push(type);",
+      "test": {
+        "files": ["test/postgres/staff-approval-draft.test.ts"],
+        "namePattern": "the approval form shows an author only what they may read, and one approval is one saved change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approval-draft.test.ts",
+          "name": "the approval form shows an author only what they may read, and one approval is one saved change",
+          "expected": "an author is shown the moves of a record type they may not read"
+        }
+      ]
+    },
+    {
+      "name": "form-needs-author-grant",
+      "claim": "Wider authority: without the Customize author grant the provider of the form answers nothing.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "            AND pointer.physical_fence = pointer.fence\n            AND EXISTS (SELECT FROM platform.customization_permission_roles())`;",
+      "replacement": "            AND pointer.physical_fence = pointer.fence`;",
+      "test": {
+        "files": ["test/postgres/staff-approval-draft.test.ts"],
+        "namePattern": "the approval form shows an author only what they may read, and one approval is one saved change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approval-draft.test.ts",
+          "name": "the approval form shows an author only what they may read, and one approval is one saved change",
+          "expected": "a person without the author grant is shown the form"
+        }
+      ]
+    },
+    {
+      "name": "off-says-who-loses-the-right",
+      "claim": "The reviewer of a change that takes an approval off reads that everyone but the owner loses the right to approve and must be given the role again.",
+      "file": "packages/customization/src/render.ts",
+      "original": "${lost(approval)}`",
+      "replacement": "`",
+      "test": {
+        "files": ["test/unit/move-approval-form.test.ts"],
+        "namePattern": "taking an approval off, and naming a role, say who must be given the role again"
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-approval-form.test.ts",
+          "name": "taking an approval off, and naming a role, say who must be given the role again",
+          "expected": "the reviewer is not told who loses the right to approve"
         }
       ]
     }

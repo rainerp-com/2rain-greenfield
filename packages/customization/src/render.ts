@@ -2830,8 +2830,19 @@ export function approvalSentences(
     role(definition, approval) ?? right(definition, approval);
   const waits = (approval: Json) =>
     approval.approver
-      ? " Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve."
+      ? " Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place."
       : '';
+  // APPROVAL-FORM-2 (S1): going live takes a retired right out of every
+  // holder's role (0217); only the owner seat keeps it, and putting the
+  // approval back returns it to nobody.
+  const lost = (approval: Json) =>
+    to.permissions?.some(
+      (one) =>
+        one.permissionId === (approval.decider as Json).targetId &&
+        (one as Json).lifecycle !== 'retired',
+    )
+      ? ''
+      : ` When this goes live, everyone but the owner loses the right to approve it. If the approval is put back later, the people who approve must be given ${role(from, approval) ?? 'their staff role'} again.`;
   // A named approver narrows the asker too.
   const ifHeld = (approval: Json) =>
     approval.approver ? ', if they hold that role' : '';
@@ -2874,7 +2885,7 @@ export function approvalSentences(
   for (const [id, { name, approval }] of before)
     if (!after.has(id))
       lines.push(
-        `${name}: no longer needs an approval (was decided by ${who(from, approval)}).`,
+        `${name}: no longer needs an approval (was decided by ${who(from, approval)}).${lost(approval)}`,
       );
   return lines;
 }

@@ -369,7 +369,7 @@ test('a request’s history says who decides and who did', () => {
   );
   assert.equal(
     stuck('earlier', ['Ana', 'Bo']),
-    'Nobody can approve this now: Ana and Bo hold “Job desk” from before it could approve this. Give it to them again.',
+    'Nobody can approve this now: Ana and Bo hold “Job desk” from before it could approve this. Give it to them again. Or name another role as the approver in Customize.',
   );
   assert.equal(stuck('other'), 'Nobody can approve this now.');
   assert.equal(

@@ -65,6 +65,9 @@ import {
   matchesBookedRecord,
   matchesLinkedDocument,
   matchesMoveApproval,
+  olderApprovalSpelling,
+  recordedApprovals,
+  storedAs,
   matchesPriceRule,
   savedRecordAdditions,
   preparePatchForRecording,
@@ -3178,6 +3181,8 @@ export class PostgresCustomizationService {
         status: 'unsupported' as const,
       });
     }
+    // APPROVAL-FORM-2 (S2): the default of an approval is never stored.
+    parsed = { ...parsed, patch: recordedApprovals(parsed.patch) };
     const context = await this.#context(actor);
     const active = await this.#active(context);
     if (preview && !matchesStaffPreview(active, preview))
@@ -3411,6 +3416,11 @@ export class PostgresCustomizationService {
     const pinnedTooLarge = oversizedChange(patch, payload.length);
     if (pinnedTooLarge) return pinnedTooLarge;
     const payloadDigest = createHash('sha256').update(payload).digest('hex');
+    // APPROVAL-FORM-2 (S2): a draft stored with the default written out is
+    // this same change, so it is found again and no second one is made.
+    const older = olderApprovalSpelling(patch);
+    const olderDigest =
+      older && createHash('sha256').update(canonicalize(older)).digest('hex');
     const firstParty = parseNormalizedApplicationPackageJson(
       this.#tip.normalizedDefinitionBytes,
     );
@@ -3472,12 +3482,14 @@ export class PostgresCustomizationService {
             `SELECT authored_by, patch_id, resulting_release_id, resulting_revision_id
                FROM platform.customization_patches
               WHERE tenant_id = $1 AND environment_id = $2
-                AND parent_revision_id = $3 AND payload_digest = $4`,
+                AND parent_revision_id = $3 AND payload_digest IN ($4, $5)
+              ORDER BY payload_digest = $4 DESC`,
             [
               context.tenantId,
               context.environmentId,
               active.revisionId,
               payloadDigest,
+              olderDigest ?? payloadDigest,
             ],
           );
         },
@@ -4105,12 +4117,12 @@ export class PostgresCustomizationService {
         ),
       );
       const [stored] = await this.#readPatches(actor, [record]);
-      const bytes = pinned && canonicalize(pinned);
       if (
-        !bytes ||
-        bytes !== canonicalize(stored) ||
-        createHash('sha256').update(bytes).digest('hex') !==
-          record.payloadDigest
+        !pinned ||
+        !storedAs(pinned, stored) ||
+        createHash('sha256')
+          .update(canonicalize(stored as never))
+          .digest('hex') !== record.payloadDigest
       )
         throw unavailable();
     }

@@ -215,7 +215,7 @@
     {
       "name": "x42-s2-decide-authority",
       "claim": "An approval decision re-checks the decider's live authority in the record's company, so a role revoked after the view was taken decides nothing (re-point after redefinition of x42-s2-approval-current-policy).",
-      "file": "db/migrations/0222_named_approver.sql",
+      "file": "db/migrations/0232_sole_owner_while_role_stands.sql",
       "original": "  IF NOT north_star_internal.move_approval_holds(p_principal, p_target.decider_permission_id,\n       p_target.decider_resource_id, p_target.legal_entity_id, p_excluded) THEN\n    RETURN NULL; END IF;\n",
       "replacement": "",
       "test": {

@@ -24,7 +24,9 @@ import {
   draftingSystemPrompt,
   matchesMoveApproval,
   moveApprovalTargets,
+  recordedApprovals,
   savedMoveApproval,
+  storedAs,
 } from '../../packages/customization/src/index.js';
 
 const NS = 'northstar.app';
@@ -417,6 +419,61 @@ test('only the change this form would build is one it recognises', () => {
     },
   );
   assert.ok(!same(lines, { ...on, entity: line, action: 'Pack' }));
+});
+
+// APPROVAL-FORM-2, review findings S1 and S2.
+test('taking an approval off, and naming a role, say who must be given the role again', () => {
+  const live = world(on, ...ROLES, named('quote-desk'));
+  const off = preview(live, { move: /^Quote: Open/u, needed: false }).composed;
+  assert.ok(off.status === 'proposed');
+  assert.match(
+    off.sentences.join(' '),
+    /no longer needs an approval \(was decided by the staff role "Quote desk"\)\. When this goes live, everyone but the owner loses the right to approve it\. If the approval is put back later, the people who approve must be given the staff role "Quote desk" again\./u,
+    'the reviewer is not told who loses the right to approve',
+  );
+  const name = preview(world(on, ...ROLES), {
+    move: /^Quote: Open/u,
+    who: 'Quote desk',
+  }).composed;
+  assert.ok(name.status === 'proposed');
+  assert.match(
+    name.sentences.join(' '),
+    /Anyone given that role before it could approve, or before this approval was last taken off, must be given it again/u,
+  );
+  const html = approvalForm('base', live.screen);
+  assert.match(html, /give the role again to everyone who already had it/u);
+  assert.match(html, /If the person who asks may decide there now, tick that/u);
+});
+
+test('one approval is recorded in one spelling, whoever wrote it', () => {
+  const spelled = { ...on, required: true, requesterMayDecide: false };
+  assert.deepEqual(recordedApprovals(spelled as never), on);
+  assert.deepEqual(
+    recordedApprovals({
+      kind: 'changeSet',
+      patches: [spelled, ROLES[0]],
+    } as never),
+    { kind: 'changeSet', patches: [on, ROLES[0]] },
+  );
+  for (const kept of [
+    { ...on, requesterMayDecide: true },
+    { ...on, required: false },
+    named('quote-desk'),
+  ])
+    assert.deepEqual(recordedApprovals(kept as never), kept);
+  // A draft from before is the same change to the form and to the worker.
+  const live = world(on, ...ROLES);
+  const older = { ...named('quote-desk'), requesterMayDecide: false };
+  assert.ok(matchesMoveApproval(live.definition, live.authored, older));
+  assert.ok(storedAs(named('quote-desk') as never, older));
+  assert.ok(!storedAs(named('quote-lead') as never, older));
+  assert.ok(
+    !storedAs({ ...on, requesterMayDecide: true } as never, {
+      ...on,
+      requesterMayDecide: false,
+    }),
+    'an approval the asker may decide passes for one they may not',
+  );
 });
 
 test('an approval that also collects values is not taken off here', () => {

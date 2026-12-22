@@ -86,7 +86,7 @@ export interface RecordApprovalRequest {
    * OWNER-APPROVER-1 (B1): an approved move whose approval no longer counts
    * under the named approver. `release`: the design changed since, so it can
    * only be asked for again. `another`: the owner decided alone and someone
-   * else holds the right now. `decider`: its decider may no longer approve.
+   * else holds the right, or is in the named role, now. `decider`: its decider may no longer approve.
    */
   readonly lapsed?: 'release' | 'another' | 'decider';
 }
@@ -114,8 +114,9 @@ export function approvalDeciderSentence(
     const why = {
       release:
         'the application changed after it was given, so it must be asked for again.',
-      another:
-        'someone else holds the right to approve now, so the owner alone is not enough.',
+      another: request.approver?.nobody
+        ? 'someone else is in the role that approves now, so the owner alone is not enough.'
+        : 'someone else holds the right to approve now, so the owner alone is not enough.',
       decider: `${request.decidedByName ?? 'the person who approved it'} may no longer approve it.`,
     }[request.lapsed];
     const next = whoDecides(request, 'replace it');
@@ -165,7 +166,7 @@ function whoDecides(
   if (nobody) {
     const names = nobody.names ?? [];
     const cause = {
-      earlier: `: ${names.join(' and ')} ${names.length > 1 ? 'hold' : 'holds'} ${role} from before it could approve this. Give it to them again.`,
+      earlier: `: ${names.join(' and ')} ${names.length > 1 ? 'hold' : 'holds'} ${role} from before it could approve this. Give it to them again. Or name another role as the approver in Customize.`,
       asker: `: the only person in ${company} who holds ${role} is the one who asked. Give ${role} to someone else.`,
       empty: `: no one in ${company} holds ${role}. Give it to someone other than the person who asked.`,
       other: '.',

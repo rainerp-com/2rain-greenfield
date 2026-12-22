@@ -6,7 +6,11 @@ import {
 import { slug } from '../../canonical-model/src/record-field.js';
 import { moveApprovalProblem } from '../../compiler/src/move-approvals.js';
 import { applyCustomizationPatches } from './apply.js';
-import { parseCustomizationPatch, type CustomizationPatch } from './patch.js';
+import {
+  parseCustomizationPatch,
+  type CustomizationPatch,
+  type SingleCustomizationPatch,
+} from './patch.js';
 import { approvalSentences, type DiffDefinition } from './render.js';
 
 /**
@@ -185,6 +189,52 @@ export function draftMoveApproval(choice: MoveApprovalChoice): Json {
   };
 }
 
+/**
+ * APPROVAL-FORM-2 (review finding S2): one approval has one spelling. What a
+ * setting means when it is left out is never recorded, whoever wrote the
+ * draft: two spellings compile to one release, and a release two saved changes
+ * name can be sent for review by neither.
+ */
+export function recordedApprovals(
+  patch: CustomizationPatch,
+): CustomizationPatch {
+  const one = <T extends SingleCustomizationPatch>(member: T): T => {
+    if (member.kind !== 'requireApproval') return member;
+    const { required, requesterMayDecide, ...rest } = member;
+    return {
+      ...rest,
+      ...(required === false && { required }),
+      ...(requesterMayDecide === true && { requesterMayDecide }),
+    } as T;
+  };
+  return patch.kind === 'changeSet'
+    ? { ...patch, patches: patch.patches.map(one) }
+    : one(patch);
+}
+
+/**
+ * The same approval as drafts from before that rule stored it, with the
+ * asker's default written out; undefined where there is no such spelling.
+ */
+export function olderApprovalSpelling(
+  patch: CustomizationPatch,
+): CustomizationPatch | undefined {
+  return patch.kind === 'requireApproval' &&
+    patch.requesterMayDecide === undefined
+    ? { ...patch, requesterMayDecide: false }
+    : undefined;
+}
+
+/** Whether a stored change is this one, in the older spelling too. */
+export function storedAs(change: CustomizationPatch, stored: unknown): boolean {
+  const bytes = canonicalize(stored as never);
+  const older = olderApprovalSpelling(change);
+  return (
+    canonicalize(change) === bytes ||
+    (older !== undefined && canonicalize(older) === bytes)
+  );
+}
+
 /** The settings a saved change stores, or undefined when it is another change. */
 export function savedMoveApproval(
   change: unknown,
@@ -291,7 +341,8 @@ export function composeMoveApproval(
 
 /**
  * APPROVAL-FORM-2: whether a stored change is exactly the one this form would
- * build from the live design: a move the form offers, and the same bytes.
+ * build from the live design: a move the form offers, and the same bytes (or
+ * those of the older spelling of the same settings).
  */
 export function matchesMoveApproval(
   definition: VersionedNormalizedApplicationPackage,
@@ -309,8 +360,5 @@ export function matchesMoveApproval(
   )
     return false;
   const composed = composeMoveApproval(definition, authored, choice);
-  return (
-    composed.status === 'proposed' &&
-    canonicalize(composed.change) === canonicalize(stored as never)
-  );
+  return composed.status === 'proposed' && storedAs(composed.change, stored);
 }

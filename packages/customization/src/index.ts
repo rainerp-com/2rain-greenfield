@@ -34,7 +34,10 @@ export {
   draftMoveApproval,
   matchesMoveApproval,
   moveApprovalTargets,
+  olderApprovalSpelling,
+  recordedApprovals,
   savedMoveApproval,
+  storedAs,
   type MoveApprovalChoice,
   type MoveApprovalTarget,
 } from './move-approval-draft.js';
