@@ -421,8 +421,9 @@ test(
           assert.equal(await generate(reused.recordId), 'succeeded');
           await issue(reused.client);
           assert.equal((await opened.service.rollback()).status, 'rolledBack');
-          await ship(changeSet(secondWithoutTime));
-          await ship(changeSet(third));
+          // In one change: the drafting binding makes the invoice's name and
+          // line number optional again, as the rolled back one had.
+          await ship(changeSet([...secondWithoutTime, ...third]));
           await publish([...example.patches.slice(0, -1), ...third], THIRD);
 
           await t.test(
