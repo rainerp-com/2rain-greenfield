@@ -9,6 +9,12 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  CONTRACT_CONTROLS,
+  contractFields,
+  staffContractChoice,
+  staffContractControls,
+} from '../../apps/web/src/staff-contract-fields.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
   applyCustomizationPatches,
@@ -226,7 +232,11 @@ test('other consent words are not admitted', () => {
     (m[1]!.consent as Row).text =
       'I agree to the terms and to any later change of them.';
   });
-  assert.equal(matchesContract(definition, JOB, words, choice), false);
+  assert.equal(
+    matchesContract(definition, JOB, words, choice),
+    false,
+    'other consent words',
+  );
   const title = edited((m) => {
     (m[1]!.consent as Row).title = 'Something else';
   });
@@ -263,10 +273,6 @@ test('each refusal is one sentence', () => {
     why({ fields: ['Name', 'Colour'] }),
     /^Field jobs has no field named Colour to print\. It has: .*Name.*\.$/u,
   );
-  assert.equal(
-    why({ fields: ['Name', 'Agreed price'] }),
-    'Print Currency too, so that Agreed price says which currency it is in.',
-  );
   assert.equal(why({ fields: ['Name', 'name'] }), 'Print each field once.');
   assert.match(why({ fields: [] }), /^Choose 1 to 22 fields to print\.$/u);
   assert.match(why({ title: ' ' }), /^Give the document a name/u);
@@ -286,10 +292,83 @@ test('each refusal is one sentence', () => {
   );
 });
 
+test('an amount never prints without its currency, nor a time without its zone', () => {
+  assert.equal(
+    why({ fields: ['Name', 'Agreed price'] }),
+    'Print Currency too, so that Agreed price says which currency it is in.',
+    'bare amount',
+  );
+  let refused = 'zoneless time printed';
+  try {
+    contractMembers(
+      base,
+      at('entity.purchase_order'),
+      { ...choice, fields: ['Expected date'] },
+      1,
+    );
+  } catch (error) {
+    refused = (error as Error).message;
+  }
+  assert.equal(
+    refused,
+    'Expected date is kept without a time zone, so it cannot be printed on a contract.',
+    'zoneless time',
+  );
+});
+
 test('the words a person confirms name the document, the consent, the wait and the typed amounts', () => {
   const words = contractSentences('Field jobs', choice).join('\n');
   assert.match(words, /printed as Service agreement/u);
   assert.ok(words.includes(choice.consentText));
   assert.match(words, /Agree is refused until Customer signature is signed/u);
   assert.match(words, /not compared with the published prices/u);
+});
+
+test('the form fragment posts the choice, posts it again unchanged, and has no consent words of its own', () => {
+  const blank = contractFields('Agree', ['Name', 'Currency'], {});
+  assert.deepEqual(
+    [...blank.matchAll(/ name="([^"]+)"/gu)].map((m) => m[1]).sort(),
+    [...CONTRACT_CONTROLS].sort(),
+  );
+  assert.match(
+    blank,
+    /<textarea name="designContractConsent"[^>]*><\/textarea>/u,
+    'the owner writes the consent words',
+  );
+  assert.match(blank, /not compared with the published prices/u);
+  const posted = Object.fromEntries(staffContractControls(choice));
+  assert.deepEqual(staffContractChoice(posted, 'Agree'), choice);
+  // A browser ends each line of a text box with CRLF.
+  assert.deepEqual(
+    staffContractChoice(
+      {
+        ...posted,
+        designContractFields: 'Name\r\n\r\nAgreed price\r\nCurrency\r\n',
+      },
+      'Agree',
+    ),
+    choice,
+  );
+  assert.equal(staffContractChoice({}, 'Agree'), null);
+  assert.equal(
+    staffContractChoice({ ...posted, designContract: '' }, 'Agree'),
+    null,
+  );
+  assert.equal(
+    staffContractChoice({ ...posted, designContract: 'no' }, 'Agree'),
+    'invalid',
+  );
+  assert.equal(
+    staffContractChoice(
+      { ...posted, designContractTitle: 'x'.repeat(61) },
+      'Agree',
+    ),
+    'invalid',
+  );
+  const drawn = contractFields('Agree', ['Name'], {
+    ...posted,
+    designContractTitle: '"><script>',
+  });
+  assert.ok(!drawn.includes('<script>'));
+  assert.ok(drawn.includes(choice.consentText));
 });

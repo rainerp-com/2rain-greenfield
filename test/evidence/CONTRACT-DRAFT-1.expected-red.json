@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "packet": "CONTRACT-DRAFT-1",
+  "entries": [
+    {
+      "name": "contract-any-consent-words",
+      "claim": "A saved contract is admitted only with the consent words its choices state.",
+      "file": "packages/customization/src/contract-draft.ts",
+      "original": "    return isDeepStrictEqual(expected, members);",
+      "replacement": "    const wordless = (list: readonly unknown[]) =>\n      list.map((m) => ({ ...(m as Json), consent: null }));\n    return isDeepStrictEqual(wordless(expected), wordless(members));",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "other consent words are not admitted",
+          "expected": "other consent words"
+        }
+      ]
+    },
+    {
+      "name": "contract-without-guard",
+      "claim": "A contract design always makes its action wait for the signature.",
+      "file": "packages/customization/src/contract-draft.ts",
+      "original": "    {\n      kind: 'guardMove',\n      entity: entityId,\n      action: named(choice.action, 'the action that waits'),\n      requires: { kind: 'signed', field },\n    } as unknown as SingleCustomizationPatch,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "a record type, its document, signature, sign link and guard compile in one change set",
+          "expected": "guardMove"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the same contract compiles in one change set with a record that books a period",
+          "expected": "null"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "a contract design always guards the action it names",
+          "expected": "guardMove"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the choices read back from the change draft the same members again",
+          "expected": "null"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "a contract changed after it was drafted is not admitted",
+          "expected": "undefined"
+        }
+      ]
+    },
+    {
+      "name": "contract-bare-amount",
+      "claim": "An amount in the record’s own currency is never printed on a contract without that currency.",
+      "file": "packages/customization/src/contract-draft.ts",
+      "original": "      currency?.kind !== 'stored' ||",
+      "replacement": "      currency?.kind !== 'elsewhere' ||",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "an amount never prints without its currency, nor a time without its zone",
+          "expected": "bare amount"
+        }
+      ]
+    },
+    {
+      "name": "contract-zoneless-time",
+      "claim": "A time kept without a zone is never printed on a contract in a zone nobody chose.",
+      "file": "packages/customization/src/contract-draft.ts",
+      "original": "  if (loose)\n",
+      "replacement": "  if (loose && !choice.title)\n",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "an amount never prints without its currency, nor a time without its zone",
+          "expected": "zoneless time"
+        }
+      ]
+    }
+  ]
+}
