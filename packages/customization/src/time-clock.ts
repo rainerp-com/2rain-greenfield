@@ -188,6 +188,10 @@ export function timeClockRulesRevision(
 /** OWNER-REPAIR-1: a type already named in the plural ("Jobs") stays so. */
 const plural = (label: string) => (/s$/iu.test(label) ? label : label + 's');
 
+/** The stored label of a clock permission as people read it. Display only. */
+export const clockPermissionWords = (stored: string) =>
+  stored.replace(/^(Clock in on .*s)s$/iu, '$1');
+
 const labelOf = (source: Catalog, entityId: string) =>
   String(
     source.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
@@ -451,7 +455,9 @@ export function applyTimeEntries(
     {
       ...host.update,
       permissionId: c.permissions.clock,
-      label: 'Clock in on ' + plural(words.Type),
+      // Stored designs are applied again: these words may never change
+      // ("Jobss" included). `clockPermissionWords` is what people read.
+      label: 'Clock in on ' + words.Type + 's',
     },
     {
       ...host.read,

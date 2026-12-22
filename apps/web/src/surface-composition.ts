@@ -1455,9 +1455,7 @@ function applicable(action: Action, data: CompositionData): boolean {
 
 /**
  * OWNER-REPAIR-1: whether a Task shows or sends anything from the record's
- * sections. One that does not (clocking in) stays available to a person who
- * may not read a section; one that does is refused while a section is
- * unread. Its own operation is authorized by the server either way.
+ * sections. Its own operation is authorized by the server either way.
  */
 export function taskUsesSections(action: Action): boolean {
   return Boolean(
@@ -1469,6 +1467,31 @@ export function taskUsesSections(action: Action): boolean {
     action.steps.some((step) =>
       step.bindings.some((b) => b.value.source === 'selected'),
     ),
+  );
+}
+
+/**
+ * Whether a Task may go on while a section of the record is unread: only one
+ * made of clock operations alone that uses no section. Any other may post
+ * lines it never names (an order's Invoice bills them all), so it is refused.
+ */
+export function taskRunsWithoutSections(
+  action: Action,
+  operations: readonly {
+    readonly operationId: string;
+    readonly timeClock?: unknown;
+  }[],
+): boolean {
+  return (
+    !taskUsesSections(action) &&
+    action.steps.length > 0 &&
+    action.steps.every((step) =>
+      operations.some(
+        (operation) =>
+          operation.operationId === step.operation.targetId &&
+          operation.timeClock !== undefined,
+      ),
+    )
   );
 }
 
@@ -3547,8 +3570,11 @@ async function submitTaskStage(
         );
         if (
           fresh.fieldsFailed ||
-          (taskUsesSections(session.action) &&
-            fresh.children.some((child) => child.status === 'failed')) ||
+          (fresh.children.some((child) => child.status === 'failed') &&
+            !taskRunsWithoutSections(
+              session.action,
+              parsePinnedOperationCatalog(view.projections.operation.payload),
+            )) ||
           Object.entries(session.data.selections).some(
             ([key, selected]) =>
               fresh.selections[key]?.recordId !== selected.recordId,

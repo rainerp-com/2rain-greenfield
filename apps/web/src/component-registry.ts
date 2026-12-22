@@ -28,6 +28,10 @@ import {
   type StaffLineReference,
   type StaffInvoiceReceipt,
 } from '../../../packages/canonical-model/src/record-members.js';
+import {
+  RECOMMENDED_TIME_CLOCK_RULES,
+  timeClockRulesSentence,
+} from '../../../packages/customization/src/time-clock.js';
 import { savedChargeDifferences } from './saved-charge-differences.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
@@ -2303,7 +2307,7 @@ function recordCostTerms(label: string): string {
   return `<p><strong>Cost on the record.</strong> With stock accounting, the cost of stock taken for a <strong>${name}</strong> is posted with that record, and the record shows it. A manual journal line can name a <strong>${name}</strong> too. Only one record type can collect costs this way.</p>`;
 }
 function timeEntryTerms(label: string): string {
-  return `<p><strong>Time entries.</strong> People with permission clock in and out on each <strong>${escapeHtml(label)}</strong> and can write a note when they clock out. Each person’s sign-in must be linked to their own contact with the Worker role. A person clocks out of one record before clocking in on another. Time is not priced or posted.</p>`;
+  return `<p><strong>Time entries.</strong> People with permission clock in and out on each <strong>${escapeHtml(label)}</strong> and can write a note when they clock out. Each person’s sign-in must be linked to their own contact with the Worker role. Time is not priced or posted.</p><p>${escapeHtml(timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES))} Rules your business already has stay as they are.</p>`;
 }
 function customerInvoiceTerms(terms: {
   readonly invoice: string;
@@ -2800,7 +2804,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const timeEntries = document?.timeEntries === true;
   const optionTerms =
     (openApproval
-      ? `<p><strong>Approval to open.</strong> Each <strong>${name}</strong> opens only after someone with permission to approve it says yes. The person who asks cannot approve their own request.${combined ? ' Stock can be taken only while the record is Open, so nothing leaves stock before the approval.' : ''}</p>`
+      ? `<p><strong>Approval to open.</strong> Each <strong>${name}</strong> opens only after someone with permission to approve it says yes. The person who asks cannot approve their own request.${combined ? ' Stock can be taken only while the record is Open, so nothing leaves stock before the approval.' : ''} The approval does not hold back billing: lines can be billed before the record is Open.</p>`
       : '') +
     (recordCost ? recordCostTerms(label ?? '') : '') +
     (timeEntries ? timeEntryTerms(label ?? '') : '');
