@@ -126,6 +126,8 @@ export async function owedOnOrder(o: OwnerClicks, order: string) {
     'Taken',
     'Put back',
     'Still owed',
+    // BILL-TAKEN-1: the order has a button that bills by quantity.
+    'Billed by button',
   ]);
   return table.rows;
 }
