@@ -26,11 +26,13 @@ const identity: AuthenticatedIdentity = Object.freeze({
 });
 
 async function open(
-  failure: Error | 'signed out',
+  /** A function: what each reading of the page meets, in turn. */
+  failure: Error | 'signed out' | (() => Error),
   pageFailed: SurfaceRuntimeServerOptions['pageFailed'],
   path = '/?surface=x&task=1',
   /** Sent as the signed-in person's form; absent, the page is read. */
   form?: Record<string, string>,
+  patience = 0,
 ) {
   const server = createSurfaceRuntimeServer(
     new AuthenticatedRequestRuntimeEntryAdapter(
@@ -39,7 +41,7 @@ async function open(
       ),
       {
         load: async () => {
-          throw failure;
+          throw typeof failure === 'function' ? failure() : failure;
         },
       },
       {
@@ -63,6 +65,7 @@ async function open(
     undefined,
     {
       ...(pageFailed && { pageFailed }),
+      goLivePatienceMs: patience,
       readSnapshot: (work: (finish: () => Promise<void>) => unknown) =>
         work(async () => {}),
       ...(form && {
@@ -142,6 +145,73 @@ test('a failure no go-live caused keeps its own words, and a refusal is never ex
   assert.equal(signedOut.status, 401);
   assert.doesNotMatch(signedOut.html, /being updated/u);
   assert.equal(asked, 0);
+});
+
+// BATCH-254: a go-live changes the policy more than once, and a quick page met
+// it on both of the snapshot's two attempts: the person was told to try again
+// although nothing was wrong a moment later.
+test('opening a page is read again while a go-live is the cause, and only then', async () => {
+  const moved = () =>
+    new RequestRuntimeViewRefusalError('POINTER_CHANGED_DURING_LOAD');
+  // A failure no go-live caused is shown at once.
+  let readings = 0;
+  await open(
+    () => (readings++, new Error('the loader broke')),
+    async () => false,
+    undefined,
+    undefined,
+    5_000,
+  );
+  assert.equal(readings, 1, 'a page no go-live interrupted was read again');
+
+  // Interrupted three times; what the fourth reading meets is what is shown.
+  readings = 0;
+  const settled = await open(
+    () => (++readings <= 3 ? moved() : new Error('the loader broke')),
+    async ({ error }) => error instanceof RequestRuntimeViewRefusalError,
+    undefined,
+    undefined,
+    5_000,
+  );
+  assert.equal(readings, 4, 'the page was not read again through the go-live');
+  assert.equal(settled.status, 500);
+  assert.doesNotMatch(settled.html, /being updated/u);
+
+  // A go-live that does not end: the page says so when the time is up.
+  readings = 0;
+  const asked: unknown[] = [];
+  const endless = await open(
+    () => (readings++, moved()),
+    async ({ error }) => asked.push(error) > 0,
+    undefined,
+    undefined,
+    600,
+  );
+  assert.ok(readings >= 2 && readings <= 5, String(readings));
+  assert.equal(endless.status, 503);
+  assert.match(endless.html, /This app is being updated/u);
+  assert.equal(new Set(asked).size, asked.length, 'one failure is asked once');
+});
+
+// A form that was sent is never sent again by the server.
+test('a sent form is not repeated through a go-live', async () => {
+  let readings = 0;
+  const page = await open(
+    () => (
+      readings++,
+      new RequestRuntimeViewRefusalError('POINTER_CHANGED_DURING_LOAD')
+    ),
+    async () => true,
+    '/?surface=x&task=1',
+    {
+      previewBase: 'a'.repeat(64),
+      previewLabel: 'Shelf note',
+      previewType: 'text',
+    },
+    5_000,
+  );
+  assert.equal(readings, 1);
+  assert.equal(page.status, 503);
 });
 
 test('a refused release keeps its own page when no go-live caused it', async () => {
