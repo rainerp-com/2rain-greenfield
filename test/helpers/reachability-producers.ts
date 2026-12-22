@@ -128,6 +128,7 @@ export const reachabilityProducers = [
     'test/unit/open-item-history.test.ts',
     'test/unit/linked-move-approval.test.ts',
     'test/unit/stock-action-meaning.test.ts',
+    'test/unit/form-fill.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -229,6 +230,8 @@ export const reachabilityProducers = [
     'test/unit/signed-move.test.ts',
     'test/unit/record-invoiced-words.test.ts',
     'test/unit/move-approval-form.test.ts',
+    'test/unit/form-fill-customize.test.ts',
+    'test/unit/file-words.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -326,6 +329,8 @@ export const reachabilityProducers = [
     'test/unit/charge-so-far.test.ts',
     'test/unit/postgres-failure-log.test.ts',
     'test/unit/credit-note-draft.test.ts',
+    'test/unit/form-fill-sheet.test.ts',
+    'test/unit/form-fill-proof.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

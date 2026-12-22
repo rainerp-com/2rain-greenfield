@@ -2054,6 +2054,7 @@ export function renderReleaseDiff(input: {
             ? section.label.text + ' (' + fields.join(', ') + ')'
             : section.label.text;
         })
+        .concat(body.fillFromFile === false ? ['"Fill from file" hidden'] : [])
         .join(' → ');
     const modes = new Set(
       [...oldLayouts, ...newLayouts].map((l) => l.body.mode),

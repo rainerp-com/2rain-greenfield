@@ -228,6 +228,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="secondary-action" name="taskStage" value="dismiss">': 1,
     '<button name="taskStage" value="dismissConfirm">': 1,
     '<button name="taskStage" value="retry">': 2,
+    // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
+    '<button type="button" class="secondary-action" data-fill-pick>': 1,
+    '<button type="button" class="link-action" data-fill-undo hidden>': 1,
+    '<button type="button" class="form-fill__mark" data-fill-mark>': 1,
     '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
     '<button type="submit" class="sr-only" name="taskStage" value="${stage}" ': 1,
     '<button name="decision" value="APPROVED">': 1,

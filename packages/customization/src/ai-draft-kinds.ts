@@ -191,7 +191,15 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     surface: id,
     mode: z.enum(['create', 'edit', 'detail']),
     layoutEdit: z.strictObject({
-      action: z.enum(['create', 'move', 'rename', 'up', 'down']),
+      action: z.enum([
+        'create',
+        'move',
+        'rename',
+        'up',
+        'down',
+        'hideFill',
+        'showFill',
+      ]),
       member: id.optional(),
       label: name.optional(),
       destination: id.optional(),
@@ -494,7 +502,7 @@ export const DRAFTER_KINDS = {
   addLayoutRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addLayoutRevision,
     guidance:
-      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs.',
+      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back.',
   },
   addDateTimeField: {
     input: member('addDateTimeField'),
