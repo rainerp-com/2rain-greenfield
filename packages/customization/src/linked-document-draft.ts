@@ -2249,9 +2249,10 @@ export function matchesLinkedDocument(
         supplierTermsFromChange(authored, patch, parsed.patch) !== undefined
       );
     }
-    const [item, , application, , invoice] = rest;
+    const [item, posting, application, , invoice] = rest;
     if (
       item?.kind !== 'declareOpenItem' ||
+      posting?.kind !== 'declareOpenItemPosting' ||
       application?.kind !== 'addRecordType' ||
       invoice?.kind !== 'addLink'
     )
@@ -2261,6 +2262,12 @@ export function matchesLinkedDocument(
         target: invoice.target,
         applicationLabel: application.label,
         prefix: item.numbering.prefix,
+        // MONEY-TO-BANK-1: read only to rebuild; the accounts are compared
+        // below. A payment to a supplier posts to cash without this choice.
+        ...(item.direction === 'receivable' &&
+          isDeepStrictEqual(posting.allowedRoleIds, [
+            'northstar.ledger:role.cash',
+          ]) && { goesTo: 'bank' as const }),
       }),
     );
     return (

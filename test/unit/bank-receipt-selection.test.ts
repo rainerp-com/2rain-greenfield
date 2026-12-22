@@ -233,3 +233,65 @@ test('MONEY-TO-BANK-1: a payment type may go straight to the bank; nothing else 
   const refused = await aiDraft(selection({ goesTo: 'till' }), readable);
   assert.ok('status' in refused.result && refused.result.status === 'invalid');
 });
+
+test('MONEY-TO-BANK-1: approval rebuilds a payment type that goes straight to the bank, and compares the whole change', async () => {
+  // The change as approval reads it: recorded, posting pins compiled.
+  const reviewed = (change: CustomizationPatch) => {
+    const applied = applyCustomizationPatches(base, [change], undefined, true);
+    assert.ok(applied.status === 'applied', JSON.stringify(applied));
+    return pinCompiledPostings(
+      change,
+      normalizeApplicationPackage(applied.authored as Json),
+    );
+  };
+  const form = recorded(
+    draftCustomerReceipt(base, intent.label, { ...intent, goesTo: 'bank' }),
+  );
+  const { result } = await aiDraft(selection({ goesTo: 'bank' }), readable);
+  assert.ok('status' in result && result.status === 'parsed');
+  for (const [who, change] of [
+    ['the form', form],
+    ['the drafter', preparePatchForRecording(result.patch)],
+  ] as const)
+    assert.equal(
+      matchesLinkedDocument(base, reviewed(change)),
+      true,
+      `a payment type straight to the bank, made by ${who}, cannot be approved`,
+    );
+
+  // The saved change with other accounts in its posting is never approved.
+  const cash = 'northstar.ledger:role.cash';
+  const waits = 'northstar.ledger:role.undeposited_funds';
+  const edited = (from: unknown, roles: string[], usual: string) => {
+    const copy = structuredClone(from) as {
+      patches: (Json & { kind: string })[];
+    };
+    const posting = copy.patches.find(
+      (member) => member.kind === 'declareOpenItemPosting',
+    )!;
+    posting.defaultRoleId = usual;
+    posting.allowedRoleIds = roles;
+    return copy;
+  };
+  const bank = reviewed(form);
+  const waiting = reviewed(
+    recorded(draftCustomerReceipt(base, intent.label, intent)),
+  );
+  // The helper itself changes nothing else.
+  assert.equal(matchesLinkedDocument(base, edited(bank, [cash], cash)), true);
+  const revenue = 'northstar.ledger:role.revenue';
+  for (const [roles, usual] of [
+    [[revenue], revenue],
+    [[cash, waits], cash],
+    [[waits, cash], cash],
+    [[cash, waits], waits],
+    [[cash], waits],
+    [[waits], cash],
+  ] as const)
+    for (const from of [bank, waiting])
+      assert.equal(
+        matchesLinkedDocument(base, edited(from, [...roles], usual)),
+        false,
+        `approval accepts ${roles.join(' and ')} with ${usual} first`,
+      );
+});
