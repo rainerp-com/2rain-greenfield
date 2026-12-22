@@ -108,6 +108,8 @@ export function assertBrowserOnly(
   browser: readonly string[],
   /** Searches dropped during a fast pick: they may never reach the ERP. */
   aborted: readonly string[] = [],
+  /** Whose log `listener` is, for the message. */
+  service = 'ERP',
 ) {
   assert.ok(browser.length > 0, 'the browser sent nothing');
   const received = listener.map(
@@ -116,12 +118,12 @@ export function assertBrowserOnly(
   assert.deepEqual(
     without(received, browser),
     [],
-    'a request reached the ERP beside the browser',
+    `a request reached the ${service} beside the browser`,
   );
   assert.deepEqual(
     without(without(browser, received), aborted),
     [],
-    'a request the browser sent never reached the ERP listener',
+    `a request the browser sent never reached the ${service} listener`,
   );
 }
 
