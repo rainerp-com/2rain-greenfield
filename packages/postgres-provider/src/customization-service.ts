@@ -4729,6 +4729,7 @@ export class PostgresCustomizationService {
           this.options.capabilityOperationExecutorFactories ?? [],
           full.adminPool,
           this.#evidenceWitness(call, identity.releaseId),
+          admin,
         );
       } catch (error) {
         // Stored evidence that does not reproduce, or that is not even
@@ -5369,6 +5370,7 @@ export class PostgresCustomizationService {
             this.options.capabilityOperationExecutorFactories ?? [],
             this.#full().adminPool,
             this.#evidenceWitness(onVerifier, identity.releaseId),
+            admin,
           ).catch((error: unknown) => {
             if (error instanceof LogicBlockReleaseRefusal)
               throw new CustomizationServiceRefusal(

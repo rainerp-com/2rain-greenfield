@@ -172,6 +172,13 @@ import {
   type LeftoverFindings,
   type LeftoverRecord,
 } from './verification-leftovers.js';
+import { areaReleaseId, type CheckingArea } from './verification-areas.js';
+import {
+  LaneRun,
+  MINIMUM_MOVABLE_SCENARIOS,
+  assignLanes,
+  type LaneFacts,
+} from './verification-lanes.js';
 
 type ResultSetVersion =
   | typeof VERIFICATION_PARTITIONED_RESULT_SET_VERSION
@@ -378,6 +385,13 @@ export class PostgresReleaseVerificationService {
     view?: IssuedRequestRuntimeView,
     leftovers?: LeftoverHooks,
     beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
+    /**
+     * PREPARE-LANES-1: runs this lane's own scenarios. `executor` then only
+     * hands over what each scenario's lane observed, and the plan is put
+     * together after every lane has finished and cleaned up.
+     */
+    drainOwnLane?: () => Promise<void>,
+    lanesName?: string,
   ): Promise<() => Promise<DurableReleaseVerificationEvidence>> {
     assertClosedCommand(command);
     assertUuid(command.evidenceId, 'evidenceId');
@@ -419,32 +433,42 @@ export class PostgresReleaseVerificationService {
       command.compiledRelease,
       binding,
     );
-    const executionCommand = executionBinding(binding);
-    const executed = derive
-      ? await executeVerificationPlan(
-          binding.plan,
-          executionCommand,
-          executor,
-          derive,
-        )
-      : await executeVerificationPlan(binding.plan, executionCommand, executor);
-    const conformance = validateExecutedVerificationPlan(
-      binding.plan,
-      executed,
-      binding,
-    );
-    if (conformance.status !== 'passed') {
-      throw failure(
-        'VERIFICATION_EXECUTED_RESULTS_INVALID',
-        `executed verification results do not conform: ${JSON.stringify(conformance.diagnostics)}`,
+    const executePlan = async () => {
+      const executionCommand = executionBinding(binding, lanesName);
+      const executed = derive
+        ? await executeVerificationPlan(
+            binding.plan,
+            executionCommand,
+            executor,
+            derive,
+          )
+        : await executeVerificationPlan(
+            binding.plan,
+            executionCommand,
+            executor,
+          );
+      const conformance = validateExecutedVerificationPlan(
+        binding.plan,
+        executed,
+        binding,
       );
-    }
+      if (conformance.status !== 'passed') {
+        throw failure(
+          'VERIFICATION_EXECUTED_RESULTS_INVALID',
+          `executed verification results do not conform: ${JSON.stringify(conformance.diagnostics)}`,
+        );
+      }
+      return executed;
+    };
+    const alone = drainOwnLane ? null : await executePlan();
+    await drainOwnLane?.();
 
     // STAFF-APPROVAL-MERGE-1 (BATCH-248A port): the staff worker's witness
     // is written inside the persisting step, so only for a run whose probe
     // cleanup succeeded and whose evidence is about to be stored. An existing
     // evidence row returns above without calling it.
     return async () => {
+      const executed = alone ?? (await executePlan());
       await beforePersist?.(executed);
       return this.#persistEvidence(
         context,
@@ -532,18 +556,22 @@ export class PostgresReleaseVerificationService {
    */
   async #recoverLeftovers(
     context: TrustedRequestContext,
-    command: ExecuteReleaseVerificationCommand,
+    command: Pick<ExecuteReleaseVerificationCommand, 'releaseId'>,
     hooks: LeftoverHooks | undefined,
+    /** A checking area's candidates, which the area itself cannot tell. */
+    candidates?: readonly string[],
   ): Promise<void> {
     const find = () =>
       withTrustedRequestTransaction(this.pool, context, async (client) => {
         const held = await releaseScopeLockHeld(client, context);
-        const releases = await leftoverCandidateReleases(
-          client,
-          context,
-          command.releaseId,
-          held && hooks !== undefined,
-        );
+        const releases =
+          candidates ??
+          (await leftoverCandidateReleases(
+            client,
+            context,
+            command.releaseId,
+            held && hooks !== undefined,
+          ));
         const findings = classifyLeftovers(
           await leftoverChangeDocuments(
             client,
@@ -692,6 +720,8 @@ export class PostgresReleaseVerificationService {
      * login cannot write. Not called when evidence already exists.
      */
     beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
+    /** PREPARE-LANES-1: checking areas the candidate is staged in. */
+    areas: readonly CheckingArea[] = [],
   ): Promise<DurableReleaseVerificationEvidence> {
     const snapshot = snapshotExecutionCommand(command);
     const actorIssuer = verificationActorIssuer();
@@ -699,21 +729,131 @@ export class PostgresReleaseVerificationService {
     // activation never consumes a tenant's real `SO-000123` sequence.
     // WRITE-FENCE-1 ruling A6: the only interpreter whose writes are not
     // fenced to the live generation (the candidate is not live by design).
-    const interpreter = PostgresModuleRuntimeInterpreter.forReleaseVerification(
-      this.pool,
-      actorIssuer,
-      this.providerErrorMappings,
-      this.writeInvariants,
-      () => this.#candidatePolicy(snapshot.compiledRelease),
-      this.capabilityOperationExecutorFactories,
-    );
+    const interpreter = () =>
+      PostgresModuleRuntimeInterpreter.forReleaseVerification(
+        this.pool,
+        actorIssuer,
+        this.providerErrorMappings,
+        this.writeInvariants,
+        () => this.#candidatePolicy(snapshot.compiledRelease),
+        this.capabilityOperationExecutorFactories,
+      );
+    if (areas.length)
+      return this.#executeInLanesAndPersist(
+        context,
+        snapshot,
+        interpreter,
+        actorIssuer,
+        beforePersist,
+        areas,
+      );
     return this.#executeSemanticCandidateWithExecutorAndPersist(
       context,
       snapshot,
-      interpreter,
+      interpreter(),
       actorIssuer,
       beforePersist,
     );
+  }
+
+  /**
+   * PREPARE-LANES-1: the same check over the company's environment and the
+   * checking areas together. Each lane has its own interpreter, gateways,
+   * view and executor under its own trusted context, clears its own
+   * leftovers first and archives its own records last. Evidence is stored
+   * only once every lane has finished and is clean.
+   */
+  async #executeInLanesAndPersist(
+    context: TrustedRequestContext,
+    command: ExecuteReleaseVerificationCommand,
+    interpreter: () => SemanticOperationExecutor & SemanticQueryExecutor,
+    actorIssuer: TrustedActorEnvelopeIssuer,
+    beforePersist:
+      ((executed: ExecutedVerificationResultSet) => Promise<void>) | undefined,
+    areas: readonly CheckingArea[],
+  ): Promise<DurableReleaseVerificationEvidence> {
+    const binding = releaseVerificationBinding(command.compiledRelease);
+    const lanes = releaseLanes(
+      command.compiledRelease,
+      areas.length + 1,
+      binding,
+    );
+    const run = new LaneRun<Awaited<ReturnType<VerificationScenarioExecutor>>>(
+      lanes,
+    );
+    const lanesName = [context, ...areas.map((area) => area.context)]
+      .map(
+        ({ environmentId }, lane) =>
+          `${environmentId}=${String(lanes[lane]!.length)}`,
+      )
+      .join(',');
+    const hooks = (executor: SemanticVerificationExecutor): LeftoverHooks => ({
+      beginRetryAttempt: () => executor.beginRetryAttempt(),
+      archiveLeftovers: (findings, records) =>
+        executor.archiveLeftoverProbeRecords(findings, records),
+    });
+    const persist = await run.run(
+      () =>
+        this.#executeSemanticCandidateWithExecutor(
+          context,
+          command,
+          binding,
+          interpreter(),
+          actorIssuer,
+          (executor, view) =>
+            this.#executeForPersist(
+              context,
+              command,
+              (scenario) => run.probe(scenario),
+              view,
+              hooks(executor),
+              beforePersist,
+              () => {
+                run.open();
+                return run.drain(0, (scenario) => executor.execute(scenario));
+              },
+              lanesName,
+            ),
+          { index: 0 },
+        ),
+      areas.map((area, at) => async () => {
+        const staged = {
+          compiledRelease: command.compiledRelease,
+          evidenceId: area.evidenceId,
+          releaseId: area.releaseId,
+        };
+        await this.assertStagedCandidate(area.context, staged, binding);
+        // Only the company's environment knows which releases have evidence:
+        // an area's own never have any, so asking the area would look
+        // through every design ever checked.
+        const unfinished = await withTrustedRequestTransaction(
+          this.pool,
+          context,
+          (client) =>
+            leftoverCandidateReleases(client, context, command.releaseId, true),
+        );
+        await this.#executeSemanticCandidateWithExecutor(
+          area.context,
+          staged,
+          binding,
+          interpreter(),
+          actorIssuer,
+          async (executor) => {
+            await this.#recoverLeftovers(
+              area.context,
+              staged,
+              hooks(executor),
+              unfinished.map((releaseId) =>
+                areaReleaseId(releaseId, area.context.environmentId),
+              ),
+            );
+            await run.drain(at + 1, (scenario) => executor.execute(scenario));
+          },
+          { index: at + 1 },
+        );
+      }),
+    );
+    return timedStep('evidence', persist);
   }
 
   async executeSemanticCandidateWithExecutor(
@@ -794,6 +934,8 @@ export class PostgresReleaseVerificationService {
       executor: SemanticVerificationExecutor,
       view: IssuedRequestRuntimeView,
     ) => Promise<TResult>,
+    /** Set when this executor is one of several lanes. */
+    lane?: { readonly index: number },
   ): Promise<TResult> {
     const policy = this.#candidatePolicy(command.compiledRelease);
     const mediation = capabilityMediationAuthority(
@@ -849,11 +991,13 @@ export class PostgresReleaseVerificationService {
           this.capabilityOperationExecutorFactories,
         ),
         this.workflowVerifierPool,
+        lane,
       );
       return (async () => {
         return runThenCleanup(
           async () => {
-            await executor.verifyLegalEntityScopeOmissions();
+            // Asked of the catalog, not of any row: once, at home.
+            if (!lane?.index) await executor.verifyLegalEntityScopeOmissions();
             return execute(executor, view);
           },
           () => executor.archiveProbeRecords(),
@@ -1785,6 +1929,120 @@ class CandidateDefinitionLoader implements RequestRuntimeDefinitionLoader {
   }
 }
 
+/**
+ * The scenarios of a release that execute, split over at most `width` lanes
+ * (`assignLanes`); one lane when too few could move to repay the staging.
+ */
+export function releaseLanes(
+  compiled: CompileSuccess,
+  width: number,
+  binding: ReleaseVerificationBinding = releaseVerificationBinding(compiled),
+): readonly (readonly VerificationScenario[])[] {
+  const derive = verificationScenarioDeriver(compiled, binding) as
+    | ((scenario: VerificationScenario) => VerificationDerivationReason | null)
+    | undefined;
+  const scenarios = binding.plan.scenarios.filter(
+    (scenario) => !derive || derive(scenario) === null,
+  );
+  const facts = laneFacts(compiled);
+  const lanes = assignLanes(scenarios, facts, width);
+  const moved = lanes.slice(1).reduce((sum, lane) => sum + lane.length, 0);
+  return moved < MINIMUM_MOVABLE_SCENARIOS
+    ? assignLanes(scenarios, facts, 1)
+    : lanes;
+}
+
+/** What decides whether a scenario must stay home, from the compiled release. */
+function laneFacts(compiled: CompileSuccess): LaneFacts {
+  const storage = compiledProjectionPayload<StorageTargetPayloadV1>(
+    compiled,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  const { operations } = compiledProjectionPayload<{
+    readonly operations: readonly VerificationOperationContract[];
+  }>(compiled, PROJECTION_FAMILY_IDS.operationCatalog);
+  const { queries } = compiledProjectionPayload<{
+    readonly queries: readonly VerificationQueryContract[];
+  }>(compiled, PROJECTION_FAMILY_IDS.queryCatalog);
+  const { surfaces } = compiledProjectionPayload<{
+    readonly surfaces?: readonly {
+      readonly recordTemplateBinding?: {
+        readonly body: { readonly createOperationId: string };
+      };
+    }[];
+  }>(compiled, PROJECTION_FAMILY_IDS.surfaceManifest);
+  const templated = new Set(
+    (surfaces ?? []).flatMap((surface) =>
+      surface.recordTemplateBinding
+        ? [surface.recordTemplateBinding.body.createOperationId]
+        : [],
+    ),
+  );
+  const templateEntityIds = new Set(
+    operations.flatMap((operation) =>
+      operation.effect.kind === 'createRecordEffect' &&
+      templated.has(operation.operationId)
+        ? [operation.effect.entity.targetId]
+        : [],
+    ),
+  );
+  // Arranging a record may create the records it links to and the tables its
+  // resolved values read: whatever reaches a templated type stays home too.
+  const links: (readonly [string, string])[] = [
+    ...storage.relations.map(
+      (relation) => [relation.sourceEntityId, relation.targetEntityId] as const,
+    ),
+    ...operations.flatMap((operation) =>
+      operation.effect.kind === 'createRecordEffect'
+        ? (operation.inputContract?.resolvedValues ?? []).flatMap((rule) =>
+            [
+              rule.referenceEntityId,
+              rule.tables.entityId,
+              rule.tables.assignment.entityId,
+              rule.rows.entityId,
+            ].map(
+              (entityId) =>
+                [
+                  (operation.effect as { entity: { targetId: string } }).entity
+                    .targetId,
+                  entityId,
+                ] as const,
+            ),
+          )
+        : [],
+    ),
+  ];
+  for (let size = -1; size !== templateEntityIds.size;) {
+    size = templateEntityIds.size;
+    for (const [from, to] of links)
+      if (templateEntityIds.has(to)) templateEntityIds.add(from);
+  }
+  return {
+    masterEntityIds: new Set(
+      storage.entities
+        .filter((entity) => entity.legalEntityMaster !== undefined)
+        .map((entity) => entity.entityId),
+    ),
+    templateEntityIds,
+    confirmedFactEntityIds: new Set(
+      storage.entities
+        .filter((entity) => entity.confirmedFact)
+        .map((entity) => entity.entityId),
+    ),
+    effectKinds: new Map(
+      operations.map((operation) => [
+        operation.operationId,
+        operation.effect.kind,
+      ]),
+    ),
+    engineQueryIds: new Set(
+      queries
+        .filter((query) => query.readModel !== undefined)
+        .map((query) => query.queryId),
+    ),
+  };
+}
+
 class VerificationAllowPolicy implements CurrentPolicyGateway {
   async authorize(_request: CurrentPolicyDecisionRequest) {
     void _request;
@@ -1971,7 +2229,7 @@ class SemanticVerificationExecutor {
     >,
     private readonly verifierPool?: Pool,
     /** Its place among the lanes of this check; 0 is the company's own. */
-    private readonly lane = 0,
+    private readonly lane?: { readonly index: number },
   ) {
     this.#operations = (
       view.projections.operation.payload as unknown as {
@@ -2130,7 +2388,11 @@ class SemanticVerificationExecutor {
     try {
       return await this.#execute(scenario);
     } finally {
-      clock.scenario(this.lane, scenario.kind, performance.now() - began);
+      clock.scenario(
+        this.lane?.index ?? 0,
+        scenario.kind,
+        performance.now() - began,
+      );
     }
   }
 
@@ -2337,8 +2599,9 @@ class SemanticVerificationExecutor {
       },
       serialVerificationCleanup.getStore() === true,
     );
+    // PREPARE-LANES-1: lanes share the pool, so each cleans up on one worker.
     const workers =
-      order.serialReason === null
+      order.serialReason === null && !this.lane
         ? cleanupWorkers(this.pool as unknown as CleanupPool, order.nested)
         : 1;
     // A2: the fixture each record clears, indexed once (the first observed
@@ -2383,7 +2646,7 @@ class SemanticVerificationExecutor {
               inFlight++;
               maxInFlight = Math.max(maxInFlight, inFlight);
               try {
-                await fault?.(archived);
+                await fault?.(archived, this.lane?.index ?? 0);
                 const reason = await Promise.race([
                   this.#archiveProbeRecord(record, leftover),
                   watch.wait,
@@ -2401,7 +2664,7 @@ class SemanticVerificationExecutor {
       watch.stop();
       const times = leftover
         ? undefined
-        : preparationClock.getStore()?.lane(this.lane);
+        : preparationClock.getStore()?.lane(this.lane?.index ?? 0);
       if (times) {
         times.cleanupMs += performance.now() - began;
         times.created += records.length;
@@ -5420,10 +5683,11 @@ function arrangementPathToken(parentToken: string, relationId: string): string {
     .digest('hex');
 }
 
-function executionBinding(binding: ReleaseVerificationBinding) {
+function executionBinding(binding: ReleaseVerificationBinding, lanes?: string) {
   return {
     artifactClosureDigest: binding.artifactClosureDigest,
-    providerRunId: providerRunId(),
+    // Which environment ran how many scenarios, when more than one did.
+    providerRunId: providerRunId() + (lanes ? `;lanes:${lanes}` : ''),
     releaseRoot: binding.releaseRoot,
     verificationPlanArtifactRoot: binding.verificationPlanArtifactRoot,
     verificationPlanSemanticDigest: binding.verificationPlanSemanticDigest,

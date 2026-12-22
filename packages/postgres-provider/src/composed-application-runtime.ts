@@ -132,8 +132,11 @@ import {
 import {
   PostgresReleaseVerificationService,
   ReleaseVerificationIntegrityError,
+  releaseLanes,
   releaseVerificationBinding,
 } from './release-verification-service.js';
+import { withCheckingAreas, type CheckingArea } from './verification-areas.js';
+import { CHECKING_AREAS } from './verification-lanes.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
 import {
   createAiEmployeeDirectory,
@@ -2261,6 +2264,12 @@ export async function admitReleaseVerifiedHere(
     readonly read: () => Promise<string | null>;
     readonly record: (resultSetDigest: string) => Promise<void>;
   },
+  /**
+   * PREPARE-LANES-1: the publishing connection that holds this environment's
+   * release-scope lock. With it, part of the check runs in the environment's
+   * checking areas; without it everything runs here, as before.
+   */
+  admin?: pg.PoolClient,
 ): Promise<void> {
   await refuseReleaseFailingItsExamples(release);
   const verification = new PostgresReleaseVerificationService(
@@ -2285,18 +2294,34 @@ export async function admitReleaseVerifiedHere(
       throw notReproduced();
   } else {
     let produced: string | undefined;
-    const stored = await verification.executeSemanticCandidateAndPersist(
-      context,
-      {
-        compiledRelease: release.compiled,
-        evidenceId: identity.evidenceId,
-        releaseId: identity.releaseId,
-      },
-      async (executed) => {
-        produced = executed.resultSetDigest;
-        await witness.record(produced);
-      },
-    );
+    const execute = (areas: readonly CheckingArea[]) =>
+      verification.executeSemanticCandidateAndPersist(
+        context,
+        {
+          compiledRelease: release.compiled,
+          evidenceId: identity.evidenceId,
+          releaseId: identity.releaseId,
+        },
+        async (executed) => {
+          produced = executed.resultSetDigest;
+          await witness.record(produced);
+        },
+        areas,
+      );
+    const stored =
+      admin && releaseLanes(release.compiled, CHECKING_AREAS + 1).length > 1
+        ? await withCheckingAreas(
+            admin,
+            pool,
+            context,
+            {
+              appPackageRevisionId: identity.revisionId,
+              compiledRelease: release.compiled,
+              releaseId: identity.releaseId,
+            },
+            execute,
+          )
+        : await execute([]);
     // Evidence written by someone else between the read above and the
     // persist is returned without executing: it carries another digest.
     if (produced === undefined || stored.resultSetDigest !== produced)
