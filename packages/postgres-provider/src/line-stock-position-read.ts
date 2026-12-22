@@ -618,10 +618,10 @@ export function slipStockPositionRead(
     record: { readonly entityId: string; readonly recordId: string },
   ): Promise<SlipStockFigures | null> => {
     const catalog = view.projections.operation.payload;
-    const operations = parsePinnedOperationCatalog(catalog);
     for (const { operationId, binding } of frozenLineStockBindings(catalog)) {
       const machines = lineStockMachines(catalog, operationId, binding);
       if (machines.slip.entityId !== record.entityId) continue;
+      const operations = parsePinnedOperationCatalog(catalog);
       const take = operations.find((o) => o.operationId === operationId);
       const putBack = operations.find(
         (o) =>
