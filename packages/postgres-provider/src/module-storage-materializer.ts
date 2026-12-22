@@ -887,7 +887,9 @@ export class PostgresModuleStorageMaterializer {
     const client = await this.materializerPool.connect();
     try {
       await assertMaterializerSession(client);
-      await client.query('BEGIN');
+      // Under the storage lock, as every change to the catalog is: otherwise a
+      // preparation committed between two reads here looks like a surplus column.
+      await beginLocked(client);
       await setMaterializerScope(client, context);
       const roots = await loadLiveRoots(client, context);
       const accounted = await accountedRootsOf(client, context, roots);
