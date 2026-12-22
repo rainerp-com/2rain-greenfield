@@ -569,7 +569,7 @@ test('the words a person confirms name the document, the consent, the wait and t
   );
   assert.match(
     words,
-    /Once Agree is done, the fields of the Field jobs can no longer be edited, unless a later action takes the record back to a stage before it\./u,
+    /Once Agree is done, the fields of the Field jobs can no longer be edited, unless a later action takes the record back to a stage before it or fills in fields itself\./u,
   );
   assert.ok(!words.includes('only in the first stage'), 'the older limit');
 });

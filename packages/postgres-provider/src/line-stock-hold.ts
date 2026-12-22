@@ -55,6 +55,7 @@ import {
 import {
   LineStockStorage,
   lineStockMachines,
+  slipLineBackSql,
   type LineStockMachines,
 } from './line-stock-guard.js';
 import {
@@ -328,12 +329,12 @@ async function slipLinesOf(
     throw new Error(`line-stock hold catalog is malformed for ${take}`);
   const slip = storage.entity(machines.slip.entityId);
   const slipLine = storage.entity(slipLineEntityId);
-  const back = storage.entity(machines.back.entityId);
   const result = await client.query<{
     slip: string;
     name: string;
     state: string;
     returned: boolean;
+    returned_quantity: string | null;
     host_line: string;
     item: string;
     quantity: string;
@@ -341,12 +342,7 @@ async function slipLinesOf(
     `SELECT s.${storage.id(slip)}::text AS slip,
             s.${storage.column(slip, machines.slip.nameFieldId)}::text AS name,
             s.${storage.column(slip, machines.slip.stateFieldId)}::text AS state,
-            EXISTS (
-              SELECT 1 FROM ${storage.table(back)} r
-               WHERE r.${storage.relation(back, machines.back.slipRelationId)} = s.${storage.id(slip)}
-                 AND r.${storage.company(back)} = s.${storage.company(slip)}
-                 AND r.${storage.column(back, machines.back.stateFieldId)} = $2
-            ) AS returned,
+            ${slipLineBackSql(storage, machines, slip, slipLine, '$2')},
             sl.${storage.relation(slipLine, binding.slip.hostLine)}::text AS host_line,
             sl.${storage.relation(slipLine, issue.roles.item!)}::text AS item,
             trim_scale(sl.${storage.column(slipLine, issue.roles.quantity!)})::text AS quantity
@@ -370,6 +366,9 @@ async function slipLinesOf(
     slipName: r.name,
     slipState: r.state === machines.slip.taken ? 'taken' : 'waiting',
     returned: r.returned,
+    ...(r.returned_quantity !== null && {
+      returnedQuantity: r.returned_quantity,
+    }),
     hostLineId: r.host_line,
     itemId: r.item,
     quantity: r.quantity,

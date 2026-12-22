@@ -49,7 +49,7 @@
     {
       "name": "jp1-report-ties",
       "claim": "Only this record's own posted lines are read into its figures (renamed from 'report ties' by the JOB-PROFITABILITY-2 review fix; the tie to the ledger has its own controls in JOB-PROFITABILITY-2).",
-      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "file": "db/migrations/0231_document_stock_part_return.sql",
       "original": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
       "replacement": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members IS NOT NULL\n        AND r.role_class IN ('income','expense')",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "jp1-company",
       "claim": "Only the entry company's lines reach the record.",
-      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "file": "db/migrations/0231_document_stock_part_return.sql",
       "original": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
       "replacement": "WHERE (l.tenant_id,l.environment_id)=(t,e) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
       "test": {

@@ -118,7 +118,7 @@
     {
       "name": "x30-self-approval",
       "claim": "Where the declaration does not say requesterMayDecide, the requester never decides their own request (X8 default).",
-      "file": "db/migrations/0234_sole_owner_while_role_stands.sql",
+      "file": "db/migrations/0236_sole_owner_while_role_stands.sql",
       "original": "  IF p_role IS NULL THEN RETURN CASE WHEN own THEN 'selfRefused' ELSE 'holder' END; END IF;",
       "replacement": "  IF p_role IS NULL THEN RETURN 'holder'; END IF;",
       "test": {
@@ -432,7 +432,7 @@
     {
       "name": "x30-company-history",
       "claim": "The approval history of a company-owned record contains only that company’s decisions.",
-      "file": "db/migrations/0234_sole_owner_while_role_stands.sql",
+      "file": "db/migrations/0236_sole_owner_while_role_stands.sql",
       "original": "ELSE a.record_id = p_record AND a.legal_entity_id IS NOT DISTINCT FROM p_company END)",
       "replacement": "ELSE a.record_id = p_record AND (a.legal_entity_id IS NOT DISTINCT FROM p_company OR true) END)",
       "test": {

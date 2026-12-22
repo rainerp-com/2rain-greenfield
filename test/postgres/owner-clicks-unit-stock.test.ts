@@ -209,6 +209,13 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
         assert.match(await o.text(), /Confirm Tool: done/u);
         // Booking alone moves nothing.
         assert.deepEqual(await byLocation(o), { NORTH: '5' });
+        // BOOKED-STOCK-1: the same page says how much of it is booked.
+        const held = async () => (await o.table('Held by bookings')).rows;
+        const booked = [['Seal kit', HOME, '5', '1', '0', '4', UNIT]];
+        assert.deepEqual(await held(), booked);
+        await o.sidebar('Items');
+        await o.open('PART-AX19');
+        assert.deepEqual(await held(), booked, "the item's own page");
         clock.mark('book');
 
         // Its hours begin; the review names the item and both places.
@@ -227,6 +234,9 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
 
         // Out: counted once, at its out place; nothing in the books moved.
         assert.deepEqual(await byLocation(o), { NORTH: '4', OUT: '1' });
+        assert.deepEqual(await held(), [
+          ['Seal kit', OUT, '1', '1', '0', '0', UNIT + ' (out)'],
+        ]);
         assert.deepEqual(
           await booksOnScreen(o, 'Seal kit'),
           books,
@@ -248,6 +258,7 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
         assert.match(await o.text(), /Return Tool: done/u);
         const back = await byLocation(o);
         assert.equal(back.NORTH, '5');
+        assert.doesNotMatch(await o.text(), /Held by bookings/u);
         assert.ok(['0', undefined].includes(back.OUT), JSON.stringify(back));
         assert.deepEqual(await booksOnScreen(o, 'Seal kit'), books);
         assert.deepEqual(await netByRole(f), ledger);

@@ -35,6 +35,7 @@ import type {
   StaffReviewWithheld,
 } from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
+import { priceRuleExample } from './rate-set-notes.js';
 import {
   staffReviewNotSent,
   staffReviewOffer,
@@ -237,7 +238,10 @@ export function staffDesignDraft(
         )
           throw new Error('Choose a listed invoice.');
         change = draftPriceRule(authored, request);
-        sentences = priceRuleSentences(authored, request);
+        sentences = [
+          ...priceRuleSentences(authored, request),
+          ...priceRuleExample(request),
+        ];
       }
     } catch (error) {
       if (!(error instanceof Error)) throw error;

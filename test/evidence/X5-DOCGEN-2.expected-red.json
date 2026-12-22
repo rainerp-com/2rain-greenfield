@@ -23,8 +23,8 @@
       "name": "docgen2-line-revision-unfenced",
       "claim": "D5 (wrong amount): a drafted line is fenced at its source line revision, so an amount changed after billing holds the invoice; without the comparison the invoice issues at the old amount.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "          current.revision !== String(source.revision)\n",
-      "replacement": "          false\n",
+      "original": "            current.revision !== String(source.revision))\n",
+      "replacement": "            false)\n",
       "test": {
         "files": ["test/postgres/docgen-bill.test.ts"]
       },
@@ -72,7 +72,7 @@
     },
     {
       "name": "docgen2-withdraw-rolled-back",
-      "claim": "D15b, N2 (stranded invoice): a press always commits its withdrawals; rolling them back with the refused re-draft keeps the stale line on the invoice.",
+      "claim": "D15c, N2 (stranded invoice): the withdrawal of a removed line commits also when another line cannot be drafted again; rolling it back with the refusal keeps the removed line on the invoice.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
       "original": "      if (!lines.length && !withdraw.length) {\n",
       "replacement": "      if (refusals.length || (!lines.length && !withdraw.length)) {\n",
@@ -82,13 +82,8 @@
       "kills": [
         {
           "file": "test/postgres/docgen-bill.test.ts",
-          "name": "D15b (N2): Kind blanked after billing: the press withdraws the line, names the refused re-draft, and the rest issues",
-          "expected": "Hose on RP-7 has no choice for its posting role\\."
-        },
-        {
-          "file": "test/postgres/docgen-bill.test.ts",
-          "name": "fix round 1 (MONEY tax): a header tax code changed after billing holds the invoice; the next press re-drafts under the new code; a code outside the catalog is named and the withdrawal commits",
-          "expected": "Hose on RP-15 has tax code “gst 5%”, which is not a code in the tax catalog\\."
+          "name": "D15c (N2): one line removed and another refused after billing: the removal commits and is named, the refused line stays",
+          "expected": "Hose on RP-7C has no choice for its posting role\\."
         }
       ]
     },
@@ -131,7 +126,7 @@
         },
         {
           "file": "test/postgres/docgen-bill.test.ts",
-          "name": "fix round 1 (MONEY tax): a header tax code changed after billing holds the invoice; the next press re-drafts under the new code; a code outside the catalog is named and the withdrawal commits",
+          "name": "fix round 1 (MONEY tax): a header tax code changed after billing holds the invoice; the next press re-drafts under the new code; a code outside the catalog is named and the line stays on its draft",
           "expected": "a header tax code changed after billing must not issue under the old code"
         },
         {
@@ -233,7 +228,7 @@
       "kills": [
         {
           "file": "test/postgres/docgen-bill.test.ts",
-          "name": "fix round 1 (MONEY tax): a header tax code changed after billing holds the invoice; the next press re-drafts under the new code; a code outside the catalog is named and the withdrawal commits",
+          "name": "fix round 1 (MONEY tax): a header tax code changed after billing holds the invoice; the next press re-drafts under the new code; a code outside the catalog is named and the line stays on its draft",
           "expected": "a header tax code changed after billing must not issue under the old code"
         }
       ]

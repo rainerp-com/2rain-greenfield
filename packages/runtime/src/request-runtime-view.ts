@@ -371,6 +371,13 @@ export interface CurrentPolicyDecision {
   readonly decision: 'ALLOW' | 'DENY';
   readonly decisionVersion: typeof CURRENT_POLICY_DECISION_VERSION;
   readonly policyVersion: string;
+  /**
+   * SHARED-NAMES-1: carried by a DENY only. The record stays refused, but one
+   * live role of the person names this read and may see shared names. Only a
+   * reader that hides every other field may act on it; to any other reader
+   * this decision is the refusal it says it is.
+   */
+  readonly namesOnly?: true;
 }
 
 /**
@@ -740,6 +747,10 @@ export async function authorizeCurrentPolicy(
     );
   }
   assertNonBlank(decision.policyVersion, 'policyVersion');
+  if (decision.namesOnly !== undefined && decision.decision !== 'DENY')
+    throw new RequestRuntimeViewIntegrityError(
+      'only a refusal can say that a name may be seen',
+    );
   return Object.freeze({ ...decision });
 }
 

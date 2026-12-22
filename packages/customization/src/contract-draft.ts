@@ -473,7 +473,7 @@ export function contractSentences(
     `The customer signs as “${choice.signsAs.trim()}”. These words stay on the receipt. When signing, they agree to “${choice.consentTitle.trim()}”: ${choice.consentText.trim()}`,
     `${action} is refused until ${choice.slotName.trim()} is signed on a document made from the record as it is then. A voided signature does not count.`,
     `After signing, the customer can download a signed receipt. ${RECEIPT_NAMES}`,
-    `Once ${action} is done, the fields of the ${typeLabel} can no longer be edited, unless a later action takes the record back to a stage before it. An edit made between signing and ${action} asks for a new signature.`,
+    `Once ${action} is done, the fields of the ${typeLabel} can no longer be edited, unless a later action takes the record back to a stage before it or fills in fields itself. An edit made between signing and ${action} asks for a new signature.`,
     'Amounts on the document are the ones a person typed on the record. They are not compared with the published prices that are billed.',
   ];
 }

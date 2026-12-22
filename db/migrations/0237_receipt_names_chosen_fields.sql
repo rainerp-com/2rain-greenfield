@@ -4,7 +4,6 @@
 -- only when the link discloses it, and the record's ID otherwise.
 -- Receipts already stored are sealed and immutable: nothing here touches them, and
 -- voiding one still copies its own parties. No role, permission or grant.
--- Number provisional: integration renumbers it.
 
 -- TRUE only when every field that can be this record type's title is in the sign
 -- link's disclosed list. The caption (0116 contact_record_caption) uses one of the

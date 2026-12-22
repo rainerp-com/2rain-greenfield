@@ -412,6 +412,51 @@ echo "PERFORMANCE_GATE_PASS_SHA=$SHA" | tee -a "$LOG"
   corepack pnpm test:postgres:208 &&
   corepack pnpm test:postgres:209 &&
   corepack pnpm test:postgres:210 &&
+  corepack pnpm test:postgres:211 &&
+  corepack pnpm test:postgres:212 &&
+  corepack pnpm test:postgres:213 &&
+  corepack pnpm test:postgres:214 &&
+  corepack pnpm test:postgres:215 &&
+  corepack pnpm test:postgres:216 &&
+  corepack pnpm test:postgres:217 &&
+  corepack pnpm test:postgres:218 &&
+  corepack pnpm test:postgres:219 &&
+  corepack pnpm test:postgres:220 &&
+  corepack pnpm test:postgres:221 &&
+  corepack pnpm test:postgres:222 &&
+  corepack pnpm test:postgres:223 &&
+  corepack pnpm test:postgres:224 &&
+  corepack pnpm test:postgres:225 &&
+  corepack pnpm test:postgres:226 &&
+  corepack pnpm test:postgres:227 &&
+  corepack pnpm test:postgres:228 &&
+  corepack pnpm test:postgres:229 &&
+  corepack pnpm test:postgres:230 &&
+  corepack pnpm test:postgres:231 &&
+  corepack pnpm test:postgres:232 &&
+  corepack pnpm test:postgres:233 &&
+  corepack pnpm test:postgres:234 &&
+  corepack pnpm test:postgres:235 &&
+  corepack pnpm test:postgres:236 &&
+  corepack pnpm test:postgres:237 &&
+  corepack pnpm test:postgres:238 &&
+  corepack pnpm test:postgres:239 &&
+  corepack pnpm test:postgres:240 &&
+  corepack pnpm test:postgres:241 &&
+  corepack pnpm test:postgres:242 &&
+  corepack pnpm test:postgres:243 &&
+  corepack pnpm test:postgres:244 &&
+  corepack pnpm test:postgres:245 &&
+  corepack pnpm test:postgres:246 &&
+  corepack pnpm test:postgres:247 &&
+  corepack pnpm test:postgres:248 &&
+  corepack pnpm test:postgres:249 &&
+  corepack pnpm test:postgres:250 &&
+  corepack pnpm test:postgres:251 &&
+  corepack pnpm test:postgres:252 &&
+  corepack pnpm test:postgres:253 &&
+  corepack pnpm test:postgres:254 &&
+  corepack pnpm test:postgres:255 &&
   corepack pnpm test:postgres:composed &&
   corepack pnpm test:postgres:composed-relation-install &&
   corepack pnpm test:postgres:composed-advancement &&

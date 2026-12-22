@@ -325,7 +325,7 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       // Pin the composed fixture (re-pinned at TRAIN-10: the draft gained its reversal date; at batch-244: the comparative statements and the three company Tasks; at batch-245: STOCK-ACCOUNT-SETUP-1's stock setup task, the recognition and bank Tasks; at batch-246: the reservation's held-for record and line; at batch-247A: ACCOUNTING-WIRING-1/2's bank Complete Task confirmation, review reference and page inputs, the Match description and the optional intercompany post preview code; at batch-247: the four fixed-asset Tasks; at batch-253: the stock setup task's description).
       assert.equal(
         result.releaseRoot,
-        '7981738c332fce761dcc6570813eb6bfc57e6a5fb35dd886b5a377ddce78ac07',
+        '9bfcf7187eb0ca4c15a8f9c203ae71d1783088020e505fed719f72b4491490bf',
       );
     }
     const issued = operations.operations.find(

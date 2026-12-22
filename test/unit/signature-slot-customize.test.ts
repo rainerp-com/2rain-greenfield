@@ -772,6 +772,48 @@ test('customer-link-access-summary: the approver reads who may send each custome
   assert.deepEqual(accessLines(bare, bare), []);
 });
 
+// BATCH-254: "exactly these fields: Name, Name" does not say which.
+test('two printed fields with one name are told apart by their record type', () => {
+  const c = businesses[0];
+  const record = signedRecord(c);
+  const bare = structuredClone(record.authored);
+  delete bare.customerLinks;
+  const both = structuredClone(record.authored);
+  const [link] = both.customerLinks as {
+    purpose: { disclosedFieldIds: string[] };
+  }[];
+  link!.purpose.disclosedFieldIds = [
+    ...link!.purpose.disclosedFieldIds,
+    id('field.party_name'),
+  ];
+  for (const design of [bare, both])
+    (design.fields as Json[]).find(
+      (f) => f.fieldId === id('field.party_name'),
+    )!.label = 'Name';
+  const text = diffText(bare, both);
+  assert.match(
+    text,
+    new RegExp(
+      `exactly these fields: Name \\(${c.label}\\), Name \\([^)]+\\)\\.`,
+      'u',
+    ),
+  );
+  assert.doesNotMatch(text, /Name, Name/u);
+  // Two on one record type still read apart.
+  for (const design of [bare, both])
+    (design.fields as Json[]).find(
+      (f) => f.fieldId === id('field.party_number'),
+    )!.label = 'Name';
+  link!.purpose.disclosedFieldIds = [
+    id('field.party_name'),
+    id('field.party_number'),
+  ];
+  assert.match(
+    diffText(bare, both),
+    /exactly these fields: Name \([^)]+\) \(party_name\), Name \([^)]+\) \(party_number\)\./u,
+  );
+});
+
 test('sign-slot-amend-summary: the approver reads both wordings', () => {
   const c = businesses[0];
   const record = signedRecord(c);

@@ -25,6 +25,7 @@ import {
   sameOriginPost,
   secret,
   secureResponse,
+  STAFF_STYLE,
   validateRealm,
 } from './staff-protocol.js';
 import { waitSentence } from './staff-names.js';
@@ -328,8 +329,6 @@ form.addEventListener('submit',async event=>{
 });
 const signIn=form.querySelector('button[value="signin"]');
 if(signIn)signIn.disabled=false;`;
-const style =
-  'body{margin:3rem auto;padding:0 1rem;max-width:32rem;font:1rem/1.5 system-ui}label,input,button{display:block}input,button{box-sizing:border-box;min-height:44px;width:100%;margin:.4rem 0 1rem}button{font:inherit}dt{font-weight:600}dd{margin:0 0 .6rem;white-space:pre-wrap;overflow-wrap:anywhere}textarea,select{width:100%;font:inherit}';
 const pages: Record<string, [string, string]> = {
   '/': [
     'Staff sign-in',
@@ -378,7 +377,7 @@ export function identityHandler(
         if (url.pathname === '/staff.js' || url.pathname === '/staff.css') {
           const js = url.pathname.endsWith('.js');
           res.setHeader('content-type', js ? 'text/javascript' : 'text/css');
-          res.end(js ? script : style);
+          res.end(js ? script : STAFF_STYLE);
           return;
         }
         const page = Object.hasOwn(pages, url.pathname)

@@ -60,8 +60,8 @@
       "name": "role-usable-in-another-company",
       "claim": "A composed role assigned in one company grants nothing in another company of the same environment.",
       "file": "packages/postgres-provider/src/current-policy.ts",
-      "original": "          .map((row) => row.legal_entity_id?.toLowerCase() ?? null);\n",
-      "replacement": "          .map(() => null);\n",
+      "original": "liveRows(rows).map((row) => row.legal_entity_id?.toLowerCase() ?? null);",
+      "replacement": "liveRows(rows).map(() => null);",
       "test": {
         "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
@@ -77,7 +77,7 @@
     {
       "name": "staff-review-without-storage-any-kind",
       "claim": "Review fix S1: the database shows a reviewer a staff-reviewed change on a preparation with no storage plan and no generation only when that change is a composed staff role; any other patch kind still needs a PREPARED storage generation.",
-      "file": "db/migrations/0233_staff_review_approval_change.sql",
+      "file": "db/migrations/0240_shared_names.sql",
       "original": "        OR (north_star_internal.staff_reviewable_without_storage(x.terms->0->'change')\n          AND p.transition_plan_digest IS NULL\n",
       "replacement": "        OR (p.transition_plan_digest IS NULL\n",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "role-submitted-after-author-lost-permission",
       "claim": "Review fix C1(a): a saved role is not sent for review once its author no longer holds one of its permissions; nothing is prepared.",
-      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "file": "db/migrations/0240_shared_names.sql",
       "original": "    ELSIF k.patch_kind='saveStaffRole' AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION\n",
       "replacement": "    ELSIF false AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION\n",
       "test": {
@@ -132,7 +132,7 @@
       "name": "role-draft-delegation-check-removed",
       "claim": "Review fix C1(b): the single draft-time delegation check, under the release lock, refuses a role naming a permission its author cannot delegate; nothing is saved.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "          if (change.kind === 'saveStaffRole') {\n            const missing = await undelegablePermission(\n              client,\n              context,\n              change.role.applicationPermissions,\n            );\n            if (missing !== null) throw roleNotDelegable(missing);\n          }\n",
+      "original": "          if (change.kind === 'saveStaffRole') {\n            const missing = await undelegablePermission(\n              client,\n              context,\n              change.role.applicationPermissions,\n              change.role.sharedNames === true,\n            );\n            if (missing !== null) throw roleNotDelegable(missing);\n          }\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
@@ -167,7 +167,7 @@
     {
       "name": "role-reviewable-after-author-lost-permission",
       "claim": "Review item L2: a role already sent for review stops being reviewable or approvable once its author no longer holds one of its permissions in every company.",
-      "file": "db/migrations/0233_staff_review_approval_change.sql",
+      "file": "db/migrations/0240_shared_names.sql",
       "original": "      AND (x.terms->0->'change'->>'kind' IS DISTINCT FROM 'saveStaffRole'\n",
       "replacement": "      AND (true\n",
       "test": {
@@ -273,7 +273,7 @@
     {
       "name": "role-without-storage-not-reviewable",
       "claim": "Review fix S2 / ruling 3: a composed role on a release with no storage change (a company with no owner-built storage) is sent for review and reviewable on the no-storage preparation.",
-      "file": "db/migrations/0233_staff_review_approval_change.sql",
+      "file": "db/migrations/0240_shared_names.sql",
       "original": "        OR (north_star_internal.staff_reviewable_without_storage(x.terms->0->'change')\n          AND p.transition_plan_digest IS NULL\n",
       "replacement": "        OR (north_star_internal.staff_reviewable_without_storage(x.terms->0->'change')\n          AND false\n",
       "test": {

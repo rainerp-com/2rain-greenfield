@@ -10,7 +10,7 @@
  * A runtime below this rung does not know the setting, so it could publish a
  * later change that drops the refusal; a release with one is refused below it.
  */
-export const LOCKED_STAGE_OPERATION_READER = 145;
+export const LOCKED_STAGE_OPERATION_READER = 153;
 
 type Json = Record<string, unknown>;
 const rows = (source: unknown, key: string): Json[] => {

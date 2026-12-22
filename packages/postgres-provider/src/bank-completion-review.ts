@@ -8,7 +8,10 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { withTrustedRequestTransaction } from './request-context.js';
-import type { TaskInputReview } from './stock-setup-review.js';
+import type {
+  TaskInputReview,
+  TaskReviewContext,
+} from './stock-setup-review.js';
 
 /**
  * ACCOUNTING-WIRING-1 (review finding F2 on BANK-RECONCILIATION-1): the review
@@ -38,6 +41,25 @@ export interface BoundAction {
       readonly value: { readonly source: string; readonly inputId?: string };
     }[];
   }[];
+}
+
+/** MONEY-TO-BANK-1: the offers a Task's inputs are picked from. */
+export interface TaskOffers {
+  readonly note: string;
+  readonly inputs: Readonly<
+    Record<
+      string,
+      {
+        readonly many: boolean;
+        /** The list was cut short: a value it lacks may be typed. */
+        readonly typed?: boolean;
+        readonly options: readonly {
+          readonly value: string;
+          readonly label: string;
+        }[];
+      }
+    >
+  >;
 }
 
 interface Item {
@@ -85,7 +107,7 @@ export function bankDecimal(minor: number | string, minorUnit: number): string {
 }
 
 /** The decimal the person typed, as minor units, or null when malformed. */
-function typedMinor(text: string, minorUnit: number): bigint | null {
+export function typedMinor(text: string, minorUnit: number): bigint | null {
   const match = /^([+-]?)(\d{1,15})(?:\.(\d+))?$/u.exec(text.trim());
   if (!match || (match[3] ?? '').length > minorUnit) return null;
   const minor = BigInt(match[2]! + (match[3] ?? '').padEnd(minorUnit, '0'));
@@ -532,15 +554,39 @@ export function composedTaskInputReview(
       action: BoundAction,
       company: string,
     ): Promise<Readonly<Record<string, readonly string[]>> | null>;
+    /** MONEY-TO-BANK-1: what the action's inputs are picked from. */
+    offers?(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+    ): Promise<TaskOffers | null>;
     review(
       view: RequestRuntimeView,
       action: BoundAction,
       company: string,
       inputs: Readonly<Record<string, string>>,
+      context?: TaskReviewContext,
     ): Promise<TaskInputReview | null>;
+    operationNotice?(
+      view: RequestRuntimeView,
+      operationId: string,
+      recordId: string,
+      company: string,
+    ): Promise<string | undefined>;
   }[]
 ) {
   return {
+    async offers(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+    ) {
+      for (const gateway of gateways) {
+        const found = await gateway.offers?.(view, action, company);
+        if (found) return found;
+      }
+      return null;
+    },
     async suggestions(
       view: RequestRuntimeView,
       action: BoundAction,
@@ -557,12 +603,37 @@ export function composedTaskInputReview(
       action: BoundAction,
       company: string,
       inputs: Readonly<Record<string, string>>,
+      context?: TaskReviewContext,
     ) {
       for (const gateway of gateways) {
-        const found = await gateway.review(view, action, company, inputs);
+        const found = await gateway.review(
+          view,
+          action,
+          company,
+          inputs,
+          context,
+        );
         if (found) return found;
       }
       return null;
+    },
+    /** What a person is told before confirming one operation on a record. */
+    async operationNotice(
+      view: RequestRuntimeView,
+      operationId: string,
+      recordId: string,
+      company: string,
+    ) {
+      for (const gateway of gateways) {
+        const said = await gateway.operationNotice?.(
+          view,
+          operationId,
+          recordId,
+          company,
+        );
+        if (said) return said;
+      }
+      return undefined;
     },
   };
 }

@@ -240,7 +240,7 @@
     {
       "name": "contract-receipt-names-record",
       "claim": "The signed receipt names the record by its title only when the sign link discloses that field.",
-      "file": "db/migrations/0232_receipt_names_chosen_fields.sql",
+      "file": "db/migrations/0237_receipt_names_chosen_fields.sql",
       "original": "  IF NOT platform.signature_title_disclosed(app,link) THEN\n",
       "replacement": "  IF NOT platform.signature_title_disclosed(app,link) AND false THEN\n",
       "test": {

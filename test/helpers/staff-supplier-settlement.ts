@@ -569,7 +569,10 @@ export async function staffSupplierSettlement(
         '?',
     ),
   );
-  assert.ok(reviewed.html.includes('<td>CAD ' + smaller + '</td>'));
+  assert.match(
+    reviewed.html,
+    new RegExp(`<td[^>]*>CAD ${smaller.replaceAll('.', '\\.')}</td>`, 'u'),
+  );
   await unchanged();
   const [confirm, ...extra] = forms(reviewed.html);
   assert.ok(confirm && !extra.length);

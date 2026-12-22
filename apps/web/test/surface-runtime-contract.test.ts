@@ -6937,7 +6937,75 @@ test('the Builder carries the chosen invoice and receipt terms through save and 
     const forms = (html: string) =>
       html.match(/<form method="post">.*?<\/form>/gu)!;
     const initialForms = forms(initial);
-    assert.equal(initialForms.length, 3);
+    // OWNER-PURCHASE-2: the credit note is a form of its own, after it.
+    assert.equal(initialForms.length, 4);
+    assert.match(initialForms[3]!, /name="previewCreditRole" required/u);
+    assert.doesNotMatch(
+      initialForms.slice(0, 3).join(''),
+      /previewCreditRole/u,
+      'a receipt form asks for a credit account',
+    );
+    // Invoices only: a customer credit lowers income, never an expense.
+    assert.match(initialForms[3]!, />Revenue<.*>Discounts given</u);
+    assert.doesNotMatch(initialForms[3]!, /Expense|cash/iu);
+    // An invoice recognized over months is not offered, and the form says why.
+    const deferred = forms(
+      render('properties', {
+        ...base,
+        receiptChoices: receiptChoices.map((choice) =>
+          choice.target === target ? { ...choice, recognized: true } : choice,
+        ),
+      }),
+    );
+    assert.doesNotMatch(
+      deferred[3]!,
+      /value="northstar\.app:entity\.custom_fees"/u,
+      'the credit form offers an invoice recognized over months',
+    );
+    assert.match(deferred[3]!, /custom_other/u);
+    assert.match(
+      deferred[3]!,
+      /<strong>Fees &amp; &lt;charges&gt;<\/strong> is not offered here: its lines can be recognized over months\./u,
+    );
+    assert.match(deferred[2]!, /custom_fees/u, 'a payment is still offered');
+    const none = render('properties', {
+      ...base,
+      receiptChoices: [{ ...receiptChoices[1]!, recognized: true }],
+    });
+    assert.doesNotMatch(none, /previewCreditRole/u);
+    assert.match(none, /is not offered here: its lines can be recognized/u);
+    const credited = {
+      ...base,
+      receiptChoices,
+      label: 'Credit & <note>',
+      receipt: {
+        target,
+        prefix: 'CN',
+        applicationLabel: 'Use credit',
+        creditRole: 'northstar.ledger:role.discounts_given',
+      },
+      offer: { label: 'Credit & <note>', token: 'c'.repeat(64) },
+    };
+    const kept = forms(render('properties', credited)).at(-1)!;
+    assert.match(
+      kept,
+      /type="hidden" name="previewCreditRole" value="northstar\.ledger:role\.discounts_given"/u,
+    );
+    assert.match(
+      kept,
+      /debits <strong>Discounts given<\/strong> and credits receivables/u,
+    );
+    // An account of the other direction has no terms, so nothing to save.
+    assert.doesNotMatch(
+      render('properties', {
+        ...credited,
+        receipt: {
+          ...credited.receipt,
+          creditRole: 'northstar.ledger:role.expense',
+        },
+      }),
+      /Save draft/u,
+    );
     assert.match(initialForms[2]!, /name="previewReceiptTarget" required/u);
     assert.match(initialForms[2]!, /name="previewReceiptPrefix"/u);
     assert.match(initialForms[2]!, /name="previewApplication"/u);
@@ -7008,6 +7076,20 @@ test('the Builder carries the chosen invoice and receipt terms through save and 
       );
       terms(submit);
     }
+    // MONEY-TO-BANK-1: a type that goes straight to the bank says so, and
+    // Save carries the choice.
+    const [, save] = forms(
+      render('properties', {
+        ...choice,
+        receipt: { ...choice.receipt, goesTo: 'bank' as const },
+        offer,
+      }),
+    );
+    assert.match(
+      save!,
+      /type="hidden" name="previewReceiptGoesTo" value="bank"/u,
+    );
+    assert.match(save!, /debits the bank account and credits receivables/u);
     for (const invalid of [
       { receiptChoices: receiptChoices.slice(0, 1) },
       { invalid: true },
@@ -7432,7 +7514,11 @@ test('signed-in Builder admits receipts and payables only as separate complete p
       { previewReceiptTarget: receipt.previewReceiptTarget },
       { previewApplication: 'Apply' },
       { previewReceiptPrefix: 'RC' },
+      { previewReceiptGoesTo: 'bank' },
+      { ...receipt, previewReceiptGoesTo: 'till' },
       { ...receipt, previewReceiptTarget: 'northstar.app:field.custom_bill' },
+      { ...receipt, previewCreditRole: 'not an id' },
+      { previewCreditRole: 'northstar.ledger:role.expense' },
       { ...receipt, previewLabel: ' ' },
       { ...receipt, previewApplication: ' ' },
       { ...receipt, previewApplication: 'a'.repeat(81) },
@@ -7456,6 +7542,14 @@ test('signed-in Builder admits receipts and payables only as separate complete p
       })),
     ])
       assert.equal(await send(invalid), 400, JSON.stringify(invalid));
+    // MONEY-TO-BANK-1: both answers of "Money received" reach the provider.
+    for (const previewReceiptGoesTo of ['', 'bank'])
+      assert.notEqual(
+        await send({ ...receipt, previewReceiptGoesTo }),
+        400,
+        'the receipt form was refused: ' + previewReceiptGoesTo,
+      );
+    reads = 0;
     const payable = {
       previewPayableTarget: 'northstar.app:entity.party',
       previewBillPrefix: 'SB',
@@ -7638,11 +7732,12 @@ test('the Builder preserves supplier bill and payment choices through both decis
         ],
       }),
     );
-    assert.equal(initial.length, 4);
+    assert.equal(initial.length, 5);
+    assert.match(initial[4]!, /name="previewCreditRole"/u);
     assert.match(initial[2]!, /name="previewPayableTarget" required/u);
     assert.match(initial[3]!, /name="previewReceiptTarget"/u);
     assert.doesNotMatch(
-      initial[0]! + initial[1]! + initial[3]!,
+      initial[0]! + initial[1]! + initial[3]! + initial[4]!,
       /previewPayableTarget|previewBillPrefix|previewPayment/u,
     );
     const choice = {

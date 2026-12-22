@@ -87,6 +87,12 @@ import {
   ratedSources,
   ratedTypes,
 } from '../helpers/rated-fixture.js';
+import {
+  BEFORE_BUTTONS,
+  timeBillingAuthored,
+} from '../helpers/time-billing-fixture.js';
+import { timeBillingSubmission } from '../../apps/web/src/customize-time-billing-form.js';
+import { draftTimeBilling } from '../../packages/customization/src/time-billing-draft.js';
 import { draftCollect } from '../../packages/customization/src/collect-draft.js';
 
 type Row = Record<string, unknown>;
@@ -140,6 +146,7 @@ const SCREEN_SPLITS: Readonly<
     create: 'documentGenerationSubmission(',
     bill: 'submission.billMapping',
     collect: 'submission.collectInvoice',
+    time: 'submission.timeMapping',
   },
   addBookingSlotTasks: {
     tasks: 'draftBookingSlotTasksChoice(',
@@ -457,6 +464,80 @@ const linkFixture = (() => {
 })();
 
 /**
+ * APPROVAL-FORM-1: one setting of the approval form on a move, composed as
+ * the form's provider composes it, and the same request to the drafter.
+ */
+async function approvalPair(
+  setting: (typeof APPROVAL_SETTINGS)[number],
+): Promise<Pair> {
+  const entity = ns + 'entity.custom_offer';
+  const right = ns + 'permission.custom_offer_approve_send';
+  const on = { kind: 'requireApproval', entity, action: 'Send' };
+  const role = (roleKey: string, label: string) => ({
+    kind: 'saveStaffRole',
+    role: {
+      roleKey,
+      label,
+      applicationPermissions: [right, ns + 'permission.custom_offer_read'],
+    },
+  });
+  const named = (roleKey: string) => ({
+    ...on,
+    approver: { kind: 'role', roleKey },
+  });
+  const made = appliedOver(
+    appBase,
+    {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addRecordType',
+          label: 'Offer',
+          companyOwnership: 'entityOwned',
+          fields: [{ label: 'Name', type: 'text' }],
+        },
+        {
+          kind: 'declareLifecycle',
+          entity,
+          initial: 'Draft',
+          states: [{ label: 'Draft' }, { label: 'Sent' }],
+          transitions: [{ label: 'Send', from: 'Draft', to: 'Sent' }],
+        },
+      ],
+    },
+    ...(setting === 'anyone' || setting === 'asker too'
+      ? []
+      : [on, role('desk', 'Desk'), role('lead', 'Lead')]),
+    ...(setting === 'another role' ? [named('desk')] : []),
+  );
+  const [choice, ai] = {
+    anyone: [{ required: true }, on],
+    role: [{ required: true, roleKey: 'desk' }, named('desk')],
+    'asker too': [
+      { required: true, requesterMayDecide: true },
+      { ...on, requesterMayDecide: true },
+    ],
+    'another role': [{ required: true, roleKey: 'lead' }, named('lead')],
+    'taken off': [{ required: false }, { ...on, required: false }],
+  }[setting] as unknown as [Row, Row];
+  const composed = composeMoveApproval(
+    normalizeApplicationPackage(made),
+    made,
+    {
+      entity,
+      action: 'Send',
+      requesterMayDecide: false,
+      ...choice,
+    } as MoveApprovalChoice,
+  );
+  assert.ok(composed.status === 'proposed', JSON.stringify(composed));
+  return {
+    builder: composed.change,
+    ai: await aiPatch(targetsOf(made), 'requireApproval', ai),
+  };
+}
+
+/**
  * CONTRACT-DRAFT-1: a contract drafted by the form's function, and the same
  * choices made by the drafter one part at a time, each over the design with
  * the parts before it.
@@ -555,80 +636,6 @@ const contractFixture = (() => {
     }),
   };
 })();
-
-/**
- * APPROVAL-FORM-1: one setting of the approval form on a move, composed as
- * the form's provider composes it, and the same request to the drafter.
- */
-async function approvalPair(
-  setting: (typeof APPROVAL_SETTINGS)[number],
-): Promise<Pair> {
-  const entity = ns + 'entity.custom_offer';
-  const right = ns + 'permission.custom_offer_approve_send';
-  const on = { kind: 'requireApproval', entity, action: 'Send' };
-  const role = (roleKey: string, label: string) => ({
-    kind: 'saveStaffRole',
-    role: {
-      roleKey,
-      label,
-      applicationPermissions: [right, ns + 'permission.custom_offer_read'],
-    },
-  });
-  const named = (roleKey: string) => ({
-    ...on,
-    approver: { kind: 'role', roleKey },
-  });
-  const made = appliedOver(
-    appBase,
-    {
-      kind: 'changeSet',
-      patches: [
-        {
-          kind: 'addRecordType',
-          label: 'Offer',
-          companyOwnership: 'entityOwned',
-          fields: [{ label: 'Name', type: 'text' }],
-        },
-        {
-          kind: 'declareLifecycle',
-          entity,
-          initial: 'Draft',
-          states: [{ label: 'Draft' }, { label: 'Sent' }],
-          transitions: [{ label: 'Send', from: 'Draft', to: 'Sent' }],
-        },
-      ],
-    },
-    ...(setting === 'anyone' || setting === 'asker too'
-      ? []
-      : [on, role('desk', 'Desk'), role('lead', 'Lead')]),
-    ...(setting === 'another role' ? [named('desk')] : []),
-  );
-  const [choice, ai] = {
-    anyone: [{ required: true }, on],
-    role: [{ required: true, roleKey: 'desk' }, named('desk')],
-    'asker too': [
-      { required: true, requesterMayDecide: true },
-      { ...on, requesterMayDecide: true },
-    ],
-    'another role': [{ required: true, roleKey: 'lead' }, named('lead')],
-    'taken off': [{ required: false }, { ...on, required: false }],
-  }[setting] as unknown as [Row, Row];
-  const composed = composeMoveApproval(
-    normalizeApplicationPackage(made),
-    made,
-    {
-      entity,
-      action: 'Send',
-      requesterMayDecide: false,
-      ...choice,
-    } as MoveApprovalChoice,
-  );
-  assert.ok(composed.status === 'proposed', JSON.stringify(composed));
-  return {
-    builder: composed.change,
-    ai: await aiPatch(targetsOf(made), 'requireApproval', ai),
-  };
-}
 
 /** A linked request with priced lines and an invoice type the billing button can draft. */
 function billingFixture() {
@@ -1127,6 +1134,43 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
           kind: 'declareDocumentGeneration',
           label: 'Collect billable',
           collect,
+        }),
+      };
+    }),
+  },
+  // HOURS-TO-BILL-1: the clocked-time form and the drafter's time choice.
+  'screen declareDocumentGeneration · time': {
+    kind: 'declareDocumentGeneration',
+    status: measured(async () => {
+      const { authored } = timeBillingAuthored(BEFORE_BUTTONS);
+      const targets = targetsOf(authored);
+      const target = targets.timeBilling?.find((t) => t.states.length > 3);
+      assert.ok(target);
+      const form = {
+        timeMapping: target.mapping,
+        timeRate: target.rates[0]!.id,
+        timeRounding: 'quarterHourUp',
+        timeDetail: 'person',
+        timeDescribe: target.describe[0]!.id,
+        timeApproved3: target.states[3]!.id,
+      };
+      return {
+        builder: draftTimeBilling(
+          targets.timeBilling ?? [],
+          'Bill time',
+          timeBillingSubmission(form),
+        ),
+        ai: await aiPatch(targets, 'declareDocumentGeneration', {
+          kind: 'declareDocumentGeneration',
+          label: 'Bill time',
+          time: {
+            mapping: target.mapping,
+            rate: target.rates[0]!.id,
+            rounding: 'quarterHourUp',
+            detail: 'person',
+            describe: target.describe[0]!.id,
+            approvedStates: [target.states[3]!.id],
+          },
         }),
       };
     }),

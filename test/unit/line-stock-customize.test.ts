@@ -453,7 +453,7 @@ test('the change summary says what the block does in plain words', () => {
   const text = rendered.lines.join('\n');
   assert.match(
     text,
-    /Lines of "Repair order" take stock: "Take parts from stock" prepares a slip from every line with a stocked item, and a person confirms the slip before anything leaves stock\. Quantity only, without cost\./u,
+    /Lines of "Repair order" take stock: "Take parts from stock" offers what is still to take of every line with a stocked item, the person chooses how much per line, and a person confirms the slip before anything leaves stock\. Quantity only, without cost\./u,
   );
   assert.match(
     text,
@@ -529,6 +529,7 @@ const slipLine = (
     itemId: string;
     slipState: 'waiting' | 'taken' | 'discarded';
     returned: boolean;
+    returnedQuantity: string;
     slipId: string;
   }> = {},
 ) => ({
@@ -536,6 +537,9 @@ const slipLine = (
   slipName: 'RP-4/1',
   slipState: over.slipState ?? 'taken',
   returned: over.returned ?? false,
+  ...(over.returnedQuantity !== undefined && {
+    returnedQuantity: over.returnedQuantity,
+  }),
   hostLineId,
   itemId: over.itemId ?? 'hose',
   quantity,
@@ -655,6 +659,33 @@ test('§4.3: outstanding is the line quantity less what Taken slips hold, return
   const less = lineStockPosition([hostLine('l1', '3')], [slipLine('l1', '4')]);
   assert.deepEqual(less.lines[0]!.status, { kind: 'toPutBack', quantity: '1' });
   assert.equal(less.settled, false);
+});
+
+test('RETURN-PART-1: a part put back leaves the rest out, still to take and still to put back', () => {
+  const line = [hostLine('l1', '7')];
+  const p = lineStockPosition(line, [
+    slipLine('l1', '7', { returnedQuantity: '2' }),
+  ]);
+  assert.deepEqual(p.lines[0]!.status, {
+    kind: 'toTake',
+    quantity: '2',
+    taken: '5',
+  });
+  assert.equal(p.allBack, false);
+  const all = lineStockPosition(line, [
+    slipLine('l1', '7', { returnedQuantity: '7' }),
+  ]);
+  assert.equal(all.lines[0]!.out, '0');
+  assert.equal(all.allBack, true);
+  // Of another item by now: only what is still out is to put back.
+  const stray = lineStockPosition(
+    [hostLine('l1', '7', 'hose16')],
+    [slipLine('l1', '7', { returnedQuantity: '2' })],
+  );
+  assert.deepEqual(
+    stray.strays.map((s) => s.quantity),
+    ['5'],
+  );
 });
 
 test('C3, C21 (A9): no item, a non-stocked item, or a quantity of zero or less is not from stock', () => {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-205 (estimate 300 s)
+// postgres-suite: postgres-215 (estimate 300 s)
 /**
  * APPROVAL-FORM-2, review finding S1: the owner approves alone only while
  * nobody else stands in the role that approves, whatever version of the role
@@ -340,6 +340,7 @@ test(
                 assert.match(
                   await page(second.recordId),
                   /This approval no longer counts: someone else is in the role that approves now, so the owner alone is not enough\. Nobody can approve this now: Ana Admin holds/u,
+                  'the page does not say that somebody in the role ended the approval',
                 );
                 assert.equal(
                   await runs(second),

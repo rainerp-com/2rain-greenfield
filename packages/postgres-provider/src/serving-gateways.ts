@@ -843,6 +843,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).invokeAggregate(...args);
   }
 
+  // SHARED-NAMES-1: asked of the release the view names, like the read itself.
+  override async previewNamesOnly(
+    ...args: Parameters<SemanticQueryGateway['previewNamesOnly']>
+  ): ReturnType<SemanticQueryGateway['previewNamesOnly']> {
+    return (await this.#gateway(args[0])).previewNamesOnly(...args);
+  }
+
   override async previewEligibility(
     ...args: Parameters<SemanticQueryGateway['previewEligibility']>
   ): ReturnType<SemanticQueryGateway['previewEligibility']> {
@@ -944,6 +951,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     // read may be loading it, and the turn must not wait on that load.
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.invoke(...args));
+  }
+
+  /** CREDIT-PART-1: several confirmed operations, routed as one. */
+  override async invokeTogether(
+    ...args: Parameters<SemanticOperationGateway['invokeTogether']>
+  ): ReturnType<SemanticOperationGateway['invokeTogether']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeTogether(...args));
   }
 
   async #gateway(view: unknown): Promise<SemanticOperationGateway> {

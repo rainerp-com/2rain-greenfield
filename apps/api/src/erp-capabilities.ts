@@ -11,7 +11,10 @@ import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postg
 import { LEDGER_CAPABILITY_EXECUTOR_FACTORIES } from '@north-star/postgres-provider/ledger-capability-executor';
 import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '@north-star/postgres-provider/open-item-capability-executor';
 import { FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/fulfillment-capability-executor';
-import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/receiving-capability-executor';
+import {
+  RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+  SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
+} from '@north-star/postgres-provider/receiving-capability-executor';
 import { RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/receivables-capability-executor';
 import { PAYABLES_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/payables-capability-executor';
 
@@ -30,6 +33,7 @@ export const CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOperation
     INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
     LINE_STOCK_DRAFT_FACTORY,
     RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+    SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
     FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY,
     RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY,
     PAYABLES_CAPABILITY_EXECUTOR_FACTORY,

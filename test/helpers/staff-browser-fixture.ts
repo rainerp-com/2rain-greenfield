@@ -332,6 +332,8 @@ export async function withStaffBrowser<T>(
       compiled: unknown;
       excludePermissions?: readonly string[];
     };
+    /** FILL-FROM-FILE-2: a scripted reader and scanner for every listener. */
+    formFill?: Parameters<typeof createPilotApplication>[0]['formFill'];
     /** TASKS-SURVIVE-3: this many staff ERP processes instead of listeners. */
     erpProcesses?: number;
     /** TASKS-SURVIVE-2: the processes' confirmation grant setting. */
@@ -1033,6 +1035,7 @@ export async function withStaffBrowser<T>(
             rateKey,
             identityCa: tls.cert,
             ...(drafting && { drafting }),
+            ...(options.formFill && { formFill: options.formFill }),
             ...(options.assistantModel && {
               assistantModel: options.assistantModel,
             }),

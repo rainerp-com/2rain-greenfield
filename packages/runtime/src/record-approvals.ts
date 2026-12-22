@@ -114,9 +114,11 @@ export function approvalDeciderSentence(
     const why = {
       release:
         'the application changed after it was given, so it must be asked for again.',
-      another: request.approver?.nobody
-        ? 'someone else is in the role that approves now, so the owner alone is not enough.'
-        : 'someone else holds the right to approve now, so the owner alone is not enough.',
+      // An empty role holds nobody: someone holds the right another way.
+      another:
+        request.approver?.nobody && request.approver.nobody.because !== 'empty'
+          ? 'someone else is in the role that approves now, so the owner alone is not enough.'
+          : 'someone else holds the right to approve now, so the owner alone is not enough.',
       decider: `${request.decidedByName ?? 'the person who approved it'} may no longer approve it.`,
     }[request.lapsed];
     const next = whoDecides(request, 'replace it');

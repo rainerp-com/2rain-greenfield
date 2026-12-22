@@ -65,6 +65,7 @@ import {
 import {
   draftLineBilling,
   lineBillingKey,
+  type DiscountAnswers,
   type LineBillingTarget,
   documentGenerationSentence,
   draftDocumentGeneration,
@@ -258,6 +259,7 @@ interface CustomizationTargets {
   readonly lineStockEdits?: ServiceTargets['lineStockEdits'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly lineBilling?: ServiceTargets['lineBilling'];
+  readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
@@ -269,6 +271,7 @@ interface CustomizationTargets {
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
+  readonly costObjectTargets?: NonNullable<ServiceTargets['costObjectTargets']>;
   readonly journalCostObjectTargets?: NonNullable<
     ServiceTargets['journalCostObjectTargets']
   >;
@@ -384,6 +387,8 @@ type DraftOutcome =
       readonly changeSet?: ChangeSetReview;
       /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
       readonly reuse?: readonly ReuseReport[];
+      /** CONTRACT-DRAFT-1: what the assistant filled in unasked, in words. */
+      readonly assumed?: readonly string[];
       readonly status: 'drafted';
     }
   | {
@@ -444,6 +449,14 @@ import {
   type CustomizationPatch as FormulaPatch,
 } from '../../../packages/customization/src/index.js';
 import { collectForms, collectSubmission } from './customize-collect-form.js';
+import { timeBillingSubmission } from './customize-time-billing-form.js';
+import {
+  draftTimeBilling,
+  TIME_DETAIL_WORDS,
+  TIME_ROUNDING_WORDS,
+  type TimeBillingChoice,
+  type TimeBillingTarget,
+} from '../../../packages/customization/src/time-billing-draft.js';
 import {
   endPostingRulePreview,
   postingRuleForms,
@@ -1133,15 +1146,47 @@ export async function renderCustomizeScreen(
               `<section class="panel" aria-label="Collect button preview"><p>${escapeHtml(`“${member.label}” collects open billable records onto a draft invoice for its customer and period, one line each, billed once.`)}</p><p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
             );
           }
-          if (submission.billMapping !== undefined) {
-            const { member, description } = draftLineBilling(
-              (await loadTargets()).lineBilling ?? [],
-              String(submission.billMapping),
-              String(submission.label ?? ''),
+          // HOURS-TO-BILL-1: clocked time, by the drafter's own builder.
+          if (submission.timeMapping !== undefined) {
+            const targets = (await loadTargets()).timeBilling ?? [];
+            const member = draftTimeBilling(
+              targets,
+              String(submission.label ?? '').trim(),
+              timeBillingSubmission(submission),
             );
             return drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
-              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
+              `<section class="panel" aria-label="Clocked time button preview"><p>${escapeHtml(`“${member.label}” bills the time clocked on a record once, onto a draft invoice: ${targets.find((t) => t.mapping === submission.timeMapping)?.description ?? ''}.`)}</p><p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
+            );
+          }
+          if (submission.billMapping !== undefined) {
+            const lineBilling = (await loadTargets()).lineBilling ?? [];
+            const chosen = lineBilling.find(
+              (t) => lineBillingKey(t) === submission.billMapping,
+            );
+            // PRICED-SUPPLY-1: a priced invoice asks which discount it takes.
+            if (chosen?.discounts?.some((d) => d.from.length)) {
+              const answered = chosen.discounts.every(
+                (d, i) =>
+                  !d.from.length ||
+                  submission[`billDiscount${String(i)}`] !== undefined,
+              );
+              if (!answered)
+                return page(
+                  'Choose the discount',
+                  lineBillingDiscounts(chosen, String(submission.label ?? '')) +
+                    backLink(),
+                );
+            }
+            const { member, description, discounts } = draftLineBilling(
+              lineBilling,
+              String(submission.billMapping),
+              String(submission.label ?? ''),
+              discountAnswers(chosen, submission),
+            );
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}<p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
             );
           }
           const targets = (await loadTargets()).documentGenerations ?? [];
@@ -2058,6 +2103,7 @@ function overviewGroups(
         popupPicker(targets.popupActions ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
         lineBillingForm(targets.lineBilling ?? []),
+        timeBillingForms(targets.timeBilling ?? []),
         collectForms(targets.collect ?? []),
         bookingRoleForm(targets),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
@@ -2316,6 +2362,18 @@ function journalCostObjectForms(targets: CustomizationTargets): string {
     .join('');
 }
 
+/** COST-MANY-1: a record type that collects costs beside the others. */
+function costObjectForm(targets: CustomizationTargets): string {
+  if (!targets.costObjectTargets?.length) return '';
+  const choices = targets.costObjectTargets
+    .map(
+      (t) =>
+        `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`,
+    )
+    .join('');
+  return `<form method="post" data-customize-form="collectCosts"><fieldset class="panel"><legend>Costs on a record type</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareJournalCostObject"><label>Record type<select name="entityId">${choices}</select></label><p>Each of its records then shows its own profit and loss. A cost belongs to one record only. Manual journal lines keep naming the record type they name now.</p><p><strong>This change alone cannot be sent for review today,</strong> because it stores nothing new. It can be sent in one change with an invoice for the lines of the same record type (under “Add to” that type, where its lines take stock with cost), or with a new record type. For a record type without lines, ask us to set it up.</p><button class="primary-action">Review costs</button></fieldset></form>`;
+}
+
 function postingForms(targets: CustomizationTargets): string {
   return (targets.postingTargets ?? [])
     .map((t) => {
@@ -2352,6 +2410,7 @@ function fieldForm(targets: CustomizationTargets): string {
     .join('');
   return (
     journalCostObjectForms(targets) +
+    costObjectForm(targets) +
     postingForms(targets) +
     `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label>` +
     // The field picker's "Pick from" label sits on its own line: the web
@@ -2993,6 +3052,8 @@ export function patchFromForm(
   };
   switch (form.kind) {
     case 'declareJournalCostObject': {
+      if (!form.operationId)
+        return { kind: form.kind, entityId: form.entityId };
       const operationId = String(form.operationId ?? '');
       const [namespace, local] = operationId.split(':operation.');
       return {
@@ -3458,7 +3519,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }
@@ -4312,6 +4373,9 @@ function layoutEditor(target: LayoutTarget) {
   };
   return (
     `${pageHeading('Arrange ' + target.label + ' · ' + body.mode)}<form class="panel" method="post">${source}<label>Section name <input name="label" required maxlength="240"></label> <button class="primary-action" name="edit" value="create">Draft new section</button></form>` +
+    (body.mode === 'detail'
+      ? ''
+      : `<form class="panel" method="post" data-layout-fill>${source}<p>${body.fillFromFile === false ? 'The "Fill from file" button is hidden on this form.' : 'People can fill this form from a file with "Fill from file", where file reading is set up. They check every value and save.'}</p><button class="secondary-action" name="edit" value="${body.fillFromFile === false ? 'showFill' : 'hideFill'}">${body.fillFromFile === false ? 'Show "Fill from file"' : 'Hide "Fill from file"'}</button></form>`) +
     body.order
       .map((id) => {
         const section = body.sections.find((s) => s.id === id);
@@ -5331,6 +5395,78 @@ export function lineFillEditor(offer: LineFillOffer): string {
 function lineBillingForm(targets: readonly LineBillingTarget[]): string {
   if (!targets.length) return '';
   return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the line amounts for that customer in the record’s currency, earned on the day you press it. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label><label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label><button type="submit">Preview change</button></fieldset></form>`;
+}
+
+/**
+ * HOURS-TO-BILL-1: the Customize form for a button that bills clocked time.
+ * It offers exactly what the AI drafter may draft, and its submission is the
+ * drafter's `time` choice, so both reach the one builder.
+ */
+const timeOptions = (choices: readonly TimeBillingChoice[]) =>
+  choices
+    .map(
+      (c) =>
+        `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`,
+    )
+    .join('');
+const timeWords = (of: Readonly<Record<string, string>>) =>
+  timeOptions(Object.entries(of).map(([id, label]) => ({ id, label })));
+
+export function timeBillingForms(
+  targets: readonly TimeBillingTarget[],
+): string {
+  return targets
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>Bill clocked time: ${escapeHtml(t.description)}</legend><p>Add a button to the record. After a person confirms, it drafts the time clocked on the record that is not billed yet onto the customer’s invoice, at a selling rate per hour. Each time entry is billed once; voiding the invoice frees it. The selling rate is a number you keep on a record. It is never the pay rate, and a pay rate is never shown on the invoice. The rate is read each time the button is pressed and is fixed when the invoice is issued: after you change a rate, time clocked earlier and not issued yet is billed at the new rate. A plain number is an amount in the record’s own currency.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="timeMapping" value="${escapeHtml(t.mapping)}"><label>Selling rate per hour <select name="timeRate" required><option value="">Choose a rate</option>${timeOptions(t.rates)}</select></label><label>Rounding <select name="timeRounding">${timeWords(TIME_ROUNDING_WORDS)}</select></label><label>What the customer sees <select name="timeDetail">${timeWords(TIME_DETAIL_WORDS)}</select></label><label>Written in the invoice line’s <select name="timeDescribe">${timeOptions(t.describe)}</select></label>${
+          t.states.length
+            ? `<p>Bill only approved time: the record must be in one of these, and the time must have ended before it got there. Tick none to bill all finished time.</p>${t.states
+                .map(
+                  (s, i) =>
+                    `<label><input type="checkbox" name="timeApproved${String(i)}" value="${escapeHtml(s.id)}"> ${escapeHtml(s.label)}</label>`,
+                )
+                .join(' ')}`
+            : ''
+        }${t.roles ? `<label>Posts to <select name="timeRole" required><option value="">Choose an account role</option>${timeOptions(t.roles)}</select></label>` : ''}${t.taxed ? '<label>Tax code <input required name="timeTax" maxlength="64"></label>' : ''}<label>Button name <input required name="label" maxlength="60" placeholder="Bill time"></label><button type="submit">Preview change</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+/**
+ * PRICED-SUPPLY-1: which discount of the lines goes into each discount field
+ * of the invoice. A field whose only value has the same name comes filled in,
+ * and the page says so; any other is an open question.
+ */
+function lineBillingDiscounts(
+  target: LineBillingTarget,
+  label: string,
+): string {
+  const NONE = ['none', 'None: leave it blank'] as const;
+  const fields = (target.discounts ?? []).map((d, i) => {
+    if (!d.from.length)
+      return `<p>${escapeHtml(`${d.intoLabel} stays blank: no value of the lines fits it.`)}</p>`;
+    const said =
+      d.preselected === undefined
+        ? ''
+        : `<p>${escapeHtml(`${d.from[0]!.label} is filled in, because it is the only value that fits and has the same name.`)}</p>`;
+    return `<label>${escapeHtml(`What fills ${d.intoLabel} on the invoice`)} <select name="billDiscount${String(i)}" required>${d.preselected === undefined ? '<option value="">Choose one</option>' : ''}${options([...d.from.map((f) => [f.id, f.label] as const), NONE], d.preselected)}</select></label>${said}`;
+  });
+  return `${pageHeading('Choose the discount', 'Nothing is drafted yet')}<form method="post"><fieldset class="panel"><legend>Discounts on the invoice</legend><p>${escapeHtml(target.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billMapping" value="${escapeHtml(lineBillingKey(target))}"><input type="hidden" name="label" value="${escapeHtml(label)}">${fields.join('')}<p>Choose the discount the customer gets, not one you get from a supplier. A line is billed only when the invoice then comes to exactly the amount you chose to bill.</p><button type="submit">Preview change</button></fieldset></form>`;
+}
+
+/** The answers of that form, by the invoice's discount field. */
+function discountAnswers(
+  target: LineBillingTarget | undefined,
+  submission: Readonly<Record<string, unknown>>,
+): DiscountAnswers {
+  return Object.fromEntries(
+    (target?.discounts ?? []).flatMap((d, i) => {
+      const answer = submission[`billDiscount${String(i)}`];
+      return typeof answer === 'string' && answer !== ''
+        ? [[d.into, answer === 'none' ? null : answer] as const]
+        : [];
+    }),
+  );
 }
 
 /** BOM-1: the member and its preview from the answers, or a sentence. */

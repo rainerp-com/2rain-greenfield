@@ -30,6 +30,10 @@ export {
   type StaffRoleTerms,
 } from './staff-role-selection.js';
 export {
+  OWNER_BUILT_BESIDE_BOX,
+  SHARED_NAMES_LABEL,
+} from './shared-name-words.js';
+export {
   composeMoveApproval,
   draftMoveApproval,
   matchesMoveApproval,
@@ -170,6 +174,7 @@ export {
 } from './apply/move-meaning.js';
 export * from './billing-binding-draft.js';
 export * from './document-generation-draft.js';
+export * from './time-billing-draft.js';
 export * from './booking-slot-tasks-draft.js';
 export * from './logic-block-draft.js';
 export * from './logic-block-review.js';

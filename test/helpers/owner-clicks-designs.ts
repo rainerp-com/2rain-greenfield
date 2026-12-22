@@ -1,3 +1,4 @@
+import { SHARED_NAMES_LABEL } from '../../packages/customization/src/index.js';
 import assert from 'node:assert/strict';
 import type { Page } from '@playwright/test';
 import type pg from 'pg';
@@ -95,6 +96,9 @@ export async function saveAndSend(
   pattern = designTitlePattern(name),
 ) {
   assert.match(title, pattern, 'a malformed expected title');
+  // SHARED-NAMES-1: a second version of a design has the first one's title;
+  // the line of the first is not the line this change is waited for on.
+  const earlier = await o.requestLine(title);
   await o.press('Save draft', COMPILE_WAIT);
   const saved = await o.text();
   assert.match(saved, /Draft saved for review/u, name + ' not saved: ' + saved);
@@ -112,6 +116,7 @@ export async function saveAndSend(
   const sentAt = Date.now();
   for (const deadline = sentAt + PREPARE_WAIT; ;) {
     line = await o.requestLine(title);
+    if (line === earlier) line = undefined;
     if (!line) {
       const shown = (await o.requestTitles()).filter((one) =>
         pattern.test(one),
@@ -231,20 +236,29 @@ export async function clickRecordDesign(
  */
 export async function clickRoleDesign(
   o: OwnerClicks,
-  role: { readonly name: string; readonly permissions: readonly string[] },
+  role: {
+    readonly name: string;
+    readonly permissions: readonly string[];
+    /** SHARED-NAMES-1: tick the box; what the preview must then say. */
+    readonly names?: RegExp;
+    /** Set when the name is an existing role's: what the preview must say. */
+    readonly changes?: RegExp;
+  },
 ) {
   await openBuilder(o);
   const form = () => o.form('Preview role');
   await o.reveal('Staff role');
   await o.fill('Role name', role.name, form());
   for (const permission of role.permissions) await o.tick(permission, form());
+  if (role.names) await o.tick(SHARED_NAMES_LABEL, form());
   await o.press('Preview role');
   const shown = await o.text();
   assert.match(
     shown,
-    /Nobody holds it until an owner assigns it\./u,
-    'the role preview does not say nobody holds it yet: ' + shown,
+    role.changes ?? /Nobody holds it until an owner assigns it\./u,
+    'the role preview does not say who holds it: ' + shown,
   );
+  if (role.names) assert.match(shown, role.names, 'the names it opens');
   const title = 'Staff role ' + role.name;
   return saveAndSend(
     o,
@@ -417,6 +431,9 @@ export async function clickSettlementDesign(
     readonly prefix: string;
     readonly application: string;
     readonly section: string;
+    /** MONEY-TO-BANK-1: "Money received" when not the default, and what the
+     * preview then says. */
+    readonly received?: { readonly choice: string; readonly says: RegExp };
   },
 ) {
   await openBuilder(o);
@@ -426,7 +443,15 @@ export async function clickSettlementDesign(
   await o.fill(design.targetLabel, design.target, form());
   await o.fill(design.prefixLabel, design.prefix, form());
   await o.fill('Payment application record name', design.application, form());
+  if (design.received)
+    await o.fill('Money received', design.received.choice, form());
   await o.press(design.button);
+  if (design.received)
+    assert.match(
+      await o.text(),
+      design.received.says,
+      design.name + ': the preview does not say where the money goes',
+    );
   return saveAndSend(o, design.name, design.title);
 }
 
@@ -656,6 +681,8 @@ export async function clickFormDesign(
     readonly section: string;
     readonly button: string;
     readonly fields: readonly (readonly [label: string, value: string])[];
+    /** Boxes the owner ticks, by their labels. */
+    readonly ticks?: readonly string[];
     readonly says: readonly string[];
   },
 ) {
@@ -666,6 +693,7 @@ export async function clickFormDesign(
   const opened = form.filter({ visible: true });
   for (const [label, value] of design.fields)
     await o.fill(label, value, opened);
+  for (const label of design.ticks ?? []) await o.tick(label, opened);
   await o.press(design.button);
   const shown = await o.text();
   for (const line of design.says)

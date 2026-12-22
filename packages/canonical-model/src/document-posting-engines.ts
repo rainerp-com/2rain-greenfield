@@ -23,6 +23,7 @@ import {
   STOCK_RECEIVE_BINDING_VERSION,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
   STOCK_TRANSFER_BINDING_VERSION,
+  STOCK_PART_RETURN_BINDING_VERSION,
 } from './document-posting-schema.js';
 import {
   CARRY_IN_OPERATION_READER,
@@ -30,6 +31,8 @@ import {
   declaresIssueApplyContract,
   declaresLineCostObject,
   LINE_COST_OBJECT_OPERATION_READER,
+  CREDIT_LINES_OPERATION_READER,
+  declaresCreditLines,
   declaresTargetIssue,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
@@ -132,6 +135,7 @@ import {
   INVENTORY_DOCUMENT_V2_ENGINE,
   INVENTORY_STOCK_TRANSFER_ENGINE,
   STOCK_TRANSFER_OPERATION_READER,
+  STOCK_PART_RETURN_OPERATION_READER,
 } from './inventory-document-posting.js';
 import {
   declaresStockCostObject,
@@ -143,6 +147,10 @@ import {
   PERMISSION_BY_NAME_OPERATION_READER,
   declaresPermissionByName,
 } from './permission-by-name.js';
+import {
+  SHARED_NAMES_OPERATION_READER,
+  declaresSharedNames,
+} from './shared-names.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import { LEDGER_DIMENSION_OPERATION_READER } from './ledger-dimension.js';
 import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
@@ -192,6 +200,10 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
       },
     },
     INVENTORY_STOCK_TRANSFER_ENGINE,
+    {
+      ...INVENTORY_DOCUMENT_V2_ENGINE,
+      bindingVersion: STOCK_PART_RETURN_BINDING_VERSION,
+    },
   ]);
 
 /** Preserve historical open-item floors unless another declaration raises the catalog. */
@@ -206,19 +218,21 @@ export function postingOperationReaderFloors(
         ? [COST_OBJECT_OPERATION_READER]
         : block.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION
           ? [LEDGER_DIMENSION_OPERATION_READER]
-          : block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION
-            ? [STOCK_TRANSFER_OPERATION_READER]
-            : block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION
-              ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
-              : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
-                ? [STOCK_RECEIVE_OPERATION_READER]
-                : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
-                  ? [STOCK_VALUED_OPERATION_READER]
-                  : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
-                    ? [STOCK_RETURN_OPERATION_READER]
-                    : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
-                      ? [STOCK_ISSUE_OPERATION_READER]
-                      : []
+          : block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION
+            ? [STOCK_PART_RETURN_OPERATION_READER]
+            : block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION
+              ? [STOCK_TRANSFER_OPERATION_READER]
+              : block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION
+                ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
+                : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
+                  ? [STOCK_RECEIVE_OPERATION_READER]
+                  : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+                    ? [STOCK_VALUED_OPERATION_READER]
+                    : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+                      ? [STOCK_RETURN_OPERATION_READER]
+                      : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+                        ? [STOCK_ISSUE_OPERATION_READER]
+                        : []
       : [],
   );
   if (hasStockAccounting(revision))
@@ -312,6 +326,9 @@ export function postingOperationReaderFloors(
   // without the record they name.
   if (declaresLineCostObject(revision))
     declared.push(LINE_COST_OBJECT_OPERATION_READER);
+  // CREDIT-PART-1: a runtime below this rung would credit past the invoice.
+  if (declaresCreditLines(revision))
+    declared.push(CREDIT_LINES_OPERATION_READER);
   // COST-OBJECT-SOURCES-1: a runtime below this rung would post a stock
   // issue's cost without the record it names.
   if (declaresStockCostObject(revision))
@@ -327,6 +344,10 @@ export function postingOperationReaderFloors(
   // stops edits.
   if (declaresLockedStages(revision))
     declared.push(LOCKED_STAGE_OPERATION_READER);
+  // SHARED-NAMES-1: a runtime below this rung would not show the reviewer, nor
+  // decide, that a role sees the names every company shares.
+  if (declaresSharedNames(revision))
+    declared.push(SHARED_NAMES_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

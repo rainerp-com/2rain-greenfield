@@ -1,4 +1,4 @@
-// postgres-suite: postgres-196 (estimate 120 s)
+// postgres-suite: postgres-252 (estimate 120 s)
 /**
  * BOOKED-STAGES-1 on PostgreSQL: one design made through Customize (a record
  * with a customer, a period, amounts, stages with an approval, and a booking

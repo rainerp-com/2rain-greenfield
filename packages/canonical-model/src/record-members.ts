@@ -416,13 +416,70 @@ export type RecordTypeMember = z.infer<typeof addRecordType>;
 export type FieldMember = z.infer<typeof addField>;
 export type LinkMember = z.infer<typeof addLink>;
 
+/**
+ * OWNER-PURCHASE-2: the accounts a credit note may go against, one named
+ * choice per design. A payable credit lowers a cost, a receivable credit
+ * lowers income; cash and stock accounts are never among them.
+ */
+export const STAFF_CREDIT_ROLES = {
+  payable: [
+    { role: 'northstar.ledger:role.expense', label: 'Expense' },
+    { role: 'northstar.ledger:role.other_expense', label: 'Other expense' },
+  ],
+  receivable: [
+    { role: 'northstar.ledger:role.revenue', label: 'Revenue' },
+    {
+      role: 'northstar.ledger:role.discounts_given',
+      label: 'Discounts given',
+    },
+    // CREDIT-PART-1: not one account but the invoice's own, line by line.
+    {
+      role: 'northstar.openitem:credit.invoice_lines',
+      label: 'The invoice’s own account, line by line',
+    },
+  ],
+} as const;
+
+/** CREDIT-PART-1: the choice above whose credit takes back invoice lines. */
+export const CREDIT_INVOICE_LINES =
+  'northstar.openitem:credit.invoice_lines' as const;
+
+/** The account's words when `role` may be used in that direction. */
+export function staffCreditRoleLabel(
+  direction: 'receivable' | 'payable' | undefined,
+  role: string | undefined,
+): string | undefined {
+  return STAFF_CREDIT_ROLES[direction ?? 'receivable'].find(
+    (choice) => choice.role === role,
+  )?.label;
+}
+
 // A side-by-side read of saved values on one selected line. Neither
 // stock availability nor a match decision can be inferred from these.
 export interface ChargeSourceValues {
   // Other visible lines on this charge for the same receipt line and unit.
   // Neither previous bills nor a claim on the receipt are included.
   readonly otherQuantities?: readonly string[];
-  readonly order: { readonly quantity: string; readonly unit: string };
+  // OWNER-PURCHASE-2: what other issued bills this person may read already
+  // bill of the same receipt line, in its unit, over every type of bill that
+  // links to it. Absent when nothing about other bills was read.
+  readonly issuedElsewhere?: readonly {
+    readonly number: string;
+    readonly quantity: string;
+  }[];
+  // The types of bill that link to this receipt line and were not counted
+  // whole, by label; null for one this person may not list.
+  readonly uncountedBills?: readonly (string | null)[];
+  // BATCH-254: how much of this receipt line's stock went back since, in its
+  // unit; null when this person's own reads could not tell.
+  readonly returned?: string | null;
+  readonly order: {
+    readonly quantity: string;
+    readonly unit: string;
+    // The original request's own unit price, in its own currency.
+    readonly price?: string;
+    readonly currency?: string;
+  };
   readonly receipt: {
     readonly quantity: string;
     readonly unit: string;

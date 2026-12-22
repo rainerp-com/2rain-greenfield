@@ -1,4 +1,4 @@
-// postgres-suite: postgres-203 (estimate 240 s)
+// postgres-suite: postgres-210 (estimate 400 s)
 /**
  * SIGNED-MOVE-1: a person's move waits for the contact's signature on the
  * record as it is now. Both record types below are built through Customize;
@@ -11,150 +11,13 @@ import test from 'node:test';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { draftSlotRetire } from '../../packages/customization/src/signature-slot-draft.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
+import { signedDesign as design } from '../helpers/signed-design.js';
 import { signerOf } from '../helpers/signed-record.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
 const GUARD = 'MODULE_TRANSITION_GUARD_REFUSED';
 const WAITS = `${GUARD}: Accept waits for the customer's signature on this version. If it was signed before the last change or move, void that signature, make a new PDF and ask again.`;
 const EDIT_LOCKED = 'MODULE_OPERATION_PRECONDITION_REFUSED';
-
-function design(local: string, label: string, lined: boolean) {
-  const entity = id('entity.' + local);
-  const lines = local + '_lines';
-  const templateId = id(`template.${local}_sheet`);
-  const slot = id(`field.${local}_customer_signature`);
-  const name = id(`field.${local}_name`);
-  return {
-    slot,
-    templateId,
-    revisionId: id(`revision.${local}_sheet_1`),
-    customer: id(`relation.${local}_customer`),
-    printed: [name, ...(lined ? [id(`field.${lines}_description`)] : [])],
-    patches: [
-      {
-        kind: 'addRecordType',
-        label,
-        companyOwnership: 'entityOwned',
-        fields: [{ label: 'Name', type: 'text', required: true }],
-      },
-      {
-        kind: 'addLink',
-        entity,
-        target: id('entity.party'),
-        label: 'Customer',
-        recipientScope: 'tenantShared',
-        required: false,
-      },
-      {
-        kind: 'declareLifecycle',
-        entity,
-        initial: 'Quote',
-        states: [
-          { label: 'Quote' },
-          { label: 'Offered' },
-          { label: 'Accepted' },
-          { label: 'Closed' },
-        ],
-        transitions: [
-          { label: 'Offer', from: 'Quote', to: 'Offered' },
-          { label: 'Revise', from: 'Offered', to: 'Quote' },
-          { label: 'Accept', from: 'Offered', to: 'Accepted' },
-          { label: 'Accept at once', from: 'Quote', to: 'Accepted' },
-          { label: 'Close', from: 'Accepted', to: 'Closed' },
-        ],
-      },
-      ...(lined
-        ? [
-            {
-              kind: 'addLineTable',
-              entity,
-              label: 'Lines',
-              fields: [{ label: 'Description', type: 'text', required: true }],
-            },
-          ]
-        : []),
-      {
-        kind: 'addDocumentTemplateRevision',
-        schemaVersion: 'northstar.document-template-revision/v1',
-        templateId,
-        revisionId: id(`revision.${local}_sheet_1`),
-        previousRevisionId: null,
-        entityId: entity,
-        label,
-        documentKind: 'quote',
-        headerQueryId: id(`query.${local}_get`),
-        identityFieldId: name,
-        currencyFieldId: null,
-        format: {
-          locale: 'en-CA',
-          timeZone: 'America/Edmonton',
-          currency: 'CAD',
-          dateStyle: 'medium',
-          numberGrouping: true,
-          pageSize: 'LETTER',
-        },
-        layout: [
-          { kind: 'heading', text: label },
-          { kind: 'field', label: 'Name', fieldId: name },
-          ...(lined
-            ? [
-                {
-                  kind: 'table',
-                  label: 'Lines',
-                  queryId: id(`query.${lines}_list`),
-                  parentRelationId: id(`relation.${lines}_parent`),
-                  currencyFieldId: null,
-                  columns: [
-                    {
-                      fieldId: id(`field.${lines}_description`),
-                      label: 'Description',
-                    },
-                  ],
-                },
-              ]
-            : []),
-        ],
-        pageNumbers: true,
-      },
-      {
-        kind: 'addDocumentField',
-        schemaVersion: 'northstar.document-field/v1',
-        type: 'signature',
-        entityId: entity,
-        fieldId: slot,
-        label: 'Customer signature',
-        source: { kind: 'template', templateId },
-        consent: {
-          consentId: id(`consent.${local}`),
-          revision: 1,
-          locale: 'en-CA',
-          title: `${label} consent`,
-          text: 'By typing my name and pressing Sign I agree to the attached document.',
-        },
-        order: 'sequential',
-        signers: [
-          {
-            position: 1,
-            roleId: id(`signer.${local}_customer`),
-            label: 'Customer',
-            party: {
-              kind: 'contact',
-              relationId: id(`relation.${local}_customer`),
-            },
-            capacityLabel: 'Authorized representative',
-          },
-        ],
-        completion: { kind: 'none' },
-      },
-      {
-        kind: 'guardMove',
-        entity,
-        action: 'Accept',
-        requires: { kind: 'signed', field: slot },
-      },
-    ],
-  };
-}
 
 test(
   'a move waits for the signature on the record as it is now (SIGNED-MOVE-1)',

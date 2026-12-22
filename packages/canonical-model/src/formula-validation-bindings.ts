@@ -693,7 +693,7 @@ export function hasTransitionGuards(definition: unknown): boolean {
  * for a signature as malformed, or read no evidence for it; a release with
  * one is refused below it instead.
  */
-export const SIGNED_MOVE_OPERATION_READER = 144;
+export const SIGNED_MOVE_OPERATION_READER = 146;
 
 /** The field a rule asks to be signed, when its whole predicate is that. */
 export function requiredFieldOfRule(rule: unknown): string | null {

@@ -15,6 +15,12 @@ import {
   STAFF_APPROVAL_CONTROLS,
 } from './staff-approval-screen.js';
 import {
+  createFormFillRoute,
+  withFormFillOffer,
+  type FormFillEndpoint,
+  type FormFillEndpointOptions,
+} from './form-fill.js';
+import {
   type MapFrameDocument,
   type mapDisplayOrigins,
 } from './map-display-origins.js';
@@ -110,6 +116,7 @@ import {
   submitSurfaceRuntimeIntent,
   SURFACE_STYLESHEET,
   taskRecoveryNotice,
+  resolveFormFillTarget,
   type ProposedDocument,
   type SurfaceRuntimeGateways,
   type SurfaceRuntimeResponse,
@@ -160,6 +167,8 @@ export interface SurfaceRuntimeServerOptions {
   ) => Promise<StaffTransport | null>;
   /** The assistant panel (AGENT-3, local demo only); absent, no panel. */
   readonly assistant?: AssistantMount;
+  /** FILL-FROM-FILE-2: absent, no form draws the button. */
+  readonly formFill?: FormFillEndpoint;
   readonly documents?: DocumentGateway;
   readonly workflowApprovals?: WorkflowApprovalsService;
   /** LEARN-1 S1: the role guide's inputs; absent, `/?guide` is not served. */
@@ -307,6 +316,11 @@ export function createSurfaceRuntimeServer(
     }
     htmlEncodings.set(response, acceptedEncoding(request));
     const handle = async () => {
+      const fill = gateways ? options.formFill : undefined;
+      const fills = (url: URL) =>
+        fill && url.pathname === '/' && url.searchParams.has('formFill')
+          ? fill
+          : undefined;
       if (options.staffTransport) {
         try {
           const transport = await options.staffTransport(request, response);
@@ -319,8 +333,7 @@ export function createSurfaceRuntimeServer(
           if ([...url.searchParams.keys()].some(forbidden)) throw new Error();
           if (
             request.method === 'POST' &&
-            documents &&
-            url.pathname === '/documents'
+            ((documents && url.pathname === '/documents') || fills(url))
           ) {
             if (request.headers[CSRF_REQUEST_HEADER] !== transport.csrf)
               throw new Error();
@@ -356,24 +369,37 @@ export function createSurfaceRuntimeServer(
           return;
         }
       }
-      return handleRequest(
-        entry,
-        gateways,
-        request,
-        response,
-        demoActors,
-        customize,
-        options.readSnapshot,
-        gateways ? options.assistant : undefined,
-        documents,
-        options.workflowApprovals,
-        options.selectedDemoActor,
-        origins,
-        frames,
-        options.roleGuide,
-        tourMemory,
-        options.pageFailed,
-      );
+      const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
+      const reading = fills(url);
+      if (reading)
+        return reading.handle(
+          request,
+          response,
+          url,
+          sameOriginRequest(request),
+        );
+      const page = () =>
+        handleRequest(
+          entry,
+          gateways,
+          request,
+          response,
+          demoActors,
+          customize,
+          options.readSnapshot,
+          gateways ? options.assistant : undefined,
+          documents,
+          options.workflowApprovals,
+          options.selectedDemoActor,
+          origins,
+          frames,
+          options.roleGuide,
+          tourMemory,
+          options.pageFailed,
+        );
+      // FILL-FROM-FILE-2: forms draw the button only when this request is
+      // served beside the composed fill route.
+      return fill ? withFormFillOffer(page) : page();
     };
     const probe = options.requestWork;
     void (probe
@@ -950,6 +976,8 @@ async function handleRequest(
             ? bookingControls.filter((key) => Object.hasOwn(form, key)).length
             : 0) +
           (receipt ? 3 : 0) +
+          (form.previewCreditRole === undefined ? 0 : 1) +
+          (form.previewReceiptGoesTo === undefined ? 0 : 1) +
           (starter
             ? 1 +
               (starter.second === undefined ? 0 : 1) +
@@ -957,7 +985,7 @@ async function handleRequest(
             : 0) +
           (refund ? 3 : 0) +
           (form.previewRefundHeldFor === undefined ? 0 : 1) +
-          (role ? 1 : 0) +
+          (role ? (role.sharedNames ? 2 : 1) : 0) +
           STAFF_APPROVAL_CONTROLS.filter((name) => Object.hasOwn(form, name))
             .length +
           (payable ? payableControls.length : 0) +
@@ -1956,7 +1984,9 @@ const lineControlNames = [
   'previewInvoiceApplication',
   'previewReceiptTarget',
   'previewReceiptPrefix',
+  'previewReceiptGoesTo',
   'previewApplication',
+  'previewCreditRole',
   'previewRefundCredit',
   'previewRefundPrefix',
   'previewRefundApplication',
@@ -1964,6 +1994,7 @@ const lineControlNames = [
   'previewRefundReview',
   'previewRolePermission',
   'previewRoleReview',
+  'previewRoleSharedNames',
   'previewApprovalReview',
   ...STAFF_APPROVAL_CONTROLS,
 ];
@@ -2216,10 +2247,16 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
   const target = form.previewReceiptTarget;
   const applicationLabel = form.previewApplication;
   const prefix = form.previewReceiptPrefix;
+  // OWNER-PURCHASE-2: present only on a credit note.
+  const creditRole = form.previewCreditRole;
+  // MONEY-TO-BANK-1: empty or absent waits in undeposited funds.
+  const goesTo = form.previewReceiptGoesTo;
   if (
+    goesTo === undefined &&
     target === undefined &&
     applicationLabel === undefined &&
-    prefix === undefined
+    prefix === undefined &&
+    creditRole === undefined
   )
     return undefined;
   if (
@@ -2229,10 +2266,19 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
     !applicationLabel?.trim() ||
     applicationLabel.length > 80 ||
     !prefix ||
-    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix)
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
+    (creditRole !== undefined &&
+      !CanonicalIdSchema.safeParse(creditRole).success) ||
+    (goesTo && goesTo !== 'bank')
   )
     return null;
-  return { target, applicationLabel: applicationLabel.trim(), prefix };
+  return {
+    target,
+    applicationLabel: applicationLabel.trim(),
+    prefix,
+    ...(creditRole !== undefined && { creditRole }),
+    ...(goesTo ? { goesTo: 'bank' as const } : {}),
+  };
 }
 
 // BUILDER-REFUND-SCREEN-1: the customer credit and two refund controls.
@@ -2276,8 +2322,14 @@ function previewRefund(form: Readonly<Record<string, string>>) {
 function previewRole(form: Readonly<Record<string, string>>) {
   const selected = form.previewRolePermission;
   if (selected === undefined) {
-    return form.previewRoleReview === undefined ? undefined : null;
+    return form.previewRoleReview === undefined &&
+      form.previewRoleSharedNames === undefined
+      ? undefined
+      : null;
   }
+  // SHARED-NAMES-1: one box, sent only when ticked.
+  const names = form.previewRoleSharedNames;
+  if (names !== undefined && names !== 'yes') return null;
   const label = form.previewLabel?.trim();
   const permissionIds = selected.split('\n');
   if (
@@ -2292,7 +2344,7 @@ function previewRole(form: Readonly<Record<string, string>>) {
     )
   )
     return null;
-  return { label, permissionIds };
+  return { label, permissionIds, ...(names && { sharedNames: true }) };
 }
 
 function previewColumns(
@@ -2635,4 +2687,20 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
+import { assistantCompany } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
+export type { FormFillEndpoint } from './form-fill.js';
+
+/** FILL-FROM-FILE-2: the fill route over SurfaceRuntime's target resolver. */
+export function createFormFillEndpoint(
+  options: Omit<FormFillEndpointOptions, 'company'>,
+): FormFillEndpoint {
+  return createFormFillRoute(
+    {
+      ...options,
+      company: (view, page) =>
+        assistantCompany(view, options.queryGateway, page),
+    },
+    resolveFormFillTarget,
+  );
+}

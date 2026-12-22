@@ -200,8 +200,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // AI-NEW-RECORD-1: "Fill in the form" on the Builder; it saves nothing.
     // STARTER-INSTALL-1 adds one: Preview step on the starter app's panel.
     // AGEING-STATEMENTS-1 adds Show, on the open accounts page.
+    // OWNER-PURCHASE-2 adds one: Preview credit note.
     // APPROVAL-FORM-1, -2: + preview, draft and review of a move's approval.
-    '<button type="submit">': 29,
+    // SHARED-NAMES-1: Search on the names page of a shared record type.
+    '<button type="submit">': 31,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
@@ -227,6 +229,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="secondary-action" name="taskStage" value="dismiss">': 1,
     '<button name="taskStage" value="dismissConfirm">': 1,
     '<button name="taskStage" value="retry">': 2,
+    // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
+    '<button type="button" class="secondary-action" data-fill-pick>': 1,
+    '<button type="button" class="link-action" data-fill-undo hidden>': 1,
+    '<button type="button" class="form-fill__mark" data-fill-mark>': 1,
     '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
     '<button type="submit" class="sr-only" name="taskStage" value="${stage}" ': 1,
     '<button name="decision" value="APPROVED">': 1,
@@ -246,11 +252,14 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
     '<button class="secondary-action" name="lineFill" value="\' + escapeHtml(f': 1,
     // Review the selected balance and amount before the separate confirmation.
-    '<button type="submit" class="primary-action">': 1,
+    // CREDIT-PART-1: + Review held money, one per held amount.
+    '<button type="submit" class="primary-action">': 2,
     // Choose a credit for review, then confirm on a separate page.
     // TASKS-SURVIVE-1: Review again on an expired review.
     // OWNER-REPAIR-1: + Ask for approval, on a move that needs one.
-    '<button class="primary-action" type="submit">': 4,
+    // MONEY-TO-BANK-1: + Review, after the bank account is chosen (found by
+    // BATCH-256: the count was already short on batch 255).
+    '<button class="primary-action" type="submit">': 5,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,
     '<button name="action" value="approve">': 1,

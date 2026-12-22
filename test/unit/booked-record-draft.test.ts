@@ -940,6 +940,7 @@ test('parity: the AI drafter drafts the same booked record with stock, stages, i
 test('parity: the AI drafter drafts the same price rules, with the same settings', async () => {
   for (const [authored, choice] of [
     [first.authored, rule()],
+    [first.authored, rule({ unit: 'hour', also: ['day', 'week', 'month'] })],
     [second.authored, fee()],
     [second.authored, fee({ early: 'agreedEnd', schedule: 'days28' })],
   ] as const) {

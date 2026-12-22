@@ -40,7 +40,7 @@ export function stockReceipts(w: World, supplier: string) {
   const header = (
     company: string,
     order: string,
-    kind: 'initial' | 'reversal' | 'correction',
+    kind: 'initial' | 'reversal' | 'correction' | 'supplier_return',
     effectiveAt: string,
     supersedes?: string,
   ) =>
@@ -171,6 +171,36 @@ export function stockReceipts(w: World, supplier: string) {
       );
     return { recordId: receipt.recordId, expectedRevision: receipt.revision };
   };
+  /** A draft return to the supplier of chosen original movements, at their
+   * cost. The quantity is what goes back; the line states it as a minus. */
+  const supplierReturn = async (
+    original: Draft,
+    lines: readonly {
+      orderLine: number;
+      movement: string;
+      quantity: string;
+      unitCost: string;
+    }[],
+    company: string,
+  ) => {
+    const receipt = await header(
+      company,
+      original.order,
+      'supplier_return',
+      new Date().toISOString(),
+      original.receipt,
+    );
+    for (const [index, line] of lines.entries())
+      await receiptLine(
+        company,
+        receipt.recordId,
+        original.orderLines[line.orderLine]!,
+        index,
+        { ...line, quantity: `-${line.quantity}` },
+        line.movement,
+      );
+    return { recordId: receipt.recordId, expectedRevision: receipt.revision };
+  };
   /** The person's confirmation input; each submit carries its own humanRequired grant. */
   type Confirmed = {
     readonly recordId: string;
@@ -227,6 +257,7 @@ export function stockReceipts(w: World, supplier: string) {
   return {
     draft,
     reversal,
+    supplierReturn,
     submit,
     receive,
     confirm,

@@ -36,11 +36,14 @@ import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
+import { wayToEdit } from '../../runtime/src/way-to-edit.js';
+import type { OwedThrough } from '../../canonical-model/src/billing-cover.js';
 import {
+  billingAnswer,
+  QUANTITY_INVALID,
   withIssuedStart,
   withWayToEdit,
 } from '../../canonical-model/src/billing-refusals.js';
-import { wayToEdit } from '../../runtime/src/way-to-edit.js';
 import { quoteBillingService } from '../../domain/src/billing/quote.js';
 import {
   canonicalize,
@@ -84,6 +87,9 @@ export function agreedQuantity(
     : undefined;
 }
 
+/** A quantity the evidence carries exactly (its schema's own shape). */
+const EXACT_QUANTITY = /^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u;
+
 /** The parent a billed line's roles were read from, as a draft fences it. */
 function parentOf(parent: {
   readonly queryId: string;
@@ -119,6 +125,66 @@ export function billingPlanDigest(plan: BillingPlansItem) {
 type BillingPlansItem = ReturnType<typeof billingPlansIn>[number];
 
 /**
+ * RATE-CARD-1: what one unit of invented time costs at these prices, by the
+ * calculation that charges real time. It reads and stores nothing. The time
+ * starts a month of 31 days, the longest, in a zone without clock changes.
+ */
+export function quoteInventedTime(
+  plan: Parameters<typeof compileRatePlan>[0],
+  values: Readonly<Record<string, string>>,
+  milliseconds: number,
+) {
+  const compiled = compileRatePlan(plan);
+  const { currency, serviceUnit } = compiled.plan;
+  const from = '2025-01-01T00:00:00.000Z';
+  const until = new Date(Date.parse(from) + milliseconds).toISOString();
+  const id = '00000000-0000-4000-8000-000000000001';
+  return quoteBillingService(plan, {
+    schemaVersion: 'northstar.billing-quote-evidence/v1',
+    tenantId: id,
+    environmentId: id,
+    companyId: id,
+    serviceId: id,
+    sourceQueryId: 'example',
+    sourceRevision: '1',
+    cursor: '1',
+    release: 'example',
+    customerId: 'example',
+    currency,
+    serviceUnit,
+    zone: 'UTC',
+    anchor: from,
+    periodStart: from,
+    serviceEnd: until,
+    asOf: until,
+    basis: 'agreed',
+    bands: [
+      {
+        id: 'example',
+        quantity: '1',
+        intervals: [{ id: 'example', revision: '1', start: from, end: until }],
+      },
+    ],
+    pauses: [],
+    usage: [],
+    tables: [
+      {
+        schemaVersion: 'northstar.billing-rate-table/v1',
+        version: 'example',
+        planDigest: compiled.digest,
+        currency,
+        effectiveFrom: from,
+        selector: { kind: 'base' },
+        values,
+        publishedAt: from,
+      },
+    ],
+    assignments: [],
+    allocations: [],
+  });
+}
+
+/**
  * BILLING-1 s3b: what a service has already drafted, as the review reads it:
  * the checkpoint (the cycle the review starts at), the cents of live lines
  * per occurrence, and every term pin earlier reviews used. Only Generate
@@ -144,6 +210,7 @@ export type BillingServiceReview =
       readonly review: Awaited<ReturnType<typeof readArrearsCycle>>;
       readonly evidence: BillingQuoteEvidence;
       readonly use: ReviewSide['use'];
+      readonly owed: OwedThrough | undefined;
       readonly source: {
         readonly entityId: string;
         readonly recordId: string;
@@ -177,7 +244,15 @@ export function billingServiceReview(
 ): Promise<BillingServiceReview> {
   const [, { view, definition, result, arguments: args }, prior, issued] =
     input;
-  const review = () => reviewService(...input);
+  const review = () =>
+    reviewService(...input).catch((error: unknown) => {
+      // BOOKED-STAGES-1: a record its stage locks is first taken back. Said
+      // last, so every refusal that asks for an edit names the way.
+      const row = result.records[0]!;
+      throw withWayToEdit(billingAnswer(error), () =>
+        wayToEdit(view, row.entityId, row.values),
+      );
+    });
   return prior === undefined && issued === undefined
     ? rowRead(
         `review:${view.requestId}:${definition.queryId}:${String(result.records[0]?.recordId)}:${canonicalize(args)}`,
@@ -342,6 +417,7 @@ async function reviewService(
       throw new Error(
         'Billing source identity, currency or interval disagrees',
       );
+    if (!EXACT_QUANTITY.test(quantity)) throw new Error(QUANTITY_INVALID);
     const { plan } = compileRatePlan(p);
     // RUNNING-CHARGE-2: on a page the terms of every row are read in one call
     // (the plan and grant check is the page's, each row's own part is its
@@ -467,24 +543,19 @@ async function reviewService(
         // Fix round 3 (confirm2 nit): the quote names the start the issued
         // charges were worked out from, as Generate does, read only when a
         // refusal would name a start.
-        const known =
-          issuedFrom !== undefined ||
+        throw issuedFrom !== undefined ||
           !(error instanceof BillingReviewRefusal) ||
           error.code !== 'billing.possessionBeforeStart'
-            ? error
-            : withIssuedStart(
-                error,
-                await issuedStartOf(pool, view, [
-                  company,
-                  row.entityId,
-                  row.recordId,
-                  p.id,
-                ]),
-              );
-        // BOOKED-STAGES-1: a record its stage locks is first taken back.
-        throw withWayToEdit(known, () =>
-          wayToEdit(view, row.entityId, row.values),
-        );
+          ? error
+          : withIssuedStart(
+              error,
+              await issuedStartOf(pool, view, [
+                company,
+                row.entityId,
+                row.recordId,
+                p.id,
+              ]),
+            );
       });
       return {
         kind: 'review' as const,
@@ -492,6 +563,7 @@ async function reviewService(
         review,
         evidence,
         use: side.use,
+        owed: side.owed,
         source: {
           entityId: row.entityId,
           recordId: row.recordId,
@@ -605,6 +677,8 @@ export interface ReviewSide {
   readonly checkpoint: boolean;
   readonly issuedFrom?: string;
   use?: BillingUseFence;
+  /** What a due review owed through earlier instants. */
+  owed?: OwedThrough | undefined;
 }
 
 /** BILLING-G8: the billed record's cumulative readings. A pair with either
@@ -697,9 +771,7 @@ async function readArrearsCycle(
       },
     };
   }
-  return reviewArrearsCharges(plan, evidence, undefined, {
-    checkpoint: side.checkpoint,
-  });
+  return reviewArrearsCharges(plan, evidence, undefined, side);
 }
 
 /** The earliest period start of the record's issued, unreleased charge
@@ -806,7 +878,7 @@ async function readServiceUseArrearsCycle(
         companyId: evidence.companyId,
       },
     },
-    { checkpoint: side.checkpoint },
+    side,
   );
   side.use = {
     binding: provider.binding,

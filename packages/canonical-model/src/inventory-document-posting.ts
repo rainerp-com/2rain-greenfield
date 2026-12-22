@@ -5,6 +5,7 @@ import {
   STOCK_RECEIVE_BINDING_VERSION,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
   STOCK_TRANSFER_BINDING_VERSION,
+  STOCK_PART_RETURN_BINDING_VERSION,
 } from './document-posting-schema.js';
 import type {
   DocumentPostingEngine,
@@ -89,6 +90,10 @@ export const STOCK_PRICED_RECEIVE_OPERATION_READER = 125;
  * moving its stock. */
 export const STOCK_TRANSFER_OPERATION_READER = 143;
 
+/** RETURN-PART-1: a runtime below this rung would put a whole issue back
+ * where its return names a part. */
+export const STOCK_PART_RETURN_OPERATION_READER = 145;
+
 export function declaresDocumentStock(operation: object): boolean {
   if (!('documentPosting' in operation)) return false;
   const block = operation.documentPosting;
@@ -101,7 +106,8 @@ export function declaresDocumentStock(operation: object): boolean {
       block.bindingVersion === STOCK_VALUED_BINDING_VERSION ||
       block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION ||
       block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION ||
-      block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION)
+      block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION ||
+      block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION)
   );
 }
 
