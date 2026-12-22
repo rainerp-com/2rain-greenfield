@@ -1,13 +1,16 @@
--- SUPPLIER-CREDIT-1 (BILL-CLAIM 4.5, first half): goods go back to the supplier
--- before they are billed, in a company that keeps stock in the books.
+-- SUPPLIER-CREDIT-1 (BILL-CLAIM 4.5): goods go back to the supplier, in a
+-- company that keeps stock in the books.
 --
--- 1. A return uses up part of what its receipt still has open, exactly as a bill
+-- 1. Goods not yet billed: the return uses up part of what its receipt still has open, exactly as a bill
 --    does. It is stored in the same append-only history (0174) under a reason of
 --    its own, so the one locked read of what is open (0176), a bill's review and
 --    its commit check (0181) and the reversal guard (0175) already count it.
 -- 2. The goods leave at the cents their receipt line was booked with: cents due
 --    for everything back so far, less the cents already back (0231). The last
 --    part takes the rest. Never the average, never a stated cost.
+--    Goods already billed: nothing is open any more. The return leaves a debit on
+--    the clearing account, which only the supplier's credit clears
+--    (stock_return_credits_due). The bill can then no longer be voided.
 -- 3. One journal: debit the clearing account the receipt was booked on, credit
 --    the stock account. A return is never held: in closed books it is refused.
 -- No role, permission, table grant or EXECUTE grant for a runtime role.
@@ -29,11 +32,50 @@ CREATE OR REPLACE VIEW north_star_internal.ledger_claimed_origins AS
     FROM platform.bill_clearing_claims WHERE reason_code<>'stock.return';
 REVOKE ALL ON north_star_internal.ledger_claimed_origins FROM PUBLIC, north_star_runtime;
 
--- Every movement that went back out of a receipt, with what it used up.
+-- One line of billed goods that went back: what the supplier owes a credit for.
+CREATE TABLE platform.stock_return_credits_due (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
+  movement_id uuid NOT NULL, transaction_id uuid NOT NULL, claim_id uuid NOT NULL,
+  receipt_movement_id uuid NOT NULL, bill_claim_id uuid NOT NULL,
+  source_line_entity_id text NOT NULL, source_line_id uuid NOT NULL,
+  clearing_account_id uuid NOT NULL, currency_code text NOT NULL,
+  quantity numeric NOT NULL CHECK (quantity>0 AND quantity<1e20 AND quantity=trunc(quantity,18)),
+  amount_minor bigint NOT NULL CHECK (amount_minor>=0),
+  PRIMARY KEY (tenant_id,environment_id,company_id,movement_id),
+  FOREIGN KEY (tenant_id,environment_id,company_id,movement_id) REFERENCES platform.inventory_movement_facts,
+  FOREIGN KEY (tenant_id,environment_id,company_id,claim_id) REFERENCES platform.bill_clearing_claims,
+  FOREIGN KEY (tenant_id,environment_id,company_id,bill_claim_id) REFERENCES platform.bill_clearing_claims,
+  FOREIGN KEY (tenant_id,environment_id,company_id,receipt_movement_id) REFERENCES platform.stock_clearing_entitlements
+);
+CREATE INDEX stock_credit_due_by_receipt ON platform.stock_return_credits_due (tenant_id,environment_id,company_id,receipt_movement_id);
+ALTER TABLE platform.stock_return_credits_due ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.stock_return_credits_due FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON platform.stock_return_credits_due FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+CREATE TRIGGER immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.stock_return_credits_due
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.inventory_document_immutable();
+
+-- A bill whose goods went back stays: voiding it would open the whole receipt
+-- for billing again, goods included that are no longer here.
+CREATE FUNCTION north_star_internal.bill_goods_returned() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  IF EXISTS (SELECT FROM platform.bill_clearing_settlements s JOIN platform.stock_return_credits_due d
+      ON (d.tenant_id,d.environment_id,d.company_id,d.receipt_movement_id,d.bill_claim_id)=
+         (s.tenant_id,s.environment_id,s.company_id,s.movement_id,s.claim_id)
+      WHERE (s.tenant_id,s.environment_id,s.company_id,s.settlement_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.reversal_of))
+    THEN RAISE EXCEPTION 'billClaim.goodsReturned'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER bill_goods_returned BEFORE INSERT ON platform.bill_clearing_settlements
+  FOR EACH ROW WHEN (NEW.reversal_of IS NOT NULL) EXECUTE FUNCTION north_star_internal.bill_goods_returned();
+
+-- Every movement that went back out of a receipt, with its share of it.
 CREATE FUNCTION north_star_internal.stock_sent_back(c uuid) RETURNS TABLE(movement_id uuid,receipt_movement uuid,
-  transaction_id uuid,claim_id uuid,quantity numeric,clearing_minor bigint)
+  transaction_id uuid,claim_id uuid,quantity numeric,clearing_minor bigint,billed boolean)
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT m.movement_id,s.movement_id,m.transaction_id,s.claim_id,s.quantity,s.clearing_minor
+  SELECT d.movement_id,d.receipt_movement_id,d.transaction_id,d.claim_id,d.quantity,d.amount_minor,true
+    FROM platform.stock_return_credits_due d WHERE (d.tenant_id,d.environment_id,d.company_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
+  UNION ALL
+  SELECT m.movement_id,s.movement_id,m.transaction_id,s.claim_id,s.quantity,s.clearing_minor,false
     FROM platform.bill_clearing_claims h
     JOIN platform.bill_clearing_settlements s USING(tenant_id,environment_id,company_id,claim_id)
     JOIN platform.inventory_movement_facts m
@@ -59,14 +101,16 @@ DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; c uuid:=NEW.company_i
       ON (x.tenant_id,x.environment_id,x.company_id,x.entry_id,x.inputs_digest)=(t,e,c,o.entry_id,b.inputs_digest)
       WHERE (b.tenant_id,b.environment_id,b.company_id,b.transaction_id,b.claimed_xact,b.inputs_digest)=
         (t,e,c,o.transaction_id,NEW.claimed_xact,NEW.inputs_digest))
-    -- One settlement for each movement with a booked receipt, and nothing else.
+    -- One settlement, or one credit due, for each movement with a booked receipt.
     OR EXISTS (SELECT FROM (SELECT m.source_line_id AS line,m.reversal_of_movement_id AS receipt,-m.quantity_delta AS q,-k.minor_delta AS cents
           FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k USING(tenant_id,environment_id,company_id,movement_id)
           JOIN platform.stock_clearing_entitlements r
             ON (r.tenant_id,r.environment_id,r.company_id,r.movement_id,r.currency_code)=(t,e,c,m.reversal_of_movement_id,k.currency)
           WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,o.transaction_id)) f
         FULL JOIN (SELECT s.bill_line_id AS line,s.movement_id AS receipt,s.quantity AS q,s.clearing_minor::numeric AS cents
-          FROM platform.bill_clearing_settlements s WHERE (s.tenant_id,s.environment_id,s.company_id,s.claim_id)=(t,e,c,NEW.claim_id)) s
+          FROM platform.bill_clearing_settlements s WHERE (s.tenant_id,s.environment_id,s.company_id,s.claim_id)=(t,e,c,NEW.claim_id)
+          UNION ALL SELECT d.source_line_id,d.receipt_movement_id,d.quantity,d.amount_minor::numeric
+          FROM platform.stock_return_credits_due d WHERE (d.tenant_id,d.environment_id,d.company_id,d.claim_id)=(t,e,c,NEW.claim_id)) s
           USING(line,receipt,q,cents) WHERE f.line IS NULL OR s.line IS NULL)
   THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;
   RETURN NULL; END $$;
@@ -81,7 +125,7 @@ CREATE FUNCTION north_star_internal.stock_books_send_back(r uuid,c uuid,tx uuid,
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   b platform.stock_accounting_companies; books platform.ledger_companies; cur text; receipts uuid[]; legs jsonb; prov jsonb;
-  total bigint; ids uuid[]; entry uuid; digest text; claim uuid; BEGIN
+  total bigint; ids uuid[]; entry uuid; digest text; claim uuid; billed uuid[]; BEGIN
   SELECT * INTO STRICT b FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
   -- An older snapshot would sum without the return or bill it waited for.
   IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'inventory.returnIsolation'; END IF;
@@ -108,30 +152,53 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     LEFT JOIN platform.stock_clearing_entitlements q ON (q.tenant_id,q.environment_id,q.company_id,q.movement_id)=(t,e,c,m.reversal_of_movement_id)
     WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx);
   -- A line received free has nothing to clear; its quantity is still bounded below.
+  -- A bill takes all that is open on a line (0181), so a line is billed whole or
+  -- not at all. What goes back of a billed line waits for the supplier's credit.
   IF receipts IS NOT NULL THEN
-    IF EXISTS (SELECT FROM north_star_internal.bill_lock_receipts(c,cur,receipts) o JOIN platform.inventory_movement_facts m
-        ON (m.tenant_id,m.environment_id,m.company_id,m.transaction_id,m.reversal_of_movement_id)=(t,e,c,tx,o.movement_id)
-        WHERE -m.quantity_delta>o.open_quantity)
-      THEN RAISE EXCEPTION 'stockAccounting.returnBilled'; END IF; END IF;
+    SELECT array_agg(o.movement_id) FILTER (WHERE o.open_quantity=0) INTO billed
+      FROM north_star_internal.bill_lock_receipts(c,cur,receipts) o; END IF;
   IF EXISTS (SELECT FROM platform.inventory_movement_facts m JOIN platform.inventory_movement_facts o
       ON (o.tenant_id,o.environment_id,o.company_id,o.movement_id)=(t,e,c,m.reversal_of_movement_id)
     WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx) AND o.quantity_delta+(
       SELECT sum(back.quantity_delta) FROM platform.inventory_movement_facts back
         WHERE (back.tenant_id,back.environment_id,back.company_id,back.reversal_of_movement_id)=(t,e,c,o.movement_id))<0)
     THEN RAISE EXCEPTION 'stockAccounting.returnExceeds'; END IF;
-  INSERT INTO platform.inventory_cost_components(tenant_id,environment_id,company_id,movement_id,currency,minor_scale,
-    minor_delta,covered_quantity_delta,unit_cost,value_delta)
-  SELECT t,e,c,m.movement_id,k.currency,k.minor_scale,
-    -north_star_internal.stock_part_minor(k.minor_delta,o.quantity_delta,before.quantity,-m.quantity_delta),
-    north_star_internal.stock_rational_of(m.quantity_delta),k.unit_cost,
+  -- An approved plan already stored its cost (inventory_finish_document): it must
+  -- be exactly this one. Otherwise it is stored here.
+  IF EXISTS (SELECT FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+      WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)) THEN
+    IF EXISTS (WITH due AS (
+  SELECT m.movement_id,k.currency,k.minor_scale,
+    -north_star_internal.stock_part_minor(k.minor_delta,o.quantity_delta,before.quantity,-m.quantity_delta) AS cents,
+    north_star_internal.stock_rational_of(m.quantity_delta) AS covered,k.unit_cost,
     (SELECT jsonb_build_object('n',(-(v->>'n')::numeric)::text,'d',v->'d')
-      FROM north_star_internal.stock_rational_part(k.value_delta,-m.quantity_delta,o.quantity_delta) v)
+      FROM north_star_internal.stock_rational_part(k.value_delta,-m.quantity_delta,o.quantity_delta) v) AS value
     FROM platform.inventory_movement_facts m
     JOIN platform.inventory_movement_facts o ON (o.tenant_id,o.environment_id,o.company_id,o.movement_id)=(t,e,c,m.reversal_of_movement_id)
     JOIN platform.inventory_cost_components k ON (k.tenant_id,k.environment_id,k.company_id,k.movement_id)=(t,e,c,o.movement_id)
     CROSS JOIN LATERAL (SELECT coalesce(-sum(x.quantity_delta),0) AS quantity FROM platform.inventory_movement_facts x
       WHERE (x.tenant_id,x.environment_id,x.company_id,x.reversal_of_movement_id)=(t,e,c,o.movement_id) AND x.transaction_id<>tx) before
-    WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx);
+    WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
+    ) SELECT FROM due FULL JOIN (SELECT k.* FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k
+          USING (tenant_id,environment_id,company_id,movement_id)
+        WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)) k USING (movement_id,currency)
+      WHERE (k.minor_scale,k.minor_delta,k.covered_quantity_delta,k.unit_cost,k.value_delta) IS DISTINCT FROM
+        (due.minor_scale,due.cents,due.covered,due.unit_cost,due.value))
+      THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
+  ELSE
+    INSERT INTO platform.inventory_cost_components(tenant_id,environment_id,company_id,movement_id,currency,minor_scale,
+      minor_delta,covered_quantity_delta,unit_cost,value_delta)
+    SELECT t,e,c,m.movement_id,k.currency,k.minor_scale,
+      -north_star_internal.stock_part_minor(k.minor_delta,o.quantity_delta,before.quantity,-m.quantity_delta),
+      north_star_internal.stock_rational_of(m.quantity_delta),k.unit_cost,
+      (SELECT jsonb_build_object('n',(-(v->>'n')::numeric)::text,'d',v->'d')
+        FROM north_star_internal.stock_rational_part(k.value_delta,-m.quantity_delta,o.quantity_delta) v)
+      FROM platform.inventory_movement_facts m
+      JOIN platform.inventory_movement_facts o ON (o.tenant_id,o.environment_id,o.company_id,o.movement_id)=(t,e,c,m.reversal_of_movement_id)
+      JOIN platform.inventory_cost_components k ON (k.tenant_id,k.environment_id,k.company_id,k.movement_id)=(t,e,c,o.movement_id)
+      CROSS JOIN LATERAL (SELECT coalesce(-sum(x.quantity_delta),0) AS quantity FROM platform.inventory_movement_facts x
+        WHERE (x.tenant_id,x.environment_id,x.company_id,x.reversal_of_movement_id)=(t,e,c,o.movement_id) AND x.transaction_id<>tx) before
+      WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx); END IF;
   -- The goods still here keep a value that is nothing at zero units and never
   -- less than nothing: part of this receipt may have been sold at an average.
   IF EXISTS (SELECT FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k
@@ -149,7 +216,10 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   SELECT * INTO STRICT books FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c) FOR SHARE;
   IF books.closed_through IS NOT NULL AND north_star_internal.ledger_business_day(c,instant)<=books.closed_through
     THEN RAISE EXCEPTION 'stockAccounting.returnClosed'; END IF;
-  INSERT INTO platform.stock_accounting_obligations VALUES(t,e,c,tx);
+  -- An owner-built document's own confirmation stands behind its movement (0165).
+  INSERT INTO platform.stock_accounting_obligations(tenant_id,environment_id,company_id,transaction_id,document_grant,document_xact)
+    SELECT t,e,c,tx,d.grant_id,CASE WHEN d.grant_id IS NOT NULL THEN pg_current_xact_id() END FROM (SELECT) one
+      LEFT JOIN platform.inventory_document_grants d ON (d.tenant_id,d.environment_id,d.company_id,d.transaction_id,d.grant_id)=(t,e,c,tx,g);
   prov:=jsonb_build_object('sourceTypeId','northstar.stock:transaction','recordId',tx,'sourceHeaderRevision',revision,
     'sourceLineSetVersion',1,'ruleId','stockAccounting/v1','ruleVersion',1,'reasonCode','stock.supplierReturn');
   IF total<>0 THEN
@@ -173,6 +243,11 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       known_minor,entry_id,movement_ids)
     VALUES(t,e,c,tx,CASE WHEN total=0 THEN 'zeroValue' ELSE 'posted' END,cur,total,entry,ids);
   IF receipts IS NOT NULL THEN
+    -- All of an unbilled line's rest, or part of it: never past what is open.
+    IF EXISTS (SELECT FROM north_star_internal.bill_lock_receipts(c,cur,receipts) o JOIN platform.inventory_movement_facts m
+        ON (m.tenant_id,m.environment_id,m.company_id,m.transaction_id,m.reversal_of_movement_id)=(t,e,c,tx,o.movement_id)
+        WHERE o.open_quantity>0 AND -m.quantity_delta>o.open_quantity)
+      THEN RAISE EXCEPTION 'stockAccounting.returnExceeds'; END IF;
     INSERT INTO platform.bill_clearing_claims(tenant_id,environment_id,company_id,entity_id,record_id,reason_code,grant_id,release_id,inputs_digest)
       SELECT DISTINCT t,e,c,m.source_entity_id,m.source_record_id,'stock.return',g,r,coalesce(digest,encode(sha256(convert_to(prov::text,'UTF8')),'hex'))
         FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
@@ -182,6 +257,20 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       SELECT t,e,c,claim,m.reversal_of_movement_id,m.source_line_id,cur,-m.quantity_delta,-k.minor_delta,-k.minor_delta,0,0
         FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
         WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx) AND m.reversal_of_movement_id=ANY(receipts)
+          AND m.reversal_of_movement_id<>ALL(coalesce(billed,'{}'))
+        ORDER BY m.source_line_id;
+    INSERT INTO platform.stock_return_credits_due(tenant_id,environment_id,company_id,movement_id,transaction_id,claim_id,
+        receipt_movement_id,bill_claim_id,source_line_entity_id,source_line_id,clearing_account_id,currency_code,quantity,amount_minor)
+      SELECT t,e,c,m.movement_id,tx,claim,m.reversal_of_movement_id,bill.claim_id,m.source_line_entity_id,m.source_line_id,
+          q.clearing_account_id,cur,-m.quantity_delta,-k.minor_delta
+        FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+        JOIN platform.stock_clearing_entitlements q ON (q.tenant_id,q.environment_id,q.company_id,q.movement_id)=(t,e,c,m.reversal_of_movement_id)
+        LEFT JOIN LATERAL (SELECT min(s.claim_id::text)::uuid AS claim_id FROM platform.bill_clearing_settlements s
+            JOIN platform.bill_clearing_claims h USING(tenant_id,environment_id,company_id,claim_id)
+          WHERE (s.tenant_id,s.environment_id,s.company_id,s.movement_id,h.reason_code)=(t,e,c,m.reversal_of_movement_id,'openItem.issue')
+            AND NOT EXISTS (SELECT FROM platform.bill_clearing_settlements undo
+              WHERE (undo.tenant_id,undo.environment_id,undo.company_id,undo.reversal_of)=(t,e,c,s.settlement_id))) bill ON true
+        WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx) AND m.reversal_of_movement_id=ANY(billed)
         ORDER BY m.source_line_id; END IF; END $$;
 
 -- The receipt route decides which of the two a confirmed document is. The mark
@@ -309,8 +398,8 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); BEGIN
   RETURN QUERY WITH
   facts AS (SELECT coalesce(k.currency,o.currency_code) AS code,o.known_minor,cardinality(o.movement_ids) AS expected_count,o.returns_of,m.movement_id,
-      m.effect='receive' AS actual_receipt,m.quantity_delta,m.item_id,m.base_unit_id,m.source_record_id,m.source_entity_id,
-      CASE WHEN m.effect='receive' THEN
+      m.effect='receive' AND m.reversal_of_movement_id IS NULL AS actual_receipt,m.quantity_delta,m.item_id,m.base_unit_id,m.source_record_id,m.source_entity_id,
+      CASE WHEN m.effect='receive' AND m.reversal_of_movement_id IS NULL THEN
         o.mirror_of IS NOT NULL OR m.movement_id<>ALL(o.movement_ids) OR k.currency IS DISTINCT FROM o.currency_code OR NOT EXISTS (
           SELECT FROM platform.inventory_document_grants a
           WHERE (a.tenant_id,a.environment_id,a.company_id,a.transaction_id)=(t,e,c,m.transaction_id)
@@ -345,7 +434,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     SELECT f.transaction_id,f.entry,f.code,
       count(*) FILTER (WHERE f.minor<>0) AS pairs,
       count(f.minor)<>max(f.expected_count) OR sum(f.minor) IS DISTINCT FROM max(f.known_minor) AS damaged
-    FROM facts f WHERE f.effect='shipment' OR f.actual_receipt GROUP BY f.transaction_id,f.entry,f.code),
+    FROM facts f WHERE f.effect='shipment' OR EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)
+      OR f.actual_receipt GROUP BY f.transaction_id,f.entry,f.code),
   books AS (SELECT l.currency_code AS code,
       sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) FILTER (WHERE a.kind_role_id='northstar.ledger:role.inventory_asset') AS asset,
       sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END) FILTER (WHERE a.account_id IN
@@ -468,7 +558,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     FROM codes cur ORDER BY cur.code; END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.stock_sent_back(uuid),north_star_internal.stock_return_settled(),
-  north_star_internal.stock_books_send_back(uuid,uuid,uuid,uuid,timestamptz,bigint),
+  north_star_internal.bill_goods_returned(),north_star_internal.stock_books_send_back(uuid,uuid,uuid,uuid,timestamptz,bigint),
   north_star_internal.stock_books_receive(platform.inventory_legacy_grants,uuid,jsonb),
   north_star_internal.bill_clearing_line_links(uuid)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;

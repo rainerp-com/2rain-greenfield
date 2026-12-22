@@ -3282,6 +3282,24 @@ function lineStockSentences(
       continue;
     }
     if (
+      block?.bindingVersion === 'documentStock/v8' &&
+      !(from.operations ?? []).some(
+        (o) => o.operationId === operation.operationId,
+      )
+    ) {
+      const named = (entityId: unknown) =>
+        String(
+          to.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
+        );
+      const arrival = (to.operations ?? []).find(
+        (o) => o.operationId === block.receiveOperation,
+      )?.documentPosting as Json | undefined;
+      out.push(
+        `A person confirms "${String(operation.label)}" on "${named((block.header as Json).entity)}" to send goods of one "${named((arrival?.header as Json | undefined)?.entity)}" back to the supplier: the lines chosen, never more than is left of each, at the cost they were received at. It works only with stock accounting, after an administrator enables this action once. Confirmation credits inventory and debits the liability for goods received but not yet billed. Goods the supplier has already billed then wait for the supplier's credit, and that bill can no longer be voided. It creates no credit and changes no bill. Closed books refuse it.`,
+      );
+      continue;
+    }
+    if (
       block?.bindingVersion !== 'documentStock/v3' ||
       block.effect !== 'issue'
     )

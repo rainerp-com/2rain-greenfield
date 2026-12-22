@@ -11,7 +11,10 @@ import {
   type StateWriter,
 } from './record-state-move.js';
 import { recordTransitions } from './record-creation-occurrences.js';
-import { chooseReturnLines } from './document-stock-part-return.js';
+import {
+  chooseReturnLines,
+  SEND_BACK_WORDS,
+} from './document-stock-part-return.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Relation = StorageTargetPayloadV1['relations'][number];
@@ -75,19 +78,25 @@ export function documentStockBinding(
   const column = (e: Entity, id: string | undefined) =>
     e.columns.find((c) => c.canonicalFieldId === id)?.physicalName ??
     unavailable();
-  const original =
+  const originalOf = (operationId: string) =>
+    storage.documentStock?.operations.find((d) => d.operationId === operationId)
+      ?.block;
+  // SUPPLIER-CREDIT-1: a return sends an arrival back as a put back returns an
+  // issue: the same reading of the original's own lines.
+  const issue =
     block.effect === 'return'
-      ? storage.documentStock?.operations.find(
-          (d) => d.operationId === block.issueOperation,
-        )?.block
-      : undefined;
+      ? originalOf(block.issueOperation)
+      : block.effect === 'sendBack'
+        ? originalOf(block.receiveOperation)
+        : block;
   if (
-    (block.effect === 'return' && original?.effect !== 'issue') ||
-    original?.effect === 'transfer'
+    !issue ||
+    (block.effect === 'return' && issue.effect !== 'issue') ||
+    (block.effect === 'sendBack' &&
+      (issue.effect !== 'receive' || issue.costing !== 'actual')) ||
+    (issue.effect !== 'issue' && issue.effect !== 'receive')
   )
     return unavailable();
-  const issue = block.effect === 'return' ? original : block;
-  if (!issue || issue.effect === 'return') return unavailable();
   const parent = relation(issue.lines.relation);
   const header = entity(block.header.entity),
     line = entity(parent.sourceEntityId);
@@ -106,14 +115,18 @@ export function documentStockBinding(
   return {
     block,
     original:
-      block.effect === 'return'
+      block.effect === 'return' || block.effect === 'sendBack'
         ? {
-            link: link(block.roles.originalIssue),
+            link: link(
+              block.effect === 'return'
+                ? block.roles.originalIssue
+                : block.roles.originalReceipt,
+            ),
             posted: issue.state.to,
             state: column(entity(issue.header.entity), issue.state.field),
           }
         : undefined,
-    ...(block.effect === 'return' &&
+    ...((block.effect === 'return' || block.effect === 'sendBack') &&
       'lines' in block && {
         part: {
           line: entity(block.lines.entity),
@@ -133,12 +146,13 @@ export function documentStockBinding(
     effective: column(header, block.roles.effectiveAt),
     quantity: column(line, issue.roles.quantity),
     unit: column(line, issue.roles.unit),
-    ...(block.costing === 'actual' && {
-      price: {
-        unitCost: column(line, block.roles.unitCost),
-        currency: column(header, block.roles.currency),
-      },
-    }),
+    ...(block.effect === 'receive' &&
+      block.costing === 'actual' && {
+        price: {
+          unitCost: column(line, block.roles.unitCost),
+          currency: column(header, block.roles.currency),
+        },
+      }),
   };
 }
 interface BoundLink {
@@ -151,7 +165,7 @@ export interface DocumentStockBinding {
   >['operations'][number];
   block: Extract<
     DocumentPostingBinding,
-    { effect: 'issue' | 'return' | 'receive' }
+    { effect: 'issue' | 'return' | 'receive' | 'sendBack' }
   >;
   original?: { link: BoundLink; state: string; posted: string } | undefined;
   /** RETURN-PART-1: the return's own lines, each a line of the original. */
@@ -355,6 +369,7 @@ export async function readDocumentStock(
               scope,
             )
           ).rows,
+          b.block.effect === 'sendBack' ? SEND_BACK_WORDS : undefined,
         )
       : undefined;
   const rows = chosen?.rows ?? result?.rows ?? (await issueLines()).rows;
@@ -405,7 +420,9 @@ export async function readDocumentStock(
         company,
         record,
         effectiveAt,
-        ...(b.block.effect === 'receive' && { effect: b.block.effect }),
+        ...((b.block.effect === 'receive' || b.block.effect === 'sendBack') && {
+          effect: b.block.effect,
+        }),
         ...(source
           ? {
               originalRecord: source.record,

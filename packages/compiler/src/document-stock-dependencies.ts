@@ -6,6 +6,7 @@ import inputs from '../../canonical-model/src/stock-cost-inputs.json' with { typ
 import {
   stockDocumentMembers,
   stockReceiveMembers,
+  stockSendBackMembers,
 } from '../../canonical-model/src/inventory-document-posting.js';
 import {
   canonicalizeAndHash,
@@ -17,6 +18,7 @@ import {
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
   STOCK_TRANSFER_BINDING_VERSION,
   STOCK_PART_RETURN_BINDING_VERSION,
+  STOCK_SEND_BACK_BINDING_VERSION,
 } from '../../canonical-model/src/document-posting-schema.js';
 
 const access = {
@@ -104,6 +106,15 @@ const partReturnAccess = {
 } as const;
 export const DOCUMENT_PART_RETURN_DEPENDENCY_ROOT =
   canonicalizeAndHash(partReturnAccess).contentHash;
+
+const sendBackAccess = {
+  extends: DOCUMENT_PART_RETURN_DEPENDENCY_ROOT,
+  version: 12,
+  read: [...partReturnAccess.read, 'arrivalLines', 'sentBackToDate'],
+  write: [...partReturnAccess.write, 'supplierReturnLineage'],
+} as const;
+export const DOCUMENT_SEND_BACK_DEPENDENCY_ROOT =
+  canonicalizeAndHash(sendBackAccess).contentHash;
 
 export function costReads(revision: VersionedNormalizedApplicationPackage) {
   const lines = orderStockLines(revision);
@@ -246,19 +257,24 @@ export function documentStockDependencies(
           },
         ];
       const original =
-        b.effect === 'return' &&
-        revision.operations.find((o) => o.operationId === b.issueOperation);
+        (b.effect === 'return' || b.effect === 'sendBack') &&
+        revision.operations.find(
+          (o) =>
+            o.operationId ===
+            (b.effect === 'return' ? b.issueOperation : b.receiveOperation),
+        );
       const parsed =
         original &&
         'documentPosting' in original &&
         DocumentPostingBinding.safeParse(original.documentPosting);
       const issue =
-        b.effect !== 'return'
+        b.effect !== 'return' && b.effect !== 'sendBack'
           ? b
           : parsed &&
               parsed.success &&
               'effect' in parsed.data &&
-              parsed.data.effect === 'issue'
+              parsed.data.effect ===
+                (b.effect === 'return' ? 'issue' : 'receive')
             ? parsed.data
             : null;
       if (!issue) return [];
@@ -266,7 +282,9 @@ export function documentStockDependencies(
         b.header.entity,
         issue.header.entity,
         relation(issue.lines.relation)?.sourceEntity.targetId,
-        ...(b.effect === 'return' && 'lines' in b ? [b.lines.entity] : []),
+        ...((b.effect === 'return' && 'lines' in b) || b.effect === 'sendBack'
+          ? [b.lines.entity]
+          : []),
         ...[issue.roles.item, issue.roles.location, issue.roles.costObject].map(
           (id) => relation(id)?.targetEntity.targetId,
         ),
@@ -334,7 +352,9 @@ export function documentStockDependencies(
   const partReturn = operations.some(
     (o) => o.block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION,
   );
+  const sendBack = operations.some((o) => o.block.effect === 'sendBack');
   if (
+    sendBack ||
     partReturn ||
     operations.some(
       (o) => o.block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION,
@@ -344,19 +364,26 @@ export function documentStockDependencies(
     const m = inputs.sources.movements;
     // The transfer uses the movement's own transfer member. A receive in the
     // same release keeps its fresh member; without one none is added.
-    const members = operations.some((o) => o.block.effect === 'receive')
-      ? stockReceiveMembers(ns)
-      : stockDocumentMembers(ns);
+    const members = sendBack
+      ? stockSendBackMembers(ns)
+      : operations.some((o) => o.block.effect === 'receive')
+        ? stockReceiveMembers(ns)
+        : stockDocumentMembers(ns);
     return {
-      ...(partReturn
+      ...(sendBack
         ? {
-            ...partReturnAccess,
-            dependencySetRoot: DOCUMENT_PART_RETURN_DEPENDENCY_ROOT,
+            ...sendBackAccess,
+            dependencySetRoot: DOCUMENT_SEND_BACK_DEPENDENCY_ROOT,
           }
-        : {
-            ...transferAccess,
-            dependencySetRoot: DOCUMENT_TRANSFER_DEPENDENCY_ROOT,
-          }),
+        : partReturn
+          ? {
+              ...partReturnAccess,
+              dependencySetRoot: DOCUMENT_PART_RETURN_DEPENDENCY_ROOT,
+            }
+          : {
+              ...transferAccess,
+              dependencySetRoot: DOCUMENT_TRANSFER_DEPENDENCY_ROOT,
+            }),
       members: {
         ...members,
         reversalField: ns + ':field.' + m.family + '_' + m.fields.reversal,

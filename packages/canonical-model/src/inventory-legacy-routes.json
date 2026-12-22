@@ -40,14 +40,16 @@
       "transfer": "inventory_posting_role_transfer",
       "issue": "inventory_posting_role_issue",
       "return": "inventory_posting_role_return",
-      "receive": "inventory_posting_role_receive"
+      "receive": "inventory_posting_role_receive",
+      "sendBack": "inventory_posting_role_send_back"
     },
     "transaction": {
       "field": "inventory_transaction_type",
       "transfer": "inventory_transaction_type_transfer",
       "issue": "inventory_transaction_type_issue",
       "return": "inventory_transaction_type_return",
-      "receive": "inventory_transaction_type_receive"
+      "receive": "inventory_transaction_type_receive",
+      "sendBack": "inventory_transaction_type_send_back"
     }
   }
 }

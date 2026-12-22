@@ -353,6 +353,44 @@ export function documentPostingDeclarationProblem(
         );
         if (problem) return refuse(problem);
       }
+    } else if ('receiveOperation' in b) {
+      // SUPPLIER-CREDIT-1: only a priced arrival of the same engine, on another
+      // record type, that the return's own link names.
+      const original = pkg.operations.find(
+        (o) => o.operationId === b.receiveOperation && o.lifecycle === 'active',
+      );
+      const receipt =
+        original &&
+        'documentPosting' in original &&
+        DocumentPostingBinding.safeParse(original.documentPosting);
+      const link = pkg.relations.find(
+        (r) => r.relationId === b.roles.originalReceipt,
+      );
+      if (
+        !engine.returnRoles ||
+        !receipt ||
+        !receipt.success ||
+        !('effect' in receipt.data) ||
+        receipt.data.effect !== 'receive' ||
+        receipt.data.costing !== 'actual' ||
+        receipt.data.engine !== b.engine ||
+        receipt.data.header.entity === header.entityId ||
+        link?.targetEntity.targetId !== receipt.data.header.entity
+      )
+        return refuse('originalReceipt');
+      roles = engine.returnRoles;
+      const originalLines = receipt.data.lines.relation;
+      const problem = partReturnLinesProblem(
+        pkg,
+        b.lines,
+        header.entityId,
+        pkg.relations.find((r) => r.relationId === originalLines)?.sourceEntity
+          .targetId,
+        receipt.data.roles.quantity,
+        engine.roles.quantity,
+        context,
+      );
+      if (problem) return refuse(problem);
     } else {
       const relation = pkg.relations.find(
         (r) => r.relationId === b.lines.relation && r.lifecycle === 'active',

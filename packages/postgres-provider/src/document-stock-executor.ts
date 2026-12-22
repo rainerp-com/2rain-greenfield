@@ -209,7 +209,10 @@ export class DocumentStockExecutor {
         item: l.itemId,
         unit: l.unitId,
         quantity:
-          binding.block.effect === 'issue' ? '-' + l.quantity : l.quantity,
+          binding.block.effect === 'issue' ||
+          binding.block.effect === 'sendBack'
+            ? '-' + l.quantity
+            : l.quantity,
         effectiveAt: image.effectiveAt,
         recordedAt,
         sourceType: 'documentStock',
@@ -299,17 +302,21 @@ export class DocumentStockExecutor {
     // RETURN-PART-1: "Restore 2 of 7 and reverse 10.00 of the original cost of
     // sales": the person confirms the part and its own cents.
     const partSummary = () => {
+      const sendsBack = binding.block.effect === 'sendBack';
+      const verb = sendsBack ? 'Send back' : 'Restore';
       const [line, ...more] = image.lines;
       const taken = image.part!.taken;
       const quantity = more.length
         ? 'the quantities listed below'
         : `${line!.quantity} of ${taken[line!.id]!}`;
-      if (!valued?.stockJournal) return `. Restore ${quantity}`;
+      if (!valued?.stockJournal) return `. ${verb} ${quantity}`;
       const cents = new Map<string, { minor: bigint; scale: number }>();
       for (const l of image.lines)
         for (const c of valued.costs[l.id]!.components)
           cents.set(c.currency, {
-            minor: (cents.get(c.currency)?.minor ?? 0n) + BigInt(c.minorDelta),
+            minor:
+              (cents.get(c.currency)?.minor ?? 0n) +
+              (sendsBack ? -BigInt(c.minorDelta) : BigInt(c.minorDelta)),
             scale: c.minorScale,
           });
       const amounts = [...cents].map(
@@ -319,7 +326,9 @@ export class DocumentStockExecutor {
           display(fraction(minor, 10n ** BigInt(scale)), scale),
       );
       if ([...cents.values()].every(({ minor }) => minor === 0n))
-        return `. Restore ${quantity}. Its share of the original cost rounds to zero, so there is no journal entry.`;
+        return `. ${verb} ${quantity}. Its share of the original cost rounds to zero, so there is no journal entry.`;
+      if (sendsBack)
+        return `. Send back ${quantity} at the cost they were received at, ${amounts.join(' and ')}. Credit inventory and debit goods received but not yet billed. If the supplier has already billed them, a credit from the supplier is expected; this creates none. In closed books it is refused.`;
       return `. Restore ${quantity} and reverse ${amounts.join(' and ')} of the original cost of sales, on the same accounts and the same record when the take recorded one. Closed books or inactive accounts hold the journal.`;
     };
     const original =
@@ -350,14 +359,18 @@ export class DocumentStockExecutor {
               ? 'Receive stock at actual cost effective '
               : 'Receive stock without a cost effective ') + image.effectiveAt
           : image.original
-            ? `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
+            ? binding.block.effect === 'sendBack'
+              ? `Send goods from ${original ?? UNOPENABLE_RECORD} back to the supplier effective ${image.effectiveAt}`
+              : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
             : 'Issue stock effective ' + image.effectiveAt) +
         (image.part ? partSummary() : journalSummary()),
       columns: [
         'Item',
         'Location',
         'Quantity',
-        ...(image.part ? ['Taken'] : []),
+        ...(image.part
+          ? [binding.block.effect === 'sendBack' ? 'Received' : 'Taken']
+          : []),
         'Base unit',
         'Cost object',
         ...(binding.price ? ['Unit cost'] : []),
@@ -496,6 +509,11 @@ export class DocumentStockExecutor {
         JSON.stringify({
           ...(p.binding.block.effect === 'receive' && {
             effect: p.binding.block.effect,
+          }),
+          // Goods sent back are a receive with a minus (0239).
+          ...(p.binding.block.effect === 'sendBack' && {
+            effect: 'receive',
+            sendBack: true,
           }),
           ...(p.image.original
             ? {

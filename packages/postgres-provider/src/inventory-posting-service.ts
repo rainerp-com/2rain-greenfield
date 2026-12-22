@@ -4,6 +4,7 @@ import { readStockCosts } from './document-stock-cost-inputs.js';
 import {
   POSTING_KERNEL_DOCUMENT_FAMILIES,
   stockDocumentMembers,
+  stockSendBackMembers,
 } from '../../canonical-model/src/inventory-document-posting.js';
 import {
   DOCUMENT_STOCK_DEPENDENCY_ROOT,
@@ -13,6 +14,7 @@ import {
   DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT,
   DOCUMENT_TRANSFER_DEPENDENCY_ROOT,
   DOCUMENT_PART_RETURN_DEPENDENCY_ROOT,
+  DOCUMENT_SEND_BACK_DEPENDENCY_ROOT,
   receiveMembers,
 } from '../../compiler/src/document-stock-dependencies.js';
 import {
@@ -563,6 +565,7 @@ type DerivedPostingCommand =
 
 export type InventoryPostingRoleV1 =
   | 'receive'
+  | 'sendBack'
   | 'issue'
   | 'return'
   | 'adjustment'
@@ -1029,7 +1032,7 @@ type UnitTransferPosting = {
   readonly custody: CustodyBinding;
 };
 type DeclaredStockPosting = {
-  readonly postingRole: 'issue' | 'return' | 'receive';
+  readonly postingRole: 'issue' | 'return' | 'receive' | 'sendBack';
   readonly family: ResolvedPostingFamily;
   readonly command: InventoryAdjustmentPostingCommandV1;
   readonly request: DocumentStockRequest;
@@ -1041,7 +1044,8 @@ function isDocumentPosting(
   return (
     posting.postingRole === 'issue' ||
     posting.postingRole === 'return' ||
-    posting.postingRole === 'receive'
+    posting.postingRole === 'receive' ||
+    posting.postingRole === 'sendBack'
   );
 }
 function isUnitTransfer(
@@ -1144,7 +1148,10 @@ export class PostgresInventoryPostingService {
         locationId: l.locationId,
         unitId: l.unitId,
         quantityDelta:
-          binding.block.effect === 'issue' ? '-' + l.quantity : l.quantity,
+          binding.block.effect === 'issue' ||
+          binding.block.effect === 'sendBack'
+            ? '-' + l.quantity
+            : l.quantity,
         sourceLine: String(index + 1),
         transactionLineId:
           binding.original && l.originalMovementId
@@ -2042,6 +2049,7 @@ export class PostgresInventoryPostingService {
         parsed.legalEntityId,
         ordered,
         posting.postingRole === 'return' ||
+          posting.postingRole === 'sendBack' ||
           (isUnitTransfer(posting) && posting.unit.subject.phase === 'back'),
       );
       if (
@@ -2910,30 +2918,34 @@ function validateRegistration(
     ((registration.documentStock || registration.custody) &&
       registration.dependencySetRoot !==
         (registration.storageTarget.documentStock?.operations.some(
-          (o) => o.block.bindingVersion === 'documentStock/v7',
+          (o) => o.block.bindingVersion === 'documentStock/v8',
         )
-          ? DOCUMENT_PART_RETURN_DEPENDENCY_ROOT
+          ? DOCUMENT_SEND_BACK_DEPENDENCY_ROOT
           : registration.storageTarget.documentStock?.operations.some(
-                (o) => o.block.bindingVersion === 'documentStock/v6',
+                (o) => o.block.bindingVersion === 'documentStock/v7',
               )
-            ? DOCUMENT_TRANSFER_DEPENDENCY_ROOT
+            ? DOCUMENT_PART_RETURN_DEPENDENCY_ROOT
             : registration.storageTarget.documentStock?.operations.some(
-                  (o) => o.block.bindingVersion === 'documentStock/v5',
+                  (o) => o.block.bindingVersion === 'documentStock/v6',
                 )
-              ? DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT
+              ? DOCUMENT_TRANSFER_DEPENDENCY_ROOT
               : registration.storageTarget.documentStock?.operations.some(
-                    (o) => o.block.bindingVersion === 'documentStock/v4',
+                    (o) => o.block.bindingVersion === 'documentStock/v5',
                   )
-                ? DOCUMENT_RECEIVE_DEPENDENCY_ROOT
+                ? DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT
                 : registration.storageTarget.documentStock?.operations.some(
-                      (o) => o.block.bindingVersion === 'documentStock/v3',
+                      (o) => o.block.bindingVersion === 'documentStock/v4',
                     )
-                  ? DOCUMENT_VALUED_DEPENDENCY_ROOT
+                  ? DOCUMENT_RECEIVE_DEPENDENCY_ROOT
                   : registration.storageTarget.documentStock?.operations.some(
-                        (o) => o.block.bindingVersion === 'documentStock/v2',
+                        (o) => o.block.bindingVersion === 'documentStock/v3',
                       )
-                    ? DOCUMENT_RETURN_DEPENDENCY_ROOT
-                    : DOCUMENT_STOCK_DEPENDENCY_ROOT))
+                    ? DOCUMENT_VALUED_DEPENDENCY_ROOT
+                    : registration.storageTarget.documentStock?.operations.some(
+                          (o) => o.block.bindingVersion === 'documentStock/v2',
+                        )
+                      ? DOCUMENT_RETURN_DEPENDENCY_ROOT
+                      : DOCUMENT_STOCK_DEPENDENCY_ROOT))
   ) {
     throw postingError(
       'INVENTORY_POSTING_CAPABILITY_MISMATCH',
@@ -3810,6 +3822,9 @@ function resolvePostingFamilies(
           );
     const roles = new Map<InventoryPostingRoleV1, ResolvedPostingRole>();
     const receives = receiveMembers(target.documentStock);
+    const sentBack = stockSendBackMembers(
+      uniqueEntity('inventory_movement').entityId.split(':')[0]!,
+    );
     const effects = new Set(
       target.documentStock.operations.map((o) => o.block.effect),
     );
@@ -3817,11 +3832,15 @@ function resolvePostingFamilies(
       const movementPostingRoleOption =
           effect === 'receive'
             ? (receives?.movement.receive ?? unavailable())
-            : pins.movement[effect],
+            : effect === 'sendBack'
+              ? sentBack.movement.sendBack
+              : pins.movement[effect],
         transactionTypeOption =
           effect === 'receive'
             ? (receives?.transaction.receive ?? unavailable())
-            : pins.transaction[effect];
+            : effect === 'sendBack'
+              ? sentBack.transaction.sendBack
+              : pins.transaction[effect];
       if (
         !movementPostingRoleField.enumOptionIds.includes(
           movementPostingRoleOption,
@@ -7342,7 +7361,10 @@ function companionLineSides(
 async function verifyQuantityCompanions(
   binding: PostingStorageBinding,
   posting:
-    | Extract<ParsedPosting, { postingRole: 'issue' | 'return' | 'receive' }>
+    | Extract<
+        ParsedPosting,
+        { postingRole: 'issue' | 'return' | 'receive' | 'sendBack' }
+      >
     | ReceiptPosting
     | UnitTransferPosting,
   recordedAt: string,
@@ -7637,7 +7659,8 @@ async function writeCompanionTransaction(
             | 'shipment'
             | 'issue'
             | 'return'
-            | 'receive';
+            | 'receive'
+            | 'sendBack';
         }
       >
     | ReceiptPosting
@@ -10095,7 +10118,8 @@ async function readBackMovements(
         ],
       );
       return Object.freeze({
-        ...(movement.postingRole === 'return'
+        ...(movement.postingRole === 'return' ||
+        movement.postingRole === 'sendBack'
           ? { reversalOfMovementId: String(row.reversalOfMovementId) }
           : {}),
         businessPeriod: String(row.businessPeriod),
@@ -11420,6 +11444,7 @@ function requiredRecordedPostingRole(
     (postingRole === 'issue' ||
       postingRole === 'return' ||
       postingRole === 'receive' ||
+      postingRole === 'sendBack' ||
       // UNIT-STOCK-1: a booked unit's transfer.
       postingRole === 'transfer')
   )

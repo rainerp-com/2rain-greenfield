@@ -2,6 +2,7 @@ import {
   DocumentPostingBinding,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
+  STOCK_SEND_BACK_BINDING_VERSION,
 } from '../../canonical-model/src/document-posting-schema.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import {
@@ -250,6 +251,25 @@ export function publishedPostingRoles(
         { slot: 'receiptClearing', postingSide: 'C' },
       ],
       currency: { kind: 'recordField', fieldId: block.roles.currency! },
+    };
+  if (
+    block.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION &&
+    effect === 'sendBack' &&
+    costing === 'actual'
+  )
+    return {
+      binding: block.bindingVersion,
+      effect,
+      routed: true,
+      slots: [
+        { slot: 'inventoryAsset', postingSide: 'C' },
+        { slot: 'receiptClearing', postingSide: 'D' },
+      ],
+      currency: {
+        kind: 'unavailable',
+        nextConnection:
+          'the frozen cost currency of the original receipt these goods go back out of',
+      },
     };
   if (
     // documentStock/v2 is quantity-only by schema; only v3 values cost.

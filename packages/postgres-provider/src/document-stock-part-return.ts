@@ -35,6 +35,27 @@ const text = (value: Rational): string => {
   return digits.slice(0, -18) + (fraction && '.' + fraction);
 };
 
+/** What a refusal calls the original and its goods. */
+const PUT_BACK_WORDS = {
+  nothing: 'Everything taken with this slip is already back.',
+  otherLine: 'A line to put back is not a line of this slip.',
+  twice: 'Each line can be put back once on one slip.',
+  positive: 'Enter a quantity above zero for each line to put back.',
+  left: (left: string, typed: string) =>
+    `Only ${left} is still out, not ${typed}.`,
+  lineDone: 'Everything taken on this line is already back.',
+};
+/** SUPPLIER-CREDIT-1: the same rule, for goods that go back to the supplier. */
+export const SEND_BACK_WORDS: typeof PUT_BACK_WORDS = {
+  nothing: 'Everything from this arrival has already been sent back.',
+  otherLine: 'A line to send back is not a line of this arrival.',
+  twice: 'Each arrival line can be sent back once on one return.',
+  positive: 'Enter a quantity above zero for each line to send back.',
+  left: (left, typed) =>
+    `Only ${left} of this line can still be sent back, not ${typed}.`,
+  lineDone: 'Everything on this line has already been sent back.',
+};
+
 /**
  * RETURN-PART-1: which original lines this return puts back, and how much.
  * Typed quantities are refused, never trimmed; nothing typed is everything
@@ -44,6 +65,7 @@ const text = (value: Rational): string => {
 export function chooseReturnLines<T extends IssuedLine>(
   issued: readonly T[],
   typed: readonly ReturnLine[],
+  words = PUT_BACK_WORDS,
 ): {
   readonly rows: T[];
   readonly part: {
@@ -68,25 +90,19 @@ export function chooseReturnLines<T extends IssuedLine>(
     const rows = issued.flatMap((l) =>
       sign(out(l)) > 0 ? [{ ...l, quantity: text(out(l)) }] : [],
     );
-    return rows.length
-      ? { part, rows }
-      : refuse('Everything taken with this slip is already back.');
+    return rows.length ? { part, rows } : refuse(words.nothing);
   }
   const wanted = new Map<string, string>();
   for (const { line, quantity } of typed) {
     const source = issued.find((l) => l.id === line);
-    if (!line || !source)
-      return refuse('A line to put back is not a line of this slip.');
-    if (wanted.has(line))
-      return refuse('Each line can be put back once on one slip.');
+    if (!line || !source) return refuse(words.otherLine);
+    if (wanted.has(line)) return refuse(words.twice);
     if (quantity === null || sign(decimal(quantity)) <= 0)
-      return refuse('Enter a quantity above zero for each line to put back.');
+      return refuse(words.positive);
     const left = out(source);
     if (sign(minus(left, decimal(quantity))) < 0)
       return refuse(
-        sign(left) > 0
-          ? `Only ${text(left)} is still out, not ${quantity}.`
-          : 'Everything taken on this line is already back.',
+        sign(left) > 0 ? words.left(text(left), quantity) : words.lineDone,
       );
     wanted.set(line, quantity);
   }

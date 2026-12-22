@@ -55,7 +55,11 @@ export function stockActionMeaning(
   const block = blockOf(operationId);
   if (!block) return null;
   const issue =
-    'issueOperation' in block ? blockOf(block.issueOperation) : null;
+    'issueOperation' in block
+      ? blockOf(block.issueOperation)
+      : 'receiveOperation' in block
+        ? blockOf(block.receiveOperation)
+        : null;
   if (issue === undefined) return null;
   const named = strings([block, issue]);
   return stable({

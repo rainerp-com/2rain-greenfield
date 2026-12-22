@@ -1,4 +1,4 @@
-import { stockReceiveMembers } from '../../canonical-model/src/inventory-document-posting.js';
+import { stockSendBackMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   assertTrustedRequestContext,
@@ -2414,7 +2414,7 @@ function resolveReconciliationStorage(
     transactionEntity,
     'inventory_transaction_type',
   );
-  const pins = stockReceiveMembers(movementEntity.entityId.split(':')[0]!);
+  const pins = stockSendBackMembers(movementEntity.entityId.split(':')[0]!);
   const documentTypes = new Map<string, { role: string; negative: boolean }>();
   for (const { block } of target.documentStock?.operations ?? []) {
     // A unit's transfer reconciles as every transfer does.
@@ -2422,7 +2422,10 @@ function resolveReconciliationStorage(
     const role = pins.movement[block.effect],
       type = pins.transaction[block.effect];
     if (movementPostingRole.includes(role) && transactionType.includes(type))
-      documentTypes.set(type, { role, negative: block.effect === 'issue' });
+      documentTypes.set(type, {
+        role,
+        negative: block.effect === 'issue' || block.effect === 'sendBack',
+      });
   }
   // SUPPLIER-RETURN-1: goods sent back leave under their own role and type.
   const returned = (options: readonly string[]) =>

@@ -172,7 +172,10 @@ async function prepareStockDocuments(
     const created = await world.invoke(returned.name + '_create', {
       recordId,
       legalEntityId: COMPANY,
-      relations: { [returned.block.roles.originalIssue]: original },
+      relations: {
+        [returned.block.roles.originalIssue ??
+        returned.block.roles.originalReceipt]: original,
+      },
       values: {
         [field(returned.name + '_kind')]:
           ns + 'option.' + returned.name + '_kind_manual',

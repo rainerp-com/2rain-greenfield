@@ -419,6 +419,7 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   defaultRoleId: 'structural',
   allowedRoleIds: 'structural',
   issueOperation: 'structural',
+  receiveOperation: 'structural',
   applyOperationId: 'structural',
   receiptIssue: 'structural',
   receiptRead: 'structural',
