@@ -71,6 +71,11 @@
           "file": "test/unit/rate-card.test.ts",
           "name": "the preview says the cheapest combination is charged, with an example the engine worked out",
           "expected": "3 weeks: monthly rate"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "BATCH-255: a total through an earlier day is the same amount, without the searches behind its reasons",
+          "expected": "517500n"
         }
       ]
     },
@@ -153,6 +158,11 @@
           "file": "test/unit/rate-card.test.ts",
           "name": "the approver and the assistant read the same words about the pricing window",
           "expected": "the approver does not read the pricing window"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "BATCH-255: a total through an earlier day is the same amount, without the searches behind its reasons",
+          "expected": "120000n"
         }
       ]
     },
@@ -262,6 +272,11 @@
           "file": "test/unit/rate-card.test.ts",
           "name": "every price of the rule is asked for, stored in one table and shown",
           "expected": "a price of the set was dropped or changed"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "BATCH-255: a total through an earlier day is the same amount, without the searches behind its reasons",
+          "expected": "10000n !== 40000n"
         }
       ]
     },
