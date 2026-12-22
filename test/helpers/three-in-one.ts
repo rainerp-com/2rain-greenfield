@@ -606,6 +606,31 @@ export async function applyTo(
   );
 }
 
+/**
+ * CREDIT-PART-1: the deposit held on `Deposit in` pays an open invoice in one
+ * confirmed press: released, its hold voided and applied, together.
+ */
+export async function useDeposit(
+  o: OwnerClicks,
+  document: string,
+  amount: string,
+) {
+  await ownList(o, 'Customer payments');
+  await o.open('Deposit in');
+  await o.press('Show held amounts');
+  await o.fill('Apply it to', document);
+  await o.fill('Amount to apply (CAD)', amount);
+  await o.press('Review held money');
+  assert.deepEqual(
+    (await o.preview()).rows.map((row) => row[0]),
+    ['Release and void the hold', 'Apply', 'Left as credit'],
+  );
+  await o.press('Confirm use of held money');
+  await o.sidebar('Deposits held');
+  await o.open('Deposit 1');
+  assert.match(await o.text(), /Void/u);
+}
+
 /** Issue of money that comes out of a payment: a refund or a held deposit. */
 export async function issueFrom(o: OwnerClicks, page: Page, payment: string) {
   await o.press('Issue');

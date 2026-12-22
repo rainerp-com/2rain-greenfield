@@ -13,7 +13,6 @@ import { netByRole } from '../helpers/from-blank-journey.js';
 import { stockMovements } from '../helpers/owner-clicks-journey.js';
 import {
   agreeRental,
-  applyTo,
   bookUnit,
   buy,
   handOver,
@@ -33,6 +32,7 @@ import {
   takeDeposit,
   task,
   trialBalance,
+  useDeposit,
   withThreeInOne,
 } from '../helpers/three-in-one.js';
 import { APPROVER_ROLE } from '../helpers/three-in-one-setup.js';
@@ -100,18 +100,9 @@ test('the same company rents a unit out and back, billed once, its deposit used 
       const invoice = await issueDraftInvoice(o, 'Customer A');
       assert.equal(invoice.rows[0]!.at(-2), '70.00');
 
-      // The deposit: released, its hold voided, 70 used and 230 given back.
-      await ownList(o, 'Customer payments');
-      await o.open('Deposit in');
-      await o.press('Show held amounts');
-      await o.press('Release');
-      await o.press('Confirm release of an applied amount');
-      await o.sidebar('Deposits held');
-      await o.open('Deposit 1');
-      await move(o, 'Void');
-      await ownList(o, 'Customer payments');
-      await o.open('Deposit in');
-      await applyTo(o, `${invoice.number} · CAD 70.00`, '70.00');
+      // The deposit in one press: released, its hold voided, 70 used on the
+      // invoice (CREDIT-PART-1). Then the CAD 230 left is given back.
+      await useDeposit(o, `${invoice.number} · CAD 70.00`, '70.00');
       await money(o, 'Customer refunds', {
         name: 'Deposit back',
         customer: 'Customer A',

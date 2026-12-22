@@ -80,7 +80,12 @@ test('one configured company buys, ships in parts, invoices, collects and takes 
       owed: '3',
       value: '0.00',
     });
-    const billOne = await billShipment(shop, 'Order 1, first shipment', '35');
+    const billOne = await billShipment(
+      shop,
+      'Order 1, first shipment',
+      '35',
+      ITEM + ' to be returned',
+    );
     const shippedAt = Date.now();
     const second = await buy(o, {
       name: 'Lot 2',
@@ -126,21 +131,41 @@ test('one configured company buys, ships in parts, invoices, collects and takes 
     await ownList(o, 'Sales orders');
     await o.open('Order 1');
     await move(o, 'Close');
-    // The money goes back in four presses: release, void, refund, issue.
-    await ownList(o, 'Customer payments');
-    await o.open('Transfer 1');
-    await o.press('Show applied amounts');
-    await o.press('Release');
-    await o.press('Confirm release of an applied amount');
-    await ownList(o, 'Customer invoices');
-    await o.open('Order 1, first shipment');
-    await move(o, 'Void');
-    const refund = await money(o, 'Customer refunds', {
+    // CREDIT-PART-1: the invoice line is credited, not the payment undone
+    // and the invoice voided. The invoice is paid, so the credit is the
+    // customer's, and it is paid back from the credit.
+    // PLACE FOR RETURN-PART-1 slice 3: a confirmed return offers this credit
+    // with its lines and amounts filled in; here they are typed.
+    await ownList(o, 'Credit notes');
+    await o.press('New');
+    await o.fill('Name', 'Kits back');
+    await o.fill('Currency', 'CAD');
+    await o.fill('Document date', companyToday());
+    await o.choose('Customer', 'Customer', 'Customer A');
+    await o.choose('Invoice', 'first', 'Order 1, first shipment');
+    await o.fill('Line 1 item', ITEM);
+    await o.fill('Line 1 amount', '35');
+    await o.choose(
+      'Line 1 invoice line',
+      'returned',
+      'Seal kit to be returned',
+    );
+    await o.press('Save draft');
+    const credit = o.record();
+    assert.deepEqual(
+      (await issue(o)).rows.map((row) => [row[0], row.at(-2), row.at(-1)]),
+      [
+        ['1100 Accounts receivable', '', '35.00'],
+        ['4000 Revenue', '35.00', ''],
+      ],
+      'the credit does not reverse the accounts of the invoice',
+    );
+    const refund = await money(o, 'Credit refunds', {
       name: 'Refund 1',
       customer: 'Customer A',
       amount: '35',
     });
-    await issueFrom(o, page, 'Transfer 1 · RCPT-000001');
+    await issueFrom(o, page, 'Kits back · CN-000001');
     mark('returned and refunded');
 
     // The books: 9 on hand, 7 of them at 2.50 and 2 at 3.10.
@@ -179,13 +204,15 @@ test('one configured company buys, ships in parts, invoices, collects and takes 
         await clickedDocument(f, TYPES.invoice, billOne),
         await clickedDocument(f, TYPES.invoice, billTwo),
         await clickedDocument(f, TYPES.payment, payment),
-        await clickedDocument(f, TYPES.refund, refund),
+        await clickedDocument(f, TYPES.credit, credit),
+        await clickedDocument(f, TYPES.creditRefund, refund),
       ],
       [
-        { state: 'void', number: 'INV-000001', balance: '0' },
+        { state: 'settled', number: 'INV-000001', balance: '0' },
         { state: 'open', number: 'INV-000002', balance: '15' },
         { state: 'settled', number: 'RCPT-000001', balance: '0' },
-        { state: 'settled', number: 'RF-000001', balance: '0' },
+        { state: 'settled', number: 'CN-000001', balance: '0' },
+        { state: 'settled', number: 'CRF-000001', balance: '0' },
       ],
     );
     mark('books and stock agree');
@@ -217,14 +244,20 @@ async function ship({ o }: Shop, quantity: string, value: string) {
  * Until it joins, "Bill lines" bills the whole order whatever was shipped, so
  * the invoice of one shipment is typed by hand (gap table, row D3).
  */
-async function billShipment({ o }: Shop, name: string, amount: string) {
+async function billShipment(
+  { o }: Shop,
+  name: string,
+  amount: string,
+  /** The line's own words, by which a credit's picker finds it. */
+  words = ITEM,
+) {
   await ownList(o, 'Customer invoices');
   await o.press('New');
   await o.fill('Name', name);
   await o.fill('Currency', 'CAD');
   await o.fill('Document date', companyToday());
   await o.choose('Customer', 'Customer', 'Customer A');
-  await o.fill('Line 1 item', ITEM);
+  await o.fill('Line 1 item', words);
   await o.fill('Line 1 amount', amount);
   await o.press('Save draft');
   const record = o.record();

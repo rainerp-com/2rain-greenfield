@@ -97,6 +97,7 @@ const suiteDefinitions = [
       'test/unit/connector-transport.test.ts',
       'test/unit/contract-signing-http.test.ts',
       'test/unit/cost-object-sources-followups.test.ts',
+      'test/unit/credit-invoice-lines.test.ts',
       'test/unit/credit-note-draft.test.ts',
       'test/unit/custody.test.ts',
       'test/unit/customer-credit-hold.test.ts',

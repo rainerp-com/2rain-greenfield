@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "CREDIT-PART-1",
+  "entries": [
+    {
+      "name": "credit-above-what-is-left",
+      "file": "db/migrations/0231_open_item_credit_lines.sql",
+      "claim": "A credit never takes back more of an invoice line than was billed less what was credited, however its lines are split.",
+      "original": "WHERE s.taken + s.prior > s.billed ORDER BY",
+      "replacement": "WHERE false ORDER BY",
+      "test": {
+        "files": ["test/postgres/credit-invoice-lines.test.ts"],
+        "namePattern": "part of an issued invoice is credited once, on its own accounts, never above what was billed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-invoice-lines.test.ts",
+          "name": "part of an issued invoice is credited once, on its own accounts, never above what was billed",
+          "expected": "more was credited than billed"
+        }
+      ]
+    },
+    {
+      "name": "credit-forgets-an-earlier-credit",
+      "file": "db/migrations/0231_open_item_credit_lines.sql",
+      "claim": "What an issued credit took is not credited a second time.",
+      "original": "WHERE s.taken + s.prior > s.billed ORDER BY",
+      "replacement": "WHERE s.taken > s.billed ORDER BY",
+      "test": {
+        "files": ["test/postgres/credit-invoice-lines.test.ts"],
+        "namePattern": "part of an issued invoice is credited once, on its own accounts, never above what was billed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-invoice-lines.test.ts",
+          "name": "part of an issued invoice is credited once, on its own accounts, never above what was billed",
+          "expected": "more was credited than billed"
+        }
+      ]
+    },
+    {
+      "name": "credit-of-another-company",
+      "file": "db/migrations/0231_open_item_credit_lines.sql",
+      "claim": "An invoice of another company is not credited.",
+      "original": "WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4) AND archived_at IS NULL', other->>'table')",
+      "replacement": "WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) AND $4 IS NOT NULL AND archived_at IS NULL', other->>'table')",
+      "test": {
+        "files": ["test/postgres/credit-invoice-lines.test.ts"],
+        "namePattern": "part of an issued invoice is credited once, on its own accounts, never above what was billed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-invoice-lines.test.ts",
+          "name": "part of an issued invoice is credited once, on its own accounts, never above what was billed",
+          "expected": "another company's invoice was credited"
+        }
+      ]
+    },
+    {
+      "name": "credit-on-todays-account",
+      "file": "db/migrations/0231_open_item_credit_lines.sql",
+      "claim": "A credit reverses the accounts the invoice was booked on, whatever the account map says since.",
+      "original": "leg || jsonb_build_object('accountId', booked[1])",
+      "replacement": "leg",
+      "test": {
+        "files": ["test/postgres/credit-invoice-lines.test.ts"],
+        "namePattern": "part of an issued invoice is credited once, on its own accounts, never above what was billed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-invoice-lines.test.ts",
+          "name": "part of an issued invoice is credited once, on its own accounts, never above what was billed",
+          "expected": "the credit did not go back to the account the invoice was booked on"
+        }
+      ]
+    },
+    {
+      "name": "credited-invoice-voided",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "An invoice with a live credit is not voided, so its revenue is not taken back twice.",
+      "original": "of binding.creditors ?? []",
+      "replacement": "of [] as NonNullable<typeof binding.creditors>",
+      "test": {
+        "files": ["test/postgres/credit-invoice-lines.test.ts"],
+        "namePattern": "part of an issued invoice is credited once, on its own accounts, never above what was billed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-invoice-lines.test.ts",
+          "name": "part of an issued invoice is credited once, on its own accounts, never above what was billed",
+          "expected": "a credited invoice was voided"
+        }
+      ]
+    },
+    {
+      "name": "held-use-all-or-none",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A held deposit is released, its hold voided and the money applied together or not at all, so it is never both held and used.",
+      "original": "return commitConfirmedSteps(this.pool, context, attemptId, work);",
+      "replacement": "return attemptId ? work() : commitConfirmedSteps(this.pool, context, attemptId, work);",
+      "test": {
+        "files": ["test/postgres/held-money-one-step.test.ts"],
+        "namePattern": "one press uses held money: all of its steps, or none, and never twice"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/held-money-one-step.test.ts",
+          "name": "one press uses held money: all of its steps, or none, and never twice",
+          "expected": "a refused press left part of its steps behind"
+        }
+      ]
+    },
+    {
+      "name": "taxed-invoice-credited",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "claim": "An invoice with sales tax is not credited line by line until the owner decides how its tax is taken back.",
+      "original": "          tax.entityId === invoice.entityId || tax.entityId === own.entityId,",
+      "replacement": "          false,",
+      "test": {
+        "files": ["test/unit/credit-invoice-lines.test.ts"],
+        "namePattern": "an invoice with sales tax is refused in words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-invoice-lines.test.ts",
+          "name": "an invoice with sales tax is refused in words",
+          "expected": "a taxed invoice was credited line by line"
+        }
+      ]
+    }
+  ]
+}

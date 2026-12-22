@@ -35,7 +35,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   facts jsonb := north_star_internal.open_item_post_scheduled_facts(binding, storage, item_id, company);
   item jsonb := binding->'item'; credits jsonb := item->'credits'; invoice jsonb := credits->'invoice'; own jsonb; other jsonb; line jsonb;
-  head jsonb; billed jsonb; lines jsonb; creditor jsonb; taken jsonb; prior jsonb := '{}'; BEGIN
+  head jsonb; billed jsonb; lines jsonb; creditor jsonb; taken jsonb; target jsonb; prior jsonb := '{}'; BEGIN
   IF credits IS NULL THEN RETURN facts; END IF;
   own := north_star_internal.open_item_credit_names(storage, item->>'entityId');
   EXECUTE format('SELECT to_jsonb(h) FROM north_star_module.%I h
@@ -48,8 +48,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF billed IS NULL THEN RETURN facts || jsonb_build_object('creditedInvoice', jsonb_build_object('found', false)); END IF;
   -- This credit's lines, each with the invoice line it names and that line's own document.
   line := north_star_internal.open_item_credit_names(storage, item#>>'{lines,entityId}');
-  DECLARE target jsonb := north_star_internal.open_item_credit_names(storage, invoice#>>'{lines,entityId}'); BEGIN
-    EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(''line'',b.record_id,''document'',b.%I,''billed'',b.%I::text,''taken'',l.%I::text)
+  target := north_star_internal.open_item_credit_names(storage, invoice#>>'{lines,entityId}');
+  EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(''line'',b.record_id,''document'',b.%I,''billed'',b.%I::text,''taken'',l.%I::text)
         ORDER BY l.record_id),''[]'')
       FROM north_star_module.%I l LEFT JOIN north_star_module.%I b
         ON (b.tenant_id,b.environment_id,b.legal_entity_id,b.record_id)=(l.tenant_id,l.environment_id,l.legal_entity_id,l.%I) AND b.archived_at IS NULL
@@ -57,7 +57,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       target#>>ARRAY['at', invoice#>>'{lines,relationId}'], target#>>ARRAY['at', invoice#>>'{lines,amountFieldId}'],
       line#>>ARRAY['at', item#>>'{lines,amountFieldId}'], line->>'table', target->>'table',
       line#>>ARRAY['at', credits->>'lineRelationId'], line#>>ARRAY['at', item#>>'{lines,relationId}'])
-      INTO lines USING t, e, company, item_id; END;
+      INTO lines USING t, e, company, item_id;
   -- What every other issued credit of this invoice already takes, per invoice line.
   FOR creditor IN SELECT c FROM jsonb_array_elements(credits->'creditors') c LOOP
     own := north_star_internal.open_item_credit_names(storage, creditor->>'entityId');
@@ -126,5 +126,4 @@ DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY['open_item_credit_names(jsonb,text)', 'open_item_post_facts(jsonb,jsonb,uuid,uuid)',
       'open_item_post_scheduled_facts(jsonb,jsonb,uuid,uuid)', 'open_item_post_plan(jsonb,uuid,uuid,jsonb,jsonb)',
       'open_item_post_scheduled_plan(jsonb,uuid,uuid,jsonb,jsonb)'] LOOP
-    EXECUTE format('REVOKE ALL ON FUNCTION north_star_internal.%s FROM PUBLIC, north_star_runtime, north_star_module_runtime', routine);
-  END LOOP; END $access$;
+    EXECUTE format('REVOKE ALL ON FUNCTION north_star_internal.%s FROM PUBLIC, north_star_runtime, north_star_module_runtime', routine); END LOOP; END $access$;

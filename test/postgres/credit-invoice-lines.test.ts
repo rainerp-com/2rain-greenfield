@@ -1,4 +1,4 @@
-// postgres-suite: postgres-196 (estimate 240 s)
+// postgres-suite: postgres-209 (estimate 240 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -298,7 +298,11 @@ test('part of an issued invoice is credited once, on its own accounts, never abo
         assert.match(words, /owes nothing now, so the whole credit stays/u),
       );
       assert.equal(kept.balance, '65');
-      assert.deepEqual(await accounts(paid), ['1100 C 6500', '4000 D 6500']);
+      assert.deepEqual(
+        await accounts(paid),
+        ['1100 C 6500', '4000 D 6500'],
+        'the credit did not go back to the account the invoice was booked on',
+      );
       assert.equal((await b.header(RECEIPT, receipt.id)).balance, '0');
       assert.equal((await b.applied(PAYMENT_LINE)).length, 1);
     },
