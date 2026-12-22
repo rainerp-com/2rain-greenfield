@@ -76,11 +76,13 @@ import {
 // (labour is a typed line amount: no rate prices the clocked time), and is
 // paid. Money and quantities are read on the pages first, then in storage.
 //
-// Not clicked: home, the invitation link, the Staff and Decisions pages the
-// owner opens to manage the technician, and the job, whose address the owner
-// hands to the technician. A role is held in one company, and lists that show
-// records every company shares (items, contacts, locations) refuse it, so
-// the technician has no list to click it on (gap, in the packet record).
+// SHARED-LISTS-2: the technician opens home, which opens in their company,
+// and finds the job on the Jobs list themself. The role is held in one
+// company and the customer is a contact every company shares, so the list
+// says that name is not shown to them; the job's lines say so of the item.
+//
+// Not clicked: home, the invitation link, and the Staff and Decisions pages
+// the owner opens to manage the technician.
 // Both pages' request logs together match the ERP listener's one for one.
 const STORY = 'Old seal was torn. Fitted three new ones and tested it dry.';
 
@@ -240,6 +242,27 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.watch();
         clock.mark('job, invitation and role');
 
+        // Home opens in the technician's own company; Jobs is in the menu and
+        // the job is on its list, its customer marked as not shown.
+        await w.home();
+        t.diagnostic('technician home: ' + (await w.text()));
+        assert.ok(
+          w.address().includes(company),
+          'home did not open in the company of the role: ' + w.address(),
+        );
+        await w.sidebar('Jobs');
+        const theirJobs = await w.text();
+        t.diagnostic('technician jobs: ' + theirJobs);
+        assert.match(theirJobs, /Customer is not shown to you/u);
+        assert.doesNotMatch(theirJobs, /Customer A/u);
+        await w.open('Job 1');
+        assert.equal(w.record(), job, 'the list opened another job');
+        const jobPage = await w.text();
+        t.diagnostic('technician job page: ' + jobPage);
+        assert.match(jobPage, /Replace the seals/u);
+        assert.match(jobPage, /not shown to you/u);
+        assert.doesNotMatch(jobPage, /Customer A|Seal kit/u);
+
         // The technician asks to open the job. Asking opens nothing, and
         // their own request is not theirs to decide.
         await w.visit(jobAddress);
@@ -377,6 +400,18 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.press('Open work lines slip');
         assert.equal(await w.heading(), 'Job 1/1');
         const slip = w.record();
+        // On the slips' own list, the job is named: it is the company's own
+        // record, which the technician may open.
+        await w.sidebar('Jobs work lines slip');
+        const slips = await w.text();
+        t.diagnostic('technician slips: ' + slips);
+        assert.match(
+          slips,
+          /Job 1(?!\/)/u,
+          'the slip list does not name its job',
+        );
+        await w.open('Job 1/1');
+        assert.equal(w.record(), slip);
         await w.press('Take from stock');
         const take = await w.preview();
         assert.match(
