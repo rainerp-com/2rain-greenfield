@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "builder-pending-competing",
-      "claim": "Another target on the same live generation cannot attempt storage while the first review awaits a decision or activation: the pre-check asks the inserting function's competing-plan clause before staging (one check since STAFF-APPROVAL-MERGE-1 r2 R2).",
+      "claim": "Another target on the same live generation cannot attempt storage while the first review awaits a decision or activation: the pre-check asks the inserting function's competing-plan clause before staging (one check since STAFF-APPROVAL-MERGE-1 r2 R2). STORAGE-ON-1: one undecided review no longer makes the storage of another unattributable, so under the mutant the competing field is stored and its candidate checked (a generation, an admission, the check's own archived records) before the inserting function refuses it; the unchanged code writes nothing.",
       "file": "db/migrations/0223_storage_reviews_on.sql",
       "original": "    ELSIF (rc.generation_id IS NOT NULL OR (receipt IS NULL AND coalesce(storage,false))) AND EXISTS (SELECT FROM north_star_internal.module_storage_generations g\n",
       "replacement": "    ELSIF (rc.generation_id IS NOT NULL) AND EXISTS (SELECT FROM north_star_internal.module_storage_generations g\n",
@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/staff-field-preview.test.ts",
           "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
-          "expected": "a competing field reached storage"
+          "expected": "competing review changed stored data"
         }
       ]
     },

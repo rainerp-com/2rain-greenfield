@@ -36,6 +36,11 @@
           "file": "test/postgres/module-storage-undecided-review.test.ts",
           "name": "a search key without a live field, or with a field no design names, is refused (E)",
           "expected": "altered managed column"
+        },
+        {
+          "file": "test/postgres/module-storage-undecided-review.test.ts",
+          "name": "a field another company made live between two steps stays in the shared search key (review note 1)",
+          "expected": "the other company could not go live between two steps"
         }
       ]
     },
@@ -109,10 +114,10 @@
     },
     {
       "name": "rules-on-live-columns-refused",
-      "claim": "Step 2: only a rule that stands on columns no live design names is accepted from a failed go-live. The mutant ignores which columns are live; a design is prepared over a uniqueness or options it does not declare, and an index over a live column is accounted.",
+      "claim": "Step 2: a rule of a failed go-live is accepted only because of a column no live design names. The mutant ignores which columns are live; a design is prepared over a uniqueness or options it does not declare, and a unique index over a live column is accounted.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
-      "original": "          (column) => own.has(column) && !liveColumns.has(`${table}.${column}`),\n",
-      "replacement": "          (column) => own.has(column),\n",
+      "original": "        (column) => own.has(column) && !liveColumns.has(`${table}.${column}`),\n",
+      "replacement": "        (column) => own.has(column),\n",
       "test": {
         "files": [
           "test/postgres/module-storage-failed-leftovers.test.ts",
@@ -171,6 +176,11 @@
           "file": "test/postgres/module-storage-failed-leftovers.test.ts",
           "name": "a leftover that is no longer what the failed design declared is refused",
           "expected": "a leftover rule that refuses every live write was accepted"
+        },
+        {
+          "file": "test/postgres/module-storage-failed-leftovers.test.ts",
+          "name": "an index a failed go-live left that refuses no live write stops no company (review L1)",
+          "expected": "a unique index under the name of a plain one was accepted"
         }
       ]
     },
@@ -239,6 +249,74 @@
           "file": "test/postgres/staff-closed-go-live-notice.test.ts",
           "name": "an approved change the worker closed says so in plain words, and a settled go-live never switches",
           "expected": "the list still waits for a change that never goes live"
+        }
+      ]
+    },
+    {
+      "name": "plain-leftover-index-stops-nobody",
+      "claim": "Review L1: an index that is not unique (a report's, a search's, a date-time field's) enforces nothing, so one a failed go-live left over a live column is accounted. The mutant leaves it unaccounted; one company's failed change stops every company's storage change.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "          ...plainIndexes(target),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/module-storage-failed-leftovers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-failed-leftovers.test.ts",
+          "name": "an index a failed go-live left that refuses no live write stops no company (review L1)",
+          "expected": "an index over a live column that failed to go live stops a company"
+        }
+      ]
+    },
+    {
+      "name": "leftover-index-with-an-empty-column",
+      "claim": "Review L1: a unique index a failed go-live left refuses no live write when one of its columns is never written. The mutant asks that of every column beside the company's; a failed field unique within its parent (the parent link is live) stops every company's storage change.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      if (index.columnNames.some(unnamed))\n",
+      "replacement": "      if (\n        index.columnNames.every(\n          (name) => ['tenant_id', 'environment_id'].includes(name) || unnamed(name),\n        )\n      )\n",
+      "test": {
+        "files": ["test/postgres/module-storage-failed-leftovers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-failed-leftovers.test.ts",
+          "name": "an index a failed go-live left that refuses no live write stops no company (review L1)",
+          "expected": "a field unique within its parent that failed to go live stops a company"
+        }
+      ]
+    },
+    {
+      "name": "search-key-union-read-again",
+      "claim": "Review note 1: every search-key rebuild of a go-live reads the live designs again, since another company may go live between two steps. The mutant keeps the union of the first rebuild; the second key loses the field that company made live, and its records are silently not found.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "              const liveTables = mergeExpectedTables(\n                await loadAccountedLiveTargets(client, command.context, [\n                  source.target,\n                  target.target,\n                ]),\n              );\n",
+      "replacement": "              const liveTables = ((\n                generation as unknown as {\n                  union?: Map<string, StorageEntityTarget>;\n                }\n              ).union ??= mergeExpectedTables(\n                await loadAccountedLiveTargets(client, command.context, [\n                  source.target,\n                  target.target,\n                ]),\n              ));\n",
+      "test": {
+        "files": ["test/postgres/module-storage-undecided-review.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-undecided-review.test.ts",
+          "name": "a field another company made live between two steps stays in the shared search key (review note 1)",
+          "expected": "a search key was rebuilt without a field another company made live meanwhile"
+        }
+      ]
+    },
+    {
+      "name": "go-live-keeps-refused-options",
+      "claim": "Review note 3: a go-live widens a choice check that holds an option of a refused design, as a preparation does. The mutant does not tell it those options; a change passes its review, is approved, and can then never go live.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "                element.kind === 'addNotValidConstraint'\n",
+      "replacement": "                element.kind === ('none' as never)\n",
+      "test": {
+        "files": ["test/postgres/module-storage-undecided-review.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-undecided-review.test.ts",
+          "name": "a go-live widens a choice check that holds a refused option (G, review note 3)",
+          "expected": "an approved choice field could not go live beside a refused option"
         }
       ]
     }
