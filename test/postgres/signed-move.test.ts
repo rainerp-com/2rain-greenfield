@@ -480,7 +480,11 @@ test(
         async () => {
           const record = await create(PLAIN, 'Company order');
           await signCurrent(PLAIN, record);
-          const answer = async (scope: string, tenant = tenantId) => {
+          const answer = async (
+            scope: string,
+            tenant = tenantId,
+            slot = designs[PLAIN].slot,
+          ) => {
             const client = await f.pool.connect();
             try {
               await client.query('BEGIN');
@@ -492,7 +496,7 @@ test(
               return (
                 await client.query<{ signed: boolean }>(
                   'SELECT north_star_internal.transition_guard_signature($1,$2,$3,$4) AS signed',
-                  [id('entity.' + PLAIN), scope, record, designs[PLAIN]!.slot],
+                  [id('entity.' + PLAIN), scope, record, slot],
                 )
               ).rows[0]!.signed;
             } finally {
@@ -505,6 +509,11 @@ test(
             await answer(randomUUID()),
             false,
             'another company’s signature counted',
+          );
+          assert.equal(
+            await answer(company, tenantId, designs[LINED].slot),
+            false,
+            'another slot’s signature counted',
           );
           assert.equal(await answer('shared'), false);
           assert.equal(await answer(company, randomUUID()), false);
