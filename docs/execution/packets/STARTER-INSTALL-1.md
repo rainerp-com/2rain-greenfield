@@ -11,7 +11,7 @@ Base `origin/packet/BATCH-251L` `cacd284d7`; its three later commits merged once
 - **Starter as data**: `packages/domain/src/starters/distribution.ts`, six steps, shipped as `apps/web/release/starters.json` (written by `apps/web/scripts/generate-starters.ts`; a unit test holds the file to its source).
 - **Generic runner**: `packages/customization/src/starter.ts` turns a step and its names into the Builder's own choices, reads a saved change back as a step, and works out progress. `packages/postgres-provider/src/staff-starter.ts` reads the live application and the saved changes; it writes nothing.
 - **Panel** on Customize (Locations): each step as not started, ready to preview, draft saved, waiting, ready on Decisions, live, or did not go live, with the reason. One form for the next step: names and number prefix only. Save draft and Send for review are the Builder's own.
-- **Today** links a person who may customize to the panel while nothing is entered and the starter is unfinished; with no location yet, it links to the location form first.
+- **Today** links a person who may customize to the panel while no queue has work, the lists behind Today's tiles show nothing recent and the starter is unfinished; it does not offer it beside record types of the company's own design; with no location yet, it links to the location form first.
 - All six designs fit one application; no drafter change was needed and the names in the charter were all accepted.
 
 ## Claims a reader can test
@@ -21,7 +21,7 @@ Base `origin/packet/BATCH-251L` `cacd284d7`; its three later commits merged once
 3. The same step saved and sent twice makes one change and one request; under other names while it waits it is refused.
 4. A person who may not customize sees no panel and no link, and a direct post is refused.
 5. A step posted with any other Builder choice is refused (400); the server makes every choice but the names.
-6. A step reads live only when its own change was switched on, the switch verified, and its record types are active. Progress has no stored tick: the journey replaces the staff worker process after step 2 and carries on.
+6. A step reads live only when a change with its links, labels and stock, billing and settlement choices was switched on, the switch verified, and its record types are active. Number formats, extra columns, the stock limit, progress, entered units and the invoice's amount label are not compared, so a person's own design that matches in the rest can read as the step. Progress has no stored tick: the journey replaces the staff worker process after step 2 and carries on.
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
 
@@ -37,6 +37,13 @@ Base `origin/packet/BATCH-251L` `cacd284d7`; its three later commits merged once
 
 `starter-closed-step`, `starter-live-needs-switch`, `starter-waiting-step-once`, `starter-names-only`, `starter-invite-author`, `starter-step-exact`. `starter-names-only` first survived: its cases were refused by other rules too, so two whole choices were added to the test.
 
+## Review round 1 (ACCEPT with notes; `claude/review-STARTER-INSTALL-1`)
+
+- Note 1, fixed: an approved step the staff worker closed or gave up reads "Did not go live" with its reason and is offered again, also when newer requests pushed it off the page's own lines. New end of `starter-install-guard`.
+- Note 2: the claim (6), the comment and the control's words are softened; the comparison is as it was. Note 4, fixed: Today no longer offers the starter beside a design of one's own, nor when its lists could not be read. Notes 5 and 6, fixed: "each one reviewed and approved"; Today opens without the link when it cannot be read.
+- Listed: note 3 (a later record with the same labels takes the place of a live step, and the steps after it read as not installed) and note 7 (a starter step posted to another Builder is refused without a reason on the page; direct posts only).
+- Run again: GATES_R1
+
 ## Gaps and follow-ups
 
 - The menu shows two entries named "Purchase orders" and two named "Sales orders" (built-in and starter) until MENU-VISIBILITY-1; the journey picks the starter's by its link.
@@ -50,7 +57,7 @@ Base `origin/packet/BATCH-251L` `cacd284d7`; its three later commits merged once
 
 ## Test it yourself
 
-1. `node --import tsx --test test/unit/starter-install.test.ts` (15 seconds): six tests.
+1. `node --import tsx --test test/unit/starter-install.test.ts` (15 seconds): seven tests.
 2. With PostgreSQL set up as the lane brief says: `ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/starter-install.test.ts` (about 12 minutes): `ok 1`, with the seconds per step.
 3. By hand, on a staff deployment with `STAFF_ERP_DRAFTING=on`: sign in as the owner of an empty company. On Today press Add the first location, save one, go back to Today and press Open the starter app. For each step: Preview step, Save draft, Send for review, follow Ready on Decisions, approve. Then set up the books on the company page, and buy, receive and sell one item. Expect the new lists in the menu and stock that matches.
 

@@ -95,7 +95,7 @@
     {
       "name": "starter-step-exact",
       "file": "packages/customization/src/starter.ts",
-      "claim": "A saved change counts as a starter step only when every choice the step fixes is read back from it. Were the stock direction not compared, a person's own demand plan reads as the supply step.",
+      "claim": "A saved change counts as a starter step only when the step's links, labels and stock, billing and settlement choices are read back from it (number formats and extra columns are not compared). Were the stock direction not compared, a person's own demand plan reads as the supply step.",
       "original": "? flow?.direction === 'supply' && !received && !taken",
       "replacement": "? !received && !taken",
       "test": {
