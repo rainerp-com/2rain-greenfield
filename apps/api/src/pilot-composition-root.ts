@@ -15,6 +15,7 @@ import {
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
+import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
 import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
 import { staffStarterInvite } from '../../../packages/postgres-provider/src/staff-starter.js';
@@ -254,6 +255,8 @@ export async function createPilotApplication(options: {
         ratePrices: ratePrices(pool),
         // RUNNING-CHARGE-2: what each billed record has been charged so far.
         chargesSoFar: chargesSoFar(pool, queryGateway),
+        // MARK-SENT-1: who sent an issued document, how, to whom and when.
+        documentSends: documentSendReader(pool),
         // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
         ...(options.drafting && {
           withdrawReview: staffReviewWithdraw(

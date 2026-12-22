@@ -26,6 +26,18 @@ import type {
   TimeClockPageGateway,
 } from './time-clock.js';
 import type { ViewerPageGateway } from './work-log.js';
+import { DOCUMENT_SEND_REFUSALS } from '../../../packages/canonical-model/src/document-send.js';
+import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
+import {
+  documentSendPanel,
+  NOT_SENT_STATE,
+  readSendForm,
+  sendOperation,
+  sendingState,
+  sentTexts,
+  type DocumentSendGateway,
+  type ListSending,
+} from './document-send.js';
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
@@ -908,6 +920,8 @@ export interface SurfaceRuntimeGateways {
   readonly ratePrices?: RatePriceGateway;
   /** RUNNING-CHARGE-2: the charge so far of the records a page shows. */
   readonly chargesSoFar?: ChargeSoFarGateway;
+  /** MARK-SENT-1: what was recorded about sending an issued document. */
+  readonly documentSends?: DocumentSendGateway;
   /** TASKS-SURVIVE-1: confirmed Tasks' journals, finished after a restart. */
   readonly taskJournal?: TaskJournalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
@@ -1999,6 +2013,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         declaredList.now,
         selection.selected.surfaceId,
         gateways.chargesSoFar,
+        gateways.documentSends,
       );
     } else {
       const result = await gateways.queryGateway.invoke(view, request);
@@ -2158,6 +2173,18 @@ async function renderSurfaceRuntimeWithDataInContext(
                     gateways,
                     data.records[0],
                     company,
+                  )
+                : '',
+            documentSent:
+              legalEntitySelection.length === 1
+                ? await documentSentPanel(
+                    view,
+                    gateways,
+                    data.records[0],
+                    company,
+                    binding,
+                    selection.selected,
+                    url,
                   )
                 : '',
             ratePrices:
@@ -3634,7 +3661,21 @@ async function declaredListData(
   now: Date,
   surfaceId: string,
   chargesSoFar?: ChargeSoFarGateway,
+  documentSends?: DocumentSendGateway,
 ): Promise<SurfaceDataRenderState> {
+  // MARK-SENT-1: only a list that shows the state of documents we send.
+  const send = documentSends
+    ? sendOperation(view, binding.query.sourceEntityId)?.documentSend
+    : undefined;
+  const sendable =
+    send &&
+    binding.query.queryType === 'list' &&
+    binding.query.selections.some(
+      ({ fieldId }) => fieldId === send.stateFieldId,
+    )
+      ? send
+      : null;
+  if (!sendable && state.sending) state = { ...state, sending: undefined };
   const scopeArguments = legalEntityScopeArguments(binding, url);
   const argumentsFor = (
     mode: 'count' | 'page',
@@ -3675,6 +3716,7 @@ async function declaredListData(
     const unfiltered =
       !state.search &&
       !state.includeArchived &&
+      !state.sending &&
       Object.keys(state.filterValues).length === 0;
     const cachedViews = new Set<string>();
     for (const listView of list.views) {
@@ -3808,6 +3850,29 @@ async function declaredListData(
           counts,
           now,
           ...withheldRenderData(withheld),
+          ...(sendable && documentSends
+            ? {
+                sending: await listSending(
+                  view,
+                  documentSends,
+                  sendable,
+                  result.records,
+                  legalEntitySelectionForSurface(binding, url),
+                  state.sending === 'notSent',
+                  () =>
+                    loadDeclaredListCounts(
+                      view,
+                      queryGateway,
+                      binding.query.queryId,
+                      argumentsFor(
+                        'count',
+                        { ...state, ...NOT_SENT_STATE },
+                        withheld,
+                      ),
+                    ).then((counted) => counted?.totalCount ?? null),
+                ),
+              }
+            : {}),
           ...(await runningCharges(
             view,
             binding,
@@ -3821,6 +3886,242 @@ async function declaredListData(
         },
       }
     : data;
+}
+
+/**
+ * MARK-SENT-1: the list's own answer about sending. The count is of every
+ * issued document of the company not marked as sent, whatever else the page is
+ * narrowed by, because that is what its link opens. What cannot be read is
+ * said, never guessed.
+ */
+async function listSending(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateway: DocumentSendGateway,
+  send: Parameters<typeof sentTexts>[0],
+  records: readonly SemanticRecordDto[],
+  companies: readonly string[],
+  active: boolean,
+  count: () => Promise<number | null>,
+): Promise<ListSending> {
+  return {
+    active,
+    notSent: await count().catch(() => null),
+    texts: await gateway(
+      view,
+      send.entityId,
+      companies,
+      records.map(({ recordId }) => recordId),
+    ).then(
+      (sends) => sentTexts(send, records, sends),
+      () => null,
+    ),
+  };
+}
+
+/** MARK-SENT-1: "Sent" on the page of an issued document. */
+async function documentSentPanel(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  record: SemanticRecordDto,
+  company: string,
+  detail: CompiledSurfaceDataBinding,
+  surface: CompiledSurfaceDefinition,
+  url: URL,
+): Promise<string> {
+  const read = gateways.documentSends;
+  const mark = sendOperation(view, record.entityId);
+  const undo = sendOperation(view, record.entityId, 'notSent');
+  const scope = detail.query.legalEntityScope?.operand.parameterId;
+  if (!read || !mark || !undo || !scope) return '';
+  const state = sendingState(mark.documentSend, record);
+  if (state === 'draft' || state === 'unknown') return '';
+  const may = async (operationId: string) =>
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      [operationId],
+      company,
+    )) === 'eligible';
+  const print = surface.composition?.presentation?.print;
+  const printUrl = new URL(url);
+  printUrl.searchParams.set('print', 'document');
+  return documentSendPanel({
+    state,
+    sends: await read(view, record.entityId, [company], [record.recordId]).then(
+      (sends) => sends.get(record.recordId) ?? [],
+      () => null,
+    ),
+    may: {
+      sent: await may(mark.operationId),
+      notSent: await may(undo.operationId),
+    },
+    path: sentPath(surface.surfaceId, record.recordId, scope, company),
+    revision: record.revision,
+    today: await sendingToday(view, gateways, company),
+    print: print
+      ? { href: printUrl.pathname + printUrl.search, label: print.label }
+      : null,
+  });
+}
+
+const sentPath = (
+  surface: string,
+  record: string,
+  scope: string,
+  company: string,
+) =>
+  '/?' +
+  new URLSearchParams({ surface, record, [scope]: company }).toString();
+
+/** The company's own day; without its calendar, the UTC day. */
+async function sendingToday(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  company: string,
+): Promise<string> {
+  const now = gateways.clock?.() ?? new Date();
+  const days = await gateways
+    .companyCivilDays?.(view, company, now, [0])
+    .catch(() => undefined);
+  return days?.get(0)?.day ?? now.toISOString().slice(0, 10);
+}
+
+/**
+ * MARK-SENT-1: review, then confirm. The write is the derived operation's,
+ * through the same gateway, permission and single-use confirmation as Issue.
+ */
+async function submitDocumentSend(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  detail: CompiledSurfaceDataBinding,
+  surface: CompiledSurfaceDefinition,
+  url: URL,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const invalid = () => operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const denied = () => operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const stale = () => operationDiagnostic('OPERATION_CONFIRMATION_STALE', 422);
+  const scope = detail.query.legalEntityScope?.operand.parameterId;
+  const companies = legalEntitySelectionForSurface(detail, url);
+  const company = companies.length === 1 ? companies[0] : null;
+  const [recordId, ...others] = url.searchParams.getAll('record');
+  const action = submission.sendKind === 'notSent' ? 'notSent' : 'sent';
+  const operation = sendOperation(view, detail.query.sourceEntityId, action);
+  if (
+    !operation ||
+    !scope ||
+    !company ||
+    !recordId ||
+    others.length ||
+    surface.surfaceRole !== 'record'
+  )
+    return invalid();
+  const path = sentPath(surface.surfaceId, recordId, scope, company);
+  const refusedPage = (message: string): SurfaceRuntimeResponse => ({
+    statusCode: 422,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not recorded · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"><h1>Not recorded</h1><p role="alert">${escapeHtml(message)}</p><a class="secondary-action" href="${escapeHtml(path)}">Back to record</a></main></body></html>`,
+  });
+  const form = readSendForm(submission);
+  if (!form) return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendInput']!);
+  const input = {
+    recordId,
+    expectedRevision: form.expectedRevision,
+    arguments: { ...form.arguments },
+  };
+  try {
+    if (
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operation.operationId],
+        company,
+      )) !== 'eligible'
+    )
+      return denied();
+    if (form.confirm) {
+      const grant = submission.confirmationGrant ?? '';
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
+      const releaseKey = gateways.operationMediation.assertConfirmationGrant(
+        view,
+        operation,
+        input,
+        grant,
+      );
+      if (!releaseKey) return stale();
+      const result = await gateways.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: operation.operationId,
+          input,
+          confirmationGrant: grant,
+          idempotencyKey: releaseKey,
+        },
+        gateways.operationMediation.issueInvocation(view, 'UI', company),
+      );
+      if (result.outcome !== 'succeeded')
+        return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+      return { statusCode: 303, location: path, html: '' };
+    }
+    const read = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: detail.query.queryId,
+      arguments: { recordId, [scope]: company },
+    });
+    const record = read.records[0];
+    if (read.outcome !== 'exact' || record?.recordId !== recordId)
+      return denied();
+    const state = sendingState(operation.documentSend, record);
+    if (record.revision !== form.expectedRevision)
+      return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.recordChanged']!);
+    if (action === 'sent' && state !== 'issued')
+      return refusedPage(
+        DOCUMENT_SEND_REFUSALS[
+          state === 'void' ? 'openItem.sendVoid' : 'openItem.sendDraft'
+        ]!,
+      );
+    const confirmation =
+      await gateways.operationMediation.renderConfirmationGrant(
+        view,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operation.operationId,
+          input,
+        ),
+      );
+    return renderConfirmationTransition(
+      surface,
+      {
+        label: operation.label!.toLowerCase(),
+        capabilityId: operation.effect.capability.targetId,
+      },
+      {
+        sendAction: 'confirm',
+        sendKind: action,
+        expectedRevision: String(form.expectedRevision),
+        ...form.arguments,
+      },
+      confirmation,
+      path,
+      {
+        input,
+        summary:
+          action === 'sent'
+            ? `Record that this ${entityLabel(surface).toLowerCase()} was sent? The app sends nothing itself.`
+            : `Record that this ${entityLabel(surface).toLowerCase()} was not sent after all? What was recorded before stays in its history.`,
+        columns: form.columns,
+        rows: [form.row],
+      },
+    );
+  } catch (error) {
+    const refusal = personFacingRefusal(error);
+    if (refusal) return refusedPage(refusal.sentence);
+    const { code } = operationMessageRef(error);
+    if (code === 'OPERATION_PERMISSION_DENIED') return denied();
+    if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
+    if (code === 'OPERATION_RELEASE_MOVED')
+      return operationDiagnostic(code, 409);
+    if (!form.confirm) return invalid();
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+  }
 }
 
 /**
@@ -4220,6 +4521,18 @@ async function submitSurfaceRuntimeIntentInContext(
       binding,
       selection.selected,
       selection.surfaces,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
+  if (Object.hasOwn(submission, 'sendAction')) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    return submitDocumentSend(
+      view,
+      gateways,
+      binding,
+      selection.selected,
       new URL(requestUrl, 'http://surface-runtime.local'),
       submission,
     );
@@ -6011,7 +6324,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.openBalances ?? '') + (data.chargeSoFar ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.chargeSoFar ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.

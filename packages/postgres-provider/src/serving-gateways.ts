@@ -353,9 +353,12 @@ export function composeServingGateways(
     );
     const capabilityExecutors = createRegisteredCapabilityExecutors(
       options.capabilityOperationExecutorFactories ?? [],
-      registeredCapabilityIdsFromOperationCatalog(
-        release.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
-      ),
+      // The parsed catalog also holds what is derived from it (MARK-SENT-1).
+      registeredCapabilityIdsFromOperationCatalog({
+        operations: parsePinnedOperationCatalog(
+          release.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
+        ),
+      }),
       Object.freeze({
         actorIssuer,
         currentInstant: () => new Date().toISOString(),

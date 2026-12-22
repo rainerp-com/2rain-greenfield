@@ -1,3 +1,4 @@
+import { DOCUMENT_SEND_REFUSALS } from '../../canonical-model/src/document-send.js';
 import {
   BOOKING_OWNER_CANCELLED,
   CANCEL_EFFECT_SENTENCES,
@@ -445,7 +446,8 @@ export function personFacingRefusal(
     );
     return found ? { code, sentence: found.sentence, details } : null;
   }
-  return null;
+  const send = DOCUMENT_SEND_REFUSALS[code];
+  return send ? { code, sentence: send, details } : null;
 }
 
 /** The verb a booking operation reads as in a sentence. */
