@@ -45,18 +45,21 @@ Hide built-in moves that cannot compile. Name the record type in the Decisions t
 - Lee holds neither the right nor the role, and the database asks for the right first; `journey-outsider-offered` therefore removes both checks.
 - Files of other topics, minimal: `owner-clicks-repair.ts` (`takeRole` beside `giveRole`), shards 203 to 205, `learn-tour.test.ts` (one more button).
 
-## Controls (`test/evidence/APPROVAL-FORM-2.expected-red.json`, 9, each run red and restored)
-admit-only-listed-kinds, admit-approval-shape-sql, admit-approval-replay, admit-off-needs-owner, admit-approver-needs-owner, admit-approval-second-person, admit-off-keeps-values, journey-outsider-offered, journey-beside-browser.
-Re-pointed to 0223 (or new text) and run red and restored, 10: builder-review-direct-alias, builder-review-upgrade, lcr3-unmark-terms-author-holds, second-approver-replayed-patch-authored, staff-review-without-storage-any-kind, role-reviewable-after-author-lost-permission, role-without-storage-not-reviewable, storage-change-prepared-without-storage, lapsed-review-leaves-decisions, withdrawn-review-offered.
+## Controls (`test/evidence/APPROVAL-FORM-2.expected-red.json`, 15)
+Round 1, red and restored in this lane, 6: sole-owner-while-role-stands, approval-default-never-stored, older-approval-draft-found-again, form-only-readable-types, form-needs-author-grant, off-says-who-loses-the-right.
+Earlier, 9: admit-only-listed-kinds, admit-approval-shape-sql, admit-approval-replay (run again), admit-off-needs-owner, admit-approver-needs-owner, admit-approval-second-person, admit-off-keeps-values, journey-outsider-offered (0232 now, run again), journey-beside-browser.
+Re-pointed to 0232 and run red and restored, 6: unnamed-approver-no-exception, other-people-by-any-route, lapsed-own-approval-is-replaceable, x30-self-approval, x30-company-history, x42-s2-decide-authority. `own-request-while-another-could` (0222) now declares only the case of a person outside the role: in the role, 0232 refuses too. Run red and restored.
+Re-pointed to 0231 before the review, not run again after the renumbering, 10: builder-review-direct-alias, builder-review-upgrade, lcr3-unmark-terms-author-holds, second-approver-replayed-patch-authored, staff-review-without-storage-any-kind, role-reviewable-after-author-lost-permission, role-without-storage-not-reviewable, storage-change-prepared-without-storage, lapsed-review-leaves-decisions, withdrawn-review-offered.
 
-## Gates
+## Gates (round 1, on the join with BATCH-253)
 Sandbox, Node 22.22.2, PostgreSQL 16 via fake-docker, vendored zone data.
-- PostgreSQL: staff-review-approval-change 1/1, owner-clicks-approval-form 1/1, owner-clicks-approval-people 1/1 (databases and write-ahead log 574 MB; the fixture uses `LINEAGE_INSTALL_VOLUME`, 1024). The tests of the 10 re-pointed controls passed restored.
-- Unit: the 161 files that reach the changed code, 2445/2445.
-- Architecture, all files: 394/401. Six reds are the sandbox-only ones APPROVAL-FORM-1 lists (container guard 3, lock deadline 1, lease 2); the shard budget was this packet's, fixed and re-run green.
-- Typecheck, eslint, prettier, `regen-shared --check`, `check-expected-red.sh` (4899 entries): clean. `db/schema.snapshot.json` regenerated; the replay snapshot was regenerated and did not change.
-- Preflight: every step but lock-observability, which needs a folder root cannot write (as APPROVAL-FORM-1).
-- Not run: full CI, browser specs, `owner-clicks-repair` after its helper was split, other PostgreSQL files.
+- PostgreSQL, green: staff-approval-draft 1/1, named-approver-standing 1/1, staff-review-approval-change 1/1, owner-clicks-approval-form 1/1, owner-clicks-second-approver 1/1, staff-review-requests 1/1, and restored under their controls named-approver, named-approver-lapse, x30-approval-block, staff-company-memberships. STILL RUNNING: owner-clicks-approval-people, owner-clicks-repair.
+- Red before the fix: both routes of S1 (named-approver-standing, each route alone) and S2 (staff-approval-draft).
+- Unit, all files: STILL RUNNING for two files (language-conformance-ledger, combined-business-compose); the rest is green.
+- Architecture, all files: 398/404; the six reds are the sandbox-only ones APPROVAL-FORM-1 lists (container guard 3, lock deadline 1, lease 2).
+- Typecheck, eslint, prettier, `regen-shared --check`, `check-expected-red.sh` (5097 entries): clean. `db/schema.snapshot.json` regenerated (232 migrations).
+- Preflight: STILL RUNNING.
+- Not run: full CI, browser specs, other PostgreSQL files, the fresh-tenant replay snapshot.
 
 ## Test it yourself
 As the owner, on Customize: "Approval of a move", pick a move of your own record type, Preview approval, Save draft, Send for review; approve it on Decisions. Press the move on a record: it asks for an approval. Take it off the same way. Or run (about 10 min):
