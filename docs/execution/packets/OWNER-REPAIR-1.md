@@ -11,10 +11,10 @@ Branch `packet/OWNER-REPAIR-1` from `origin/main` `817c849c7`. No migration, no 
 
 ## What was built
 1. **New record with lines** gains: *People clock in and out on each record* (`addTimeEntries`, and the time rules once), *Opening a record needs an approval* (`requireApproval`; Take then works only while Open), *Record the cost of taken stock on each record* (`declareJournalCostObject` + `costObjectLink`), and a payment under *Customer invoice* (the members `draftSettlement` drafts, so invoice and payment are one review). The reviewer's replay rebuilds the whole change from the boxes and compares all of it.
-2. **Ask for approval**: pressing such a move shows "<move> needs an approval" → *Ask for approval*; "is waiting for approval" while one waits; the ordinary confirmation once approved; "changed after it was approved" when the record moved on. It calls the existing `submit`; who decides is unchanged. Board moves and moves with a linked step still only refuse.
+2. **Ask for approval**: pressing such a move shows "<move> needs an approval" → *Ask for approval*; "is waiting for approval" while the newest request waits (with *Ask again*, since it may be for an older version); the ordinary confirmation once approved; a declined request and its reason are named; a refused confirmation says there is no approval that can be used, and why that can be. It calls the existing `submit`; who decides is unchanged. Board moves and moves with a linked step still only refuse.
 3. The staff ERP passes the existing clock gateway (`pilot-composition-root.ts`, one line).
-4. A task that uses no section is no longer refused because a section is unread (`taskUsesSections`); a task that uses one still is. Task pages fill in the person's name instead of printing `{timeClock.myName}`.
-5. The role screen names the record when two permissions share a label ("Open (Jobs)"). Role code edit, display only; IDs stored are unchanged. "Clock in on Jobs", not "Jobss".
+4. A task made only of clock operations is no longer refused because a section is unread (`taskRunsWithoutSections`); every other task still is, the sales order's *Invoice* included. Task pages fill in the person's name instead of printing `{timeClock.myName}`.
+5. The role screen names the record when two permissions share a label ("Open (Jobs)"). Role code edit, display only; IDs and stored labels are unchanged. The role screen reads "Clock in on Jobs"; the stored label stays "Clock in on Jobss", as old designs wrote it.
 
 ## The journey's steps (`test/postgres/owner-clicks-repair.test.ts`)
 | Step | |
