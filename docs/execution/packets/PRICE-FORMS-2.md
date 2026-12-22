@@ -24,19 +24,25 @@ ADR-0083 (accepted, line 48) fixes the order: customer, then the list with the h
 8. A price rule's stored text shows as "Last entered here: CAD 40.00 per day for this record's customer, from ..." (or "another customer, not this record's") and is no longer a box on the ordinary create and edit forms.
 
 ## Controls (`test/evidence/PRICE-FORMS-2.expected-red.json`)
-CONTROLS_RESULT
+Red and restored in lane, 14 of 14 on the code with N3 (8b503e015); `pf2-retry-charges-unseen` and `pf2-changed-price-charged` again after the last code change (381859460).
 - Unit: `pf2-price-of-another-customer`, `pf2-wrong-customer-stored`, `pf2-stored-customer-unchecked`, `pf2-other-customer-words`, `pf2-last-day-charged`.
 - PostgreSQL: `pf2-changed-price-charged`, `pf2-retry-charges-unseen`, `pf2-committed-try-forgotten`, `pf2-older-review-confirmed`, `pf2-reason-is-the-price`, `pf2-after-last-day-hidden`, `pf2-replaced-price-looks-open`, `pf2-list-holders-untold`, `pf2-price-without-permission`.
-- RENTAL-FORMS-1's `rf1-price-unit-shown`, `rf1-price-cents-shown` and `rf1-price-without-permission` follow their code to its new place (same mutation; the first two also break one new test).
+- RENTAL-FORMS-1's `rf1-price-unit-shown`, `rf1-price-cents-shown` and `rf1-price-without-permission` follow their code to its new place (same mutation; the first two also break one new test); red and restored here with `rf1-fee-per-unit-said` and `rf1-other-terms-hidden`, except `rf1-price-without-permission`, the same mutation as `pf2-price-without-permission`.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
-GATES_RESULT
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (4894 entries): clean.
+- PostgreSQL, 0 failed. On the last code (381859460): `customer-price-form` 15/15 (with its parent; run as the controls' restored suite), `tasks-refused` 10/10, `billing-drafts` 8/8. On 8b503e015, before one markup function was shared: `rate-price-form` 9/9, `owner-clicks-rental` 1/1 (643 s with other runs beside it). On 394aa3baf, before N3 was merged: `billing-binding-button` 5/5, `billing-many-bindings` 12/12, `billing-binding-rollback` 7/7.
+- The 66 unit, architecture, integration and compiler files that touch these areas: 1105 of 1107. One failure was real (LEARN-1 S2 counts every button; a third retry button): fixed by sharing the markup, its file passes again. The other, the matrix lock case, is the one RENTAL-FORMS-1 records as failing in this sandbox on 61146fa4a.
 
 ## Not verified
-NOT_VERIFIED
+Full CI, and the new sentences in a real browser beyond the rental journey. Replaying a committed try whose answer was lost: tested at the Generate executor, not by clicking. No test has more than three later changes (the page tells three, then the day of the next).
 
-## Review round 1 (REVISE at b29cb25c3, `claude/review-PRICE-FORMS-2`)
-B1 (a last day silently ends the earlier price) fixed in words, the engine's rule untouched. N1, N2, N3, N5, N7, N8 done; N4 and N6 listed below; N9 agrees with the stop. Two sessions worked on this branch: the other one's fix of B1, N1, N2, N5 was kept whole over mine (merge fff04ac66), then N3 added.
+## Review round 1 (`claude/review-PRICE-FORMS-2`: REVISE at b29cb25c3)
+The new tests ran first on the unfixed code: 6 of 13 cases failed (five new checks, and the new words for the stored price).
+- **B1 fixed in words only** (ruling); the engine's rule is untouched. Through PostgreSQL: own price 40 open, 30 for February, everyone 45. The review names 2026-03-01 and CAD 45.00 and says CAD 40.00 does not come back; the page and its table agree; Generate on a March record charged CAD 90.00 for two days. Also tested: a list given again with a last day, a list price with one (said for the list's holders too), a price entered before a later one, the same for the price for everyone, and a new list after an ended price.
+- N1, N2, N3, N5, N7 and N8 done; N4 and N6 are listed below; N9 agrees with the stop. The no-permission test now also checks that the record's revision stayed the same (N7).
+- RENTAL-FORMS-1's "per unit" and "with the rule's other terms" words now live in `rate-price-words.ts`; its company check covers all four kinds.
+- Two sessions worked on this branch: this one's fix of B1, N1, N2, N5 and N7 was kept, the other added N3 and moved the selection rule.
 
 ## Gaps left, listed
 - A price published in the moment between the second look and the charge itself still goes through; the draft invoice shows it before issue. Closing it needs the reviewed figures inside the Generate request.
