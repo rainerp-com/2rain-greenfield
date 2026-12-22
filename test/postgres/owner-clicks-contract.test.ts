@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
-import { phaseClock } from '../helpers/from-blank-journey.js';
+import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';
 import {
   confirmCustomerAccess,
   customerSigner,
@@ -323,6 +323,10 @@ test('an owner alone takes one booked record from quote to signed contract, hand
         // ---- The books on the page (it says "Balanced"), then storage: the
         // tool went out and came back, and its value did not move.
         assert.deepEqual(await trialBalance(o), STOCK_ACCOUNTS);
+        assert.deepEqual(await netByRole(f), {
+          accrued_liability: '-400',
+          inventory_asset: '400',
+        });
         assert.deepEqual(
           (await stockMovements(f)).map((m) => m.quantity).sort(),
           ['-1', '-1', '1', '1', '1'],
