@@ -6815,7 +6815,7 @@ function openAccountsLedger(answer: OpenAccounts): string {
         : '<p data-ledger="notStarted">Not compared with the ledger: this company has not started its books.</p>';
   const unposted =
     ledger.kind === 'compared' && answer.unposted.length
-      ? `<p>These documents never post to the ledger, so they cause a difference: ${escapeHtml(answer.unposted.join(', '))}.</p>`
+      ? `<p>Documents of these types never post to the ledger, so any that are open here would cause a difference: ${escapeHtml(answer.unposted.join(', '))}.</p>`
       : '';
   return `<section class="print-section" aria-label="Compared with the ledger"><h2>Compared with the ledger</h2>${body}${unposted}</section>`;
 }

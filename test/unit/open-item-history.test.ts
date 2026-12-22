@@ -14,6 +14,7 @@ import {
   parseAgeingDays,
   stateOpenItems,
   type DatedOpenItem,
+  type OpenAccountsAnswer,
   type OpenItemHistory,
 } from '../../packages/canonical-model/src/open-item-history.js';
 import { openAccountsBody } from '../../apps/web/src/component-registry.js';
@@ -215,6 +216,18 @@ test('the ledger of a release is every declared item, or a refusal', () => {
   assert.equal(bound.applications.length, 2);
   assert.deepEqual([...bound.unposted].sort(), ['Credit note', 'Receipt']);
   assert.equal(bindOpenItemLedger(definition(), 'payable'), null);
+  const amountless = definition();
+  for (const q of amountless.queries as Authored[])
+    if (q.sourceEntity.targetId === bound.applications[0]!.entityId)
+      q.selections = q.selections.filter(
+        (s: Authored) =>
+          s.field.targetId !== bound.applications[0]!.amountFieldId,
+      );
+  assert.throws(
+    () => bindOpenItemLedger(amountless, 'receivable'),
+    /application list unavailable/u,
+    'an earlier day revealed an amount its own list leaves out',
+  );
   const narrowed = definition();
   for (const q of narrowed.queries as Authored[])
     if (q.sourceEntity.targetId === RECEIPT)
@@ -275,5 +288,23 @@ test('the page keeps its words apart from its data', () => {
     /does not equal the ledger.*a difference of 100\.00/u,
     'the page hid a ledger difference',
   );
-  assert.match(html, /never post to the ledger.*Bill/u);
+  assert.match(html, /never post to the ledger.*would cause.*Bill/u);
+  // An answer without words was a server error on the page (run 50991575814).
+  const refusals: Record<Exclude<OpenAccountsAnswer['kind'], 'accounts'>, 1> = {
+    undeclared: 1,
+    unlisted: 1,
+    unavailable: 1,
+    narrow: 1,
+    futureDay: 1,
+    badDate: 1,
+    wrongDays: 1,
+    unproven: 1,
+    failed: 1,
+  };
+  for (const kind of Object.keys(refusals) as (keyof typeof refusals)[])
+    assert.match(
+      openAccountsBody(ask, { kind }, [], () => null).html,
+      new RegExp(`data-open-accounts="${kind}">[A-Z][^<]{20,}`, 'u'),
+      'a refusal has no words',
+    );
 });

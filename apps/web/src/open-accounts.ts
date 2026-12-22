@@ -30,7 +30,7 @@ export const OPEN_ACCOUNTS_WORDS = {
   receivable: {
     title: 'Who owes us',
     party: 'Customer',
-    charges: 'Invoices',
+    charges: 'Invoices and other charges',
     credits: 'Unused payments and credits',
     net: 'Owes us',
     account: 'receivable account',
@@ -38,7 +38,7 @@ export const OPEN_ACCOUNTS_WORDS = {
   payable: {
     title: 'What we owe',
     party: 'Supplier',
-    charges: 'Bills',
+    charges: 'Bills and other charges',
     credits: 'Unused payments and credits',
     net: 'We owe',
     account: 'payable account',
@@ -109,14 +109,19 @@ export const OPEN_ACCOUNTS_REFUSALS: Record<
 > = {
   undeclared:
     'No record type counts here yet. Give an invoice, bill, payment or credit its amounts-owed role in Customize.',
+  unlisted:
+    'One of the record types that counts here has no list of all its records with their amounts, so no total is shown. This is how the application is set up, not your access.',
   unavailable:
     'This page is not available to you for this company. It needs your access to every list it adds up: the documents, the payments and credits, and the customers or suppliers.',
   narrow:
-    'There are too many documents to add up at once. Open one customer or supplier instead.',
+    'There are too many documents to add up at once, or adding them up took too long. No total is shown.',
   futureDay: 'Choose today or an earlier day.',
+  badDate: 'Enter each day as a full date, for example 2026-12-31.',
   wrongDays: 'Choose a first day that is not after the last day.',
   unproven:
     'The stored documents do not add up with their own history, so no total is shown. Ask for help before relying on these balances.',
+  failed:
+    'The balances could not be worked out just now, so no total is shown. Try again; if it keeps happening, ask for help.',
 };
 
 /** The bands asked for; undefined for the ordinary ones, null when unusable. */

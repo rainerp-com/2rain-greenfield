@@ -151,6 +151,8 @@ export function bindOpenItemLedger(
         q.tier === 'q0' &&
         !q.readModel &&
         q.sourceEntity.targetId === a.entityId &&
+        // An earlier day's balance reveals the amount, so the list must too.
+        q.selections.some((s) => s.field.targetId === a.amountFieldId) &&
         q.legalEntityScope?.cardinality === 'exactlyOne',
     )?.queryId;
     if (!queryId) throw new Error('Open-item application list unavailable.');
@@ -520,11 +522,14 @@ export type OpenAccountsAnswer =
   | {
       readonly kind:
         | 'undeclared'
+        | 'unlisted'
         | 'unavailable'
         | 'narrow'
         | 'futureDay'
+        | 'badDate'
         | 'wrongDays'
-        | 'unproven';
+        | 'unproven'
+        | 'failed';
     }
   | {
       readonly kind: 'accounts';

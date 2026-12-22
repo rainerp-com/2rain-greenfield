@@ -126,6 +126,42 @@
           "expected": "a total was shown without a list the person may not read"
         }
       ]
+    },
+    {
+      "name": "ageing-history-proves-today",
+      "claim": "A stored balance that its own applications do not prove is never shown or added up.",
+      "file": "packages/postgres-provider/src/open-accounts.ts",
+      "original": "applied !== (live.get(row.key) ?? 0n) ||",
+      "replacement": "applied < 0n ||",
+      "test": {
+        "files": ["test/postgres/open-accounts.test.ts"],
+        "namePattern": "^receivable "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-accounts.test.ts",
+          "name": "a stored amount its own history does not prove shows no figure",
+          "expected": "a figure was shown that its own history does not prove"
+        }
+      ]
+    },
+    {
+      "name": "ageing-account-list-refusal",
+      "claim": "A person refused the account list, or one of its amounts, does not see the same total on the dated page.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      if (!shown) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/open-item-accounts.test.ts"],
+        "namePattern": "^live declared accounts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-accounts.test.ts",
+          "name": "a hidden credit withholds the account without exposing its existence",
+          "expected": "the dated page showed a total the account list refuses"
+        }
+      ]
     }
   ]
 }

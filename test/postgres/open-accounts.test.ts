@@ -5,9 +5,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { escapeIdentifier } from 'pg';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
 import type { OpenAccountsAnswer } from '../../packages/canonical-model/src/open-item-history.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import {
@@ -470,6 +472,7 @@ for (const direction of ['receivable', 'payable'] as const)
                   ['ends=60,30', 422],
                   ['day=2999-01-01', 422],
                   ['day=2020-06-30&since=2020-07-01', 422],
+                  ['day=30-06-2020', 422],
                   ['company=' + randomUUID(), 404],
                 ] as const)
                   assert.equal(
@@ -480,6 +483,45 @@ for (const direction of ['receivable', 'payable'] as const)
                     ).status,
                     status,
                   );
+              },
+            );
+
+            await t.test(
+              'a stored amount its own history does not prove shows no figure',
+              async () => {
+                const noteTable = `north_star_module.${escapeIdentifier(physicalNameFor('table', NOTE))}`;
+                const col = (suffix: string) =>
+                  escapeIdentifier(
+                    physicalNameFor(
+                      'column',
+                      `${NS}:field.custom_fee_note_${suffix}`,
+                    ),
+                  );
+                const move = async (by: string) => {
+                  const client = await pool.connect();
+                  try {
+                    await client.query('BEGIN');
+                    await client.query(
+                      "SET LOCAL session_replication_role='replica'",
+                    );
+                    const moved = await client.query(
+                      `UPDATE ${noteTable} SET ${col('applied')}=${col('applied')}+$2::numeric, ${col('balance')}=${col('balance')}-$2::numeric WHERE record_id=$1`,
+                      [early, by],
+                    );
+                    assert.equal(moved.rowCount, 1);
+                    await client.query('COMMIT');
+                  } finally {
+                    client.release();
+                  }
+                };
+                await move('100.00');
+                assert.deepEqual(
+                  await read({ day: '2020-06-30' }),
+                  { kind: 'unproven' },
+                  'a figure was shown that its own history does not prove',
+                );
+                await move('-100.00');
+                await accounts();
               },
             );
 

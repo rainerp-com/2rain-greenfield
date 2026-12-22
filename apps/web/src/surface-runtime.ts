@@ -7601,7 +7601,9 @@ export async function renderOpenAccounts(
         ? 200
         : answer.kind === 'unavailable'
           ? 404
-          : 422;
+          : answer.kind === 'failed'
+            ? 503
+            : 422;
   if (ask.print && answer?.kind === 'accounts')
     return printDocumentPage(view, title, html, statusCode);
   return Object.freeze({

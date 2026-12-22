@@ -74,6 +74,8 @@ const CONTROL_ROLE: Record<OpenItemDirection, string> = {
 class TooMany extends Error {}
 /** A stored fact and its dated history disagree: no figure is shown. */
 class Unproven extends Error {}
+/** A list the person may open leaves out a record this answer needs. */
+class Withheld extends Error {}
 
 const table = (entity: StorageEntityTarget) =>
   'north_star_module.' + escapeIdentifier(entity.physicalTableName);
@@ -196,6 +198,8 @@ async function readItems(
       budget.left -= rows.length;
       if (budget.left < 0) throw new TooMany();
       for (const row of rows) {
+        if (row.partyTitle === null && visible[i])
+          throw new Withheld('A counterparty is not visible');
         if (row.partyTitle === null || !row.number)
           throw new Unproven('An open item has no name or number');
         items.push({
@@ -420,6 +424,14 @@ async function readControl(
   } as const;
 }
 
+const late = (error: unknown) =>
+  error instanceof Error && 'code' in error && error.code === '57014';
+/** An authority check that throws is a refusal, except when time ran out. */
+const withheldUnlessLate = (error: unknown): never => {
+  if (late(error)) throw error;
+  throw new Withheld('Not authorized');
+};
+
 const civil = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
   new Date(value + 'T00:00:00Z').toJSON()?.slice(0, 10) === value;
@@ -457,17 +469,21 @@ export function createOpenAccountsGateway(options: {
         (day) => day !== undefined && !civil(day),
       )
     )
-      return { kind: 'wrongDays' };
+      return { kind: 'badDate' };
     const { definition, storage } = await release(view.release.releaseId);
     const def = definition as V6NormalizedApplicationPackage;
     if (def.languageVersion !== 'v6') return { kind: 'undeclared' };
-    const binding = ledgerOf(def, request.direction);
+    let binding: OpenItemLedgerBinding | null;
+    try {
+      binding = ledgerOf(def, request.direction);
+    } catch {
+      // The release itself has no whole list of some type: not the person's access.
+      return { kind: 'unlisted' };
+    }
     if (!binding) return { kind: 'undeclared' };
-    const allowed = await queryGateway.authorizeOpenItemLedger(
-      view,
-      binding,
-      request.company,
-    );
+    const allowed = await queryGateway
+      .authorizeOpenItemLedger(view, binding, request.company)
+      .catch(withheldUnlessLate);
     if (
       !allowed ||
       allowed.scope.policyVersion !== view.entryPolicyVersion ||
@@ -601,7 +617,7 @@ export function createOpenAccountsGateway(options: {
         context,
         (client) => verifyReportAuthority(client, view as never, remaining),
         remaining,
-      );
+      ).catch(withheldUnlessLate);
     return answer;
   };
   return {
@@ -609,14 +625,11 @@ export function createOpenAccountsGateway(options: {
       try {
         return await read(view, request);
       } catch (error) {
-        if (
-          error instanceof TooMany ||
-          (error instanceof Error && 'code' in error && error.code === '57014')
-        )
-          return { kind: 'narrow' };
+        if (error instanceof TooMany || late(error)) return { kind: 'narrow' };
+        if (error instanceof Withheld) return { kind: 'unavailable' };
         if (error instanceof Unproven || error instanceof RangeError)
           return { kind: 'unproven' };
-        return { kind: 'unavailable' };
+        return { kind: 'failed' };
       }
     },
   };

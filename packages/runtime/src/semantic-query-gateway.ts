@@ -974,6 +974,10 @@ export class SemanticQueryGateway {
    * items, the applications between them, and their counterparties). One
    * list withheld, filtered or narrowed withholds the whole answer, because a
    * total without it would be wrong and would hint at what is hidden.
+   *
+   * Where the release also declares the X38 account list of the same
+   * counterparties, that list's own check, one report permission per amount
+   * included, decides here too: the page never shows a total it refuses.
    */
   async authorizeOpenItemLedger(
     view: IssuedRequestRuntimeView,
@@ -984,8 +988,25 @@ export class SemanticQueryGateway {
     const scope = await issueLegalEntityReadScope(this.currentPolicy, view, [
       company,
     ]);
+    const catalog = view.projections.query.payload;
+    const details = (isRecord(catalog) && Array.isArray(catalog.openItemDetails)
+      ? catalog.openItemDetails
+      : []) as unknown as RegisteredOpenItemDetail[];
     const visible: (readonly string[] | null)[] = [];
     for (const { population, sources } of ledger.populations) {
+      const same = details.filter(
+        (d) =>
+          d.population.direction === population.direction &&
+          d.population.counterpartyEntityId === population.counterpartyEntityId,
+      );
+      let shown = !same.length;
+      for (const { queryId } of same)
+        shown ||= !!(await this.authorizeOpenItemDetail(
+          view,
+          queryId,
+          company,
+        ));
+      if (!shown) return null;
       const read = await this.#authorizeWholeLists(
         view,
         [
