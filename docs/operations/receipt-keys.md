@@ -16,6 +16,10 @@ replaced**. Fix the setting and reload the Record.
 
 ## Running the sealer
 
+A hosting step: the hosting company runs the sealer under its own account. No
+other service gets the key directory or the signer login. It gives the business
+the root key ID in writing.
+
 ```bash
 export RECEIPT_SIGNER_DATABASE_URL=postgres://north_star_receipt_signer@.../...
 export RECEIPT_SEALER_DIR=/absolute/path/held/only/by/the/sealer   # 0600 key files
