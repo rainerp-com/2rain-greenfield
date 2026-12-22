@@ -230,6 +230,10 @@ async function runTrustedTransaction<T>(
     readCommitted?: boolean;
   } = {},
 ): Promise<T> {
+  const mode = holdsStaffSession(context) ? 'read' : 'write';
+  // Before a connection is taken: this wait could never end.
+  if (mode === 'write') refuseWaitForItself(context);
+  const write = openStaffWrite(mode === 'write' ? context : null);
   const client = await pool.connect();
   let hasPrimaryError = false;
   let primaryError: unknown;
@@ -259,12 +263,10 @@ async function runTrustedTransaction<T>(
     if (remainingMilliseconds)
       await setTransactionDeadline(client, remainingMilliseconds);
     await assertRuntimeLoginRole(client, role);
-    await setTrustedIdentity(
-      client,
-      context,
-      holdsStaffSession(context) ? 'read' : 'write',
-    );
-    result = await run(client);
+    await setTrustedIdentity(client, context, mode);
+    result = await (write
+      ? staffWrites.run(write, () => run(client))
+      : run(client));
     remainingMilliseconds?.();
     onCommitStart?.();
     await client.query(writerMode === 'rehearsal' ? 'ROLLBACK' : 'COMMIT');
@@ -285,6 +287,7 @@ async function runTrustedTransaction<T>(
     }
   }
 
+  if (write) write.open = false;
   clearTimeout(writerTimer);
   if (expired)
     throw Object.assign(new Error('Record writer deadline exceeded'), {
@@ -961,6 +964,7 @@ export async function callTrustedDefiner<R extends QueryResultRow>(
       'a trusted definer call carries no AI employee issuance',
     );
   const session = staffSessions.get(context);
+  refuseWaitForItself(context);
   return withoutReadSnapshot(
     async () =>
       (
@@ -1197,6 +1201,49 @@ const holdsStaffSession = (context: TrustedRequestContext) => {
   const held = heldStaffSession.getStore();
   return held !== undefined && held === staffSessions.get(context);
 };
+
+/**
+ * HELD-SESSION-2: the staff transactions open around this call, innermost
+ * first. Each holds its person's session row until it ends.
+ */
+interface OpenStaffWrite {
+  readonly session: StaffRequestSession;
+  readonly outer: OpenStaffWrite | undefined;
+  open: boolean;
+}
+const staffWrites = new AsyncLocalStorage<OpenStaffWrite>();
+function openStaffWrite(
+  context: TrustedRequestContext | null,
+): OpenStaffWrite | null {
+  const session = context && staffSessions.get(context);
+  return session
+    ? { session, outer: staffWrites.getStore(), open: true }
+    : null;
+}
+
+/**
+ * A second transaction of the same staff session, asked for from inside the
+ * one that holds its row, would wait for a lock only its own caller can
+ * release. PostgreSQL sees no deadlock: the holder is merely idle.
+ */
+export class StaffSessionHeldError extends Error {
+  readonly code = 'STAFF_SESSION_HELD' as const;
+  override readonly name = 'StaffSessionHeldError';
+}
+function refuseWaitForItself(context: TrustedRequestContext): void {
+  const session = staffSessions.get(context);
+  if (!session) return;
+  for (let held = staffWrites.getStore(); held; held = held.outer)
+    if (
+      held.open &&
+      held.session.tenantId === session.tenantId &&
+      held.session.environmentId === session.environmentId &&
+      held.session.digest.equals(session.digest)
+    )
+      throw new StaffSessionHeldError(
+        'This could not be saved because one of its checks would have waited for the save itself. Nothing was changed.',
+      );
+}
 
 export async function setTrustedIdentity(
   client: PoolClient,

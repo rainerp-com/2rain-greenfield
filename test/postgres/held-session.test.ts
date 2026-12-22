@@ -139,6 +139,7 @@ test(
             const item = await standard('item', {
               sku: 'STEEL',
               name: 'Steel',
+              base_unit: 'EA',
               price_cad: '12.5',
             });
             const order = await standard(
