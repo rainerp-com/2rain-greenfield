@@ -82,7 +82,7 @@
       "name": "rf1-price-without-permission",
       "claim": "The price form asks for the price permission itself: a person who may only edit the record is offered no form, and a posted one is refused before the record is touched (a wider grant). The Publish action and the database refuse the publication again.",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "    [update.operationId, plan.publishOperationId],\n",
+      "original": "    [update.operationId, operationId],\n",
       "replacement": "    [update.operationId],\n",
       "test": {
         "files": ["test/postgres/rate-price-form.test.ts"]

@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "packet": "PRICE-FORMS-2",
+  "entries": [
+    {
+      "name": "pf2-price-of-another-customer",
+      "claim": "A price stored for one customer is never selected for another (silent harm: another customer is charged it). The database’s own read filters it too.",
+      "file": "packages/domain/src/billing/terms.ts",
+      "original": "    if (s.kind === 'customer' && s.customerId !== customer) continue;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a price stored for one customer is never charged to another",
+          "expected": "one customer’s price was charged to another"
+        }
+      ]
+    },
+    {
+      "name": "pf2-last-day-charged",
+      "claim": "A last day is the last day charged at that price (silent harm: the price ends one day early and that day is charged another one).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "dayStart(until, zone, true)",
+      "replacement": "dayStart(until, zone)",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal for one customer or a list reads back as that customer, list, amount and days",
+          "expected": "2026-03-3"
+        }
+      ]
+    },
+    {
+      "name": "pf2-changed-price-charged",
+      "claim": "Charges that are no longer what the person reviewed are not made; the person reviews again (silent harm: CAD 60.00 confirmed, CAD 40.00 charged, or more).",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "(!again || shownStep(again) !== reviewed.stepShown)",
+      "replacement": "!again",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a price that changed after the review is not charged until it is reviewed",
+          "expected": "a changed price was charged without a new review"
+        }
+      ]
+    },
+    {
+      "name": "pf2-reason-is-the-price",
+      "claim": "The price and reason shown for a customer are the ones charged, price lists included (silent harm: a person reads one price and the customer is charged another).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "          [...given, ...moreGiven],",
+      "replacement": "          moreGiven,",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a list’s price waits until the list is given; then it is charged and says so",
+          "expected": "charged CAD 30"
+        }
+      ]
+    },
+    {
+      "name": "pf2-price-without-permission",
+      "claim": "The customer and list price forms ask for the plan’s own price permission: a person who may only edit the record is offered none, and posted ones are refused before the record is touched (a wider grant). The actions and the database refuse again.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    [update.operationId, operationId],\n",
+      "replacement": "    [update.operationId],\n",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a person without the price permission is offered none of the forms, and posted ones change nothing",
+          "expected": "priceKind"
+        }
+      ]
+    },
+    {
+      "name": "pf2-wrong-customer-stored",
+      "claim": "The customer a price is stored for is the one the confirmation names, this record’s own (silent harm: a price confirmed for one customer and stored for everyone on a list, or for somebody else).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "kind: 'customer', customerId: scope.customerId }",
+      "replacement": "kind: 'customer', customerId: version }",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal for one customer or a list reads back as that customer, list, amount and days",
+          "expected": "c-1"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a price stored for one customer is never charged to another",
+          "expected": "'40'"
+        }
+      ]
+    }
+  ]
+}
