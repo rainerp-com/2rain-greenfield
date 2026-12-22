@@ -1,6 +1,18 @@
-Verdict: REVISE
-b0c495eb69e9a28890bbaa975ebd734d4a143c7a
+Verdict: ACCEPT
+2c352ce08839883fc50658ede9134f1e584c7342
 
+## Third reading: the one commit after b0c495eb6
+Read only that commit; the engine was run once more for the new figures. It changes 4 lines of the record and the header comment of `test/helpers/three-in-one-setup.ts`. No test, control, configuration or product line is changed.
+**The blocking statement is closed.** Row N5 now says "works, not always the cheapest", and claim 5 says that months are priced one by one from the agreed start, also names the case with no lateness, and says which figure is tested and which are only worked out. Who presses is right for claims 1, 3, 4, 5 and 6. The header comment is true: five changes are written by hand.
+**Still not exact (not blocking; for the joiner, a few words each):**
+- "A month's hire (30 days) collected 2 days late costs 1,200": true when agreed from 1 June, or in any other month of 30 days. Agreed on the 1st of a month of 31 days it is 1,100. My own proposed sentence left the date out. Add "agreed from 1 June", and "agreed from 1 April" to the 19-day case (from 4 May it is 1,400).
+- "BOOKED-STOCK-1 ... rewrite them": at eb70ff550 it has not touched `three-in-one-one-unit`. Until it does, that journey should go red at the join, by reading.
+- Row A1 still says the owner "did it all"; the header now rightly names the approver and the technician.
+- That the unasserted refusals were "seen by hand" is the lane's word; I cannot check it.
+**RATE-START-1** is named correctly: its brief, widened at 20:08Z, is the continuous `serviceTerm` window. There is no branch yet, so N5 names a plan, not a result. When it joins, claim 5 and N5 must be rewritten; the five tested amounts stay.
+
+---
+# Round 2, on b0c495eb6 (REVISE; its blocking point is closed above)
 Round 2. Read: the packet's own commits after daac0dec8, every one of the nine journeys, the helpers, the record and the eight controls. I ran only the billing engine of this SHA as a pure function (git archive, node directly) beside a cheapest-cover search of my own. No test was run.
 The journeys are genuine and round 1 is closed. REVISE is for ONE statement of the record, about the cheapest rate. It is untrue, and it is the point the owner has given an instruction on. Words only: no test, control or product change is needed, and a reading of the changed lines is enough to close it.
 
