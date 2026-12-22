@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "COST-MANY-1",
+  "entries": [
+    {
+      "name": "cost-many-linked-twice",
+      "claim": "A record that links twice to the same record counts once, so its cost never stands on two lines or twice in a sum. The mutant keeps one entry per link.",
+      "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
+      "original": "          if (!ids.includes(linkedId)) ids.push(linkedId);\n",
+      "replacement": "          if (linkedId !== '') ids.push(linkedId);\n",
+      "test": {
+        "files": ["test/postgres/cost-many.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-many.test.ts",
+          "name": "COST-MANY-1: two record types collect cost, each once, and a linked record shows both",
+          "expected": "the unit does not show each linked record once"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-withheld-as-nothing",
+      "claim": "An invoiced amount of a linked record that its reader may not read is not shown. The mutant counts it as nothing invoiced.",
+      "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
+      "original": "                  }))\n                : null,\n",
+      "replacement": "                  }))\n                : [],\n",
+      "test": {
+        "files": ["test/postgres/cost-many.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-many.test.ts",
+          "name": "COST-MANY-1: two record types collect cost, each once, and a linked record shows both",
+          "expected": "an invoiced amount nobody may read is shown as a number"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-unread-type-forgotten",
+      "claim": "Records of a type its reader may not open are said to be left out. The mutant leaves the type out of the answer in silence.",
+      "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
+      "original": "      figures.push(await figuresOf(view, company, type, record.recordId));\n",
+      "replacement": "      figures.push(\n        ...[await figuresOf(view, company, type, record.recordId)].filter(\n          (one) => one.status !== 'withheld',\n        ),\n      );\n",
+      "test": {
+        "files": ["test/postgres/cost-many.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-many.test.ts",
+          "name": "COST-MANY-1: two record types collect cost, each once, and a linked record shows both",
+          "expected": "a sum leaves out records nobody may read without saying so"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-journal-moved",
+      "claim": "A manual journal that names one record type cannot be pointed at another by a later design. The mutant accepts a journal that is already bound.",
+      "file": "packages/customization/src/apply/ledger-cost-object.ts",
+      "original": "    binding.bindingVersion !== 'documentPosting/v1'\n",
+      "replacement": "    binding.bindingVersion === undefined\n",
+      "test": {
+        "files": ["test/unit/cost-many.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cost-many.test.ts",
+          "name": "a journal that names one type cannot be pointed at another",
+          "expected": "a design moved the journal of one record type to another"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-words-withheld-as-zero",
+      "claim": "A linked cost nobody may read is shown in words, never as 0.00. The mutant reads it as none.",
+      "file": "apps/web/src/record-invoiced.ts",
+      "original": "      cost: type.cost,\n",
+      "replacement": "      cost: type.cost ?? [],\n",
+      "test": {
+        "files": ["test/unit/record-invoiced-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "COST-MANY-1: a linked figure that may not be read is not shown, nor any sum of it",
+          "expected": "a withheld linked cost is shown as an amount"
+        }
+      ]
+    }
+  ]
+}
