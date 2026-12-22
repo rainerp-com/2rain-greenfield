@@ -101,7 +101,7 @@ export function linePositionWords(
         ? [
             `Line ${onBill.map((line) => String(line.lineNumber)).join(', ')} ${onBill.length === 1 ? 'is' : 'are'} on a bill, and goods of ${onBill.length === 1 ? 'it' : 'them'} came back. Nothing was credited: credit the customer separately.`,
           ]
-        : position.lines.some((line) => line.putBack !== '0')
+        : notAgain && position.lines.some((line) => line.putBack !== '0')
           ? [NOTHING_CREDITED]
           : []),
     ],
