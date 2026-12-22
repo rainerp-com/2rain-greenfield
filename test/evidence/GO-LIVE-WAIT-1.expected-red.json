@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "packet": "GO-LIVE-WAIT-1",
+  "entries": [
+    {
+      "name": "missed-wake-still-looked-for",
+      "file": "apps/api/src/staff-main.ts",
+      "claim": "A request whose wake-up is lost is still picked up at the staff worker's next regular look: were the worker to wait only for a wake-up, the test cuts its listening connection, sends a request, and nobody ever prepares it.",
+      "original": "          let timer = setTimeout(resolve, wait);",
+      "replacement": "          let timer = setTimeout(() => void wait, 2 ** 31 - 1);",
+      "test": {
+        "files": ["test/postgres/staff-worker-wake.test.ts"],
+        "namePattern": "an approval wakes the staff worker"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-worker-wake.test.ts",
+          "name": "an approval wakes the staff worker, two workers run a request once, and a missed wake-up is found at the next look",
+          "expected": "the regular look did not find the request the wake-up missed"
+        }
+      ]
+    },
+    {
+      "name": "approval-wakes-worker",
+      "file": "apps/api/src/staff-identity.ts",
+      "claim": "An approval given on Decisions wakes the staff worker when it commits: without it the change goes live only at the next regular look, 10 minutes later in the test (30 seconds in a deployment).",
+      "original": "          await wakeStaffWorker(c);",
+      "replacement": "          void wakeStaffWorker;",
+      "test": {
+        "files": ["test/postgres/staff-worker-wake.test.ts"],
+        "namePattern": "an approval wakes the staff worker"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-worker-wake.test.ts",
+          "name": "an approval wakes the staff worker, two workers run a request once, and a missed wake-up is found at the next look",
+          "expected": "the approval did not wake the staff worker"
+        }
+      ]
+    },
+    {
+      "name": "two-workers-one-run",
+      "file": "db/migrations/0207_staff_review_requests.sql",
+      "claim": "Two staff workers woken together never run one request twice: the claim gives a waiting request to one of them and passes over one already claimed. Were the claim to wait for the other worker's row and take a claimed request again, both workers would run the same one, and the test sees it claimed twice.",
+      "original": "      WHERE (q.tenant_id,q.environment_id)=(t,e) AND q.status='REQUESTED'\n        -- STAFF-APPROVAL-MERGE-1 (review B1): a claim given back with storage\n        -- still staged waits until the sweep has retired that storage.\n        AND (q.generation_id IS NULL OR q.generation_released)\n      ORDER BY q.requested_at,q.request_id LIMIT least(greatest(most,0),4) FOR UPDATE SKIP LOCKED",
+      "replacement": "      WHERE (q.tenant_id,q.environment_id)=(t,e) AND q.status IN ('REQUESTED','PREPARING')\n        -- STAFF-APPROVAL-MERGE-1 (review B1): a claim given back with storage\n        -- still staged waits until the sweep has retired that storage.\n        AND (q.generation_id IS NULL OR q.generation_released)\n      ORDER BY q.requested_at,q.request_id LIMIT least(greatest(most,0),4) FOR UPDATE",
+      "test": {
+        "files": ["test/postgres/staff-worker-wake.test.ts"],
+        "namePattern": "an approval wakes the staff worker"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-worker-wake.test.ts",
+          "name": "an approval wakes the staff worker, two workers run a request once, and a missed wake-up is found at the next look",
+          "expected": "one waiting request was claimed by both staff workers"
+        }
+      ]
+    },
+    {
+      "name": "updated-needs-a-moved-release",
+      "file": "packages/postgres-provider/src/go-live-probe.ts",
+      "claim": "'This app is being updated' is never said for a permission change with no go-live: were every policy change during a page to count as one, an edited role would be called an update.",
+      "original": "          (row.unverified || (fence !== null && row.fence !== String(fence)));",
+      "replacement": "          (row.unverified || row.fence !== null);",
+      "test": {
+        "files": ["test/postgres/staff-worker-wake.test.ts"],
+        "namePattern": "an approval wakes the staff worker"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-worker-wake.test.ts",
+          "name": "an approval wakes the staff worker, two workers run a request once, and a missed wake-up is found at the next look",
+          "expected": "a role edit with no go-live was called an update"
+        }
+      ]
+    },
+    {
+      "name": "updated-needs-two-releases-read",
+      "file": "packages/postgres-provider/src/request-runtime-view-service.ts",
+      "claim": "'This app is being updated' is never said because of a live release that stands still: were the loader to name every fill it could not finish a moved release, a database restored to an older state under a running ERP would be called an update for ever.",
+      "original": "    if (!moved)\n",
+      "replacement": "    if (!moved && this.pool === undefined)\n",
+      "test": {
+        "files": ["test/postgres/staff-worker-wake.test.ts"],
+        "namePattern": "an approval wakes the staff worker"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-worker-wake.test.ts",
+          "name": "an approval wakes the staff worker, two workers run a request once, and a missed wake-up is found at the next look",
+          "expected": "a pointer that stands still was called an update"
+        }
+      ]
+    },
+    {
+      "name": "updated-never-hides-a-refusal",
+      "file": "apps/web/src/app-server.ts",
+      "claim": "'This app is being updated' never hides a real failure or refusal: were the page to say so whatever the probe answers, a broken loader and a refused release would be shown as an update.",
+      "original": "    if (!updating) return otherwise();",
+      "replacement": "    void updating;",
+      "test": {
+        "files": ["test/unit/app-being-updated.test.ts"],
+        "namePattern": "keeps its own"
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-being-updated.test.ts",
+          "name": "a failure no go-live caused keeps its own words, and a refusal is never explained away",
+          "expected": "503 !== 500"
+        },
+        {
+          "file": "test/unit/app-being-updated.test.ts",
+          "name": "a refused release keeps its own page when no go-live caused it",
+          "expected": "503 !== 500"
+        }
+      ]
+    }
+  ]
+}

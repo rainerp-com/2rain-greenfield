@@ -15,6 +15,7 @@ import {
   composedTaskInputReview,
 } from '../../../packages/postgres-provider/src/bank-completion-review.js';
 import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
+import { goLiveProbe } from '../../../packages/postgres-provider/src/go-live-probe.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
 import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
@@ -278,6 +279,7 @@ export async function createPilotApplication(options: {
         ),
         readSnapshot: (work, opts) => withReadSnapshot(pool, work, opts),
         requestWork: createRequestWorkProbe(),
+        pageFailed: goLiveProbe(pool, service),
       },
     );
     return { server, close };

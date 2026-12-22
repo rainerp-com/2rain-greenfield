@@ -2965,7 +2965,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // Sending a saved field to a separate reviewer has its own receipt.
   // TASKS-SURVIVE-1 adds the review drawn by another or restarted server.
   // LABOUR-COST-1 adds the take whose record cannot carry its cost.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 69);
+  // GO-LIVE-WAIT-1 adds the page a go-live interrupted.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 70);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];
@@ -4613,6 +4614,26 @@ test('a waiting review request says what for, links to Decisions and changes by 
       sent,
       /data-review-requests data-review-requests-waiting><h2>Your review requests<\/h2><p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself\.<\/p>/u,
     );
+    // GO-LIVE-WAIT-1: a list that could not be read says so and keeps trying;
+    // it is no activation that was given up.
+    const unread = component('draftBanner', {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      invalid: false,
+      activationGiveUps: [
+        {
+          reason: 'Your review requests could not be read just now.',
+          failures: 0,
+          requestsUnread: true,
+        },
+      ],
+    });
+    assert.match(
+      unread,
+      /data-review-requests data-review-requests-unread data-review-requests-waiting><h2>Your review requests<\/h2><p data-review-requests-stale role="status">Your review requests could not be read just now\. This list tries again by itself\.<\/p><ul><\/ul>/u,
+    );
+    assert.doesNotMatch(unread, /did not go live/u);
     const live = banner(
       'LIVE',
       'Live: approved and made live by the staff worker.',

@@ -25,6 +25,7 @@ import {
 } from '@simplewebauthn/server';
 import type pg from 'pg';
 import { customizeChangeTitle } from '@north-star/postgres-provider/change-title';
+import { wakeStaffWorker } from '@north-star/postgres-provider/staff-worker-wake';
 
 function field(value: unknown, limit: number): string {
   check(
@@ -921,6 +922,9 @@ export class StaffIdentity {
               choice.outcome ?? null,
             ],
           );
+          // GO-LIVE-WAIT-1: sent when this approval commits, so the staff
+          // worker applies it now instead of at its next regular look.
+          await wakeStaffWorker(c);
           return { proof: issued.rows[0]!.proof };
         }
         return this.manage(c, actor, reply.id, tx.intent);

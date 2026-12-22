@@ -81,6 +81,7 @@ import {
 
 import {
   FRAGMENT_REQUEST_HEADER,
+  renderAppBeingUpdated,
   renderApplicationDiagnostic,
   renderSurfaceRuntime,
   renderRecordApprovals,
@@ -126,6 +127,16 @@ export interface SurfaceRuntimeServerOptions {
     options?: { readonly retry?: boolean },
   ) => Promise<T>;
   readonly requestWork?: RequestWorkProbe;
+  /**
+   * GO-LIVE-WAIT-1: told every error that leaves a person without their page;
+   * it logs the real reason and answers true only when a go-live caused it.
+   * Absent, or when it cannot tell, the page keeps its own words.
+   */
+  readonly pageFailed?: (failed: {
+    readonly error: unknown;
+    readonly where: string;
+    readonly fence: number | null;
+  }) => Promise<boolean>;
   readonly selectedDemoActor?: (
     cookie: string | undefined,
   ) => 'buyer' | 'manager';
@@ -347,6 +358,7 @@ export function createSurfaceRuntimeServer(
         frames,
         options.roleGuide,
         tourMemory,
+        options.pageFailed,
       );
     };
     const probe = options.requestWork;
@@ -375,6 +387,7 @@ async function handleRequest(
   frames: Readonly<Record<string, MapFrameDocument>> = {},
   roleGuide?: RoleGuideSource,
   tourMemory: GuideTourMemory = { tasks: new Map() },
+  pageFailed?: SurfaceRuntimeServerOptions['pageFailed'],
 ): Promise<void> {
   response.setHeader('cache-control', 'no-store');
   response.setHeader(
@@ -400,6 +413,36 @@ async function handleRequest(
   }
 
   const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
+  // GO-LIVE-WAIT-1: the release this request first saw; a page read again
+  // under a newer one still began on this one.
+  let firstFence: number | null = null;
+  const seen = (view: RequestRuntimeView) => {
+    firstFence ??= view.pointer.fence;
+    return view;
+  };
+  const failedPage = async (
+    error: unknown,
+    where: string,
+    otherwise: () => SurfaceRuntimeResponse,
+  ): Promise<SurfaceRuntimeResponse> => {
+    // Signed out, or an identity the request may not choose: a real refusal.
+    if (
+      error instanceof AuthenticationRequiredError ||
+      error instanceof UntrustedIdentityInputError
+    )
+      return otherwise();
+    const updating =
+      (await pageFailed?.({ error, where, fence: firstFence }).catch(
+        () => false,
+      )) === true;
+    if (!updating) return otherwise();
+    response.setHeader('retry-after', '5');
+    return renderAppBeingUpdated(
+      request.method === 'GET'
+        ? url.pathname + url.search
+        : policyChangedRedirect(url).location!,
+    );
+  };
   // Preview, Save draft and Send for review share the staff Builder route.
   // Never dispatch these submissions as a task, operation or fragment.
   const form = staffForms.get(request);
@@ -441,10 +484,12 @@ async function handleRequest(
           posted,
         );
       })
-      .catch(() =>
-        renderApplicationDiagnostic(403, {
-          code: 'OPERATION_PERMISSION_DENIED',
-        }),
+      .catch((error: unknown) =>
+        failedPage(error, 'go-live settings', () =>
+          renderApplicationDiagnostic(403, {
+            code: 'OPERATION_PERMISSION_DENIED',
+          }),
+        ),
       );
     writeHtml(response, result);
     return;
@@ -482,10 +527,12 @@ async function handleRequest(
           SURFACE_STYLESHEET.href,
         ),
       )
-      .catch(() =>
-        renderApplicationDiagnostic(403, {
-          code: 'OPERATION_PERMISSION_DENIED',
-        }),
+      .catch((error: unknown) =>
+        failedPage(error, 'withdraw a review', () =>
+          renderApplicationDiagnostic(403, {
+            code: 'OPERATION_PERMISSION_DENIED',
+          }),
+        ),
       );
     writeHtml(response, result);
     return;
@@ -699,14 +746,18 @@ async function handleRequest(
     const result = await readSnapshot(
       (finishReads) =>
         entry.run({ headers: request.headers }, (view) =>
-          renderSurfaceRuntimeWithData(view, url.href, gateways, null, {
+          renderSurfaceRuntimeWithData(seen(view), url.href, gateways, null, {
             finishReads,
             preview,
           }),
         ),
       { retry: previewOnly },
-    ).catch(() =>
-      renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' }),
+    ).catch((error: unknown) =>
+      failedPage(error, 'customize', () =>
+        renderApplicationDiagnostic(403, {
+          code: 'OPERATION_PERMISSION_DENIED',
+        }),
+      ),
     );
     writeHtml(response, result);
     return;
@@ -1364,7 +1415,7 @@ async function handleRequest(
           ? await readSnapshot((finishReads) =>
               entry.run({ headers: request.headers }, (view) =>
                 renderSurfaceRuntimeWithData(
-                  (pageView = view),
+                  (pageView = seen(view)),
                   url.href,
                   pageGateways,
                   null,
@@ -1444,18 +1495,16 @@ async function handleRequest(
       );
       return;
     }
-    if (error instanceof RequestRuntimeViewRefusalError) {
-      writeHtml(
-        response,
-        renderApplicationDiagnostic(500, runtimeViewRefusalMessage(error)),
-      );
-      return;
-    }
     writeHtml(
       response,
-      renderApplicationDiagnostic(500, {
-        code: 'REQUEST_RUNTIME_VIEW_UNAVAILABLE',
-      }),
+      await failedPage(error, 'page', () =>
+        renderApplicationDiagnostic(
+          500,
+          error instanceof RequestRuntimeViewRefusalError
+            ? runtimeViewRefusalMessage(error)
+            : { code: 'REQUEST_RUNTIME_VIEW_UNAVAILABLE' },
+        ),
+      ),
     );
   }
 }

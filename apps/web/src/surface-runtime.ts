@@ -560,6 +560,8 @@ export interface SurfaceRuntimeGateways {
            * author as the sole owner (the reason says when).
            */
           readonly ownApproval?: { readonly label: string };
+          /** GO-LIVE-WAIT-1: the author's requests could not be read. */
+          readonly requestsUnread?: true;
         }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
@@ -613,6 +615,8 @@ export interface SurfaceRuntimeGateways {
            * author as the sole owner (the reason says when).
            */
           readonly ownApproval?: { readonly label: string };
+          /** GO-LIVE-WAIT-1: the author's requests could not be read. */
+          readonly requestsUnread?: true;
         }[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
@@ -7464,6 +7468,22 @@ export function renderApplicationDiagnostic(
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true)}</main></body></html>`,
     statusCode,
+  });
+}
+
+/**
+ * GO-LIVE-WAIT-1: the page while a go-live is the reason it could not be
+ * shown, with one plain way to ask for it again. `retry` is this app's own
+ * path; it opens the page and never repeats a form that was posted.
+ */
+export function renderAppBeingUpdated(retry: string): SurfaceRuntimeResponse {
+  const page = renderApplicationDiagnostic(503, { code: 'APP_BEING_UPDATED' });
+  return Object.freeze({
+    ...page,
+    html: page.html.replace(
+      '</main>',
+      `<a class="secondary-action" data-try-again href="${escapeHtml(retry)}">Try again</a></main>`,
+    ),
   });
 }
 
