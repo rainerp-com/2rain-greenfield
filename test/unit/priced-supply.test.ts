@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  billedAmountDiffers,
   bindLineTotals,
   DOCGEN_PRICED_SURFACE_READER,
   normalizeApplicationPackage,
@@ -21,6 +22,10 @@ import {
   documentGenerationProblems,
 } from '../../packages/canonical-model/src/document-generation.js';
 import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
+import {
   pressNotes,
   pressNotesHtml,
   pressOutcomeWords,
@@ -29,6 +34,7 @@ import { committedNotes } from '../../packages/operations-agent/src/session.js';
 import { oneSentenceEach } from '../../packages/postgres-provider/src/docgen-bill.js';
 import { renderReleaseDiff } from '../../packages/customization/src/index.js';
 import {
+  draftDocumentGenerationFromInput,
   draftLineBilling,
   lineBillingKey,
   lineBillingTargets,
@@ -127,6 +133,26 @@ test('an already discounted amount is never the price a discount is taken from',
   );
 });
 
+test('a price after one discount may take another; only the same one is refused twice', () => {
+  const at = (name: string) => field(`mixed_order_lines_${name}`);
+  const bill = (from: string, to: string) =>
+    billOrder('mixed_order', 'priced_invoice', [], {
+      copy: [
+        ['quantity', 'quantity'],
+        ['net', 'unit_price'],
+        [from, to],
+      ].map(([a, b]) => ({
+        from: at(a!),
+        to: field(`priced_invoice_lines_${b!}`),
+      })),
+    });
+  accepted(bill('amount_off', 'amount_off'));
+  assert.match(
+    refusal(bill('rebate_percent', 'percent_off')),
+    /Net already has its discount taken off;/u,
+  );
+});
+
 test('collect writes quantity x price itself, so it refuses a priced document', () => {
   const at = (local: string) => field(`priced_invoice_${local}`);
   assert.equal(
@@ -185,10 +211,7 @@ test('the form and the AI drafter list a priced mapping with its copies, and a s
     entity('priced_order'),
   ]);
   const choice = targets.find((t) => t.source === entity('priced_order'))!;
-  assert.match(
-    choice.description,
-    / · copying Quantity, Unit price, Percent off, Amount off, No charge$/u,
-  );
+  assert.match(choice.description, / · copying Quantity, Unit price · /u);
   const { member } = draftLineBilling(
     targets,
     lineBillingKey(choice),
@@ -213,125 +236,254 @@ test('the form and the AI drafter list a priced mapping with its copies, and a s
   );
 });
 
-test('a discount column with another name is said to stay blank, in the list and in the approved text', () => {
-  const target = lineBillingTargets(types).find(
+/** One listed mapping onto the priced invoice. */
+const listed = (order: string, amount = 'amount') => {
+  const found = lineBillingTargets(types).filter(
     (t) =>
-      t.source === entity('named_order') &&
-      t.document === entity('priced_invoice'),
-  )!;
+      t.source === entity(order) &&
+      t.document === entity('priced_invoice') &&
+      t.amount === field(`${order}_lines_${amount}`),
+  );
+  assert.equal(found.length, 1, `${order}: one mapping bills ${amount}`);
+  return found[0]!;
+};
+const into = (name: string) => field(`priced_invoice_lines_${name}`);
+const candidates = (target: ReturnType<typeof listed>, name: string) => {
+  const choice = target.discounts!.find((d) => d.into === into(name))!;
+  return [choice.from.map((f) => f.label), choice.preselected];
+};
+const NONE = {
+  [into('percent_off')]: null,
+  [into('amount_off')]: null,
+  [into('no_charge')]: null,
+};
+/** The two other fields answered, the percent still open. */
+const OTHERS = {
+  [into('amount_off')]: null,
+  [into('no_charge')]: null,
+};
+const choose = (
+  target: ReturnType<typeof listed>,
+  answers: Record<string, string | null> = {},
+) => draftLineBilling([target], lineBillingKey(target), 'Bill', answers);
+const filled = (member: unknown) =>
+  (
+    member as {
+      target: { lines: { copy: { from: string; to: string }[] } };
+    }
+  ).target.lines.copy
+    .filter((m) => m.to === into('percent_off'))
+    .map((m) => m.from);
+
+test('one discount of the same name is preselected and said; none is an answer', () => {
+  const target = listed('plain_order');
+  assert.deepEqual(candidates(target, 'percent_off'), [
+    ['Percent off'],
+    field('plain_order_lines_percent_off'),
+  ]);
   assert.match(
     target.description,
-    / · copying Quantity, Unit price, Amount off, No charge · Percent off stays blank: a discount on the line is not carried over$/u,
+    /Percent off is filled from Percent off, unless you choose none/u,
   );
-  const text = preview(
-    draftLineBilling([target], lineBillingKey(target), 'Bill lines').member,
+  const chosen = choose(target);
+  accepted(chosen.member);
+  assert.ok(
+    chosen.discounts.includes('Percent off is filled from Percent off.'),
   );
-  assert.match(
-    text,
-    /Nothing is copied into .*Percent off.*, so it stays blank\. A discount on the source line is not carried over; the line is billed before that discount\./u,
-  );
-  // No approved sentence promises what the press cannot see.
-  for (const order of ['priced_order', 'plain_order'])
-    assert.doesNotMatch(
-      preview(billOrder(order, 'priced_invoice')),
-      /never missed|not carried over/u,
-    );
+  assert.deepEqual(filled(choose(target, NONE).member), []);
 });
 
-test('a discount the source line itself knows is copied, or the button is refused naming both fields', () => {
-  const from = (name: string) => field(`mixed_order_lines_${name}`);
-  const to = (name: string) => field(`priced_invoice_lines_${name}`);
-  const bill = (
-    copies: readonly (readonly [string, string])[],
-    amount = 'amount',
-    document = 'priced_invoice',
-  ) =>
-    billOrder('mixed_order', document, [], {
-      amount: from(amount),
-      copy: copies.map(([a, b]) => ({
-        from: from(a),
-        to: to(b).replace('priced_invoice', document),
-      })),
-    });
-  const price = [
-    ['quantity', 'quantity'],
-    ['unit_price', 'unit_price'],
-  ] as const;
-  assert.match(
-    refusal(bill(price)),
-    /^Rebate percent on .* is a discount this button does not copy; copy it into Percent off, or bill the amount after discount\.$/u,
-  );
-  accepted(bill([...price, ['rebate_percent', 'percent_off']]));
-  // After its discount the amount carries it: a missing copy is refused at
-  // the press, by the amounts.
-  accepted(bill(price, 'net'));
-  // The list matches the two by what they are, not by their names.
-  const listed = lineBillingTargets(types).filter(
-    (t) =>
-      t.source === entity('mixed_order') &&
-      t.document === entity('priced_invoice'),
-  );
-  assert.deepEqual(listed.map((t) => t.amount).sort(), [
-    from('amount'),
-    from('net'),
-  ]);
-  for (const t of listed)
-    assert.ok(
-      t.copy!.some(
-        (m) => m.from === from('rebate_percent') && m.to === to('percent_off'),
-      ),
-      t.description,
-    );
-  // A document without that rule cannot take it.
-  const without = applyTo(types, [
-    {
-      ...pricingChange('priced_invoice', {
-        amountOffFieldId: field('priced_invoice_lines_amount_off'),
-      }),
-    },
-  ]);
-  if (without.status === 'applied')
-    assert.match(
-      refusal(bill(price), without.authored),
-      /is a discount, and Priced invoice lines have no field for it;/u,
-    );
-});
-
-test("a discount on another amount of the line is never the billed amount's discount", () => {
-  const listed = (order: string) =>
-    lineBillingTargets(types).filter(
-      (t) =>
-        t.source === entity(order) &&
-        t.document === entity('priced_invoice') &&
-        t.amount === field(`${order}_lines_amount`),
-    );
-  // Only our supplier's discount: Percent off stays blank, and the list says so.
-  const [cost, ...others] = listed('cost_order');
-  assert.ok(cost, 'the right button is offered');
-  assert.equal(others.length, 0);
-  assert.match(
-    cost.description,
-    / · copying Quantity, Unit price, Amount off, No charge · Percent off stays blank: a discount on the line is not carried over$/u,
-    "the supplier's discount is not offered to the customer",
-  );
-  accepted(draftLineBilling([cost], lineBillingKey(cost), 'Bill').member);
-  accepted(
-    billOrder('cost_order', 'priced_invoice', ['quantity', 'unit_price']),
-  );
-  // Beside the customer's own discount, the customer's is the one copied.
-  const [both] = listed('both_order');
-  assert.ok(both, 'the right button is offered beside a second discount');
+test('a discount with another name, or one of two, is never filled in silently', () => {
+  // The customer's own and our supplier's, off the same price (review b).
+  const both = listed('both_order');
   assert.deepEqual(
-    both.copy!.filter((m) => /percent_off$/u.test(m.to)),
-    [
-      {
-        from: field('both_order_lines_percent_off'),
-        to: field('priced_invoice_lines_percent_off'),
-      },
-    ],
-    "the customer's own discount is copied",
+    candidates(both, 'percent_off'),
+    [['Percent off', 'Buying discount'], undefined],
+    'two candidates have no default',
   );
-  accepted(draftLineBilling([both], lineBillingKey(both), 'Bill').member);
+  // Another name: the source's own rule (review a), a supplier's, or no rule.
+  for (const [order, label, amount] of [
+    ['mixed_order', 'Rebate percent', 'net'],
+    ['cost_order', 'Buying discount', 'amount'],
+    ['named_order', 'Rebate percent', 'amount'],
+  ] as const) {
+    const target = listed(order, amount);
+    assert.deepEqual(candidates(target, 'percent_off'), [[label], undefined]);
+    assert.match(
+      target.description,
+      new RegExp(`you choose what fills Percent off: ${label} or none`, 'u'),
+    );
+    assert.throws(
+      () => choose(target, OTHERS),
+      new RegExp(
+        `^Error: Choose what fills Percent off: ${label}, or none\\.$`,
+        'u',
+      ),
+      'an open question is never answered for the owner',
+    );
+  }
+  assert.throws(
+    () => choose(both, { ...NONE, [into('percent_off')]: into('item') }),
+    /Choose a listed value for Percent off/u,
+  );
+  assert.throws(
+    () => choose(both, { ...NONE, [into('item')]: null }),
+    /listed field/u,
+  );
+});
+
+test('the owner’s pair is accepted either way, and named to author and approver', () => {
+  for (const [order, amount, from, label] of [
+    ['mixed_order', 'net', 'rebate_percent', 'Rebate percent'],
+    ['mixed_order', 'amount', null, ''],
+    ['both_order', 'amount', 'percent_off', 'Percent off'],
+    ['both_order', 'amount', 'buying_discount', 'Buying discount'],
+    ['cost_order', 'amount', null, ''],
+  ] as const) {
+    const id = from && field(`${order}_lines_${from}`);
+    const { member, discounts } = choose(listed(order, amount), {
+      ...NONE,
+      [into('percent_off')]: id,
+    });
+    assert.deepEqual(filled(member), id ? [id] : []);
+    assert.ok(
+      discounts.includes(
+        id
+          ? `Percent off is filled from ${label}.`
+          : 'Percent off stays blank: a discount on the line is not carried over.',
+      ),
+    );
+    assert.match(
+      preview(member),
+      id
+        ? new RegExp(
+            `The discount .*Percent off.* is filled from .*${label}`,
+            'u',
+          )
+        : /Nothing is copied into .*Percent off.*, so it stays blank: a discount on the source line is not carried over\./u,
+    );
+  }
+});
+
+test('of an amount and the one worked out from it, both texts say which is billed', () => {
+  for (const [amount, billed, other] of [
+    ['net', 'Net', 'Amount'],
+    ['amount', 'Amount', 'Net'],
+  ] as const) {
+    const target = listed('mixed_order', amount);
+    assert.match(
+      target.description,
+      new RegExp(
+        `${billed} is the amount that is billed\\. ${other} on the same line is another amount and can differ; it is not billed\\.`,
+        'u',
+      ),
+    );
+    assert.match(
+      preview(choose(target, NONE).member),
+      new RegExp(
+        `${billed}” is the amount that is billed\\. “${other}” on the same line`,
+        'u',
+      ),
+    );
+  }
+  assert.doesNotMatch(
+    listed('plain_order').description,
+    /is the amount that is billed/u,
+  );
+});
+
+test('the AI drafter answers the same question, and an open one is refused', () => {
+  const target = listed('both_order');
+  const draft = (more: object) =>
+    draftDocumentGenerationFromInput(
+      { lineBilling: [target] },
+      {
+        kind: 'declareDocumentGeneration',
+        label: 'Bill',
+        billMapping: lineBillingKey(target),
+        ...more,
+      },
+    );
+  assert.throws(
+    () =>
+      draft({
+        billDiscounts: [
+          { into: into('amount_off'), from: null },
+          { into: into('no_charge'), from: null },
+        ],
+      }),
+    /Choose what fills Percent off: Percent off, Buying discount, or none\./u,
+  );
+  const answers = target.discounts!.map((d) => ({
+    into: d.into,
+    from:
+      d.into === into('percent_off')
+        ? field('both_order_lines_percent_off')
+        : null,
+  }));
+  const member = draft({ billDiscounts: answers });
+  assert.match(
+    preview(member),
+    /The discount .*Percent off.* is filled from .*Percent off/u,
+  );
+});
+
+test('the form asks which discount goes on the invoice, and drafts the answer', async () => {
+  const drafted: unknown[] = [];
+  const targets = [listed('both_order'), listed('plain_order')];
+  const service = {
+    targets: () => Promise.resolve({ lineBilling: targets, lists: [] }),
+    draft: (member: unknown) => {
+      drafted.push(member);
+      return Promise.resolve({
+        status: 'drafted',
+        patchId: 'p',
+        renderedDiff: 'the change',
+        reused: false,
+      });
+    },
+  } as unknown as CustomizeScreenService;
+  const submit = async (
+    target: ReturnType<typeof listed>,
+    more: Record<string, string> = {},
+  ) =>
+    (
+      await renderCustomizeScreen(service, 'http://local/?customize', {
+        action: 'draft',
+        kind: 'declareDocumentGeneration',
+        billMapping: lineBillingKey(target),
+        label: 'Bill',
+        ...more,
+      } as never)
+    ).html;
+  const [both, plain] = targets as [
+    ReturnType<typeof listed>,
+    ReturnType<typeof listed>,
+  ];
+  const asked = await submit(both);
+  assert.equal(drafted.length, 0, 'nothing is drafted before the answer');
+  assert.match(asked, /What fills Percent off on the invoice/u);
+  const question =
+    /<select name="billDiscount(\d)" required>(?:(?!<\/select>).)*Buying discount.*?<\/select>/su.exec(
+      asked,
+    )!;
+  assert.match(question[0], />Choose one</u);
+  assert.match(question[0], />Percent off</u);
+  assert.match(question[0], />None: leave it blank</u);
+  assert.doesNotMatch(question[0], / selected/u);
+  const answers = Object.fromEntries(
+    both.discounts!.map((_, i) => [`billDiscount${String(i)}`, 'none']),
+  );
+  const done = await submit(both, {
+    ...answers,
+    [`billDiscount${question[1]!}`]: field('both_order_lines_percent_off'),
+  });
+  assert.match(done, /Percent off is filled from Percent off\./u);
+  assert.deepEqual(filled(drafted[0]), [field('both_order_lines_percent_off')]);
+  // One of the same name comes filled in, and the page says so.
+  const said = await submit(plain);
+  assert.match(said, / selected>Percent off</u);
+  assert.match(said, /Percent off is filled in, because it is the only value/u);
 });
 
 test('the page says what a press left out, and never "done" when it drafted nothing', () => {
@@ -383,11 +535,14 @@ test('the preview says the price is worked out once, what must agree, and what a
     both,
     /works out each line's amount with its own pricing from the copied values, once, rounded half to even/u,
   );
-  assert.match(both, /is the amount after discount and must agree/u);
+  assert.match(
+    both,
+    /That must equal the line's own .*Amount.* to the cent; a line where it does not is not billed/u,
+  );
   assert.doesNotMatch(both, /is taxed/u);
   assert.match(
     preview(billOrder('plain_order', 'priced_invoice')),
-    /is the amount before discount and must agree/u,
+    /The discount .*Percent off.* is filled from .*Percent off/u,
   );
   assert.match(
     preview(
@@ -415,58 +570,44 @@ const cells = (values: Record<string, string | null>) =>
       values[name] ?? null,
     ]),
   );
-const price = (
-  values: Record<string, string | null>,
-  amount: string,
-  discounted: boolean,
-) => {
+const price = (values: Record<string, string | null>) => {
   const result = priceSuppliedLine(
     derived,
     field('priced_invoice_lines_amount'),
     cells(values),
-    { amount, discounted },
   );
   return result.kind === 'priced' ? result.amount : result.reason;
 };
 
-test('a billed line is priced once, half to even, whichever amount the source keeps', () => {
+test('a billed line is priced once, half to even', () => {
   const line = { quantity: '2', unit_price: '50.00', percent_off: '10' };
-  assert.equal(price(line, '90.00', true), '90');
-  assert.equal(price(line, '100.00', false), '90');
-  // 0.5 x 10.25 = 5.125: a typed 5.13 or 5.12 is that gross; it posts 5.12.
-  const tie = { quantity: '0.5', unit_price: '10.25' };
-  assert.equal(price(tie, '5.13', false), '5.12');
-  assert.equal(price(tie, '5.12', false), '5.12');
-  assert.equal(price({ ...line, no_charge: 'true' }, '100', false), '0');
-  assert.equal(price({ ...line, no_charge: 'false' }, '100', false), '90');
-  assert.equal(price({ ...line, amount_off: '0.5' }, '89.5', true), '89.5');
-});
-
-test('an amount that does not agree is refused, never billed at either figure', () => {
-  const line = { quantity: '2', unit_price: '50', percent_off: '10' };
-  // After its discount 81, but the copied values give 90.
+  assert.equal(price(line), '90');
+  assert.equal(price({ quantity: '0.5', unit_price: '10.25' }), '5.12');
+  assert.equal(price({ ...line, no_charge: 'true' }), '0');
+  assert.equal(price({ ...line, no_charge: 'false' }), '90');
+  assert.equal(price({ ...line, amount_off: '0.5' }), '89.5');
+  assert.match(price({ unit_price: '5' }), /has no quantity or price/u);
   assert.match(
-    price(line, '81', true),
-    /^is 81 after its discount, but .* gives 90;/u,
-  );
-  // The discount was not copied.
-  assert.match(
-    price({ ...line, percent_off: null }, '90', true),
-    /gives 100;/u,
-  );
-  // A typed amount that already had the discount taken off by hand.
-  assert.match(price(line, '90', false), /give 100 before any discount/u);
-  assert.match(
-    price({ unit_price: '5' }, '5', false),
-    /has no quantity or price/u,
-  );
-  assert.match(
-    price({ ...line, percent_off: '150' }, '100', false),
+    price({ ...line, percent_off: '150' }),
     /cannot be priced: Percent off is a number from 0 to 100\./u,
   );
+  assert.match(price({ ...line, quantity: 'x' }), /not a number/u);
+});
+
+test('a result that is not the amount billed names both figures and the discount', () => {
+  const off = [{ name: '“Percent off”', value: '5' }];
+  assert.equal(billedAmountDiffers(9500n, 9500n, off, []), null);
   assert.match(
-    price({ ...line, quantity: 'x' }, '100', false),
-    /not a number/u,
+    billedAmountDiffers(9500n, 9501n, [], [])!,
+    /^is 95\.00, but .* gives 95\.01 and no discount was copied; it was not billed\./u,
+  );
+  assert.match(
+    billedAmountDiffers(10000n, 9500n, off, [])!,
+    /gives 95\.00 with “Percent off” 5 copied;/u,
+  );
+  assert.match(
+    billedAmountDiffers(5n, 10000n, [], off)!,
+    /^is 0\.05, but .* gives 100\.00 without “Percent off” 5, which is not copied;/u,
   );
 });
 

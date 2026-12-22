@@ -14,10 +14,12 @@ import {
 import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
 import {
+  billedAmountDiffers,
   DISCOUNT_ON_TAXED_BILL,
   priceSuppliedLine,
   pricingBehind,
   takesDiscount,
+  type NamedDiscount,
 } from '../../canonical-model/src/priced-supply.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
@@ -76,8 +78,8 @@ import { holdBusinessWriteFence } from './write-fence.js';
  *    hold states (N5) is withdrawn; an issued row whose line moved is named
  *    (`alreadyInvoiced`), never re-drafted;
  * 3. a line that must go is withdrawn whatever else the press says (N2), and
- *    named. When the draft part refuses (a blank role or earned day, an
- *    amount that does not agree, the gate) nothing is drafted, and a stale
+ *    named. When the draft part refuses (a blank role or earned day, a
+ *    result that is not the amount billed, the gate) nothing is drafted, and a stale
  *    row that issue refuses anyway stays on its draft (PRICED-SUPPLY-1): the
  *    invoice waits instead of losing the line. A zero or blank amount is
  *    skipped and named (N6);
@@ -569,6 +571,49 @@ export async function executeBill(
           (cell, k) =>
             cell.key === fenceNow[k]!.key && cell.value === fenceNow[k]!.value,
         );
+      /** The discounts of one line, as a refusal names them: copied, not copied. */
+      const lineDiscounts = (
+        cells: Record<string, string | null>,
+      ): [NamedDiscount[], NamedDiscount[]] => {
+        const into = pricingFieldIds(documentAmount?.pricing ?? {});
+        const copies = (bill.lines.copy ?? []).flatMap((m, k) =>
+          into.includes(m.to)
+            ? [{ id: m.from as string, value: cells[`copy${String(k)}`] }]
+            : [],
+        );
+        const lineLocal = `${lineEntity.entityId.split(':entity.').pop()!}_`;
+        const named = (
+          all: readonly { id: string; value: string | null | undefined }[],
+        ) =>
+          all.flatMap(({ id, value }) => {
+            const text = blank(value);
+            if (text === null || text === 'false' || /^0*\.?0*$/u.test(text))
+              return [];
+            const local = id.split(':field.').pop()!;
+            const name = (
+              local.startsWith(lineLocal)
+                ? local.slice(lineLocal.length)
+                : local
+            ).replace(/_/gu, ' ');
+            return [
+              {
+                name: `“${name.charAt(0).toUpperCase()}${name.slice(1)}”`,
+                value:
+                  text === 'true'
+                    ? 'ticked'
+                    : text.replace(/(\.\d*?)0+$/u, '$1').replace(/\.$/u, ''),
+              },
+            ];
+          });
+        return [
+          named(copies),
+          named(
+            sourceRuleFields
+              .map((id, k) => ({ id, value: cells[`rule${String(k)}`] }))
+              .filter(({ id }) => !copies.some((c) => c.id === id)),
+          ),
+        ];
+      };
       const withdraw: string[] = [];
       /**
        * PRICED-SUPPLY-1: draft rows to replace, by source line. `kept`: issue
@@ -690,27 +735,38 @@ export async function executeBill(
         );
       else
         for (const line of pending) {
-          let amount = cents(line.cells.amount ?? null);
+          // The amount the owner chose to bill, and what the line stores.
+          const chosen = cents(line.cells.amount ?? null);
+          let amount = chosen;
           const copied = (bill.lines.copy ?? []).map((m, k) => ({
             fieldId: m.to as string,
             value: blank(line.cells[`copy${String(k)}`]),
           }));
           // PRICED-SUPPLY-1: the document's rules price the line, once.
-          if (documentAmount?.pricing && amount !== null) {
+          if (documentAmount?.pricing && chosen != null) {
             const priced = priceSuppliedLine(
               documentLines,
               documentAmount.fieldId,
               Object.fromEntries(copied.map((c) => [c.fieldId, c.value])),
-              {
-                amount: line.cells.amount!,
-                discounted: sourceRules.length > 0,
-              },
             );
             if (priced.kind === 'refused') {
               refusals.push(cannotBill(line, priced.reason));
               continue;
             }
             amount = cents(priced.amount);
+            // The result decides: both figures agree, or nothing is billed.
+            const differs =
+              amount == null
+                ? null
+                : billedAmountDiffers(
+                    chosen,
+                    amount,
+                    ...lineDiscounts(line.cells),
+                  );
+            if (differs !== null) {
+              refusals.push(cannotBill(line, differs));
+              continue;
+            }
             for (const [fieldId, value] of Object.entries(priced.computed))
               copied.push({ fieldId, value });
           }

@@ -107,7 +107,7 @@ export function billOrder(
  * Orders whose discount column has another name than the invoice's.
  * `named_order` keeps a typed Amount and no rules, so nothing says that
  * “Rebate percent” is a discount. `mixed_order` has a second amount, Net,
- * priced from it: its own rules say so.
+ * worked out from the typed Amount less it: its own rules say so.
  */
 const RENAMED = [
   ['named_order', 'Named order', []],
@@ -137,22 +137,18 @@ const net = () => {
     value: {
       kind: 'derived',
       fieldId: at('net'),
-      expression: {
-        kind: 'arithmetic',
-        operator: 'multiply',
-        left: { kind: 'field', fieldId: at('quantity') },
-        right: { kind: 'field', fieldId: at('unit_price') },
-      },
+      expression: { kind: 'field', fieldId: at('amount') },
       pricing: { percentOffFieldId: at('rebate_percent') },
     },
   });
 };
 
 /**
- * Orders with a buying side: Cost = Quantity x Buying price less “Buying
- * discount”, their only pricing rule, beside a plain Amount for the customer.
- * `cost_order` has no other discount column; `both_order` also has the
- * customer's own “Percent off”.
+ * Orders with a buying side: a Cost less “Buying discount”, their only
+ * pricing rule, beside a plain Amount for the customer. `cost_order` buys at
+ * its own Buying price and has no other discount column; `both_order` buys at
+ * a discount off the same Unit price and also has the customer's own
+ * “Percent off”.
  */
 const buyingOrder = (local: string, label: string, ownDiscount: boolean) => {
   const at = (name: string) => field(`${local}_lines_${name}`);
@@ -183,7 +179,10 @@ const buyingOrder = (local: string, label: string, ownDiscount: boolean) => {
           kind: 'arithmetic',
           operator: 'multiply',
           left: { kind: 'field', fieldId: at('quantity') },
-          right: { kind: 'field', fieldId: at('buying_price') },
+          right: {
+            kind: 'field',
+            fieldId: at(ownDiscount ? 'unit_price' : 'buying_price'),
+          },
         },
         pricing: { percentOffFieldId: at('buying_discount') },
       },
@@ -215,6 +214,24 @@ export const supplyTypes = () => [
 ];
 
 const TAX = { taxCode: { code: 'TEST-GST' } };
+const PRICE = ['item', 'quantity', 'unit_price'] as const;
+/** Bill naming one source discount for the invoice's “Percent off”. */
+export const billChoosing = (
+  order: string,
+  document: string,
+  amount: string,
+  discount?: string,
+) =>
+  billOrder(order, document, [], {
+    amount: field(`${order}_lines_${amount}`),
+    copy: [
+      ...PRICE.map((name) => [name, name]),
+      ...(discount === undefined ? [] : [[discount, 'percent_off']]),
+    ].map(([from, to]) => ({
+      from: field(`${order}_lines_${from!}`),
+      to: field(`${document}_lines_${to!}`),
+    })),
+  });
 /** Every Bill button the PostgreSQL journey presses. */
 export const supplyButtons = () => [
   billOrder('priced_order', 'priced_invoice'),
@@ -238,6 +255,12 @@ export const supplyButtons = () => [
     'amount_off',
     'no_charge',
   ]),
+  // Round 3: Net with its rebate, Amount without one; and on an order with
+  // two discounts off one price, the customer's own and (wrong) our supplier's.
+  billChoosing('mixed_order', 'priced_invoice', 'net', 'rebate_percent'),
+  billChoosing('mixed_order', 'short_invoice', 'amount'),
+  billChoosing('both_order', 'priced_invoice', 'amount', 'percent_off'),
+  billChoosing('both_order', 'short_invoice', 'amount', 'buying_discount'),
 ];
 
 export const applyTo = (on: unknown, members: readonly unknown[]) =>
