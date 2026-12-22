@@ -228,6 +228,46 @@ const decided = (source: SignedTermsSource, entityId: string) =>
   );
 
 /**
+ * BOOKED-STAGES-1: where the action that waits for a signature leaves only
+ * locked stages, its document is made only there (`signingStages` in the
+ * compiler). One line for each signature this holds for, by its slot.
+ */
+function askedOnlyIn(source: SignedTermsSource, entityId: string) {
+  const machine = machineOf(source, entityId);
+  const locked = lockedStatesOf(machine);
+  const type = labelOf(source, entityId);
+  return rows(source.documentFields)
+    .filter(
+      (f) =>
+        f.type === 'signature' &&
+        f.lifecycle !== 'retired' &&
+        f.entityId === entityId,
+    )
+    .flatMap((slot) => {
+      const moved = new Set(
+        rows(source.operations)
+          .filter((o) =>
+            rulesWaitingFor(source, entityId, String(slot.fieldId)).some(
+              (rule) =>
+                (rule.boundOperationIds as string[]).includes(
+                  String(o.operationId),
+                ),
+            ),
+          )
+          .map((o) => ref((o.effect as Row | undefined)?.transition)),
+      );
+      const from = rows(machine?.transitions as unknown[])
+        .filter((t) => moved.has(String(t.transitionId)))
+        .map((t) => ref(t.fromState));
+      return from.length && from.every((state) => locked.includes(state))
+        ? [
+            `The document for “${String(slot.label)}” can be made and sent only while ${type} is ${quoted(stateLabels(source, entityId, from))}.`,
+          ]
+        : [];
+    });
+}
+
+/**
  * The approver's lines: said only when the states a record can be edited in
  * change, because of a move that waits for a signature or a customer decision.
  */
@@ -280,6 +320,9 @@ export function editLimitChanges(
       ...(freed.length
         ? [freedWords(type, stateLabels(to, entityId, freed))]
         : []),
+      ...askedOnlyIn(to, entityId).filter(
+        (line) => !askedOnlyIn(from, entityId).includes(line),
+      ),
     ];
   });
 }

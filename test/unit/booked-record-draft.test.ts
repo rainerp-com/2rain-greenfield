@@ -50,6 +50,7 @@ import {
   type DraftingModel,
   type PriceRuleChoice,
 } from '../../packages/customization/src/index.js';
+import { editLimitChanges } from '../../packages/customization/src/signed-terms.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
 type Row = Record<string, unknown>;
@@ -693,6 +694,12 @@ test('a contract joins the same change: the customer signs it, and Contract wait
     /Service agreement can be made and sent only while the record is Approved\./u,
   );
   assert.match(words, /not compared with the published prices/u);
+  // The approver reads the same from the compiled change.
+  const told = editLimitChanges(base as never, agreement.authored as never);
+  assert.deepEqual(told, [
+    'Service visits cannot be edited while it is “Approved”, “Contracted”, “Closed” or “Cancelled”.',
+    'The document for “Customer signature” can be made and sent only while Service visits is “Approved”.',
+  ]);
 });
 
 test('the whole design, with stock, stages, a named approver, amounts and contract, compiles in one change set', async () => {
