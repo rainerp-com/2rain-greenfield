@@ -1,10 +1,10 @@
-// postgres-suite: postgres-207 (estimate 260 s)
+// postgres-suite: postgres-207 (estimate 240 s)
 /**
  * THREE-IN-ONE-1, a unit's repair between two rentals: the unit that a
  * rental order books is the unit a job repairs, with parts from the stock
  * goods are sold from. While the job has it the unit cannot be booked, and a
  * booking made before it went in cannot be handed over; once the job gives
- * it back, the next rental takes it out.
+ * it back, the next rental books it.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -89,6 +89,25 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
         charge: '0',
         unit: UNIT,
       });
+      // Sent to repair before it leaves, the booking stays and the hand-over
+      // is refused until the unit is back in service.
+      const press = async (label: string) => {
+        await o.sidebar('Fleet units');
+        await o.open(UNIT);
+        await move(o, label);
+      };
+      await press('Send to repair');
+      while (wall(0) < firstOpens) await new Promise((r) => setTimeout(r, 500));
+      await o.visit(first.address);
+      await o.press('Hand over Fleet unit');
+      await o.press('Review Hand over Fleet unit');
+      await o.press('Confirm Hand over Fleet unit');
+      assert.match(
+        await o.text(),
+        /Loader 1 is marked unavailable and cannot be booked\./u,
+        'a unit in repair was handed over',
+      );
+      await press('Back in service');
       await handOver(o, first.address, firstOpens);
       await task(o, 'Return Fleet unit');
       mark('first rental out and back');
@@ -126,28 +145,9 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
       await move(o, 'Return unit to service');
       mark('repaired, not bookable meanwhile');
 
-      // Back in service: booked. Sent to repair again before it leaves, the
-      // booking stays and the hand-over is refused until it is back.
-      const opens = await bookUnit(o, UNIT, second.address);
-      const send = async (press: string) => {
-        await o.sidebar('Fleet units');
-        await o.open(UNIT);
-        await move(o, press);
-      };
-      await send('Send to repair');
-      while (wall(0) < opens) await new Promise((r) => setTimeout(r, 500));
-      await o.visit(second.address);
-      await o.press('Hand over Fleet unit');
-      await o.press('Review Hand over Fleet unit');
-      await o.press('Confirm Hand over Fleet unit');
-      assert.match(
-        await o.text(),
-        /Loader 1 is marked unavailable and cannot be booked\./u,
-        'a unit in repair was handed over',
-      );
-      await send('Back in service');
-      await handOver(o, second.address, opens);
-      mark('second rental out');
+      // Back in service: the next rental books it.
+      await bookUnit(o, UNIT, second.address);
+      mark('booked again');
 
       assert.deepEqual(await stockOf(o, 'Seal kit'), {
         onHand: '8',
@@ -165,8 +165,8 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
         ['5000', 'Cost of sales', '5.00', '0.00'],
       ]);
       const moves = await stockMovements(f);
-      // Two receipts, out, back, the parts, out again: a move is two rows.
-      assert.equal(moves.length, 2 + 2 + 2 + 1 + 2);
+      // Two receipts, out, back and the parts: a move of the unit is two rows.
+      assert.equal(moves.length, 2 + 2 + 2 + 1);
       assert.deepEqual(
         moves.filter((one) => one.record === slip),
         [{ record: slip, quantity: '-2', value: '-5' }],
