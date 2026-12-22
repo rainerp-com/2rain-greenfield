@@ -4,6 +4,10 @@ import type { StaffInvoiceReceipt } from '../../canonical-model/src/record-membe
 import { applyCustomizationPatches } from './apply.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
 import { recordedLineStock } from './apply/line-stock.js';
+import {
+  billingCautions,
+  stockAccountsCaution,
+} from './existing-record-cautions.js';
 import { deriveLineStockIds } from './line-stock.js';
 import { isTenantId } from './apply/shared.js';
 import {
@@ -60,6 +64,9 @@ export interface RecordAdditionOffers {
   readonly label: string;
   readonly timeEntries: RecordAdditionOffer;
   readonly recordCost: RecordAdditionOffer;
+  /** What else to know before billing here, and before any go-live. */
+  readonly billingCautions: readonly string[];
+  readonly stockCaution?: string;
   readonly invoice: RecordAdditionOffer & {
     readonly choices: readonly {
       readonly amount: string;
@@ -179,7 +186,11 @@ const changesStorage = (patches: readonly unknown[]) =>
 const ALONE =
   'It changes no storage, and such a change cannot be sent for review by itself yet.';
 
-/** Whether a button already bills this record type's lines. */
+/**
+ * Whether a button already bills this record type's lines. Another way to
+ * charge for them (a posting rule, a rate plan, a raised record) does not
+ * refuse the invoice; `billingCautions` names it to the author and approver.
+ */
 function billed(authored: unknown, entityId: string) {
   const own = new Set([
     entityId,
@@ -264,19 +275,18 @@ export function recordAdditionOffers(
 ): RecordAdditionOffers | null {
   const base = authored as V6AuthoredApplicationPackage | null;
   const entity = rows(base, 'entities').find((e) => e.entityId === entityId);
-  // Records the platform makes for another: a slip, an invoice or payment,
-  // its application. They are not where work is done.
+  // Records the platform makes for another: a slip or its return, an invoice
+  // or payment, its application. They are not where work is done.
   const made =
     rows(base, 'openItems').some((i) => i.entityId === entityId) ||
     rows(base, 'openItemApplications').some((i) => i.entityId === entityId) ||
-    rows(base, 'relations').some(
-      (r) =>
-        r.ownership === 'parentScopedChild' &&
-        entityId ===
-          String(
-            deriveLineStockIds(String(targetOf(r.sourceEntity))).slipEntityId,
-          ),
-    );
+    rows(base, 'relations').some((r) => {
+      if (r.ownership !== 'parentScopedChild') return false;
+      const ids = deriveLineStockIds(String(targetOf(r.sourceEntity)));
+      return [ids.slipEntityId, ids.returnEntityId].some(
+        (id) => String(id) === entityId,
+      );
+    });
   if (
     !base ||
     !active(entity) ||
@@ -318,9 +328,12 @@ export function recordAdditionOffers(
         ? judged(cost)
         : { state: 'present' };
   const costBrings = typeof cost !== 'string' && changesStorage(cost);
+  const stockCaution = stockAccountsCaution(base);
   return {
     entityId,
     label: String(entity.label),
+    billingCautions: billingCautions(base, entityId),
+    ...(stockCaution && { stockCaution }),
     timeEntries: !clock
       ? no('Its page or permissions were changed, so time cannot be added.')
       : clock.declared

@@ -4351,6 +4351,8 @@ test('Add to a record type offers what is missing, says why not, and repeats its
       label: 'Jobs & more',
       timeEntries: { state: 'present' as const },
       recordCost: { state: 'unavailable' as const, why: 'No <cost> here.' },
+      billingCautions: ['“Open” does not hold back <billing>.'],
+      stockCaution: 'Confirm the stock accounts & go on.',
       invoice: {
         state: 'offered' as const,
         choices: [
@@ -4388,7 +4390,13 @@ test('Add to a record type offers what is missing, says why not, and repeats its
     };
     const token = 'b'.repeat(64);
     const sentence = /check an older record before you press Bill lines\./u;
+    const cautions = [
+      '<p>“Open” does not hold back &lt;billing&gt;.</p>',
+      '<p>Confirm the stock accounts &amp; go on.</p>',
+    ];
     assert.match(render('publishDiff', chosen), sentence);
+    for (const caution of cautions)
+      assert.ok(render('publishDiff', chosen).includes(caution), caution);
     for (const [action, extra] of [
       ['previewSave', { offer: { token, label: offer.label } }],
       [
@@ -4408,6 +4416,7 @@ test('Add to a record type offers what is missing, says why not, and repeats its
         `name="previewAdd" value="${offer.entityId}"`,
         'name="previewAddBill" value="Bill"',
         `name="previewAddBillFrom" value="${amount}|${customer}"`,
+        ...cautions,
       ])
         assert.ok(form.includes(control), action + ' lost ' + control);
     }

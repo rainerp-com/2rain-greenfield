@@ -481,6 +481,8 @@ export async function approveOnDecisions(
   page: Page,
   title: string,
   own: boolean,
+  /** Sentences the text the approval is bound to must carry. */
+  says: readonly RegExp[] = [],
 ) {
   const pick = await pendingRow(page, title);
   await pick.click();
@@ -489,6 +491,11 @@ export async function approveOnDecisions(
     .locator('#terms')
     .getByText('Proposed changes', { exact: true })
     .waitFor();
+  if (says.length) {
+    const terms = (await page.locator('#terms').textContent()) ?? '';
+    for (const sentence of says)
+      assert.match(terms, sentence, 'the approver does not read it');
+  }
   if (own) {
     const note = page.locator('#terms [data-own-approval]');
     await note.waitFor();

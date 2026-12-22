@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BUILDER-EXISTING-1` from `packet/OWNER-REPAIR-1`, merged once at `59b663994`. No migration, permission, grant, limit or dependency changed; no workflow dispatched. No §4 Critical path edited, but what a review may admit grew (`customization-service.ts`): read that.
+Branch `packet/BUILDER-EXISTING-1` from `packet/OWNER-REPAIR-1`, merged at `59b663994` and, for this round, at `160379982`. No migration, permission, grant, limit or dependency changed; no workflow dispatched. No §4 Critical path edited, but what a review may admit grew (`customization-service.ts`): read that.
 
 ## Start (what exists, what was missing, the slice)
 - Exists: the members, on existing types: `addTimeEntries` (`time-clock.ts`), `declareJournalCostObject` and the take's `costObjectLink` edit (`apply/line-stock.ts` `addCostObjectLink`), an invoice, its billing button and its payment (`linked-document-draft.ts`).
@@ -12,10 +12,10 @@ Branch `packet/BUILDER-EXISTING-1` from `packet/OWNER-REPAIR-1`, merged once at 
 - Left: see Gaps.
 
 ## Claims
-1. **Offers** (`recordAdditionOffers`). Per type: a box is offered, already there ("Jobs already has clocked time…") or not possible with the reason (no take, a take without cost, no money field, no customer link, another type already collects costs, the author cannot open the customers). Built-in types, line tables, slips, invoices, payments and applications are not listed. The Builder lists only types the author can read.
+1. **Offers** (`recordAdditionOffers`). Per type: a box is offered, already there ("Jobs already has clocked time…") or not possible with the reason (no take, a take without cost, no money field, no customer link, another type already collects costs, the author cannot open the customers). Built-in types, line tables, slips and their returns, invoices, payments and applications are not listed. The Builder lists only types the author can read.
 2. **Same code**: `timeMembers`, `withLineInvoice`, `withInvoiceReceipt`, `recordCostJournal` and the sentences are shared with the new-record form, which drafts the same bytes as before.
 3. **Review** (`savedRecordAdditions`): the boxes are read from the stored change only to rebuild it on the same base; the whole change, posting pins included, must be equal, or the review is refused `KIND_NOT_ADMITTED`. A box added twice is not drafted, so it is not rebuilt either.
-4. **Existing records**, in the words on the form, on save and on send: they can be clocked on but have no time from before; only stock taken after go-live is counted, earlier slips keep the posting they had; their lines can be billed at full amount, *and the system does not know what was billed another way before*; nothing stored on them changes.
+4. **Existing records**, in the words on the form, on save and on send: they can be clocked on but have no time from before; only stock taken after go-live is counted, earlier slips keep the posting they had; their lines can be billed at full amount, *and the system does not know what was billed another way before*; nothing stored on them changes. The approver's bound text says the same (review round 1).
 5. **Assistant**: selection `recordAdditions` over the same offers and readable types, through the form's own function: same bytes. Its proposal opens filled in; the author previews, saves (the same patch) and sends it with the Builder's single-use confirmation, as supplier terms do.
 
 ## Decision needed (I did not make it)
@@ -23,16 +23,17 @@ Clocked time ALONE cannot be sent. It changes no storage, and staff review admit
 
 ## Gaps
 1. The change's title names what it creates ("Customer bill, Customer receipt and …") or "4 changes together", never the type it is added to: the title uses only labels the change carries (`change-title.ts`).
-2. After the go-live the take's stock accounts must be confirmed again (OWNER-REPAIR-1 gap 3); the form does not say it.
+2. After the go-live the stock accounts must be confirmed again (OWNER-REPAIR-1 gap 3). The form and the approver's text now say so; the block itself stays.
 3. A take, a money field, a customer link and an approval on a move cannot be added here (approval: APPROVAL-FORM-1).
 4. The Builder reads the offers of every type when it opens: about 35 ms each here.
 
 ## Controls (`test/evidence/BUILDER-EXISTING-1.expected-red.json`)
-All four red and restored here:
+Red and restored here (run again this round: the first two and the last two):
 - `additions-replay-compares-whole`: a stored change other than its boxes passes as reviewed (unit).
-- `additions-billing-once`: a second button bills the same lines again (unit).
+- `additions-billing-once`: a second button bills the same lines again (unit). Its claim now covers bill and collect buttons only.
 - `additions-token-binds-choices`: the token of a two-box preview saves a one-box change (PostgreSQL, `staff-record-additions`).
-- `additions-existing-records-unchanged`: one line amount of an existing job other after the go-live (PostgreSQL, clicked journey; the mutation is in the test, as in OWNER-REPAIR-1).
+- `additions-existing-records-unchanged`: now a product mutation: the edit that adds the cost link also changes a field of the type (unit). It was a change inside the test, which proved only that the test would notice.
+- `additions-approver-reads-older-records` (new): the older-records sentence is left out of the approver's text (unit).
 Not re-pointed, their text kept; `order-bill-amount` and `order-bill-rebind` also run red and restored because the invoice code moved. Not run, text validated: `linked-doc-admission`, `header-link-epoch`, `supplier-confirm-skipped`.
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
@@ -44,9 +45,17 @@ Not re-pointed, their text kept; `order-bill-amount` and `order-bill-rebind` als
 - `tsc` 0 errors; eslint and prettier clean on touched files; `regen-shared --check` and the shard packer current; expected-red validate OK (4808 entries).
 - Not verified: full CI, browser spec suites, the compiler suite, walkthroughs; the form at a narrow width; a type with two line tables.
 
+## Review round 1 (ACCEPT, five fixes ruled)
+- **Approver's text (N1).** `existingRecordSentences` (`render.ts`): when a type already in use gains a bill button, the text says older lines can be billed at full amount and may have been billed another way. The test failed first for that reason; it also reads the stock take, shared manual journal and clock sentences. The clicked journey reads them on the approval page.
+- **Approval (N2)** and **other billing (N4).** `billingCautions`: a move with an approval does not hold back billing; an own posting rule, a rate plan or a button that raises other records is named. Same words for author and approver. They are named, not refused: a second way to charge can be meant. Not seen: a record raised from a raised record.
+- **Stock accounts (N3).** `stockAccountsCaution`: costed takes, returns and receipts are refused until the owner confirms the accounts again. Only said when such an action exists.
+- **Return slips (N5)** get no section. **N6**: the cost terms say who confirms a take must be able to open the record.
+- Listed: N7 a second line table cannot be billed from here once one is. N8 any required link counts as a customer. N9 the invoice box is offered before the engine judges it. N10 a type the author cannot open may be named as collecting costs. N11 is gap 1.
+- Join: 160379982 brought tests and a record only. Follow the review's join notes for BATCH-252.
+
 ## Test it yourself
 1. Staff ERP as the owner: Locations, a warehouse, More, Customize, *New record with lines*; customer and item links, a money field, *Plan outgoing stock · Take at moving average cost*, no box. Approve. Make a record.
-2. Customize again: *Add to <your type>*. Tick both boxes, fill in the invoice and payment, *Preview additions*, read the sentences, Save draft, Send for review, approve.
+2. Customize again: *Add to <your type>*. Tick both boxes, fill in the invoice and payment, *Preview additions*, read the sentences, Save draft, Send for review. Before you approve, read the same warnings under *Proposed changes*.
 3. Open the record from step 1: Clock in, Take and Bill lines are there; its lines and amounts are as they were. *Add to <your type>* now says it already has them.
 4. Tick only the time box: refused, and the form says why.
 5. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/owner-clicks-add-boxes.test.ts`

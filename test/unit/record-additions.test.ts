@@ -28,6 +28,7 @@ import {
   pinCompiledPostings,
   preparePatchForRecording,
   recordAdditionOffers,
+  renderReleaseDiff,
   savedRecordAdditions,
   storageElements,
   type CustomizationPatch,
@@ -43,6 +44,7 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 
 type Row = Record<string, unknown>;
 const ns = 'northstar.app:';
+const rows = (source: Row, key: string) => (source[key] ?? []) as Row[];
 const JOBS = ns + 'entity.custom_jobs';
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Row;
@@ -201,6 +203,7 @@ test('only what the type does not have is offered; anything else says why', () =
     ns + 'entity.location',
     ns + 'entity.custom_jobs_lines',
     ns + 'entity.custom_jobs_lines_slip',
+    ns + 'entity.custom_jobs_lines_return',
   ])
     assert.equal(recordAdditionOffers(existing, id), null, id);
 
@@ -421,6 +424,135 @@ test('what an existing record stores is left exactly as it was', () => {
     'createIndex',
     'createTable',
   ]);
+});
+
+/** The text the approval is bound to: rendered from the two releases. */
+const bound = (from: unknown, to: unknown) =>
+  renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: from as never,
+    to: to as never,
+    storage: [],
+  }).lines;
+const OLDER =
+  'Lines on records of “Jobs” that exist already can be billed with this too, at their full amount. The system does not know what was billed another way before: check an older record before pressing “Bill lines”.';
+const AGAIN =
+  /With stock accounting on, costed takes, returns and receipts are refused after this goes live until the owner confirms the stock accounts again/u;
+
+test('the approver reads what the additions mean for the records already there', () => {
+  const { parent } = live();
+  const before = parseNormalizedApplicationPackageJson(
+    parent.normalizedDefinitionBytes,
+  );
+  const lines = bound(before, stored(ALL).definition);
+  const text = lines.join('\n');
+  assert.ok(
+    lines.includes(OLDER),
+    'the approver is not told that older records may be billed already',
+  );
+  // The stock take and the shared manual journal, which keep their IDs.
+  assert.match(
+    text,
+    /From now on, when stock accounting is on, each confirmed "[^"]+" slip records its cost of sales on its "Jobs"[^\n]*Slips confirmed before this change keep the posting they had/u,
+  );
+  assert.match(
+    text,
+    /Attribute [^\n]+ expenses and income to Jobs, selected on each line\./u,
+  );
+  assert.match(text, /clock in/iu);
+  assert.equal(lines.filter((line) => AGAIN.test(line)).length, 1);
+  assert.doesNotMatch(text, /does not hold back billing/u);
+  // The cost alone: no billing to warn about, the accounts still wait.
+  const cost = bound(before, stored({ recordCost: true }).definition);
+  assert.ok(!cost.includes(OLDER));
+  assert.equal(cost.filter((line) => AGAIN.test(line)).length, 1);
+  // A type made with its invoice has no older records.
+  const made = grown(
+    plain('Jobs', {
+      recordCost: true,
+      invoice: { label: 'Bill', prefix: 'CB', amountLabel: 'Charge' },
+    }),
+  );
+  const fresh = bound(base, made).join('\n');
+  assert.match(fresh, /Bill lines/u);
+  assert.doesNotMatch(fresh, /exist already|confirms the stock accounts/u);
+});
+
+test('an approval, a posting rule, a rate plan or a raised record is named beside the invoice', () => {
+  const gated = grown(plain('Jobs', { openApproval: true }));
+  const JOB_QUERY = (rows(gated, 'queries').find(
+    (q) => (q.sourceEntity as Row).targetId === JOBS,
+  ) ?? {}) as Row;
+  const open = (rows(gated, 'stateMachines') as Row[])
+    .filter((m) => (m.entity as Row).targetId === JOBS)
+    .flatMap((m) => m.transitions as Row[])
+    .find((t) => t.label === 'Open')!;
+  const other: Row = {
+    ...gated,
+    postingRules: [
+      { ruleId: 'r1', sourceTypeId: JOBS, postStepId: open.transitionId },
+      { ruleId: 'r2', sourceTypeId: JOBS, postStepId: 'x', retired: true },
+      { ruleId: 'r3', sourceTypeId: ns + 'entity.item', postStepId: 'x' },
+    ],
+    billingPlans: [
+      { id: 'weekly', bindings: { evidenceQueryId: JOB_QUERY.queryId } },
+      { id: 'unbound' },
+    ],
+    documentGenerations: [
+      {
+        label: 'Raise delivery',
+        sourceEntityId: JOBS,
+        target: { kind: 'create', entityId: ns + 'entity.item' },
+      },
+    ],
+  };
+  const offers = recordAdditionOffers(other, JOBS)!;
+  assert.equal(offers.invoice.state, 'offered');
+  const said = offers.billingCautions.join('\n');
+  assert.match(
+    said,
+    /“Open” on Jobs needs an approval\. The approval does not hold back billing: lines can be billed before it is given\./u,
+    'the form hides that lines can be billed before the approval',
+  );
+  assert.match(
+    said,
+    /Jobs already posts to the books by its own rule at “Open”/u,
+  );
+  assert.match(said, /Rate plan “weekly” already bills Jobs/u);
+  assert.doesNotMatch(said, /unbound/u);
+  assert.match(said, /“Raise delivery” makes [^\n]+ from Jobs/u);
+  assert.equal(offers.billingCautions.length, 4, said);
+  assert.match(offers.stockCaution ?? '', AGAIN);
+  // The approver of such a change reads the same sentences.
+  const authored = applyCustomizationPatches(
+    gated,
+    [preparePatchForRecording(parsed(draft({ invoice: INVOICE }, gated)))],
+    undefined,
+    true,
+  ) as unknown as { status: string; authored: Row };
+  assert.equal(authored.status, 'applied');
+  const reviewed = bound(other, {
+    ...authored.authored,
+    postingRules: other.postingRules,
+    documentGenerations: [
+      ...(other.documentGenerations as Row[]),
+      ...(authored.authored.documentGenerations as Row[]),
+    ],
+  });
+  for (const sentence of offers.billingCautions.filter(
+    (s) => !s.startsWith('Rate plan'),
+  ))
+    assert.ok(reviewed.includes(sentence), 'not told: ' + sentence);
+
+  // Nothing of the kind: nothing is said, and no costed stock, no accounts.
+  const quiet = recordAdditionOffers(existing, JOBS)!;
+  assert.deepEqual(quiet.billingCautions, []);
+  assert.match(quiet.stockCaution ?? '', AGAIN);
+  const counted = recordAdditionOffers(
+    grown(plain('Tallies', { stock: 'demandAndTake' })),
+    ns + 'entity.custom_tallies',
+  )!;
+  assert.equal(counted.stockCaution, undefined);
 });
 
 test('the drafter proposes the form’s own bytes, over readable types only', async () => {

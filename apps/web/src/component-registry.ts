@@ -2431,7 +2431,7 @@ function recordAdditionTerms(
       : '') +
     (additions.recordCost
       ? recordCostTerms(offers.label) +
-        `<p>On records of ${type} that exist already, only stock taken after this goes live is counted. Slips confirmed before keep the posting they had.</p>`
+        `<p>On records of ${type} that exist already, only stock taken after this goes live is counted. Slips confirmed before keep the posting they had. With stock accounting, whoever confirms a take must be able to open the record it is for.</p>`
       : '') +
     (invoice && picked
       ? customerInvoiceTerms({
@@ -2441,8 +2441,12 @@ function recordAdditionTerms(
           amount: picked.amountLabel,
           receipt: invoice.receipt,
         }) +
-        `<p>Lines on records of ${type} that exist already can be billed too, at their full amount. The system does not know what you billed another way before: check an older record before you press Bill lines.</p>`
+        `<p>Lines on records of ${type} that exist already can be billed too, at their full amount. The system does not know what you billed another way before: check an older record before you press Bill lines.</p>` +
+        offers.billingCautions
+          .map((sentence) => `<p>${escapeHtml(sentence)}</p>`)
+          .join('')
       : '') +
+    (offers.stockCaution ? `<p>${escapeHtml(offers.stockCaution)}</p>` : '') +
     `<p>Nothing already stored on a record of ${type} changes when this goes live. New permissions reach roles that hold every permission; other roles need them added.</p>`
   );
 }

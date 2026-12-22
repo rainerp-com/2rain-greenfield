@@ -104,9 +104,13 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
         await clickFirstLocation(o);
         clock.mark('sign-in and warehouse');
 
-        const goLive = async (title: string, entry?: string) => {
+        const goLive = async (
+          title: string,
+          entry?: string,
+          says?: readonly RegExp[],
+        ) => {
           await openDecisionsFromCustomize(o, title);
-          await approveOnDecisions(page, title, true);
+          await approveOnDecisions(page, title, true, says);
           await waitUntilLive(o, title, entry);
         };
         await goLive(await clickRecordDesign(o, JOB_PLAIN), 'Jobs');
@@ -219,7 +223,13 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
 
         // Add to Jobs, on the Builder.
         const before = await storedJobs(f);
-        await goLive(await clickAdditions(o, JOB_ADDITIONS), 'Customer bill');
+        // The approver reads what the author was told about older records.
+        await goLive(await clickAdditions(o, JOB_ADDITIONS), 'Customer bill', [
+          /From now on, when stock accounting is on, each confirmed "[^"]+" slip records its cost of sales on its "Jobs"/u,
+          /expenses and income to Jobs, selected on each line\./u,
+          /Lines on records of “Jobs” that exist already can be billed with this too, at their full amount\. The system does not know what was billed another way before/u,
+          /costed takes, returns and receipts are refused after this goes live until the owner confirms the stock accounts again/u,
+        ]);
         assert.deepEqual(
           await storedJobs(f),
           before,
