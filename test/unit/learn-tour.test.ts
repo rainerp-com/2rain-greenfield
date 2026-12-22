@@ -204,7 +204,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
-    '<button type="submit" class="secondary-action">': 1,
+    // MERGE-RECORDS-1: + Search for the record that stays, and the one Merge.
+    '<button type="submit" class="secondary-action">': 2,
+    '<button type="submit" class="primary-action">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
     '<button>': 5,
