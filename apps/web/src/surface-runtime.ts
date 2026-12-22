@@ -7701,7 +7701,7 @@ async function ratePricePanel(
     );
   }
   return (
-    '<section class="panel" aria-label="Prices"><h2>Prices</h2><p>These prices are used for every record of this type in this company, not only this one. A published price is never changed. Publish a new one to follow it.</p>' +
+    '<section class="panel" aria-label="Prices"><h2>Prices</h2><p>These prices are used for every record of this type in this company, not only this one. A published price is never changed. Publish a new one to follow it.</p><p>“Applies from” is compared with the day the billed time opens, not with each day in it. Time that opened before that day keeps the earlier price until its next pricing period opens: each month, unless the rule says otherwise. A once-only price goes by the start or end it is charged at.</p>' +
     sections.join('') +
     '</section>'
   );
@@ -7768,6 +7768,18 @@ async function submitRatePrice(
   try {
     if (!(await mayPublishPrice(view, gateways, route.update, plan, company)))
       return denied();
+    // Every record is read in its own company: one that is not found under
+    // the address's company is another's, and the page would name the wrong
+    // company beside its price.
+    const read = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: route.get.queryId,
+      arguments: { recordId, [route.scope]: company },
+    });
+    if (read.outcome !== 'exact' || read.records[0]?.recordId !== recordId)
+      return refusedPage(
+        'This record does not belong to the company in this address. Open the record again and enter the price there.',
+      );
     if (confirm) {
       if (!grant || !idempotencyKey || !UUID_PATTERN.test(idempotencyKey))
         return invalid();

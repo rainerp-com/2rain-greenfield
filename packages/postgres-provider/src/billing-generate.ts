@@ -796,6 +796,7 @@ function generateExecutor(
             return {
               plan,
               coverage,
+              storedLines: stored.lines,
               states,
               current,
               classify,
@@ -1175,11 +1176,44 @@ class ChargesPreviewed extends Error {
               readonly cents: string;
               readonly currency: string;
             }[];
+            readonly withdraw: readonly string[];
           };
+      readonly storedLines: StoredCoverage['lines'];
+      readonly states: Awaited<ReturnType<typeof suppliedLineStates>>;
     }[],
   ) {
     super('charges previewed');
     let total = 0n;
+    let taken = 0n;
+    let byHand = false;
+    // The draft lines confirming takes off: those it withdraws that are still
+    // on a live draft (a line archived by hand is off it already).
+    const withdrawn = charges.flatMap(({ plan, set, storedLines, states }) =>
+      set.status === 'draft'
+        ? storedLines.flatMap((line) => {
+            const now = states.get(line.lineId);
+            if (
+              !set.withdraw.includes(line.lineId) ||
+              !now ||
+              now.archived ||
+              now.documentArchived
+            )
+              return [];
+            taken += BigInt(line.cents);
+            byHand ||= now.revision !== line.lineRevision;
+            const zone = plan.bindings!.agreedInterval!.zone;
+            return [
+              [
+                plan.id,
+                wallTime(line.periodStart, zone),
+                wallTime(line.periodEnd, zone),
+                `${plan.currency} ${centsText(BigInt(line.cents))}`,
+                'Taken off',
+              ],
+            ];
+          })
+        : [],
+    );
     const rows = charges.flatMap(({ plan, set }) =>
       set.status === 'draft'
         ? set.lines.map((line) => {
@@ -1190,16 +1224,34 @@ class ChargesPreviewed extends Error {
               wallTime(line.periodStart, zone),
               wallTime(line.periodEnd, zone),
               `${line.currency} ${centsText(BigInt(line.cents))}`,
+              ...(withdrawn.length ? ['Added'] : []),
             ];
           })
         : [],
     );
+    const currency = charges[0]!.plan.currency;
+    const off = `${currency} ${centsText(taken)} already on a draft invoice`;
     this.shown = {
-      summary: rows.length
-        ? `These charges are drafted onto one invoice. Total ${charges[0]!.plan.currency} ${centsText(total)}.`
-        : 'Nothing new to charge. Everything due so far is already on an invoice, or nothing is due yet.',
-      columns: rows.length ? ['Price rule', 'From', 'To', 'Amount'] : [],
-      rows,
+      summary:
+        (rows.length
+          ? `These charges are drafted onto one invoice. Total ${currency} ${centsText(total)}.${withdrawn.length ? ` They replace ${off}.` : ''}`
+          : withdrawn.length
+            ? `Nothing new to charge. ${off} is taken off it, because it is not due now.`
+            : 'Nothing new to charge. Everything due so far is already on an invoice, or nothing is due yet.') +
+        (byHand
+          ? ' A line taken off was changed by hand; the amount shown is the one first drafted.'
+          : ''),
+      columns:
+        rows.length || withdrawn.length
+          ? [
+              'Price rule',
+              'From',
+              'To',
+              'Amount',
+              ...(withdrawn.length ? ['On the draft'] : []),
+            ]
+          : [],
+      rows: [...rows, ...withdrawn],
     };
   }
 }

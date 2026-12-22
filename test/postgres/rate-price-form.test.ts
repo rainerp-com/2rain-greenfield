@@ -340,6 +340,52 @@ test(
           );
 
           await t.test(
+            'an address that names another company changes nothing',
+            async () => {
+              const south = await create('legal_entity_create', {
+                relations: {},
+                values: {
+                  [`${NS}field.legal_entity_code`]: 'SOUTH',
+                  [`${NS}field.legal_entity_name`]: 'South',
+                  [`${NS}field.legal_entity_is_default`]: false,
+                  [`${NS}field.legal_entity_status`]: `${NS}option.legal_entity_status_active`,
+                },
+              });
+              const form = controls(await get(), 'name="priceAmount0"');
+              const before = await published();
+              const elsewhere = new URL(url);
+              elsewhere.searchParams.set(
+                `${NS}parameter.custom_service_order_get_legal_entity_scope`,
+                south,
+              );
+              const refused = await fetch(elsewhere, {
+                method: 'POST',
+                redirect: 'manual',
+                headers: { origin: url.origin, cookie: cookie('manager') },
+                body: new URLSearchParams({
+                  ...form,
+                  priceAmount0: '1.00',
+                  priceFrom: '2026-01-01',
+                }),
+              });
+              const page = words(await refused.text());
+              assert.doesNotMatch(
+                page,
+                /Publish CAD/u,
+                'a price was offered for another company than the order’s',
+              );
+              assert.equal(refused.status, 422);
+              assert.match(page, /does not belong to the company/u);
+              assert.equal(
+                controls(await get(), 'name="priceAmount0"').expectedRevision,
+                form.expectedRevision,
+                'a refused price was stored on the order',
+              );
+              assert.deepEqual(await published(), before);
+            },
+          );
+
+          await t.test(
             'a later price follows the first, which stays as it was',
             async () => {
               const next = await review('45.00', '2026-02-01');
@@ -385,6 +431,80 @@ test(
                 await stored(),
                 '1',
                 'the same period was charged twice',
+              );
+            },
+          );
+
+          await t.test(
+            'the preview names the draft lines that confirming replaces or takes off',
+            async () => {
+              const live = async () =>
+                (
+                  await pool.query<{ cents: string }>(
+                    `SELECT line->>'cents' AS cents
+                       FROM (SELECT set_config('north_star.tenant_id',$1::text,false), set_config('north_star.environment_id',$2::text,false)) scope,
+                            LATERAL jsonb_array_elements(platform.billing_coverage_state($3,$4,$5,'service-day')->'lines') line
+                      WHERE NOT (line->>'released')::boolean`,
+                    [
+                      app.runtime.identity.tenantId,
+                      app.runtime.identity.environmentId,
+                      COMPANY,
+                      `${NS}entity.custom_service_order`,
+                      order,
+                    ],
+                  )
+                ).rows.map((row) => row.cents);
+              const edit = async (
+                patch: Record<string, ImmutableJsonValue>,
+              ) => {
+                const result = await world.invoke(
+                  'custom_service_order_update',
+                  {
+                    recordId: order,
+                    expectedRevision: Number(
+                      controls(await get(), 'name="priceAmount0"')
+                        .expectedRevision,
+                    ),
+                    patch,
+                  },
+                );
+                assert.equal(
+                  result.outcome,
+                  'succeeded',
+                  JSON.stringify(result),
+                );
+              };
+              // Renamed: the same charge is drafted again in the old one's place.
+              await edit({
+                [field('service_order_name')]: 'Call-out, renamed',
+              });
+              const replaced = await generate();
+              assert.match(
+                replaced.shown,
+                /Total CAD 90\.00\. They replace CAD 90\.00 already on a draft invoice\. Price rule From To Amount On the draft service-day \S+ 09:00 \S+ 09:00 CAD 90\.00 Added service-day \S+ 09:00 \S+ 09:00 CAD 90\.00 Taken off/u,
+                'the replaced draft lines are not named',
+              );
+              assert.match(await replaced.confirm(), /Generate charges: done/u);
+              assert.deepEqual(await live(), ['9000']);
+              // Moved to next week: nothing is due, and the draft loses its line.
+              await edit({
+                [field('service_order_starts_at')]: at(7),
+                [field('service_order_ends_at')]: at(9),
+              });
+              const withdrawn = await generate();
+              assert.match(
+                withdrawn.shown,
+                /Nothing new to charge\. CAD 90\.00 already on a draft invoice is taken off it, because it is not due now\./u,
+                'the withdrawn draft lines are not named',
+              );
+              assert.match(
+                await withdrawn.confirm(),
+                /Generate charges: done/u,
+              );
+              assert.deepEqual(await live(), []);
+              assert.match(
+                (await generate()).shown,
+                /Nothing new to charge\. Everything due so far/u,
               );
             },
           );
