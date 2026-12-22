@@ -279,6 +279,18 @@ export function zoneOffsetSeconds(zone: string, instantMs: number): number {
   return match[1] === '-' ? -seconds : seconds;
 }
 
+/** SUPPLIER-CREDIT-1: an instant as a person in the zone would have typed it,
+ * with the offset that tells an hour that happens twice apart. */
+export function dateTimeWriteAt(instant: string, zone: string): DateTimeWrite {
+  const ms = Date.parse(instant);
+  const offsetSeconds = zoneOffsetSeconds(zone, ms);
+  return {
+    schemaVersion: DATE_TIME_VALUE_VERSION,
+    civil: new Date(ms + offsetSeconds * 1000).toISOString().slice(0, -1),
+    offsetSeconds,
+  };
+}
+
 /** Every instant whose civil time in the zone is exactly `civil`. */
 /**
  * X7 fix round (F3): the milliseconds of a UTC wall clock, `Date.UTC`'s

@@ -30,8 +30,7 @@ import { installableRelease } from './combined-business.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
-export const PRICE_DIFFERENCE =
-  'northstar.ledger:role.purchase_price_variance';
+export const PRICE_DIFFERENCE = 'northstar.ledger:role.purchase_price_variance';
 export const NAMES = {
   sent: 'Sent back to supplier',
   again: 'Taken in again',
