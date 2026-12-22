@@ -30,6 +30,10 @@ export {
   type StaffRoleTerms,
 } from './staff-role-selection.js';
 export {
+  OWNER_BUILT_BESIDE_BOX,
+  SHARED_NAMES_LABEL,
+} from './shared-name-words.js';
+export {
   composeMoveApproval,
   draftMoveApproval,
   matchesMoveApproval,

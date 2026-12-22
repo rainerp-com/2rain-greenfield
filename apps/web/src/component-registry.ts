@@ -198,7 +198,15 @@ import type {
 import type { StaffRefundScreen } from './staff-refund-screen.js';
 import type { StarterNames } from '@north-star/customization';
 import type { StarterRequest, StarterScreen } from './starter-screen.js';
+import {
+  SHARED_NAMES_PAGE_SIZE,
+  type SharedNamesPage,
+} from './shared-names-page.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
+import {
+  OWNER_BUILT_BESIDE_BOX,
+  SHARED_NAMES_LABEL,
+} from '@north-star/customization';
 import type {
   StaffApprovalChoice,
   StaffApprovalScreen,
@@ -2352,6 +2360,61 @@ const designOptions = (
 
 type DesignValues = Readonly<Record<string, string | undefined>>;
 
+/** SHARED-NAMES-1: the page of a person who may see a shared type's names. */
+export function renderSharedNames(
+  label: string,
+  data: SharedNamesPage,
+  url: URL,
+  labelOf: (fieldId: string) => string,
+  recordHref: (recordId: string) => string | null,
+): string {
+  const columns = data.fields.map(({ fieldId, shown }) => ({
+    label: escapeHtml(labelOf(fieldId)),
+    shown,
+  }));
+  const cells = (values: readonly string[]) =>
+    columns.map(({ shown }, index) =>
+      shown
+        ? escapeHtml(values[index]!)
+        : `<span class="muted" data-name-withheld>${NAME_NOT_SHOWN}</span>`,
+    );
+  const heading = `<header class="surface-heading"><div><h1>${escapeHtml(label)}</h1></div></header><p role="note" data-shared-names-only>You see only the name, and the code or number, of these records. Everything else is not shown to you.</p>`;
+  if (data.kind === 'record')
+    return `${heading}<section class="panel"><dl>${cells(data.rows[0]!.values)
+      .map(
+        (cell, index) =>
+          `<div><dt>${columns[index]!.label}</dt><dd>${cell}</dd></div>`,
+      )
+      .join('')}</dl></section>`;
+  const page = (number: number) => {
+    const next = new URLSearchParams(url.searchParams);
+    next.set('page', String(number));
+    return escapeHtml(`${url.pathname}?${next.toString()}`);
+  };
+  return (
+    `${heading}<form method="get" role="search"><input type="hidden" name="surface" value="${escapeHtml(url.searchParams.get('surface') ?? '')}">` +
+    `<label>Search names and codes <input type="search" name="q" maxlength="200" value="${escapeHtml(data.search)}"></label> <button type="submit">Search</button></form>` +
+    `<p>${String(data.total)} matching records</p>` +
+    `<div class="table-scroll"><table><thead><tr>${columns
+      .map((column) => `<th scope="col">${column.label}</th>`)
+      .join('')}</tr></thead><tbody>${data.rows
+      .map(({ recordId, values }) => {
+        const href = recordHref(recordId);
+        return `<tr data-record-id="${escapeHtml(recordId)}">${cells(values)
+          .map(
+            (cell, index) =>
+              `<td data-column-label="${columns[index]!.label}">${index === 0 && href ? `<a href="${escapeHtml(href)}">${cell}</a>` : cell}</td>`,
+          )
+          .join('')}</tr>`;
+      })
+      .join('')}</tbody></table></div>` +
+    (!data.more && data.total > data.page * SHARED_NAMES_PAGE_SIZE
+      ? '<p role="note">This list stops here. Search to find the other records.</p>'
+      : '') +
+    `<nav aria-label="Pages">${data.page > 1 ? `<a href="${page(data.page - 1)}">Previous</a> ` : ''}${data.more ? `<a href="${page(data.page + 1)}">Next</a>` : ''}</nav>`
+  );
+}
+
 function bookedRecordForm(
   base: string,
   offers: StaffDesignOffers,
@@ -3006,6 +3069,8 @@ function roleForm(base: string, role: StaffRoleScreen): string {
       )
       .join('') +
     '</fieldset>' +
+    `<label><input type="checkbox" name="previewRoleSharedNames" value="yes"${filled?.sharedNames ? ' checked' : ''}> ${escapeHtml(SHARED_NAMES_LABEL)}</label>` +
+    `<p>Only names, codes and units, of the record types whose read permission you also tick: items and their other codes, contacts, locations, tax codes and price lists. ${escapeHtml(OWNER_BUILT_BESIDE_BOX)} The same goes for their lines. Untick it to take the names away.</p>` +
     '<p>Use the name of an existing role to change its permissions.</p>' +
     unreadRoles(role) +
     '<button type="submit">Preview role</button></form>'
@@ -3038,12 +3103,18 @@ export function roleTerms(role: StaffRoleScreen): string {
       ? `<p role="note">This changes the existing role <strong>${escapeHtml(terms.revises.priorLabel)}</strong>.</p>`
       : '') +
     `<p>The role <strong>${escapeHtml(terms.label)}</strong> allows exactly:</p>${list(terms.permissions)}` +
+    (terms.sharedNames
+      ? `<p role="note" data-role-shared-names="${terms.sharedNames.on ? 'on' : 'off'}">${terms.sharedNames.on ? '<strong>Access change:</strong> ' : ''}${escapeHtml(terms.sharedNames.sentence)}</p>`
+      : '') +
     (terms.revises
       ? (terms.revises.added.length
           ? `<p>Added to the current role:</p>${list(terms.revises.added)}`
           : '') +
         (terms.revises.removed.length
           ? `<p>Removed from the current role:</p>${list(terms.revises.removed)}`
+          : '') +
+        (terms.revises.sharedNames
+          ? `<p>${terms.revises.sharedNames === 'added' ? 'Added to' : 'Removed from'} the current role: the names every company shares.</p>`
           : '') +
         // Review fix S1 / ruling 2: "nobody loses" only for a counted zero;
         // a count that was not read is said to be unavailable.
@@ -3076,7 +3147,10 @@ function renderRoleSlot(
         (id) =>
           `<input type="hidden" name="previewRolePermission" value="${escapeHtml(id)}">`,
       )
-      .join('');
+      .join('') +
+    (request.sharedNames
+      ? '<input type="hidden" name="previewRoleSharedNames" value="yes">'
+      : '');
   switch (slot) {
     case 'selection':
       return role.terms
