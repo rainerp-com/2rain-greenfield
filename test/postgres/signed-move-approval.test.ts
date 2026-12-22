@@ -36,7 +36,7 @@ test(
           signatureFieldId: design.slot,
         },
       );
-      await f.live({ kind: 'changeSet', patches: [link] });
+      await f.live(link);
       await f.live({
         kind: 'requireApproval',
         entity: id('entity.' + LOCAL),
