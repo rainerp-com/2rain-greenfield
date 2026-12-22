@@ -296,17 +296,22 @@ function legacyRoles(
     kind: 'unavailable',
     nextConnection: 'the cost currency of each movement at the posting instant',
   };
-  if (b.effect === 'receipt' && b.counterRole === CLEARING)
+  if (b.effect === 'receipt' && b.counterRole === CLEARING) {
+    // SUPPLIER-CREDIT-1: goods sent back post the other way round.
+    const back = operationId.endsWith(
+      `:operation.${routes.receipt.sendBack.operation}`,
+    );
     return {
       binding: b.bindingVersion,
       effect: b.effect,
       routed: false,
       slots: [
-        { slot: 'inventoryAsset', postingSide: 'D' },
-        { slot: 'receiptClearing', postingSide: 'C' },
+        { slot: 'inventoryAsset', postingSide: back ? 'C' : 'D' },
+        { slot: 'receiptClearing', postingSide: back ? 'D' : 'C' },
       ],
       currency,
     };
+  }
   // A transfer moves quantity between locations and records a
   // neutralTransfer outcome without a journal (0164_stock_books_ship.sql).
   if (b.effect === 'transfer')

@@ -111,6 +111,7 @@ import {
   type LockedReceipt,
   type GoodsReceiptCommand,
   type DerivedGoodsReceiptCommand,
+  SUPPLIER_RETURN_CAPABILITY_ID,
 } from './goods-receipt.js';
 import {
   FULFILLMENT_CAPABILITY_ID,
@@ -1580,8 +1581,11 @@ export class PostgresInventoryPostingService {
     let posting = received;
     let parsed = posting.command;
     let booking: CustodyBookingResult | undefined;
+    // SUPPLIER-CREDIT-1: goods sent back are booked on the receipt's route.
+    const sendsBack = posting.postingRole === 'supplierReturn';
+    const stockEffect = sendsBack ? 'receipt' : posting.postingRole;
     const legacyApproval =
-      approval?.binding.effect === posting.postingRole ? approval : undefined;
+      approval?.binding.effect === stockEffect ? approval : undefined;
     const action = isDocumentPosting(posting)
       ? posting.request.operationId
       : isUnitTransfer(posting)
@@ -2158,7 +2162,7 @@ export class PostgresInventoryPostingService {
              FROM north_star_internal.stock_check_fresh($1,$2,$3)`,
           [
             parsed.legalEntityId,
-            posting.postingRole,
+            stockEffect,
             legacyApproval?.grantId ?? null,
             action,
           ],
@@ -2236,7 +2240,8 @@ export class PostgresInventoryPostingService {
               ? parsed.transactionId
               : parsed.sourceId,
           revision: parsed.sourceRevision,
-          effect: posting.postingRole,
+          effect: stockEffect,
+          ...(sendsBack ? { sendBack: true } : {}),
           effectiveAt: parsed.effectiveAt,
           entity: legacyApproval.binding.familyId,
           lineEntity:
@@ -2623,11 +2628,23 @@ export class PostgresInventoryPostingService {
         });
       }
       if (legacyApproval) {
+        // The route is checked against the capability that was confirmed: a
+        // return has its own, though the receiving family posts it.
+        if (sendsBack)
+          await client.query(
+            "SELECT set_config('north_star.creation_action',$1,true)",
+            [SUPPLIER_RETURN_CAPABILITY_ID],
+          );
         await client.query('SELECT platform.stock_finish_legacy($1,$2,$3)', [
           legacyApproval.grantId,
           ids.invocationId,
           parsed.transactionId,
         ]);
+        if (sendsBack)
+          await client.query(
+            "SELECT set_config('north_star.creation_action',$1,true)",
+            [action],
+          );
       }
       const trust = await persistAcceptedEvidence(
         client,
@@ -2704,7 +2721,8 @@ export class PostgresInventoryPostingService {
       }
       const refusal = translateInventoryPostingError(error);
       // SUPPLIER-RETURN-1: the general sentence would not say what to do.
-      throw posting.postingRole === 'supplierReturn' &&
+      throw sendsBack &&
+        !legacyApproval &&
         refusal instanceof InventoryPostingError &&
         refusal.code.startsWith('INVENTORY_STOCK_ACCOUNTING_')
         ? postingError(
@@ -11730,6 +11748,18 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
     'Enter the actual unit cost and one known currency for every line before receiving into the books.',
   'stockAccounting.partialReversal':
     'Reverse the whole original receipt, every line at its full quantity.',
+  'stockAccounting.returnBilled':
+    'The supplier has already billed these goods. Only goods that are received and not yet billed can be sent back.',
+  'stockAccounting.returnExceeds':
+    'More is being sent back than this receipt line still holds.',
+  'stockAccounting.returnHeld':
+    'This receipt still waits for the books. Release it before sending its goods back.',
+  'stockAccounting.returnClosed':
+    'The books are closed for this day. Choose a day in an open period; nothing was changed.',
+  'stockAccounting.returnValue':
+    'Part of these goods has been sold or used at an average cost. Sending this quantity back at the cost of its receipt would leave a value on goods that are no longer there, or less than nothing on goods that are.',
+  'stockAccounting.returnAccount':
+    'The stock account or the received-not-billed account of this receipt is no longer active. Make it active before sending the goods back.',
   'stockAccounting.heldReversal':
     'Release the original receipt into the books before reversing it.',
   'stockAccounting.costOrder':

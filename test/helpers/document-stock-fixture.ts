@@ -281,7 +281,7 @@ export function addValuedIssue(app: Authored) {
 export function stockIssueApplication(
   withReturn: boolean | 'part' = false,
   valued = false,
-  rails = false,
+  rails: boolean | 'returns' = false,
   effect: 'issue' | 'receive' = 'issue',
   /** STOCK-BOOKS-CARRY-2: a priced receipt with two prices; `after` is the
    * application this one replaces on the same tenant. */
@@ -325,6 +325,16 @@ export function stockIssueApplication(
         'inventory_asset',
       ],
       ['goods_receipt_post', 'goods_receipt', 'receipt', 'accrued_liability'],
+      ...(rails === 'returns'
+        ? [
+            [
+              'goods_receipt_return',
+              'goods_receipt',
+              'receipt',
+              'accrued_liability',
+            ],
+          ]
+        : []),
     ]) {
       app.operations.find(
         (o: Authored) =>
