@@ -595,12 +595,11 @@ function signatureSlotRefusal(
   if (owner)
     return `Each signature slot has its own consent; “${slot.consent.title}” is already used by the signature slot “${owner.label}”.`;
   consentOwners.set(slot.consent.consentId, slot);
+  if (slot.lifecycle === 'retired' && slotReferenced(definition, slot.fieldId))
+    return `A move waits for the signature slot “${slot.label}”, so the slot cannot be retired.`;
   // A retired slot is history (section 3.4): it keeps its label and its
   // consent number, and is exempt from the rules only new requests need.
-  if (slot.lifecycle === 'retired')
-    return slotReferenced(definition, slot.fieldId)
-      ? `A move waits for the signature slot “${slot.label}”, so the slot cannot be retired.`
-      : null;
+  if (slot.lifecycle === 'retired') return null;
   const entity = definition.entities.find((e) => e.entityId === slot.entityId);
   const active = templates?.pointers.find(
     (p) => p.templateId === slot.source.templateId,
