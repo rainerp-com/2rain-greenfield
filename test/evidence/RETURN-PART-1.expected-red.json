@@ -202,6 +202,11 @@
         },
         {
           "file": "test/postgres/document-stock-part-return-books.test.ts",
+          "name": "the record of an archived job takes no new cost line",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/document-stock-part-return-books.test.ts",
           "name": "the job keeps the cost of what is still out",
           "expected": "10\\.00"
         }
