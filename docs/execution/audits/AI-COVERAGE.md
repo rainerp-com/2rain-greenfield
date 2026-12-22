@@ -50,6 +50,7 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | operation | effect | tier/confirmation | discover | plan | execute | verify | note |
 |---|---|---|---|---|---|---|---|
 | advance_period_lock | updateRecord | o0/none | yes | yes | yes | yes |  |
+| bookkeeping_account_choose | registeredCapability | o1/humanRequired | yes | yes | yes | yes | explicit-only: a role must name its permission (ACCOUNT-MAP-1) |
 | bookkeeping_account_put | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_bank_complete | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_bank_deposit | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
