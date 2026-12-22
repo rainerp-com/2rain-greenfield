@@ -116,14 +116,43 @@
       "original": "takenCents(unit, line.cells.price ?? null)",
       "replacement": "takenCents({ ...unit, out: line.cells.ordered! }, line.cells.price ?? null)",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"],
-        "namePattern": "^(7 of 10 taken is billed 35\\.00, once)$"
+        "files": ["test/postgres/bill-taken.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/bill-taken.test.ts",
           "name": "7 of 10 taken is billed 35.00, once",
           "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "the other 3 are billed 15.00 on their own",
+          "expected": "the second shipment joined the first bill"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "goods that came back and left again wait for the first bill to be voided",
+          "expected": "a return alone is not billed"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a draft of goods that came back is not issued; the next press removes it",
+          "expected": "the books changed"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "two presses at once draft one bill line; new slips join the open draft",
+          "expected": "the draft is not what both slips took"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a typed total that is not quantity times price is said, and the price is billed",
+          "expected": "the price per unit was not billed"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a line an earlier design billed whole is never billed again by slip",
+          "expected": "the earlier bill was not named"
         }
       ]
     },
@@ -151,8 +180,7 @@
       "original": "${cautions.length ? `<ul role=\"alert\"",
       "replacement": "${cautions.length < 0 ? `<ul role=\"alert\"",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"],
-        "namePattern": "^(a typed total that differs is read before Confirm and after it)$"
+        "files": ["test/postgres/bill-taken.test.ts"]
       },
       "kills": [
         {
@@ -169,10 +197,14 @@
       "original": "if (note && !notes.includes(note)) notes.push(note);",
       "replacement": "if (note && notes.includes(note)) notes.push(note);",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"],
-        "namePattern": "^(a typed total that differs is read before Confirm and after it)$"
+        "files": ["test/postgres/bill-taken.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a typed total that is not quantity times price is said, and the price is billed",
+          "expected": "the 33.06 typed on the line"
+        },
         {
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a typed total that differs is read before Confirm and after it",
@@ -187,8 +219,7 @@
       "original": "notes.push(notFromStockSentence(takenWords(line)));",
       "replacement": "notFromStockSentence(takenWords(line));",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"],
-        "namePattern": "^(a line that never takes stock is named on every press)$"
+        "files": ["test/postgres/bill-taken.test.ts"]
       },
       "kills": [
         {
@@ -205,14 +236,23 @@
       "original": "oneSentenceEach([...notes, `Nothing new to bill on ${recordName}.`]),",
       "replacement": "oneSentenceEach([`Nothing new to bill on ${recordName}.`]),",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"],
-        "namePattern": "^(a line that never takes stock is named on every press)$"
+        "files": ["test/postgres/bill-taken.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/bill-taken.test.ts",
+          "name": "goods that came back and left again wait for the first bill to be voided",
+          "expected": "the first press does not name the bill of returned goods"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
           "name": "a line that never takes stock is named on every press",
           "expected": "a later press left out the line in silence"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "after an edited line the words say what is billed and what is still to bill",
+          "expected": "the words after an edit are not what is billed and still to bill"
         }
       ]
     },
@@ -223,8 +263,7 @@
       "original": "if (!claim.changed || cameBack.has(lineId)) continue;",
       "replacement": "if (claim.changed || cameBack.has(lineId)) continue;",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"],
-        "namePattern": "^(after an edited line the words say what is billed and what is still to bill)$"
+        "files": ["test/postgres/bill-taken.test.ts"]
       },
       "kills": [
         {
@@ -241,8 +280,7 @@
       "original": "              row.issued\n                ? `${what} is billed on",
       "replacement": "              !row.issued\n                ? `${what} is billed on",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"],
-        "namePattern": "^(7 of 10 taken is billed 35\\.00, once|the other 3 are billed 15\\.00 on their own|goods that came back and left again wait for the first bill to be voided)$"
+        "files": ["test/postgres/bill-taken.test.ts"]
       },
       "kills": [
         {
@@ -259,8 +297,7 @@
       "original": "(returned ||\n              String(row.sources[1]?.revision) !== unit?.revision)",
       "replacement": "returned",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"],
-        "namePattern": "^(a draft of a changed slip line is drafted again, as issue would refuse it)$"
+        "files": ["test/postgres/bill-taken.test.ts"]
       },
       "kills": [
         {
