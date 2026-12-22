@@ -51,7 +51,30 @@ Frozen gap list, checked by clicking: G03, G06, G07 and G09 hold as closed; G04 
 9. Linking a person and giving a role take typed IDs; nothing offers people and companies by name.
 10. The stock accounts task offers only owner-built actions, not the built-in goods receipt, so supply needs two designs.
 11. The asker never approves their own request, so an owner with nobody else cannot open such a job. "Requested by" shows an ID (OWNER-APPROVER-1 shows the name).
-12. The boxes are for a new record type; the signed-in Builder cannot add them to an existing one.
-13. The role preview says "Another person must approve it" to a sole owner. The AI drafter still cannot draft a whole new record with lines from the signed-in Builder (counted gap; no new exception).
+12. The boxes are for a new record type; the signed-in Builder cannot add them to an existing one. The role preview says "Another person must approve it" to a sole owner. The AI drafter still cannot draft a whole new record with lines from the signed-in Builder (counted gap; no new exception).
 
-CONTROLS_AND_GATES
+## Controls (`test/evidence/OWNER-REPAIR-1.expected-red.json`, each run red and restored here)
+Journey: `repair-click-wrong-amount`, `repair-click-request-beside-browser`, `repair-click-part-cost-not-on-job`, `repair-click-technician-beyond-role`. Unit: `linked-options-replay-compares-whole` (a changed design passing review), `role-words-name-the-record` (a wrong box ticked), `task-with-section-still-refused`. Re-pointed, same mutation, red: BUILDER-DEMAND-ISSUE-1 `combined-plan-issue`.
+
+## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
+- `owner-clicks-repair` 1/1 plain (567 s, two hosting debts only) and green four more times as the restored half of its controls. Same helpers: `owner-clicks-purchase`, `-sale`, `-second-approver` 1/1 each.
+- Touched paths: `staff-published-assignment-part-1/-2/-3` 1/1 each, `builder-line-billing` 4/4, `staff-field-preview` 5/5, `time-clock` 24/24, `staff-sole-owner-approval` 2/2.
+- Unit core (all three parts) 2886 tests, 2885 green in one run; the other needs a clean tree and is green on the commit. `surface-data-binding` 170/170 (one new: every state of asking), `surface-runtime-contract` 86/86. Architecture files touched: 1 red, `matrix lock and legacy-process waits` (needs real docker; red in earlier lanes too).
+- `tsc` (5120 MB) 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red validate OK (4802 entries). One control run was lost to memory (three journeys at once on 15 GB; "Page crashed") and rerun green.
+- Not verified: full CI, browser spec suites, the whole architecture and compiler suites, unit walkthroughs and compile-perf; PostgreSQL files not named here; the forms at a narrow width. The two pages the technician is refused at the end answer "Company access required" (gap 1), so what the role itself withholds is proven by the job page's missing buttons and its control.
+
+## Test it yourself
+1. Install PostgreSQL as the lane brief says, then `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/owner-clicks-repair.test.ts` (about 9 minutes): `ok 1`, and `job on screen` shows the margin row 0.00, 7.50, 0.00, 7.50, -7.50.
+2. In the staff ERP as the owner: Locations, a warehouse, More, Customize, *New record with lines*. Name it, add a customer and an item link, a money field, tick *People clock in and out on each record*, Preview; choose *Plan outgoing stock · Take at moving average cost*, Preview; tick the two new boxes, fill in the invoice and the payment, Preview, Save draft, Send for review, approve.
+3. Give a colleague a role that may open it. They press Open, *Ask for approval*; you find it under your account menu, *Record approvals*.
+
+## Decisions
+- Boxes on the new-record form, not a new change kind: approval and Take's step must be declared together (a binding cannot be declared again after a lifecycle change).
+- The asker may never approve from this form; the engine's `requesterMayDecide` stays out of it.
+- Payment moved into the job's design: one review fewer for the owner, and under the sign-in limit without touching it.
+- The note is asserted where it is typed and in storage, not claimed as readable.
+- Edits outside the topic, minimal: role labels (`staff-role-selection.ts`), settlement members reused in `linked-document-draft.ts`, one line in `pilot-composition-root.ts`. `packet/BATCH-251` also edits `staff-field-preview.ts` and `component-registry.ts`, OWNER-APPROVER-1 `surface-runtime.ts` and `surface-composition.ts`: expect small joins.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "OWNER-REPAIR-1", "base": "817c849c77ad828ca59a619a2592d0365a972546", "head": "3750184ba168b2e8e338efce65e608a7ddee3f38", "changedPaths": [".github/workflows/ci.yml", "apps/api/src/pilot-composition-root.ts", "apps/web/src/app-server.ts", "apps/web/src/component-registry.ts", "apps/web/src/surface-composition.ts", "apps/web/src/surface-runtime.ts", "docs/execution/packets/OWNER-REPAIR-1.md", "package.json", "packages/canonical-model/src/record-members.ts", "packages/customization/src/linked-document-draft.ts", "packages/customization/src/staff-role-selection.ts", "packages/customization/src/targets.ts", "packages/customization/src/time-clock.ts", "packages/postgres-provider/src/staff-field-preview.ts", "scripts/run-matrix.sh", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/BUILDER-DEMAND-ISSUE-1.expected-red.json", "test/evidence/OWNER-REPAIR-1.expected-red.json", "test/helpers/owner-clicks-designs.ts", "test/helpers/owner-clicks-repair.ts", "test/helpers/owner-clicks.ts", "test/helpers/reachability-producers.ts", "test/helpers/staff-browser-fixture.ts", "test/helpers/staff-browser-sign-in.ts", "test/helpers/staff-deployed-processes.ts", "test/integration/surface-data-binding.test.ts", "test/postgres/owner-clicks-repair.test.ts", "test/unit/ai-builder-parity.test.ts", "test/unit/learn-tour.test.ts", "test/unit/linked-document-options.test.ts", "test/unit/task-sections.test.ts"], "symbols": [{"path": "packages/customization/src/linked-document-draft.ts", "name": "recordCostJournal"}, {"path": "packages/customization/src/linked-document-draft.ts", "name": "matchesLinkedDocument"}, {"path": "packages/customization/src/targets.ts", "name": "journalCostObjectTargets"}, {"path": "apps/web/src/surface-composition.ts", "name": "taskUsesSections"}, {"path": "test/helpers/staff-browser-sign-in.ts", "name": "secondComputer"}]}
+```
