@@ -322,7 +322,7 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
           );
         assert.doesNotMatch(
           await w.text(),
-          /Profit and loss/u,
+          /Profit and loss|Invoiced from this record|invoiced from/u,
           'the technician was shown the job’s profit',
         );
 
@@ -481,6 +481,22 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         );
         await o.press('Confirm Issue');
         assert.match(await o.text(), /Number CB-000001/u);
+        // REPAIR-EDGES-1: the invoice links back to the job, and the job
+        // shows what was invoiced beside its cost.
+        assert.match(
+          await o.text(),
+          /Raised from Jobs: Job 1/u,
+          'the invoice does not link back to its job',
+        );
+        await o.sidebar('Jobs');
+        await o.open('Job 1');
+        assert.deepEqual(
+          (await o.tables()).find(
+            (table) => table.caption === 'Invoiced from this record',
+          )?.rows,
+          [['CAD', '165.00', '0.00', '7.50']],
+          'the job does not show its invoice beside its cost',
+        );
 
         // The payment, issued and applied.
         await o.sidebar('Customer receipt');

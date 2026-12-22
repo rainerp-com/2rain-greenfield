@@ -1,0 +1,210 @@
+{
+  "version": 1,
+  "packet": "REPAIR-EDGES-1",
+  "entries": [
+    {
+      "name": "invoiced-voided-counted",
+      "claim": "A voided invoice is not counted as invoiced, also when it was voided after its stored link was read. The mutant stops asking the invoice’s own state.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "        if (state === item.states.void) continue;\n",
+      "replacement": "        if (state === '') continue;\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "an invoice voided after its link was read is counted"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-withheld-as-nothing",
+      "claim": "An invoice its reader may not read makes the whole figure withheld. The mutant answers \"nothing invoiced\" instead.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "      return { status: 'withheld' };\n",
+      "replacement": "      return { status: 'ready', totals: [], invoices: [] };\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "an unreadable invoice is not said to be withheld"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-other-lines-counted",
+      "claim": "Only the invoice lines linked to the record count on it. The mutant counts every line of the invoice.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "        ).filter((line) => wanted.has(line.recordId));\n",
+      "replacement": "        ).filter((line) => wanted.size > 0 && line.recordId !== '');\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "another line of the invoice is counted on this record"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-draft-as-sent",
+      "claim": "A draft is never shown as invoiced. The mutant treats every state as issued.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "        const issued = state !== item.states.draft;\n",
+      "replacement": "        const issued = state !== '';\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "a draft is not shown as a draft of its own lines"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-words-withheld-as-zero",
+      "claim": "A withheld amount is said in words and never shown as 0.00.",
+      "file": "apps/web/src/record-invoiced.ts",
+      "original": "      rows: [],\n      notes: [\n",
+      "replacement": "      rows: [['CAD', '0.00', '0.00', '0.00']],\n      notes: [\n",
+      "test": {
+        "files": ["test/unit/record-invoiced-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "an amount the reader may not see is withheld in words, never a number",
+          "expected": "a withheld amount is shown as a number"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-words-unanswered-cost-as-zero",
+      "claim": "A cost the ledger did not answer is not shown as 0.00.",
+      "file": "apps/web/src/record-invoiced.ts",
+      "original": "      ? 'Not shown'\n",
+      "replacement": "      ? '0.00'\n",
+      "test": {
+        "files": ["test/unit/record-invoiced-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "a cost is 0.00 only when the ledger answered and holds none",
+          "expected": "a cost nobody answered is shown as an amount"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-removed-line-forgotten",
+      "claim": "A billed line that was removed from its record still counts as invoiced. The mutant counts only as many invoice lines as the record still has live lines, as before review round 1.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "      const supplied = await links.linesOf(view, company, record);\n",
+      "replacement": "      const live: SemanticRecordDto[] = [];\n      for (const relationId of lineRelations(view, record.entityId))\n        live.push(\n          ...(await readLines(\n            queries,\n            view,\n            company,\n            lineEntityOf(relationId),\n            relationId,\n            record.recordId,\n          )),\n        );\n      const supplied = (await links.linesOf(view, company, record)).slice(\n        0,\n        live.length,\n      );\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "removing a billed line lowers what was invoiced"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-retired-button-forgotten",
+      "claim": "What a button billed still counts after the button was retired. The mutant looks for invoices only while the release bills the record.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "      const supplied = await links.linesOf(view, company, record);\n",
+      "replacement": "      const supplied = billed.size\n        ? await links.linesOf(view, company, record)\n        : [];\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "an invoice of a retired button is not counted"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-denied-lines-read",
+      "claim": "Looking at a billed record asks first whether the person may read an invoice’s lines, so no denied read is recorded. The mutant asks only for the invoice.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "          (!isInvoice(item) || (await may(listOf(item.lines!.entityId))))\n",
+      "replacement": "          (!isInvoice(item) || item.lines !== undefined)\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "looking at a billed record records a denied read"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-unreadable-lines-shown",
+      "claim": "Somebody who may not read a record’s lines is not shown what they were billed at. The mutant does not ask.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "        if (!(await may(listOf(lineEntityOf(relationId)))))\n",
+      "replacement": "        if (relationId === '')\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "what unreadable lines were billed at is shown"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-words-tell-billed",
+      "claim": "Whoever may not read invoices hears the same words whether or not anything was billed. The mutant finds out only from the invoices themselves.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "        else if (isInvoice(item) && billed.has(item.entityId))\n          return unavailable();\n      // Said before anything is looked for: whoever may read no invoice at\n      // all hears the same whether or not something was billed.\n      if (every.some(isInvoice) && !types.some(isInvoice)) return unavailable();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "the words tell a billed record from one that is not"
+        }
+      ]
+    },
+    {
+      "name": "raised-from-cut-unsaid",
+      "claim": "An invoice raised from more records than its page lists says how many more. The mutant leaves the count out.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "      more: sources.length - listed.length,\n",
+      "replacement": "      more: 0,\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "records an invoice was raised from are left out unsaid"
+        }
+      ]
+    }
+  ]
+}

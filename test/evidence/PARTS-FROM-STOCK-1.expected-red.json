@@ -96,7 +96,7 @@
       "name": "lsk-c13-stray-uncounted",
       "claim": "C13 (A2): a Taken slip line that matches no current line of the record counts against it as to put back.",
       "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "      strays.push(slipLine);\n      continue;",
+      "original": "      strays.push(\n        slipLine.returnedQuantity === undefined\n          ? slipLine\n          : { ...slipLine, quantity: unitsDecimal(left) },\n      );\n      continue;",
       "replacement": "      continue;",
       "test": {
         "files": ["test/unit/line-stock-customize.test.ts"],

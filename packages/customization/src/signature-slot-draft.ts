@@ -1,3 +1,4 @@
+import { rulesWaitingFor, waitingMoveLabels } from './signed-terms.js';
 import { z } from 'zod';
 
 import { slug } from './apply/shared.js';
@@ -139,15 +140,29 @@ export interface ActiveSignatureSlot {
   readonly consentText: string;
   readonly revision: number;
   readonly locale: string;
+  /** SIGNED-MOVE-1: the rules that wait for it, and the actions they hold. */
+  readonly waiting?: {
+    readonly ruleIds: readonly string[];
+    readonly actions: readonly string[];
+  };
 }
 
 export function activeSignatureSlots(definition: {
   readonly documentFields?: readonly Json[] | undefined;
   readonly entities?: readonly Json[] | undefined;
+  readonly formulaRules?: readonly unknown[] | undefined;
+  readonly operations?: readonly unknown[] | undefined;
+  readonly stateMachines?: readonly unknown[] | undefined;
 }): { signatureSlots?: ActiveSignatureSlot[] } {
   const slots = (definition.documentFields ?? []).flatMap((f) => {
     if (f.type !== 'signature' || f.lifecycle === 'retired') return [];
     const consent = (f.consent ?? {}) as Json;
+    const source = { ...definition, entities: definition.entities ?? [] };
+    const rules = rulesWaitingFor(
+      source,
+      String(f.entityId),
+      String(f.fieldId),
+    );
     return [
       {
         entityId: String(f.entityId),
@@ -162,6 +177,14 @@ export function activeSignatureSlots(definition: {
         consentText: String(consent.text),
         revision: Number(consent.revision),
         locale: String(consent.locale),
+        ...(rules.length
+          ? {
+              waiting: {
+                ruleIds: rules.map((rule) => String(rule.ruleId)),
+                actions: waitingMoveLabels(source, String(f.entityId), rules),
+              },
+            }
+          : {}),
       },
     ];
   });
@@ -462,15 +485,16 @@ export function draftConsentChange(
 
 /**
  * §5.3 Retire signature slot: the slot stays in the package (L4) with its
- * receipts; the sign links that ask for it are retired in the same change.
+ * receipts; the sign links that ask for it are retired in the same change,
+ * and so are the rules on an action that wait for it (SIGNED-MOVE-1).
  */
 export function draftSlotRetire(
   definition: { readonly customerLinks?: readonly Json[] | undefined },
   slots: readonly ActiveSignatureSlot[],
   fieldId: string,
 ): CustomizationPatch {
-  if (!slots.some((s) => s.fieldId === fieldId))
-    throw new Error('There is no such signature slot to retire.');
+  const slot = slots.find((s) => s.fieldId === fieldId);
+  if (!slot) throw new Error('There is no such signature slot to retire.');
   const links = (definition.customerLinks ?? [])
     .filter((l) => (l.purpose as Json | undefined)?.fieldId === fieldId)
     .map((l) => String(l.definitionId));
@@ -479,5 +503,6 @@ export function draftSlotRetire(
     schemaVersion: 'northstar.signature-slot-retire/v1',
     fieldId,
     ...(links.length ? { retireCustomerLinks: links } : {}),
+    ...(slot.waiting ? { retireRules: slot.waiting.ruleIds } : {}),
   } as unknown as CustomizationPatch;
 }

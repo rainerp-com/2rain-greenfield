@@ -788,8 +788,25 @@ function applyRefusal(
   // CROSS-RECORD-RULES S1: a guardMove replays by labels; a retired record
   // type or linked type is absent, anything else is a changed contract.
   if (patch.kind === 'guardMove') {
-    const link =
-      patch.requires.kind === 'linkedIn' ? patch.requires.link : undefined;
+    const { requires } = patch;
+    // SIGNED-MOVE-1: the slot it waits for is gone or retired, or the
+    // record type is; anything else is a changed contract.
+    if (requires.kind === 'signed') {
+      const live = (target.entities as Member[]).some(
+        (e) => e.entityId === patch.entity && e.lifecycle !== 'retired',
+      );
+      const slot = (target.documentFields as Member[] | undefined)?.some(
+        (field) =>
+          field.fieldId === requires.field && field.lifecycle !== 'retired',
+      );
+      return {
+        code: live && slot ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+        subject: live ? requires.field : patch.entity,
+        expected: { action: patch.action, requires },
+        observed: outcome.message,
+      };
+    }
+    const link = requires.kind === 'linkedIn' ? requires.link : undefined;
     const relation = (target.relations as Member[] | undefined)?.find(
       (r) => link !== undefined && r.relationId === link,
     );
@@ -807,7 +824,7 @@ function applyRefusal(
       code:
         retired || (link && !relation) ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
       subject: retired ?? link ?? patch.entity,
-      expected: { action: patch.action, requires: patch.requires },
+      expected: { action: patch.action, requires },
       observed: outcome.message,
     };
   }

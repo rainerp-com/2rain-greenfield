@@ -14,7 +14,7 @@ import { z } from 'zod';
 
 /** A lower runtime would let a refused move through. Operation family; next
  * above the base's top, renumbered at merge. */
-export const MOVE_CONDITION_OPERATION_READER = 146;
+export const MOVE_CONDITION_OPERATION_READER = 147;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z

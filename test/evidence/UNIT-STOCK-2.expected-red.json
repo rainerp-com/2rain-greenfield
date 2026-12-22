@@ -5,7 +5,7 @@
     {
       "name": "unit-stock-neutral-decision",
       "claim": "A hand-over in a company with stock accounting never commits undecided. With no outcome written at all, the database refuses the movement at commit.",
-      "file": "db/migrations/0224_unit_stock_books.sql",
+      "file": "db/migrations/0231_document_stock_part_return.sql",
       "original": "INSERT INTO platform.stock_accounting_outcomes(tenant_id,environment_id,company_id,transaction_id,disposition)\n      VALUES(t,e,c,tx,'neutralTransfer');",
       "replacement": "NULL;",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "unit-stock-before-books",
       "claim": "No unit moves in the books on a day before they start, as no location transfer does. Without the check the hand-over is written there.",
-      "file": "db/migrations/0224_unit_stock_books.sql",
+      "file": "db/migrations/0231_document_stock_part_return.sql",
       "original": "bool_and(north_star_internal.ledger_business_day(c,m.effective_at)>=l.books_start)",
       "replacement": "bool_and(l.books_start IS NOT NULL)",
       "test": {

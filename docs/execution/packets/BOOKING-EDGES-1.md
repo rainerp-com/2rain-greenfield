@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-controls-254` and `packet/THREE-IN-ONE-1`. Critical by path: migration 0231 (provisional). No permission, grant, table, Customize change kind, AI exception or dependency added.
+Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-controls-254` and `packet/THREE-IN-ONE-1`. Critical by path: migration 0237 (provisional). No permission, grant, table, Customize change kind, AI exception or dependency added.
 
 ## Start
 - **Exists, reused:** linked steps between moves; "Rule on an action" (`guardMove`), which only refuses, also when nothing is linked; blocked states of a bookable type; the availability read; the `addBookingSlotTasks` setting of a role; the read of an owner's open bookings (0205).
@@ -35,8 +35,8 @@ Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-cont
 - A unit booked for hire still looks like free stock to a sale, and one order carries one hand-over (THREE-IN-ONE-1 review): not in this brief.
 
 ## Join notes
-- Migration 0231 replaces 0205's `booking_move_open` body (same name, arguments and grants; `open` and `named` unchanged, `booked` added). Two CANCEL-EFFECTS-1 controls now point at 0231. `db/schema.snapshot.json`: that one definition.
-- Reader rungs 145 (surface, `periodFrom`) and 146 (operation, `conditions`) are provisional; RATE-CARD-1 also claims 145. Shards 208 to 211 are provisional.
+- Migration 0237 replaces 0205's `booking_move_open` body (same name, arguments and grants; `open` and `named` unchanged, `booked` added). Two CANCEL-EFFECTS-1 controls now point at 0237. `db/schema.snapshot.json`: that one definition.
+- Reader rungs 145 (surface, `periodFrom`) and 147 (operation, `conditions`) are provisional; RATE-CARD-1 also claims 145. Shards 221 to 229 are provisional.
 - RATE-CARD-1 edits the same rows of `ChargesPreviewed`: keep its reason column and this packet's From/To words.
 - THREE-IN-ONE-1 is being revised: its rows N3, N5, N7, N8, C1, C2 are marked here; its fleet journey now reads the list's own words.
 - Edited outside the topic, kept small: `staff-role-selection.ts` (words), `billing-quote.ts` and `billing-generate.ts` (words).
