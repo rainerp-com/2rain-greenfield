@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { COMPANY } from '../agent/agent-world.js';
 import { useOnBill } from '../helpers/owner-clicks-part-purchase.js';
 import {
   bill,
@@ -29,6 +30,26 @@ test('goods sent back come in again, the rest is credited and used on the bill, 
     await setUpBooks(o);
     await newItem(o, 'KIT-1', 'Seal kit');
     await newSupplier(o, 'S-01', 'Supplier A');
+    await o.sidebar('Customers and suppliers');
+    await o.open('Supplier A');
+    const supplier = new URL(o.address()).searchParams.get('record')!;
+    /** "What we owe" and the supplier's statement, read against the ledger. */
+    const owed = async () => {
+      const at = new URL(
+        `/?openAccounts=payable&company=${COMPANY}`,
+        o.address(),
+      ).href;
+      await o.visit(at);
+      assert.match(
+        await o.text(),
+        /this total equals the ledger’s payable account, 35\.00\./u,
+      );
+      await o.visit(`${at}&party=${supplier}`);
+      assert.match(
+        await o.text(),
+        /Supplier bills BILL-000001 50\.00 50\.00 .*Supplier credit SC-000001 15\.00 35\.00 .*Closing balance 50\.00 15\.00 35\.00/u,
+      );
+    };
     const lot = {
       name: 'Lot one',
       item: 'Seal kit',
@@ -42,7 +63,10 @@ test('goods sent back come in again, the rest is credited and used on the bill, 
     mark('sent back');
 
     const again = await takeAgain(o, back.address, 'Again one', '1');
-    t.diagnostic(again.summary);
+    assert.match(
+      again.summary,
+      /Take in again 1 of 4 at the cents they went back at, CAD 5\.00\..*no longer expected for them/u,
+    );
     assert.deepEqual(await stockOf(o, 'Seal kit'), {
       onHand: '7',
       onOrder: '3',
@@ -61,8 +85,8 @@ test('goods sent back come in again, the rest is credited and used on the bill, 
       amount: '15.00',
     });
     await move(o, 'Issue');
+    await owed();
     await o.visit(credit);
-    t.diagnostic(await o.text());
     assert.deepEqual(
       await useOnBill(o, 'Bill for Lot one · BILL-000001 · CAD 50.00', '15'),
       [['CAD 15.00', 'CAD 50.00', 'CAD 15']],
@@ -76,6 +100,7 @@ test('goods sent back come in again, the rest is credited and used on the bill, 
         ['2000', 'Accounts payable', '0.00', '35.00'],
       ],
     );
+    await owed();
     mark('credited and used');
   });
 });
