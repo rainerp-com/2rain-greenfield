@@ -1,4 +1,6 @@
+import assert from 'node:assert/strict';
 import type { CreditUseDesign } from './owner-clicks-deposit.js';
+import type { OwnerClicks } from './owner-clicks.js';
 import {
   BOOKED_RECORD_DESIGN,
   DAILY_RULE_DESIGN,
@@ -83,6 +85,15 @@ const retold = (design: FormDesign): FormDesign => {
   };
 };
 
+const SIGNING = VISIT_DESIGN.fields.findIndex(([label]) => label === 'Stock');
+/** The same form without stock and without a document to sign. */
+export const VISIT_MONEY_DESIGN: FormDesign = {
+  ...VISIT_DESIGN,
+  title: 'Tool and Visit: new record types and 8 more changes',
+  fields: VISIT_DESIGN.fields.slice(0, SIGNING),
+  says: VISIT_DESIGN.says.filter((text) => !text.includes('signature')),
+};
+
 /** In the order they are made; the money designs follow. */
 export const VISIT_DESIGNS: readonly RentalDesign[] = [
   VISIT_DESIGN,
@@ -94,3 +105,96 @@ export const VISIT_DESIGNS: readonly RentalDesign[] = [
 export const VISIT_HOLD: Pick<CreditUseDesign, 'use'> = {
   use: 'Hold it for a Visit (owed back, not income)',
 };
+
+/** Wall time in the business calendar, `minutes` from now. */
+export const wall = (minutes: number) =>
+  new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/Edmonton',
+    dateStyle: 'short',
+    timeStyle: 'short',
+  })
+    .format(new Date(Date.now() + minutes * 60_000))
+    .replace(' ', 'T');
+
+/** A refused page is answered 422 and nothing else is wrong in the browser. */
+export const assertRefusals = (o: OwnerClicks, count: number, who: string) =>
+  assert.deepEqual(
+    o
+      .problems()
+      .map((problem) => problem.replace(/: https:.*$/u, ''))
+      .sort(),
+    Array.from({ length: count }, () => [
+      'answered 422 (Document)',
+      'answered 422 (document)',
+      'console error: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)',
+    ])
+      .flat()
+      .sort(),
+    'the browser reported other problems for ' + who,
+  );
+
+export const [VISIT, CUSTOMER] = ['Visit 1', 'Customer A'];
+export const BOOKING = ['Hold Tool', 'Confirm Tool', 'Hand over Tool'];
+
+/** The clicks both journeys share, on one browser page. */
+export function visitClicks(o: OwnerClicks) {
+  const visitOn = async (clicks: OwnerClicks) => {
+    await clicks.home();
+    await clicks.sidebar('Visit');
+    await clicks.open(VISIT);
+  };
+  const open = () => visitOn(o);
+  const stands = async (stage: string) =>
+    assert.match(
+      await o.text(),
+      new RegExp(`${VISIT} is ${stage}\\.`, 'u'),
+      'the record is not ' + stage,
+    );
+  /** The page of this stage has none of these buttons. */
+  const withheld = async (stage: string, names: readonly string[]) => {
+    await open();
+    await stands(stage);
+    for (const name of names)
+      assert.ok(!(await o.offers(name)), `${stage} offers ${name}`);
+  };
+  // ---- Approve: a named role nobody holds, so the sole owner decides,
+  // and the page says that nobody else checked it.
+  const approve = async (reason: string) => {
+    await open();
+    await o.press('Approve');
+    assert.equal(
+      await o.heading(),
+      'Approve needs an approval',
+      'an approval given before still counts',
+    );
+    await o.press('Ask for approval');
+    assert.equal(await o.heading(), 'Approval asked for');
+    await o.press('Back to record');
+    await o.account('Record approvals');
+    await o.fill('Reason', reason);
+    await o.press('Approve');
+    assert.match(await o.text(), /Decision recorded\./u);
+    await open();
+    await o.press('Approve');
+    assert.equal((await o.preview()).title, 'Confirm Approve');
+    await o.press('Confirm Approve');
+    assert.match(
+      await o.text(),
+      /Approved by the person who asked; nobody else checked it\./u,
+    );
+  };
+  const task = async (
+    label: string,
+    fields: readonly (readonly [string, string])[] = [],
+  ) => {
+    await open();
+    await o.press(label);
+    for (const [name, value] of fields) await o.fill(name, value);
+    await o.press('Review ' + label);
+    const review = await o.text();
+    await o.press('Confirm ' + label);
+    assert.match(await o.text(), new RegExp(label + ': done', 'u'));
+    return review;
+  };
+  return { approve, open, stands, task, visitOn, withheld };
+}
