@@ -14,6 +14,9 @@ import {
   draftBookableResource,
   draftBookingSlot,
 } from './booking-slot.js';
+import { slotStockTargets } from './booking-slot-stock.js';
+import { draftBookingStates } from './booking-states.js';
+import { stateFieldOf } from './guard-move.js';
 import { openDocument } from './linked-document-draft.js';
 import {
   parseCustomizationPatch,
@@ -22,6 +25,11 @@ import {
   type CustomizationPatch,
 } from './patch.js';
 import { catalogDefinition } from './document-generation-draft.js';
+import {
+  slotStockMembers,
+  stockLinkMembers,
+  type StockLinkNames,
+} from './stocked-booking-draft.js';
 
 /**
  * RENTAL-FORMS-1: two choices a signed-in owner makes by clicking, each
@@ -30,7 +38,9 @@ import { catalogDefinition } from './document-generation-draft.js';
  *
  * - `draftBookedRecord`: a record type with a customer, a currency and an
  *   agreed start and end, that books one named record of another type
- *   (existing or new) with Hand over and Return.
+ *   (existing or new) with Hand over and Return. BOOKED-STAGES-1: it may also
+ *   move stock, carry stages with an approval, and name up to three amounts;
+ *   a design without those is the same change, byte for byte, as before.
  * - `draftPriceRule`: one rate plan with one price (for a unit of time, or
  *   once) and its named binding on a record type the owner built, drafting
  *   onto an invoice type (existing or new). Several rules may bill one record
@@ -47,7 +57,52 @@ export interface BookedRecordChoice {
   readonly customer: { readonly target: string; readonly label: string };
   /** What is booked: a listed record type, or a new one by its name. */
   readonly booked: { readonly target: string } | { readonly newLabel: string };
+  /** BOOKED-STAGES-1: Hand over and Return also move stock. The names of the
+   * three links the new booked record type gets. */
+  readonly stock?: StockLinkNames;
+  /** Quote, approval, contract and close; booking only at `Contracted`. */
+  readonly stages?: true;
+  /** Names of amounts of money, in the record's own currency. */
+  readonly amounts?: readonly string[];
 }
+
+export const MAX_BOOKED_AMOUNTS = 3;
+
+/** The stages a booked record can be given. Each action has its own name, so
+ * the three ways to cancel do too. */
+export const BOOKED_STAGES = Object.freeze({
+  initial: 'Quote',
+  approve: 'Approve',
+  /** The action that makes the agreement, and the one stage that books. */
+  contract: 'Contract',
+  booking: 'Contracted',
+  states: [
+    { label: 'Quote' },
+    { label: 'Approved', role: 'inProgress' },
+    { label: 'Contracted', role: 'inProgress' },
+    { label: 'Closed', role: 'success' },
+    { label: 'Cancelled', role: 'blocked' },
+  ],
+  transitions: [
+    { label: 'Approve', from: 'Quote', to: 'Approved' },
+    { label: 'Revise', from: 'Approved', to: 'Quote' },
+    { label: 'Contract', from: 'Approved', to: 'Contracted' },
+    { label: 'Close', from: 'Contracted', to: 'Closed' },
+    { label: 'Cancel quote', from: 'Quote', to: 'Cancelled', cancels: true },
+    {
+      label: 'Cancel approved',
+      from: 'Approved',
+      to: 'Cancelled',
+      cancels: true,
+    },
+    {
+      label: 'Cancel contract',
+      from: 'Contracted',
+      to: 'Cancelled',
+      cancels: true,
+    },
+  ],
+} as const);
 
 export const PRICE_UNITS = [
   'hour',
@@ -206,6 +261,32 @@ export function draftBookedRecord(
       : choice.booked.target;
   if (booked === entity)
     return sentence('Give the record type and what it books different names.');
+  const { stock } = choice;
+  if (stock && !('newLabel' in choice.booked))
+    return sentence(
+      'Stock moves only with a new record type that is booked, because its links to the item and the two places are made with it. Name a new one, or leave stock out.',
+    );
+  // Every role that hands a unit over must move its stock (the compiler's
+  // rule); this design cannot add that to a type somebody else made.
+  if (
+    'target' in choice.booked &&
+    slotStockTargets(authored).some((t) => t.resource === booked && t.linked)
+  )
+    return sentence(
+      `${bookedLabel} already moves stock when it is handed over, so a second record type cannot book it from this form yet.`,
+    );
+  const links = stock && {
+    itemLink: named(stock.itemLink, 'the link to the stock item'),
+    homeLink: named(stock.homeLink, 'the link to where it is kept'),
+    outLink: named(stock.outLink, 'the link to where it is when it is out'),
+  };
+  const amounts = (choice.amounts ?? []).map((name) =>
+    named(name, 'every amount'),
+  );
+  if (amounts.length > MAX_BOOKED_AMOUNTS)
+    return sentence(
+      `Name at most ${String(MAX_BOOKED_AMOUNTS)} amounts of money.`,
+    );
   const field = (local: string) =>
     entity.replace(':entity.', ':field.') + '_' + local;
   const base = [
@@ -220,6 +301,7 @@ export function draftBookedRecord(
           },
         ]
       : []),
+    ...(links ? stockLinkMembers(booked, links) : []),
     {
       kind: 'addRecordType',
       label,
@@ -228,6 +310,11 @@ export function draftBookedRecord(
       fields: [
         { label: 'Name', type: 'text', required: true },
         { label: 'Currency', type: 'currency', required: true },
+        ...amounts.map((name) => ({
+          label: name,
+          type: 'money',
+          currency: { kind: 'stored', fieldLabel: 'Currency' },
+        })),
       ],
     },
     {
@@ -276,8 +363,84 @@ export function draftBookedRecord(
   );
   // A type made bookable by an earlier change is known to the change chain,
   // not to the release alone: the draft service checks that one on Save.
-  if (!resource) return parsedSet([...base, slot]);
-  return applied(authored, [...base, resource, slot]).patch;
+  const booking = resource ? [resource, slot] : [slot];
+  const moved =
+    links &&
+    slotStockMembers(
+      applied(authored, [...base, ...booking]).authored,
+      slot.slotId,
+      links,
+    );
+  if (moved === null)
+    return sentence(
+      'Give the item link and the two place links three different names.',
+    );
+  const drafted = [
+    ...base,
+    ...booking,
+    ...(moved ?? []),
+    ...(choice.stages ? stageMembers(before, entity, label, slot) : []),
+  ];
+  if (!resource) return parsedSet(drafted);
+  return applied(authored, drafted).patch;
+}
+
+/**
+ * The stages, the approval of Approve, and the limit that lets the booking be
+ * held, confirmed or moved only once contracted, and keeps the record there
+ * while it is. All three are ordinary members; the limit is drafted by the
+ * same function the Customize form uses, over the stages as they will be.
+ */
+function stageMembers(
+  before: Json,
+  entity: string,
+  ownerLabel: string,
+  slot: { readonly slotId: string; readonly choices: { roleLabel: string } },
+): readonly unknown[] {
+  const lifecycle = {
+    kind: 'declareLifecycle',
+    entity,
+    initial: BOOKED_STAGES.initial,
+    states: BOOKED_STAGES.states,
+    transitions: BOOKED_STAGES.transitions,
+  };
+  const machine = (
+    applied(before, [lifecycle]).authored.stateMachines as Json[]
+  ).find((m) => (m.entity as Json).targetId === entity)!;
+  const limit = draftBookingStates(
+    [
+      {
+        slotId: slot.slotId,
+        ownerEntity: entity,
+        ownerLabel,
+        roleLabel: slot.choices.roleLabel,
+        stateField: stateFieldOf(String(machine.machineId)),
+        states: (machine.states as Json[]).map((s) => ({
+          stateId: String(s.stateId),
+          label: String(s.label),
+        })),
+        cancelledOnly: ['Cancelled'],
+        current: null,
+        moves: true,
+        releases: false,
+        canRelease: true,
+      },
+    ],
+    {
+      kind: 'limitBookingStates',
+      bookingStates: {
+        action: 'limit',
+        slotId: slot.slotId,
+        states: [BOOKED_STAGES.booking],
+        release: true,
+      },
+    },
+  );
+  return [
+    lifecycle,
+    { kind: 'requireApproval', entity, action: BOOKED_STAGES.approve },
+    ...limit,
+  ];
 }
 
 /** Record types a price rule can bill, and the invoices each may use. */
@@ -514,26 +677,48 @@ export function matchesBookedRecord(
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
+  // Its parts by what they are, never by place; the rebuild below then
+  // compares the whole change, so nothing found here is trusted.
   const members = parsed.patch.patches;
-  const slot = members.at(-1);
-  const link = members.find((m) => m.kind === 'addLink');
-  const types = members.filter((m) => m.kind === 'addRecordType');
-  const owner = types.at(-1);
-  if (
-    slot?.kind !== 'declareBookingSlot' ||
-    link?.kind !== 'addLink' ||
-    owner?.kind !== 'addRecordType' ||
-    types.length > 2
-  )
-    return false;
+  const slot = members.find((m) => m.kind === 'declareBookingSlot');
+  if (slot?.kind !== 'declareBookingSlot') return false;
+  const ownerId = slot.choices.owner.entityId;
+  const bookedId = slot.choices.resource.entityId;
+  const namespace = ownerId.split(':')[0]!;
+  const typeOf = (entityId: string) =>
+    members
+      .filter((m) => m.kind === 'addRecordType')
+      .find((m) => recordTypeEntityId(namespace, m.label) === entityId);
+  const linksOf = (entityId: string) =>
+    members
+      .filter((m) => m.kind === 'addLink')
+      .filter((m) => m.entity === entityId);
+  const owner = typeOf(ownerId);
+  const booked = typeOf(bookedId);
+  const [customer] = linksOf(ownerId);
+  if (!owner || !customer) return false;
+  const [item, home, out] = linksOf(bookedId);
+  const amounts = owner.fields
+    .filter((f) => f.type === 'money')
+    .map((f) => f.label);
   return sameChange(authored, patch, () =>
     draftBookedRecord(authored, {
       label: owner.label,
-      customer: { target: link.target, label: link.label },
-      booked:
-        types.length === 2
-          ? { newLabel: types[0]!.label }
-          : { target: slot.choices.resource.entityId },
+      customer: { target: customer.target, label: customer.label },
+      booked: booked ? { newLabel: booked.label } : { target: bookedId },
+      ...(item &&
+        home &&
+        out && {
+          stock: {
+            itemLink: item.label,
+            homeLink: home.label,
+            outLink: out.label,
+          },
+        }),
+      ...(members.some((m) => m.kind === 'declareLifecycle') && {
+        stages: true as const,
+      }),
+      ...(amounts.length && { amounts }),
     }),
   );
 }
@@ -599,7 +784,24 @@ export function bookedRecordSentences(
       ? `Create ${booked}, a list of what can be booked. Each one needs a Name.`
       : `Use the existing ${booked}. Its records stay as they are.`,
     `Each of the ${label} can hold, confirm, hand over and take back one of the ${booked}. One of them cannot be booked twice for the same time.`,
-    'This does not move stock and does not set a price.',
+    ...(choice.amounts?.length
+      ? [
+          `Each of the ${label} can also carry these amounts, in its own currency: ${choice.amounts.map((a) => a.trim()).join(', ')}. A person types them; they charge nothing by themselves.`,
+        ]
+      : []),
+    ...(choice.stages
+      ? [
+          `Each of the ${label} starts as a Quote. Approve needs an approval, asked for by one person and given by another. Then Contract, then Close. An approved one can go back to Quote with Revise, and any of them can be cancelled before it is closed.`,
+          `${booked} can be held, confirmed or moved only while the record is Contracted. While one is held, confirmed or out, the record cannot be closed or cancelled.`,
+          `The fields of ${label} can still be edited after it is approved or contracted.`,
+        ]
+      : []),
+    ...(choice.stock
+      ? [
+          `Each of the ${booked} is one unit of a stock item. It needs a ${choice.stock.itemLink.trim()}, a ${choice.stock.homeLink.trim()} location and an ${choice.stock.outLink.trim()} location. Hand over moves one from the first place to the second, and Return moves it back. The value of stock does not change.`,
+          'This does not set a price.',
+        ]
+      : ['This does not move stock and does not set a price.']),
   ];
 }
 

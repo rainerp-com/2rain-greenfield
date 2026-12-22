@@ -5,6 +5,7 @@
  * bytes, and the rebuild the staff worker admits a saved change by.
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
@@ -12,7 +13,10 @@ import {
   staffDesignChoice,
   staffDesignControls,
 } from '../../apps/web/src/staff-design-screen.js';
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  canonicalize,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
   bookedRecordSentences,
@@ -45,6 +49,8 @@ const ORDERS = NS + 'entity.custom_service_visits';
 const ROOMS = NS + 'entity.custom_rooms';
 const NOTE = NS + 'entity.custom_visit_invoice';
 const PARTY = NS + 'entity.party';
+const RENTAL_FORMS_DIGEST =
+  '1134fa0518a16bcfc7b77508d050433407290ef813342cddd01be49f7251695c';
 const base = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
 ) as Row;
@@ -318,6 +324,192 @@ test('the posted controls round-trip, and a form with any other control is refus
     assert.equal(staffDesignChoice({ ...form, previewType: 'text' }), null);
     assert.equal(staffDesignChoice({ ...form, previewLabel: ' ' }), null);
   }
+});
+
+// ------------------------------------ BOOKED-STAGES-1: stock, stages, amounts
+
+const full: BookedRecordChoice = {
+  ...booked,
+  stock: { itemLink: 'Stock item', homeLink: 'Kept at', outLink: 'Out at' },
+  stages: true,
+  amounts: ['Agreed price', 'Fee', 'Deposit'],
+};
+const staged = stored(base, draftBookedRecord(base, full));
+
+test('a design without the new boxes is the same members as before, and an empty stages part is never written', () => {
+  assert.deepEqual(kinds(draftBookedRecord(base, booked)), kinds(first.patch));
+  assert.deepEqual(
+    preparePatchForRecording(
+      draftBookedRecord(base, { ...booked, amounts: [] }),
+    ),
+    preparePatchForRecording(draftBookedRecord(base, booked)),
+  );
+  // The bytes RENTAL-FORMS-1 wrote for this design, before this packet.
+  assert.equal(
+    createHash('sha256')
+      .update(
+        canonicalize(preparePatchForRecording(draftBookedRecord(base, booked))),
+      )
+      .digest('hex'),
+    RENTAL_FORMS_DIGEST,
+  );
+});
+
+test('one design carries stock, stages, an approval, the booking limit and amounts, in ordinary members', () => {
+  assert.deepEqual(kinds(staged.patch), [
+    'addRecordType',
+    'addLink',
+    'addLink',
+    'addLink',
+    'addRecordType',
+    'addLink',
+    'addDateTimeField',
+    'addDateTimeField',
+    'declareBookableResource',
+    'declareBookingSlot',
+    'addBookingSlotTasks',
+    'declareLifecycle',
+    'requireApproval',
+    'limitBookingStates',
+  ]);
+  const operations = staged.authored.operations as Row[];
+  const limited = operations.filter(
+    (o) =>
+      (o.booking as Row | undefined)?.bindingVersion ===
+        'booking.commitment/v1' &&
+      (o.booking as Row).ownerEntity === ORDERS &&
+      JSON.stringify(o.precondition ?? null).includes('_contracted'),
+  );
+  assert.deepEqual(limited.map((o) => (o.booking as Row).operation).sort(), [
+    'changeInterval',
+    'confirm',
+    'hold',
+  ]);
+  const hold = limited.find((o) => (o.booking as Row).operation === 'hold')!;
+  assert.equal((hold.booking as Row).releaseOutsideStates, true);
+  const words = bookedRecordSentences(base, full).join('\n');
+  assert.match(words, /only while the record is Contracted/u);
+  assert.match(words, /can still be edited after it is approved/u);
+  assert.match(words, /Hand over moves one from the first place/u);
+  assert.match(words, /Agreed price, Fee, Deposit/u);
+  assert.doesNotMatch(words, /does not move stock/u);
+});
+
+test('each choice stands alone and in every combination, and is admitted by the rebuild', () => {
+  for (const stock of [undefined, full.stock])
+    for (const stages of [undefined, true as const])
+      for (const amounts of [undefined, ['Deposit']]) {
+        const choice: BookedRecordChoice = {
+          ...booked,
+          ...(stock && { stock }),
+          ...(stages && { stages }),
+          ...(amounts && { amounts }),
+        };
+        const { patch } = stored(base, draftBookedRecord(base, choice));
+        assert.ok(matchesBookedRecord(base, patch), JSON.stringify(choice));
+      }
+  // Stages and amounts also go on a record type made bookable earlier.
+  const again = preparePatchForRecording(
+    draftBookedRecord(first.authored, {
+      label: 'Inspections',
+      customer: { target: PARTY, label: 'Customer' },
+      booked: { target: ROOMS },
+      stages: true,
+      amounts: ['Fee'],
+    }),
+  );
+  assert.equal(
+    applyCustomizationPatches(base, [first.patch, again], undefined, true)
+      .status,
+    'applied',
+  );
+  assert.ok(matchesBookedRecord(first.authored, again));
+});
+
+test('the rebuild refuses a design whose stages, approval, limit, stock or amounts were changed', () => {
+  assert.ok(matchesBookedRecord(base, staged.patch));
+  const changed = (kind: string, change: (member: Row, set: Row[]) => void) => {
+    const copy = structuredClone(staged.patch) as unknown as { patches: Row[] };
+    change(
+      copy.patches.find((m) => m.kind === kind)!,
+      copy.patches,
+    );
+    return matchesBookedRecord(base, copy);
+  };
+  const drop = (member: Row, set: Row[]) => set.splice(set.indexOf(member), 1);
+  assert.equal(
+    changed('declareLifecycle', (m) => {
+      (m.transitions as Row[]).push({
+        label: 'Skip',
+        from: 'Quote',
+        to: 'Contracted',
+      });
+    }),
+    false,
+    'a changed stage list is not admitted',
+  );
+  assert.equal(changed('requireApproval', drop), false, 'no approval');
+  assert.equal(
+    changed('requireApproval', (m) => {
+      m.requesterMayDecide = true;
+    }),
+    false,
+    'an approval by the person who asks',
+  );
+  assert.equal(changed('limitBookingStates', drop), false, 'no booking limit');
+  assert.equal(changed('addBookingSlotTasks', drop), false, 'no stock');
+  assert.equal(
+    changed('addRecordType', (_, set) => {
+      const owner = set.filter((m) => m.kind === 'addRecordType')[1]!;
+      (owner.fields as Row[]).at(-1)!.currency = {
+        kind: 'fixed',
+        code: 'USD',
+      };
+    }),
+    false,
+    'an amount in another currency',
+  );
+});
+
+test('the new choices are refused in words', () => {
+  const refused = (
+    authored: Row,
+    over: Partial<BookedRecordChoice>,
+    from: BookedRecordChoice = full,
+  ) => {
+    try {
+      draftBookedRecord(authored, { ...from, ...over });
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return 'drafted';
+  };
+  const other = { label: 'Inspections', booked: { target: ROOMS } };
+  assert.match(refused(first.authored, other), /only with a new record type/u);
+  assert.match(refused(staged.authored, other, booked), /already moves stock/u);
+  assert.match(
+    refused(base, {
+      stock: { itemLink: 'Stock item', homeLink: 'Depot', outLink: 'Depot' },
+    }),
+    /already has a link with that name/u,
+  );
+  assert.match(refused(base, { amounts: ['a', 'b', 'c', 'd'] }), /at most 3/u);
+  assert.match(
+    refused(base, { amounts: ['Currency'] }),
+    /name|label|distinct/iu,
+  );
+});
+
+test('the new controls round-trip, and a form drawn before them still reads', () => {
+  const choice = { kind: 'bookedRecord' as const, ...full };
+  const form = {
+    previewBase: 'a'.repeat(64),
+    ...Object.fromEntries(staffDesignControls(choice)),
+  };
+  assert.deepEqual(staffDesignChoice(form), choice);
+  assert.equal(staffDesignChoice({ ...form, designStages: 'maybe' }), null);
+  assert.equal(staffDesignChoice({ ...form, designStock: 'maybe' }), null);
+  assert.equal(staffDesignChoice({ ...form, designAmount4: 'More' }), null);
 });
 
 // ------------------------------------------------------- the AI drafter

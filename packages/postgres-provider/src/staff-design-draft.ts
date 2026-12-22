@@ -53,6 +53,9 @@ export interface StaffDesignOffers {
   readonly parties: readonly StaffLineReference[];
   /** Company record types the owner built that can be booked by name. */
   readonly bookable: readonly StaffLineReference[];
+  /** BOOKED-STAGES-1: the actor can read items and locations, so a unit that
+   * is booked may also be stock. */
+  readonly stock?: true;
   readonly rules: readonly PriceRuleTarget[];
 }
 
@@ -189,6 +192,9 @@ export function staffDesignDraft(
     const offers: StaffDesignOffers = {
       parties,
       bookable: parties.filter((choice) => own.has(choice.target)),
+      ...(['item', 'location'].every((family) =>
+        readable.some((c) => c.target.endsWith(`:entity.${family}`)),
+      ) && { stock: true as const }),
       rules: priceRuleTargets(authored, readableIds),
     };
     const entityLabel = paired.label;
@@ -205,6 +211,10 @@ export function staffDesignDraft(
           !offers.bookable.some((c) => c.target === booked.target)
         )
           throw new Error('Choose a listed record type to book.');
+        if (request.stock && !offers.stock)
+          throw new Error(
+            'Moving stock needs access to items and locations, which you do not have.',
+          );
         change = draftBookedRecord(authored, request);
         sentences = bookedRecordSentences(authored, request);
       } else {

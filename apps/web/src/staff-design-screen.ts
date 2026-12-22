@@ -29,6 +29,8 @@ export interface StaffDesignReference {
 export interface StaffDesignOffers {
   readonly parties: readonly StaffDesignReference[];
   readonly bookable: readonly StaffDesignReference[];
+  /** The person can read items and locations, so a unit may also be stock. */
+  readonly stock?: true;
   readonly rules: readonly PriceRuleTarget[];
 }
 
@@ -114,9 +116,22 @@ const CONTROLS = {
     'designInvoicePrefix',
   ],
 } as const;
+/** BOOKED-STAGES-1: what a booked record may also carry. A form drawn before
+ * these boxes existed posts none of them, which means none is chosen. */
+const BOOKED_EXTRAS = [
+  'designStock',
+  'designStockItem',
+  'designStockHome',
+  'designStockOut',
+  'designStages',
+  'designAmount1',
+  'designAmount2',
+  'designAmount3',
+] as const;
 export const DESIGN_CONTROLS: readonly string[] = [
   'designKind',
   ...CONTROLS.bookedRecord,
+  ...BOOKED_EXTRAS,
   ...CONTROLS.priceRule,
 ];
 
@@ -133,22 +148,33 @@ export function staffDesignChoice(
   const kind = form.designKind;
   if (kind !== 'bookedRecord' && kind !== 'priceRule') return null;
   const controls: readonly string[] = CONTROLS[kind];
+  const extras: readonly string[] =
+    kind === 'bookedRecord' ? BOOKED_EXTRAS : [];
   const label = form.previewLabel?.trim();
   if (
     !label ||
     label.length > 80 ||
     controls.some((key) => form[key] === undefined || form[key].length > 200) ||
+    extras.some((key) => (form[key]?.length ?? 0) > 200) ||
     Object.keys(form).some(
       (key) =>
-        !controls.includes(key) && !(COMMON as readonly string[]).includes(key),
+        !controls.includes(key) &&
+        !extras.includes(key) &&
+        !(COMMON as readonly string[]).includes(key),
     )
   )
     return null;
-  const value = (key: string) => form[key]!.trim();
+  const value = (key: string) => (form[key] ?? '').trim();
   if (kind === 'bookedRecord') {
     const booked = value('designBooked');
     if (!id(form.designParty, 'entity') || (booked && !id(booked, 'entity')))
       return null;
+    const [stock, stages] = [value('designStock'), value('designStages')];
+    if (!['', 'yes'].includes(stock) || !['', 'yes'].includes(stages))
+      return null;
+    const amounts = ['designAmount1', 'designAmount2', 'designAmount3']
+      .map(value)
+      .filter((name) => name !== '');
     return {
       kind,
       label,
@@ -159,6 +185,15 @@ export function staffDesignChoice(
       booked: booked
         ? { target: booked }
         : { newLabel: value('designBookedLabel') },
+      ...(stock && {
+        stock: {
+          itemLink: value('designStockItem'),
+          homeLink: value('designStockHome'),
+          outLink: value('designStockOut'),
+        },
+      }),
+      ...(stages && { stages: true as const }),
+      ...(amounts.length && { amounts }),
     };
   }
   const unit = value('designUnit');
@@ -217,6 +252,18 @@ export function staffDesignControls(
         'designBookedLabel',
         'newLabel' in choice.booked ? choice.booked.newLabel : '',
       ],
+      ...(choice.stock
+        ? ([
+            ['designStock', 'yes'],
+            ['designStockItem', choice.stock.itemLink],
+            ['designStockHome', choice.stock.homeLink],
+            ['designStockOut', choice.stock.outLink],
+          ] as const)
+        : []),
+      ...(choice.stages ? [['designStages', 'yes'] as const] : []),
+      ...(choice.amounts ?? []).map(
+        (name, at) => [`designAmount${String(at + 1)}`, name] as const,
+      ),
     ];
   const { invoice } = choice;
   return [

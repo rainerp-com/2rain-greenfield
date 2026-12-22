@@ -2132,6 +2132,43 @@ function bookedRecordForm(
       values.designBooked,
     )}</select></label>` +
     `<label>Name of what is booked<input name="designBookedLabel" maxlength="80" value="${escapeHtml(values.designBookedLabel ?? '')}"></label>` +
+    `<label>Stages<select name="designStages">${designOptions(
+      [
+        ['', 'No stages'],
+        ['yes', 'Quote, approval, contract, close'],
+      ],
+      values.designStages ?? '',
+    )}</select></label>` +
+    '<p>With stages, a colleague approves the quote, and the booking can be held only once it is contracted.</p>' +
+    // BOOKED-STAGES-1: amounts a person types; a price rule charges on its own.
+    [1, 2, 3]
+      .map(
+        (at) =>
+          `<label>Amount ${String(at)} name (optional)<input name="designAmount${String(at)}" maxlength="80" value="${escapeHtml(values[`designAmount${String(at)}`] ?? '')}"></label>`,
+      )
+      .join('') +
+    (offers.stock
+      ? `<label>Stock<select name="designStock">${designOptions(
+          [
+            ['', 'Hand over and Return move no stock'],
+            ['yes', 'Hand over and Return move one unit of stock'],
+          ],
+          values.designStock ?? '',
+        )}</select></label>` +
+        '<p>Stock needs a new record type that is booked. It gets these three links.</p>' +
+        (
+          [
+            ['designStockItem', 'Stock item link name', 'Stock item'],
+            ['designStockHome', 'Link name for where it is kept', 'Kept at'],
+            ['designStockOut', 'Link name for where it is out', 'Out at'],
+          ] as const
+        )
+          .map(
+            ([name, words, usual]) =>
+              `<label>${words}<input name="${name}" maxlength="80" value="${escapeHtml(values[name] ?? usual)}"></label>`,
+          )
+          .join('')
+      : '') +
     '<button type="submit">Preview booking record</button></form>'
   );
 }
