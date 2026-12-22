@@ -9,8 +9,15 @@ import type {
   StatementSelection,
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
-import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
-import { linePositionWords } from './line-position.js';
+import type {
+  LineStockFigures,
+  SlipStockFigures,
+} from '../../../packages/canonical-model/src/line-stock.js';
+import {
+  linePositionWords,
+  slipPositionWords,
+  type LinePositionWords,
+} from './line-position.js';
 import { invoicedWords, type RaisedFromRecords } from './record-invoiced.js';
 import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
@@ -407,6 +414,7 @@ export type SurfaceDataRenderState =
       readonly records: readonly SemanticRecordDto[];
       readonly chargeSources?: ChargeSourceValues;
       readonly linePosition?: readonly LineStockFigures[];
+      readonly slipPosition?: SlipStockFigures;
       /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
       readonly invoiced?: RecordInvoiced;
       readonly raisedFrom?: RaisedFromRecords;
@@ -5081,20 +5089,25 @@ export function renderLinePosition(
   positions: readonly LineStockFigures[] | undefined,
 ): string {
   return (positions ?? [])
-    .map((position) => {
-      const words = linePositionWords(position);
-      if (!words) return '';
-      const table = words.rows.length
-        ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${words.columns.map((column) => `<th scope="col" role="columnheader">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${words.rows
-            .map(
-              ({ line, cells }) =>
-                `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th>${cells.map((cell, at) => `<td role="cell" data-column-label="${escapeHtml(words.columns[at + 1] ?? '')}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
-            )
-            .join('')}</tbody></table></div>`
-        : '';
-      return `<section class="panel" data-line-position="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}</section>`;
-    })
+    .map((position) => renderPositionWords(linePositionWords(position)))
     .join('');
+}
+
+/** RETURN-PART-2: the same table for one confirmed slip. */
+export const renderSlipPosition = (slip?: SlipStockFigures | null): string =>
+  renderPositionWords(slipPositionWords(slip));
+
+function renderPositionWords(words: LinePositionWords | null): string {
+  if (!words) return '';
+  const table = words.rows.length
+    ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${words.columns.map((column) => `<th scope="col" role="columnheader">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${words.rows
+        .map(
+          ({ line, cells }) =>
+            `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th>${cells.map((cell, at) => `<td role="cell" data-column-label="${escapeHtml(words.columns[at + 1] ?? '')}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : '';
+  return `<section class="panel" data-line-position="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}</section>`;
 }
 
 export function renderChargeSources(sources?: ChargeSourceValues): string {
@@ -5134,6 +5147,7 @@ function renderSections(context: SurfaceComponentContext): string {
     context.data?.status === 'READY'
       ? renderRaisedFrom(context) +
         renderLinePosition(context.data.linePosition) +
+        renderSlipPosition(context.data.slipPosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +
         (context.data.documentsSection ?? '') +

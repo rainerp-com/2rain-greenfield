@@ -15,6 +15,7 @@ import {
   type LineStockBinding,
   type LineStockFigures,
   type LineStockSlipLine,
+  type SlipStockFigures,
 } from '../../canonical-model/src/line-stock.js';
 import type {
   ImmutableJsonValue,
@@ -37,7 +38,9 @@ import { withTrustedRequestRead } from './request-context.js';
 import {
   frozenLineStockBindings,
   lineStockMachines,
+  type LineStockMachines,
 } from './line-stock-guard.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 
 /** More slips or lines than a page can read whole are not summed in part. */
 const MAXIMUM_SLIPS = 100;
@@ -123,16 +126,30 @@ export function lineStockPositionRead(
               binding,
               figures.lines.map((line) => line.lineId),
             ).catch(() => null));
+          // RETURN-PART-2: named only where something of a billed line is back.
+          const back = figures.lines
+            .filter((line) => line.putBack !== '0')
+            .map((line) => line.lineId);
+          const onBill =
+            pool && back.length
+              ? await billedLines(
+                  queries,
+                  pool,
+                  view,
+                  company,
+                  binding,
+                  back,
+                ).catch(() => new Set<string>())
+              : new Set<string>();
           return {
             ...base,
             status: 'ready' as const,
             ...figures,
-            ...(billed && {
-              lines: figures.lines.map((line) => ({
-                ...line,
-                billed: billed.get(line.lineId) ?? null,
-              })),
-            }),
+            lines: figures.lines.map((line) => ({
+              ...line,
+              ...(billed && { billed: billed.get(line.lineId) ?? null }),
+              ...(onBill.has(line.lineId) && { onBill: true as const }),
+            })),
           };
         } catch {
           return { ...base, status: 'withheld' as const };
@@ -140,6 +157,52 @@ export function lineStockPositionRead(
       }),
     );
   };
+}
+
+/** The lines a live bill bills, for a person who may read every bill type a
+ * button of this record drafts; nobody else is told that a bill exists. */
+async function billedLines(
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+  binding: LineStockBinding,
+  lineIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const bills = new Set(
+    (
+      (
+        view.projections.surface.payload as {
+          documentGenerations?: readonly {
+            sourceEntityId: string;
+            target: { documentEntityId?: string };
+          }[];
+        }
+      ).documentGenerations ?? []
+    ).flatMap(({ sourceEntityId, target }) =>
+      sourceEntityId === binding.host.entity && target.documentEntityId
+        ? [target.documentEntityId]
+        : [],
+    ),
+  );
+  if (!bills.size) return new Set();
+  for (const entityId of bills)
+    if (
+      (await queries.previewEligibility(view, getOf(entityId), company)) !==
+      'eligible'
+    )
+      return new Set();
+  const found = await withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    (client) =>
+      client.query<{ line: string }>(
+        `SELECT DISTINCT l.id::text AS line FROM unnest($1::uuid[]) l(id)
+          CROSS JOIN LATERAL platform.open_item_supplied_by_source($2, l.id) s`,
+        [lineIds, binding.host.lineEntity],
+      ),
+  );
+  return new Set(found.rows.map((row) => row.line));
 }
 
 /**
@@ -231,37 +294,14 @@ async function billedQuantities(
   );
 }
 
-async function figuresOf(
+/** The person's own reads these tables are made of. */
+function listsOf(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
   view: RequestRuntimeView,
   company: string,
-  hostId: string,
-  takeOperationId: string,
-  binding: LineStockBinding,
+  ns: string,
 ) {
-  const catalog = view.projections.operation.payload;
-  const machines = lineStockMachines(catalog, takeOperationId, binding);
-  const issue = (
-    catalog as {
-      operations: readonly {
-        operationId: string;
-        documentPosting?: {
-          lines: { relation: string };
-          roles: Record<string, string>;
-        };
-      }[];
-    }
-  ).operations.find(
-    (o) => o.operationId === binding.slip.issueOperation,
-  )?.documentPosting;
-  if (!issue) return unavailable();
-  const { host } = binding;
-  const ns = host.entity.split(':')[0]!;
   const item = `${ns}:entity.item`;
-  const slipLineEntity = issue.lines.relation
-    .replace(':relation.', ':entity.')
-    .replace(/_parent$/u, '');
-
   /** Every live row of one list under one exact record, whole or not at all. */
   const rowsOf = async (
     entityId: string,
@@ -362,30 +402,24 @@ async function figuresOf(
     });
     return new Map(found);
   };
-  const slipEntity = machines.slip.entityId;
-  const backEntity = machines.back.entityId;
-  const itemName = (relationId: string) => ({
-    relationId,
-    of: item,
-    fieldId: `${ns}:field.item_name`,
-  });
-  const [lines, slips, returns] = await Promise.all([
-    rowsOf(host.lineEntity, 'parentScope', host.lines, hostId, [
-      itemName(host.item),
-    ]),
-    rowsOf(slipEntity, 'referenceScope', binding.slip.host, hostId, []),
-    rowsOf(backEntity, 'referenceScope', binding.return.host, hostId, [
-      {
-        relationId: machines.back.slipRelationId,
-        of: slipEntity,
-        fieldId: machines.slip.nameFieldId,
-      },
-    ]),
-  ]);
-  // RETURN-PART-1: a return with lines of its own put back what they state; one
-  // without lines put back everything still out. As `slipLineBackSql` counts.
-  const returned = new Set<string>();
-  const partBack = new Map<string, bigint>();
+  return { rowsOf, itemFacts };
+}
+
+/**
+ * RETURN-PART-1: a return with lines of its own put back what they state; one
+ * without lines put back everything still out (`whole`, by slip). RETURN-PART-2:
+ * `notAgain` is the part a person said is not sent again. As
+ * `slipLineBackSql` counts.
+ */
+async function returnedOf(
+  rowsOf: ReturnType<typeof listsOf>['rowsOf'],
+  machines: LineStockMachines,
+  slipLineEntity: string,
+  returns: readonly SemanticRecordDto[],
+) {
+  const whole = new Set<string>();
+  const back = new Map<string, bigint>();
+  const notAgain = new Map<string, bigint>();
   const confirmed = returns.filter(
     (row) => cell(row, machines.back.stateFieldId) === machines.back.returned,
   );
@@ -407,19 +441,79 @@ async function figuresOf(
           ],
         )
       : [];
+    const again = machines.back.sendAgain;
+    const closes = again !== undefined && cell(row, again.field) === again.no;
     if (!parts.length)
-      returned.add(
-        required(linked(row, machines.back.slipRelationId)?.recordId),
-      );
+      whole.add(required(linked(row, machines.back.slipRelationId)?.recordId));
     for (const part of parts) {
       const line = required(linked(part, own!.originalLineId)?.recordId);
-      partBack.set(
-        line,
-        (partBack.get(line) ?? 0n) +
-          decimalUnits(required(exact(cell(part, own!.quantityFieldId)))),
+      const quantity = decimalUnits(
+        required(exact(cell(part, own!.quantityFieldId))),
       );
+      back.set(line, (back.get(line) ?? 0n) + quantity);
+      if (closes) notAgain.set(line, (notAgain.get(line) ?? 0n) + quantity);
     }
   });
+  return { whole, back, notAgain };
+}
+
+async function figuresOf(
+  queries: Pick<SemanticQueryGateway, 'invoke'>,
+  view: RequestRuntimeView,
+  company: string,
+  hostId: string,
+  takeOperationId: string,
+  binding: LineStockBinding,
+) {
+  const catalog = view.projections.operation.payload;
+  const machines = lineStockMachines(catalog, takeOperationId, binding);
+  const issue = (
+    catalog as {
+      operations: readonly {
+        operationId: string;
+        documentPosting?: {
+          lines: { relation: string };
+          roles: Record<string, string>;
+        };
+      }[];
+    }
+  ).operations.find(
+    (o) => o.operationId === binding.slip.issueOperation,
+  )?.documentPosting;
+  if (!issue) return unavailable();
+  const { host } = binding;
+  const ns = host.entity.split(':')[0]!;
+  const item = `${ns}:entity.item`;
+  const slipLineEntity = issue.lines.relation
+    .replace(':relation.', ':entity.')
+    .replace(/_parent$/u, '');
+
+  const { rowsOf, itemFacts } = listsOf(queries, view, company, ns);
+  const slipEntity = machines.slip.entityId;
+  const backEntity = machines.back.entityId;
+  const itemName = (relationId: string) => ({
+    relationId,
+    of: item,
+    fieldId: `${ns}:field.item_name`,
+  });
+  const [lines, slips, returns] = await Promise.all([
+    rowsOf(host.lineEntity, 'parentScope', host.lines, hostId, [
+      itemName(host.item),
+    ]),
+    rowsOf(slipEntity, 'referenceScope', binding.slip.host, hostId, []),
+    rowsOf(backEntity, 'referenceScope', binding.return.host, hostId, [
+      {
+        relationId: machines.back.slipRelationId,
+        of: slipEntity,
+        fieldId: machines.slip.nameFieldId,
+      },
+    ]),
+  ]);
+  const {
+    whole: returned,
+    back: partBack,
+    notAgain,
+  } = await returnedOf(rowsOf, machines, slipLineEntity, returns);
   const taken = slips.filter(
     (row) => cell(row, machines.slip.stateFieldId) === machines.slip.taken,
   );
@@ -449,6 +543,9 @@ async function figuresOf(
         returned: returned.has(slip.recordId),
         ...(partBack.has(row.recordId) && {
           returnedQuantity: unitsDecimal(partBack.get(row.recordId)!),
+        }),
+        ...(notAgain.has(row.recordId) && {
+          notAgain: unitsDecimal(notAgain.get(row.recordId)!),
         }),
         hostLineId: required(linked(row, binding.slip.hostLine)?.recordId),
         itemId: required(linked(row, issue.roles.item!)?.recordId),
@@ -504,5 +601,162 @@ async function figuresOf(
           decimalUnits(line.returnedQuantity ?? '0') &&
         lineIds.get(line.hostLineId) !== line.itemId,
     ),
+  };
+}
+
+/**
+ * RETURN-PART-2: what one confirmed slip took, what of it is back and what is
+ * still out, read with the signed-in person's own rights as the record's table
+ * is. Nothing for a record that is no slip, or a slip that took nothing yet.
+ */
+export function slipStockPositionRead(
+  queries: Pick<SemanticQueryGateway, 'invoke'>,
+) {
+  return async (
+    view: RequestRuntimeView,
+    company: string,
+    record: { readonly entityId: string; readonly recordId: string },
+  ): Promise<SlipStockFigures | null> => {
+    const catalog = view.projections.operation.payload;
+    const operations = parsePinnedOperationCatalog(catalog);
+    for (const { operationId, binding } of frozenLineStockBindings(catalog)) {
+      const machines = lineStockMachines(catalog, operationId, binding);
+      if (machines.slip.entityId !== record.entityId) continue;
+      const take = operations.find((o) => o.operationId === operationId);
+      const putBack = operations.find(
+        (o) =>
+          o.lifecycle === 'active' &&
+          o.permissionId === take?.permissionId &&
+          o.effect.kind === 'registeredCapabilityEffect' &&
+          (o.effect.moves ?? []).length === 1 &&
+          o.effect.moves![0]!.entityId === machines.back.entityId,
+      );
+      if (!putBack) return null;
+      const base = {
+        putBackOperationId: putBack.operationId,
+        noun: binding.noun,
+        parts: machines.back.lines !== undefined,
+        places: machines.back.placeRelationId
+          ? queryOf(`${binding.host.entity.split(':')[0]!}:entity.location`)
+          : null,
+      };
+      try {
+        const figures = await slipFiguresOf(
+          queries,
+          view,
+          company,
+          record.recordId,
+          binding,
+          machines,
+        );
+        return figures && { ...base, status: 'ready', ...figures };
+      } catch {
+        return { ...base, status: 'withheld' };
+      }
+    }
+    return null;
+  };
+}
+
+async function slipFiguresOf(
+  queries: Pick<SemanticQueryGateway, 'invoke'>,
+  view: RequestRuntimeView,
+  company: string,
+  slipId: string,
+  binding: LineStockBinding,
+  machines: LineStockMachines,
+) {
+  const issue = (
+    view.projections.operation.payload as {
+      operations: readonly {
+        operationId: string;
+        documentPosting?: {
+          lines: { relation: string };
+          roles: Record<string, string>;
+        };
+      }[];
+    }
+  ).operations.find(
+    (o) => o.operationId === binding.slip.issueOperation,
+  )?.documentPosting;
+  if (!issue) return unavailable();
+  const ns = binding.host.entity.split(':')[0]!;
+  const item = `${ns}:entity.item`;
+  const slipEntity = machines.slip.entityId;
+  const slipLineEntity = issue.lines.relation
+    .replace(':relation.', ':entity.')
+    .replace(/_parent$/u, '');
+  const { rowsOf } = listsOf(queries, view, company, ns);
+  const get = registeredSemanticQueryFromPinnedView(view, getOf(slipEntity));
+  if (get?.legalEntityScope?.cardinality !== 'exactlyOne') return unavailable();
+  const slip = (
+    await queries.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: get.queryId,
+      arguments: {
+        recordId: slipId,
+        [get.legalEntityScope.operand.parameterId]: company,
+      },
+    })
+  ).records.find((row) => row.recordId === slipId);
+  if (!slip) return unavailable();
+  if (cell(slip, machines.slip.stateFieldId) !== machines.slip.taken)
+    return null;
+  const [lines, returns] = await Promise.all([
+    rowsOf(slipLineEntity, 'parentScope', issue.lines.relation, slipId, [
+      {
+        relationId: issue.roles.item!,
+        of: item,
+        fieldId: `${ns}:field.item_name`,
+      },
+    ]),
+    rowsOf(
+      machines.back.entityId,
+      'referenceScope',
+      machines.back.slipRelationId,
+      slipId,
+      [
+        {
+          relationId: machines.back.slipRelationId,
+          of: slipEntity,
+          fieldId: machines.slip.nameFieldId,
+        },
+      ],
+    ),
+  ]);
+  const { whole, back, notAgain } = await returnedOf(
+    rowsOf,
+    machines,
+    slipLineEntity,
+    returns,
+  );
+  const ready = returns.find(
+    (row) => cell(row, machines.back.stateFieldId) === machines.back.ready,
+  );
+  return {
+    waiting: ready
+      ? (cell(ready, fieldOf(machines.back.entityId, 'name')) ?? '')
+      : null,
+    lines: lines
+      .map((row) => {
+        const quantity = decimalUnits(
+          required(exact(cell(row, issue.roles.quantity!))),
+        );
+        const returned = whole.size ? quantity : (back.get(row.recordId) ?? 0n);
+        const closed = notAgain.get(row.recordId) ?? 0n;
+        return {
+          lineId: row.recordId,
+          lineNumber: Number(
+            required(cell(row, fieldOf(slipLineEntity, 'line_number'))),
+          ),
+          item: linked(row, issue.roles.item!)?.label ?? null,
+          unit: readable(row, issue.roles.unit!),
+          taken: unitsDecimal(quantity),
+          putBack: unitsDecimal(returned),
+          ...(closed > 0n && { notAgain: unitsDecimal(closed) }),
+          stillOut: unitsDecimal(quantity - returned),
+        };
+      })
+      .sort((a, b) => a.lineNumber - b.lineNumber),
   };
 }

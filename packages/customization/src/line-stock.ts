@@ -144,6 +144,13 @@ export const DeclareLineStockSchema = z.strictObject({
     .optional(),
   /** Show full return preparation and history on the issue slip. */
   returnPanel: z.literal(true).optional(),
+  /**
+   * RETURN-PART-2: a person says how many of each line come back, whether they
+   * are sent again, and may name a place whose stock is not offered. Without
+   * it a slip comes back whole. On lines that already take stock, the same
+   * member with every recorded choice repeated adds it; nothing else does.
+   */
+  partReturns: z.literal(true).optional(),
   /** Moves that need every line settled first (slice 2). */
   settledOn: z.array(id).optional(),
   /** Moves that need everything back first (slice 4). */

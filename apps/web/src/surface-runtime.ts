@@ -3,7 +3,10 @@ import type {
   RecordAdditionOffers,
   StaffRecordAdditions,
 } from '../../../packages/customization/src/record-additions.js';
-import type { LineStockPositionGateway } from './line-position.js';
+import type {
+  LineStockPositionGateway,
+  SlipStockPositionGateway,
+} from './line-position.js';
 import type {
   RaisedFromGateway,
   RecordInvoicedGateway,
@@ -667,6 +670,8 @@ interface RatePriceRow {
 export interface SurfaceRuntimeGateways {
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;
+  /** RETURN-PART-2: what one confirmed slip took and is still out. */
+  readonly slipStockPosition?: SlipStockPositionGateway;
   /** REPAIR-EDGES-1: what was invoiced from a record, beside its costs. */
   readonly recordInvoiced?: RecordInvoicedGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
@@ -2029,6 +2034,10 @@ async function renderSurfaceRuntimeWithDataInContext(
             .lineStockPosition(view, compositionScope, data.records[0]!)
             .catch(() => []);
           if (linePosition.length) data = { ...data, linePosition };
+          const slipPosition = await gateways
+            .slipStockPosition?.(view, compositionScope, data.records[0]!)
+            .catch(() => null);
+          if (slipPosition) data = { ...data, slipPosition };
         }
         if (
           compositionScope &&

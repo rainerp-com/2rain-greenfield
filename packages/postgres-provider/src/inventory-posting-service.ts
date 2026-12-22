@@ -2096,6 +2096,8 @@ export class PostgresInventoryPostingService {
           : isDocumentPosting(posting) &&
               posting.binding.block.effect === 'return' &&
               posting.request.image.original &&
+              // RETURN-PART-2: what is set aside is never held for a record.
+              !posting.request.image.returnPlace &&
               this.#binding.fulfillment
             ? await planLineStockPutBackHold(
                 client,

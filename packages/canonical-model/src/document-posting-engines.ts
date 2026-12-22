@@ -36,11 +36,13 @@ import {
   hasLineStock,
   hasLineStockHold,
   hasLineStockHoldHistory,
+  hasLineStockReturnChoices,
   hasLineStockTakeIn,
   hasLineStockLimit,
   LINE_STOCK_HOLD_OPERATION_READER,
   LINE_STOCK_TAKE_IN_OPERATION_READER,
   LINE_STOCK_HOLD_HISTORY_OPERATION_READER,
+  LINE_STOCK_RETURN_CHOICE_OPERATION_READER,
   LINE_STOCK_LIMIT_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
 } from './line-stock.js';
@@ -193,6 +195,18 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
     {
       ...INVENTORY_DOCUMENT_V2_ENGINE,
       bindingVersion: STOCK_PART_RETURN_BINDING_VERSION,
+      returnRoles: {
+        ...INVENTORY_DOCUMENT_V2_ENGINE.returnRoles,
+        // RETURN-PART-2: a return may name another place for everything on
+        // it, one whose stock is not offered. Empty: where it was taken from.
+        returnTo: {
+          scope: 'header',
+          valueClass: 'link',
+          targetFamily: 'location',
+          required: false,
+          omittable: true,
+        },
+      },
     },
   ]);
 
@@ -246,6 +260,8 @@ export function postingOperationReaderFloors(
   // HOLD-EDIT-1: a lower runtime would refuse a hold that remembers in-flight steps.
   if (hasLineStockHoldHistory(revision))
     declared.push(LINE_STOCK_HOLD_HISTORY_OPERATION_READER);
+  if (hasLineStockReturnChoices(revision))
+    declared.push(LINE_STOCK_RETURN_CHOICE_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.

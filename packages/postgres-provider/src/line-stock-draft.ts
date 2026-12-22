@@ -19,7 +19,10 @@
  * (TAKE-QUANTITY-1); any other key, a time included, refuses (A2). Named
  * quantities are taken exactly as typed or refused, never shortened; a line
  * not named is left out; without the list the slip takes what is still owed.
- * Put back names a single Taken slip instead of its host, and no quantity.
+ * Put back names a single Taken slip instead of its host. Where the design's
+ * return has lines of its own (RETURN-PART-2) it also takes a quantity per slip
+ * line, whether the goods are sent again, and a place for goods that are not to
+ * be offered; otherwise the whole slip comes back and no other key is admitted.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -30,8 +33,13 @@ import {
 } from '@north-star/compiler';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
+  LINE_STOCK_PUT_BACK_KEYS,
   LINE_STOCK_QUANTITIES,
+  LINE_STOCK_RETURN_PLACE,
+  LINE_STOCK_SEND_AGAIN,
+  SEND_AGAIN_UNANSWERED,
   chosenSlipQuantity,
+  stillOutOf,
   lineStockPosition,
   limitedSlipQuantity,
   type LineStockBinding,
@@ -47,6 +55,7 @@ import {
   SEMANTIC_OPERATION_RESULT_VERSION,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
+  registeredSemanticQueryFromPinnedView,
   SemanticQueryPolicyDeniedError,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -73,6 +82,8 @@ import {
 } from './record-creation-occurrences.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
+import { requireHeldBackPlace } from './document-stock.js';
+import { InventoryPostingError } from './inventory-posting-error.js';
 import { lineStockStepRefusal } from '../../runtime/src/line-stock-step-words.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
@@ -215,6 +226,11 @@ interface DraftInput {
   readonly environmentId: string;
   /** TAKE-QUANTITY-1: what to take per line; absent, all that is owed. */
   readonly quantities?: ReadonlyMap<string, string>;
+  /** RETURN-PART-2: answers of a Put back whose return has its own lines. */
+  readonly back?: {
+    readonly sendAgain: boolean | undefined;
+    readonly place?: string;
+  };
 }
 
 /** Steps 1-5 inside the receipt's transaction. */
@@ -427,6 +443,7 @@ async function draftTake(
     state: string;
     returned: boolean;
     returned_quantity: string | null;
+    not_again: string | null;
     host_line: string;
     item: string;
     quantity: string;
@@ -462,6 +479,7 @@ async function draftTake(
     ...(row.returned_quantity !== null && {
       returnedQuantity: row.returned_quantity,
     }),
+    ...(row.not_again !== null && { notAgain: row.not_again }),
     hostLineId: row.host_line,
     itemId: row.item,
     quantity: row.quantity,
@@ -653,7 +671,8 @@ function resolveDraft(
       return [];
     const back = post.documentPosting;
     if (
-      back?.bindingVersion !== 'documentStock/v3' ||
+      (back?.bindingVersion !== 'documentStock/v3' &&
+        back?.bindingVersion !== 'documentStock/v7') ||
       back.effect !== 'return' ||
       back.header.entity !== destination ||
       back.issueOperation !== binding.slip.issueOperation ||
@@ -669,6 +688,107 @@ function resolveDraft(
   });
   if (candidates.length !== 1) return malformed();
   return candidates[0]!;
+}
+
+interface ReturnedLine {
+  readonly id: string;
+  readonly number: string;
+  readonly unit: string;
+  readonly quantity: string;
+}
+
+/**
+ * RETURN-PART-2: the lines of the slip that come back, each with its quantity:
+ * exactly what was typed, or refused; a line left out or at zero stays out.
+ * Nothing typed at all is everything still out.
+ */
+async function returnedLines(
+  client: PoolClient,
+  input: DraftInput,
+  original: string,
+): Promise<readonly ReturnedLine[]> {
+  const { storage, binding, machines, company } = input;
+  const issue = (
+    input.view.projections.operation.payload as {
+      operations: readonly {
+        operationId: string;
+        documentPosting?: {
+          lines: { relation: string };
+          roles: Record<string, string>;
+        };
+      }[];
+    }
+  ).operations.find(
+    (o) => o.operationId === binding.slip.issueOperation,
+  )?.documentPosting;
+  const slipLineEntityId = input.target.relations.find(
+    (r) => r.relationId === issue?.lines.relation,
+  )?.sourceEntityId;
+  if (!issue || !slipLineEntityId) return malformed();
+  const slip = storage.entity(machines.slip.entityId);
+  const line = storage.entity(slipLineEntityId);
+  const own = storage.entity(machines.back.lines!.entityId);
+  const { rows } = await client.query<{
+    id: string;
+    number: string;
+    unit: string;
+    quantity: string;
+    returned: boolean;
+    returned_quantity: string | null;
+  }>(
+    `SELECT sl.${storage.id(line)}::text AS id,
+            sl.${storage.column(line, `${slipLineEntityId.replace(':entity.', ':field.')}_line_number`)}::text AS number,
+            sl.${storage.column(line, issue.roles.unit!)}::text AS unit,
+            trim_scale(sl.${storage.column(line, issue.roles.quantity!)})::text AS quantity,
+            ${slipLineBackSql(storage, machines, slip, line, '$3')}
+       FROM ${storage.table(slip)} s
+       JOIN ${storage.table(line)} sl
+         ON sl.${storage.relation(line, issue.lines.relation)} = s.${storage.id(slip)}
+        AND sl.${storage.company(line)} = s.${storage.company(slip)}
+      WHERE s.${storage.id(slip)} = $1 AND s.${storage.company(slip)} = $2::uuid
+      ORDER BY sl.${storage.column(line, `${slipLineEntityId.replace(':entity.', ':field.')}_line_number`)}`,
+    [original, company, machines.back.returned],
+  );
+  const chosen = input.quantities;
+  const scale = own.columns.find(
+    (c) => c.canonicalFieldId === machines.back.lines!.quantityFieldId,
+  )?.fieldContract.bounds.scale;
+  if (typeof scale !== 'number' || !rows.length) return malformed();
+  for (const lineId of chosen?.keys() ?? [])
+    if (!rows.some((row) => row.id === lineId))
+      return refuse(
+        'A quantity names a line that is not on this slip. Open it again.',
+      );
+  const lines = rows.map((row) => ({
+    ...row,
+    out: stillOutOf({
+      quantity: row.quantity,
+      returned: row.returned,
+      ...(row.returned_quantity !== null && {
+        returnedQuantity: row.returned_quantity,
+      }),
+    }),
+  }));
+  if (lines.every((l) => l.out === '0'))
+    return refuse('This slip has already been put back.');
+  const back = lines.flatMap(({ id, number, unit, out }) => {
+    if (!chosen)
+      return out === '0' ? [] : [{ id, number, unit, quantity: out }];
+    const typed = chosen.get(id);
+    if (typed === undefined || /^0+(?:\.0+)?$/u.test(typed)) return [];
+    const checked = chosenSlipQuantity(typed, {
+      owed: out,
+      limit: null,
+      scale,
+      back: true,
+    });
+    if ('problem' in checked)
+      return refuse(`Line ${number}: ${checked.problem}`);
+    return [{ id, number, unit, quantity: checked.quantity }];
+  });
+  return back.length
+    ? back
+    : refuse('Enter a quantity for at least one line that comes back.');
 }
 
 // A full return has no editable lines. Its only source is a confirmed
@@ -725,8 +845,41 @@ async function draftPutBack(
         AND ${storage.column(back, machines.back.stateFieldId)}=$3`,
     [original, company, machines.back.returned],
   );
-  if (posted.rowCount !== 0)
+  const own = machines.back.lines;
+  if (!own && posted.rowCount !== 0)
     return refuse('This slip has already been put back.');
+  const parts = own ? await returnedLines(client, input, original) : [];
+  if (own && machines.back.sendAgain && input.back?.sendAgain === undefined)
+    return refuse(SEND_AGAIN_UNANSWERED);
+  const { sendAgain, placeRelationId } = machines.back;
+  const place = input.back?.place;
+  if (place !== undefined) {
+    const target = input.target.relations.find(
+      (r) => r.relationId === placeRelationId,
+    )?.targetEntityId;
+    const entity = input.target.entities.find((e) => e.entityId === target);
+    if (!entity) return refuse('These goods go back where they came from.');
+    try {
+      await requireHeldBackPlace(client, input, company, entity, place);
+    } catch (error) {
+      if (!(error instanceof InventoryPostingError)) throw error;
+      return refuse(error.message);
+    }
+  }
+  // Columns only a design with part returns has, with the person's answers.
+  const answers: readonly (readonly [string, string])[] = [
+    ...(sendAgain && input.back
+      ? [
+          [
+            storage.column(back, sendAgain.field),
+            input.back.sendAgain ? sendAgain.yes : sendAgain.no,
+          ] as const,
+        ]
+      : []),
+    ...(place !== undefined && placeRelationId
+      ? [[storage.relation(back, placeRelationId), place] as const]
+      : []),
+  ];
   const slipId = randomUUID();
   const slipName = source.rows[0]!.name;
   const prefix = back.entityId.replace(':entity.', ':field.');
@@ -736,8 +889,8 @@ async function draftPutBack(
        ${storage.revision(back)}, ${storage.archived(back)},
        ${storage.column(back, prefix + '_name')}, ${storage.column(back, prefix + '_returned_at')},
        ${storage.relation(back, binding.return.host)}, ${storage.relation(back, machines.back.slipRelationId)},
-       ${storage.column(back, machines.back.stateFieldId)})
-      VALUES ($1,$2,$3,$4,1,NULL,$5,$6::timestamptz,$7,$8,$9)`,
+       ${[storage.column(back, machines.back.stateFieldId), ...answers.map(([column]) => column)].join(', ')})
+      VALUES ($1,$2,$3,$4,1,NULL,$5,$6::timestamptz,$7,$8,$9${answers.map((_, at) => `,$${String(at + 10)}`).join('')})`,
     [
       input.tenantId,
       input.environmentId,
@@ -748,9 +901,45 @@ async function draftPutBack(
       hostId,
       original,
       machines.back.draft,
+      ...answers.map(([, value]) => value),
     ],
   );
   await recordCreations(client, back, company, [slipId]);
+  if (own) {
+    const line = storage.entity(own.entityId);
+    const field = (suffix: string) =>
+      storage.column(
+        line,
+        `${own.entityId.replace(':entity.', ':field.')}_${suffix}`,
+      );
+    const made: string[] = [];
+    // One row per slip line; anything a row must also state goes in here.
+    for (const [index, part] of parts.entries()) {
+      const lineId = randomUUID();
+      made.push(lineId);
+      await client.query(
+        `INSERT INTO ${storage.table(line)}
+           (tenant_id, environment_id, ${storage.company(line)}, ${storage.id(line)},
+            ${storage.revision(line)}, ${storage.archived(line)},
+            ${storage.relation(line, own.relationId)}, ${field('line_number')},
+            ${storage.column(line, own.quantityFieldId)}, ${field('unit')},
+            ${storage.relation(line, own.originalLineId)})
+         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7::numeric,$8,$9)`,
+        [
+          input.tenantId,
+          input.environmentId,
+          company,
+          lineId,
+          slipId,
+          String(index + 1),
+          part.quantity,
+          part.unit,
+          part.id,
+        ],
+      );
+    }
+    await recordCreations(client, line, company, made);
+  }
   const ready = await moveState(
     client,
     input.view,
@@ -768,16 +957,19 @@ async function draftPutBack(
   if (!ready) return malformed();
   // APPROVAL-COMPOSES-1 (ruling b): the person is told, before confirming,
   // that what comes back is held for this record again.
-  const holdNotice = (await lineStockRecordHolds(
-    client,
-    input.target,
-    input.view.projections.operation.payload,
-    binding,
-    company,
-    hostId,
-  ))
-    ? `When ${slipName} is put back, the ${binding.noun} that come back are held for this record again while it still needs them.`
-    : undefined;
+  const holdNotice =
+    (input.back === undefined ||
+      (input.back.sendAgain && place === undefined)) &&
+    (await lineStockRecordHolds(
+      client,
+      input.target,
+      input.view.projections.operation.payload,
+      binding,
+      company,
+      hostId,
+    ))
+      ? `When ${slipName} is put back, the ${binding.noun} that come back are held for this record again while it still needs them.`
+      : undefined;
   return {
     slipId,
     slipName,
@@ -792,13 +984,21 @@ function draftExecutor(
   const target = ctx.projection(PROJECTION_FAMILY_IDS.storageTarget)
     .payload as StorageTargetPayloadV1;
   const storage = new LineStockStorage(target);
-  const sourceIdOf = (input: unknown, take: boolean): string => {
+  const sourceIdOf = (
+    input: unknown,
+    take: boolean,
+    parts: boolean,
+  ): string => {
     if (
       !input ||
       typeof input !== 'object' ||
       Array.isArray(input) ||
       Object.keys(input).some(
-        (key) => key !== 'recordId' && !(take && key === LINE_STOCK_QUANTITIES),
+        (key) =>
+          key !== 'recordId' &&
+          !(take
+            ? key === LINE_STOCK_QUANTITIES
+            : parts && LINE_STOCK_PUT_BACK_KEYS.includes(key)),
       ) ||
       typeof (input as { recordId?: unknown }).recordId !== 'string'
     )
@@ -829,6 +1029,20 @@ function draftExecutor(
     }
     return quantities;
   };
+  // RETURN-PART-2: "send them again?" is answered, never guessed.
+  const answersOf = (input: unknown): NonNullable<DraftInput['back']> => {
+    const given = input as Record<string, unknown>;
+    const again = given[LINE_STOCK_SEND_AGAIN];
+    const place = given[LINE_STOCK_RETURN_PLACE];
+    if (again !== undefined && typeof again !== 'boolean')
+      return refuse(SEND_AGAIN_UNANSWERED);
+    if (place === undefined || place === null) return { sendAgain: again };
+    return typeof place === 'string' && /^[0-9a-f-]{36}$/iu.test(place)
+      ? { sendAgain: again, place: place.toLowerCase() }
+      : refuse('Choose a listed place, or leave it empty.');
+  };
+  const partsOf = (catalog: unknown, take: string, binding: LineStockBinding) =>
+    lineStockMachines(catalog, take, binding).back.lines !== undefined;
   return {
     capabilityId: LINE_STOCK_DRAFT_CAPABILITY,
     async prepareAuthorization(r) {
@@ -839,7 +1053,11 @@ function draftExecutor(
         r.definition,
         query.sourceEntityId,
       );
-      const hostId = sourceIdOf(r.input, !originalGet);
+      const hostId = sourceIdOf(
+        r.input,
+        !originalGet,
+        partsOf(catalog, take, binding),
+      );
       if (
         query.queryType !== 'get' ||
         query.legalEntityScope?.cardinality !== 'exactlyOne'
@@ -917,16 +1135,26 @@ function draftExecutor(
         r.definition,
         r.readBackDefinition.sourceEntityId,
       );
-      const sourceId = sourceIdOf(r.input, !originalGet);
+      const machines = lineStockMachines(catalog, take, binding);
+      const sourceId = sourceIdOf(
+        r.input,
+        !originalGet,
+        machines.back.lines !== undefined,
+      );
       const quantities = quantitiesOf(r.input);
+      const answers =
+        originalGet && machines.back.lines ? answersOf(r.input) : undefined;
       const company = r.authorization.legalEntityReadScopeIds[0];
       if (!company) return malformed();
-      const machines = lineStockMachines(catalog, take, binding);
       const requireRead = async (
         queryId: string,
         recordId: string,
         relation?: string,
       ) => {
+        const scope = registeredSemanticQueryFromPinnedView(
+          r.view,
+          queryId,
+        )?.legalEntityScope;
         try {
           const read = await ctx.queryGateway.invoke(r.view, {
             schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -934,8 +1162,11 @@ function draftExecutor(
             arguments: {
               ...(relation && { relationTargets: [relation] }),
               recordId,
-              [queryId.replace(':query.', ':parameter.') +
-              '_legal_entity_scope']: company,
+              // A place may belong to every company: its read names none.
+              ...(scope && {
+                [scope.operand.parameterId]:
+                  scope.cardinality === 'exactlyOne' ? company : [company],
+              }),
             },
           });
           const row = read.records.find(
@@ -965,6 +1196,15 @@ function draftExecutor(
         binding.host.entity.replace(':entity.', ':query.') + '_get',
         hostId,
       );
+      if (answers?.place) {
+        // The person picks only a place they may read.
+        const target = storage.relationTarget(machines.back.placeRelationId);
+        if (!target) return refuse('These goods go back where they came from.');
+        await requireRead(
+          target.replace(':entity.', ':query.') + '_get',
+          answers.place,
+        );
+      }
       const now = ctx.currentInstant();
       let drafted: Drafted | undefined;
       const trust = await new PostgresTrustService(
@@ -1007,6 +1247,7 @@ function draftExecutor(
             tenantId: r.context.tenantId,
             environmentId: r.context.environmentId,
             ...(quantities && { quantities }),
+            ...(answers && { back: answers }),
           };
           drafted = await withModuleRuntimeRole(client, () =>
             originalGet

@@ -121,6 +121,7 @@ export function documentStockBinding(
           originalLine: relation(block.lines.originalLine),
           quantity: column(entity(block.lines.entity), block.lines.quantity),
         },
+        ...(block.roles.returnTo && { returnTo: link(block.roles.returnTo) }),
       }),
     dependencies,
     header,
@@ -161,6 +162,8 @@ export interface DocumentStockBinding {
     originalLine: Relation;
     quantity: string;
   };
+  /** RETURN-PART-2: the return's own optional place for what comes back. */
+  returnTo?: BoundLink;
   header: Entity;
   line: Entity;
   parent: Relation;
@@ -201,7 +204,38 @@ export interface DocumentStockImage {
     taken: Readonly<Record<string, string>>;
     lines: readonly { id: string; revision: string }[];
   };
+  /** RETURN-PART-2: the place this return names instead of the original one. */
+  returnPlace?: string;
   references: string;
+}
+/** The one status whose stock is offered; every other one holds it back. */
+const OFFERED_STATUS = 'location_status_usable';
+/** Goods that come back to another place must not be offered from there. */
+export async function requireHeldBackPlace(
+  client: PoolClient,
+  ctx: Pick<TrustedRequestContext, 'tenantId' | 'environmentId'>,
+  company: string,
+  target: Entity,
+  place: string,
+) {
+  const ns = target.entityId.split(':')[0]!;
+  const status = target.columns.find(
+    (c) => c.canonicalFieldId === ns + ':field.location_status',
+  )?.physicalName;
+  if (!status) return unavailable();
+  const { rows } = await client.query<{ status: string | null }>(
+    `SELECT ${q(status)}::text AS status FROM ${table(target)}
+      WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) AND archived_at IS NULL
+        ${target.legalEntity ? 'AND ' + q(target.legalEntity.column) + '=$4' : 'AND $4::uuid IS NOT NULL'}`,
+    [ctx.tenantId, ctx.environmentId, place, company],
+  );
+  const row = rows[0];
+  if (!row) return unavailable();
+  if (row.status === null || row.status === ns + ':option.' + OFFERED_STATUS)
+    throw new InventoryPostingError(
+      'INVENTORY_DOCUMENT_RETURN_PLACE',
+      'Stock in this place is offered again. Choose a place that is in quarantine, damaged or otherwise not usable, or leave the place empty.',
+    );
 }
 function targetJoin(
   e: Entity,
@@ -256,9 +290,11 @@ export async function readDocumentStock(
     prior: string;
     effective: Date;
     original: string | null;
+    place: string | null;
   }>(
     `SELECT h.revision,h.${q(b.state)} AS state,h.${q(b.effective)} AS effective,
       ${b.original ? 'h.' + q(b.original.link.rel.relationColumn.physicalName) : 'NULL'} AS original,
+      ${b.returnTo ? 'h.' + q(b.returnTo.rel.relationColumn.physicalName) : 'NULL'} AS place,
       (to_jsonb(h)-'revision'-$5::text)::text AS prior FROM ${table(b.header)} h
       WHERE (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=($1,$2,$3,$4) AND h.archived_at IS NULL
       ${lock && !b.original ? 'FOR NO KEY UPDATE' : ''}`,
@@ -266,6 +302,9 @@ export async function readDocumentStock(
   );
   if (!h || (reviewedOriginal && h.original !== reviewedOriginal))
     return unavailable();
+  const place = h.place ?? undefined;
+  if (place && b.returnTo && h.state === b.block.state.from)
+    await requireHeldBackPlace(client, ctx, company, b.returnTo.target, place);
   // A declared SavedDateTime's logical field column is its UTC instant. The
   // other columns carry the civil capture and never enter movement ordering.
   const effectiveAt =
@@ -311,7 +350,7 @@ export async function readDocumentStock(
     LEFT JOIN ${table(b.line)} l ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.record_id)=(h.tenant_id,h.environment_id,h.legal_entity_id,f.source_line_id)
       AND f.source_line_entity_id=$7
     ${targetJoin(b.item.target, 'i', 'f.item_id', true)}
-    ${targetJoin(b.location.target, 'p', 'f.location_id', true)}
+    ${targetJoin(b.location.target, 'p', 'coalesce($10::uuid,f.location_id)', true)}
     ${targetJoin(b.cost.target, 'c', 'f.cost_object_record_id', true)} AND f.cost_object_entity_id=$8
     ORDER BY f.movement_id`,
         [
@@ -324,6 +363,7 @@ export async function readDocumentStock(
           b.line.entityId,
           b.cost.target.entityId,
           record,
+          place ?? null,
         ],
       )
     : undefined;
@@ -427,6 +467,7 @@ export async function readDocumentStock(
     prior: h.prior,
     ...(source ? { original: source } : {}),
     ...(chosen ? { part: chosen.part } : {}),
+    ...(place ? { returnPlace: place } : {}),
     lines,
     digest,
     references: JSON.stringify(rows.map((r) => r.witnesses)),

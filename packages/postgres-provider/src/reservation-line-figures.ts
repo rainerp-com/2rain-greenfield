@@ -444,7 +444,10 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
             const read = await get(
               s.returnEntityId,
               back.recordId.toLowerCase(),
-              [s.returnStateFieldId],
+              [
+                s.returnStateFieldId,
+                ...(s.returnAgain ? [s.returnAgain.fieldId] : []),
+              ],
               [s.returnSlipRelationId, s.returnHostRelationId],
             );
             if (
@@ -453,6 +456,12 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
             )
               unavailable('identity', 'A return of this slip is elsewhere.');
             if (read.record.values[s.returnStateFieldId] !== s.returnedState)
+              continue;
+            // RETURN-PART-2: not sent again, so the line stays settled for it.
+            if (
+              s.returnAgain &&
+              read.record.values[s.returnAgain.fieldId] === s.returnAgain.no
+            )
               continue;
             // RETURN-PART-1: only a return with its own lines leaves any out.
             const own = s.returnLine;

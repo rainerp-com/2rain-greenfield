@@ -45,6 +45,7 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'INVENTORY_STOCK_ACTION_NOT_ENABLED',
   // RETURN-PART-1: more put back than is out. The two quantities it names are
   // the one the person typed and what is out on the slip they are putting back.
+  'INVENTORY_DOCUMENT_RETURN_PLACE',
   'INVENTORY_DOCUMENT_RETURN_QUANTITY',
 ]);
 

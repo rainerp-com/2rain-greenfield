@@ -12896,6 +12896,8 @@ type FigureStockPlan = {
         readonly original: string;
         readonly quantity: string;
       };
+      /** RETURN-PART-2: the answer that leaves the order settled. */
+      readonly backAgain?: { readonly column: string; readonly no: string };
     }
 );
 
@@ -13301,6 +13303,19 @@ function figurePartsPlanner(
       ...(read.returnLine
         ? { backLine: backLinePlan(read.returnLine, back, line) }
         : {}),
+      ...(read.returnAgain
+        ? {
+            backAgain: {
+              column: column(
+                back,
+                read.returnAgain.fieldId,
+                ['enumFieldType'],
+                'the answer of a return requires a compiled choice',
+              ).physicalName,
+              no: read.returnAgain.no,
+            },
+          }
+        : {}),
     });
   };
   const sumPlan = (
@@ -13651,7 +13666,13 @@ function figureStockTotalSql(
           WHERE ${scoped(back, stock.back)}
             AND ${qualified(back, stock.backSlip)} = ${issue}
             AND ${qualified(back, stock.backHost)} = ${host}
-            AND ${qualified(back, stock.backState)} = ${parameter(values, stock.returned)}::text`;
+            AND ${qualified(back, stock.backState)} = ${parameter(values, stock.returned)}::text${
+              // RETURN-PART-2: not sent again, so it is not demanded again.
+              stock.backAgain
+                ? `
+            AND ${qualified(back, stock.backAgain.column)} IS DISTINCT FROM ${parameter(values, stock.backAgain.no)}::text`
+                : ''
+            }`;
   if (!stock.backLine)
     return `${total}${taken()}
        AND NOT EXISTS (

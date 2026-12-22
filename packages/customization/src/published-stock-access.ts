@@ -442,6 +442,9 @@ function listAccess(
             ] as [string, string, string],
           ]
         : []),
+      ...(back.roles.returnTo
+        ? [[back.roles.returnTo, returned, ''] as [string, string, string]]
+        : []),
       [binding.host.item, hostLines, ''],
       [
         binding.host.location.relation,

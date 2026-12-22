@@ -1,5 +1,6 @@
 import { readStockCosts } from './document-stock-cost-inputs.js';
 import { display, fraction } from './inventory-valuation.js';
+import { frozenLineStockBindings } from './line-stock-guard.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { type StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
@@ -182,7 +183,7 @@ export class DocumentStockExecutor {
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
     const binding = this.#binding(request.definition);
-    const { image } = await this.#discover(
+    const { image, header } = await this.#discover(
       request,
       binding,
       request.company,
@@ -322,6 +323,31 @@ export class DocumentStockExecutor {
         return `. Restore ${quantity}. Its share of the original cost rounds to zero, so there is no journal entry.`;
       return `. Restore ${quantity} and reverse ${amounts.join(' and ')} of the original cost of sales, on the same accounts and the same record when the take recorded one. Closed books or inactive accounts hold the journal.`;
     };
+    // RETURN-PART-2: what the return itself answered, in the sentence the
+    // person confirms: a place that is not offered, and whether it is owed.
+    const answers = () => {
+      const again = frozenLineStockBindings(
+        request.view.projections.operation.payload,
+      ).find(
+        ({ binding: b }) =>
+          b.return.returnOperation === request.definition.operationId,
+      )?.binding.return.sendAgain;
+      const place =
+        image.returnPlace && locations.get(image.lines[0]!.locationId);
+      return [
+        ...(place ? [`They go to ${place}, whose stock is not offered.`] : []),
+        ...(again
+          ? [
+              header.values[again.field] === again.no
+                ? 'They are not sent again: they are no longer owed.'
+                : 'They are owed again until they are sent.',
+              'Nothing is credited: if they were billed, credit the customer separately.',
+            ]
+          : []),
+      ]
+        .map((words) => ' ' + words)
+        .join('');
+    };
     const original =
       binding.original && image.original
         ? (await label(binding.original.link, [image.original.record])).get(
@@ -352,7 +378,9 @@ export class DocumentStockExecutor {
           : image.original
             ? `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
             : 'Issue stock effective ' + image.effectiveAt) +
-        (image.part ? partSummary() : journalSummary()),
+        (image.part
+          ? partSummary().replace(/([^.])$/u, '$1.') + answers()
+          : journalSummary()),
       columns: [
         'Item',
         'Location',
@@ -504,6 +532,7 @@ export class DocumentStockExecutor {
               }
             : {}),
           ...(p.image.part ? { partReturn: true } : {}),
+          ...(p.image.returnPlace ? { returnPlace: p.image.returnPlace } : {}),
           ...(p.image.costDigest &&
           object(request.input) &&
           object(request.input.arguments)

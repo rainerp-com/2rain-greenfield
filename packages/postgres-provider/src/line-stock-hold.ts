@@ -335,6 +335,7 @@ async function slipLinesOf(
     state: string;
     returned: boolean;
     returned_quantity: string | null;
+    not_again: string | null;
     host_line: string;
     item: string;
     quantity: string;
@@ -369,6 +370,7 @@ async function slipLinesOf(
     ...(r.returned_quantity !== null && {
       returnedQuantity: r.returned_quantity,
     }),
+    ...(r.not_again !== null && { notAgain: r.not_again }),
     hostLineId: r.host_line,
     itemId: r.item,
     quantity: r.quantity,
