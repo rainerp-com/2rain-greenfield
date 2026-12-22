@@ -140,3 +140,29 @@ export function starterStepPanel(
     '<p><a href="">Back to the starter app</a></p>'
   );
 }
+
+/** The way from Today to the starter app of an app nothing is entered in. */
+export interface StarterInvitation {
+  readonly label: string;
+  readonly live: number;
+  readonly total: number;
+  readonly href: string;
+  /** No record of the type it is installed from exists yet; `href` adds one. */
+  readonly first?: string;
+}
+
+export function starterInvitePanel(invite: StarterInvitation): string {
+  return (
+    '<section class="panel" data-starter-invite><h2>' +
+    (invite.live ? 'Continue the starter app' : 'Start with a ready-made app') +
+    `</h2><p>${escapeHtml(invite.label)}: ` +
+    (invite.live
+      ? `${String(invite.live)} of ${String(invite.total)} steps are live.`
+      : `${String(invite.total)} steps, each one approved by you or your reviewer.`) +
+    '</p>' +
+    (invite.first
+      ? `<p>First add a ${escapeHtml(invite.first)}. Then open it and choose Customize, or come back here.</p><p><a class="primary-action" href="${escapeHtml(invite.href)}">Add the first ${escapeHtml(invite.first)}</a></p>`
+      : `<p><a class="primary-action" href="${escapeHtml(invite.href)}">Open the starter app</a></p>`) +
+    '</section>'
+  );
+}

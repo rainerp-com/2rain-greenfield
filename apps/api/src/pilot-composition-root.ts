@@ -6,6 +6,7 @@ import {
   staffFieldPreview,
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import { staffStarterInvite } from '../../../packages/postgres-provider/src/staff-starter.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
 import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
@@ -192,6 +193,10 @@ export async function createPilotApplication(options: {
           withdrawReview: staffReviewWithdraw(
             options.drafting.withdrawStaffReview,
           ),
+        }),
+        // STARTER-INSTALL-1: Today's link, only where a change can be drafted.
+        ...(options.drafting && {
+          starterInvite: staffStarterInvite(pool, STARTERS),
         }),
         fieldPreview: staffFieldPreview(
           pool,

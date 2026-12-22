@@ -111,6 +111,7 @@ import {
   companyParameterFor,
   launcherMetrics,
   launcherDigest,
+  firstListRecord,
   launcherTiles,
   loadDeclaredListCounts,
   resolveLauncherScan,
@@ -277,7 +278,11 @@ import type {
   StaffRefundChoice,
   StaffRefundResult,
 } from './staff-refund-screen.js';
-import type { StarterRequest, StarterScreen } from './starter-screen.js';
+import type {
+  StarterInvitation,
+  StarterRequest,
+  StarterScreen,
+} from './starter-screen.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 
 /** Session transport for the forms emitted by the existing ERP renderer. */
@@ -508,6 +513,19 @@ export interface SurfaceRuntimeGateways {
     },
     role?: StaffRoleChoice,
   ) => Promise<StaffRoleResult | null>;
+  /**
+   * STARTER-INSTALL-1: the starter app this person may install and how far
+   * it is; null for anybody who may not customize, or once it is all live.
+   */
+  readonly starterInvite?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    namespace: string,
+  ) => Promise<{
+    readonly label: string;
+    readonly on: string;
+    readonly live: number;
+    readonly total: number;
+  } | null>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -1219,6 +1237,10 @@ async function renderSurfaceRuntimeWithDataInContext(
               displayFieldValue(view, record, fieldId, value),
           )
         : undefined;
+    const starter =
+      gateways.starterInvite && digest && !digest.recent?.length
+        ? await starterInvitation(view, gateways, selection.surfaces, now)
+        : undefined;
     const metrics = launcher.metrics
       ? await launcherMetrics(
           view,
@@ -1243,6 +1265,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             tiles,
             ...(metrics ? { metrics } : {}),
             ...(digest ? { digest } : {}),
+            ...(starter ? { starter } : {}),
           },
           status: 'LAUNCHER_READY',
         },
@@ -2724,6 +2747,51 @@ async function renderSurfaceRuntimeWithDataInContext(
     relationPickers,
     formReferences,
   );
+}
+
+/** STARTER-INSTALL-1: Today's link to the Builder that installs a starter. */
+async function starterInvitation(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  now: Date,
+): Promise<StarterInvitation | undefined> {
+  const invite = await gateways.starterInvite!(
+    view,
+    surfaces[0]!.surfaceId.split(':')[0]!,
+  );
+  if (!invite) return undefined;
+  const of = surfaces.filter(
+    (surface) =>
+      surface.lifecycle === 'active' &&
+      (surface.archetype === 'builder' ||
+        ['list', 'record', 'form'].includes(surface.surfaceRole ?? '')) &&
+      readCompiledSurfaceDataBinding(view, surface).query.sourceEntityId ===
+        invite.on,
+  );
+  const builder = of.find((surface) => surface.archetype === 'builder');
+  const list = of.find((surface) => surface.surfaceRole === 'list');
+  const form = of.find((surface) => surface.surfaceRole === 'form');
+  if (!builder || !list) return undefined;
+  const { label, live, total } = invite;
+  const record = await firstListRecord(view, list, gateways.queryGateway, now);
+  const context = { view, legalEntitySelection: [] };
+  if (record)
+    return {
+      label,
+      live,
+      total,
+      href: surfaceHref(builder, record, false, context),
+    };
+  return form
+    ? {
+        label,
+        live,
+        total,
+        href: surfaceHref(form, undefined, false, context),
+        first: form.label.replace(/ form$/iu, '').toLowerCase(),
+      }
+    : undefined;
 }
 
 export async function offeredSurfaceOperations(

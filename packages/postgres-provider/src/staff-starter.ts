@@ -8,6 +8,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
 import {
+  createdRecordTypes,
   isStarterChange,
   requestedStarterStep,
   starterProgress,
@@ -17,7 +18,13 @@ import {
   type StarterStepProgress,
 } from '@north-star/customization';
 import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
   callStaffReviewFunction,
+  isStaffRequest,
+  withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
 
@@ -202,5 +209,51 @@ export async function staffStarter(
         new Set(definition.entities.map((entity) => entity.entityId as string)),
         request,
       ),
+  };
+}
+
+/**
+ * Today's way to the starter: how many of its steps are live, for a person
+ * who may customize; null for anybody else and once every step is live. It
+ * reads what went live only, not the application's definition, so a landing
+ * page stays cheap; the Builder's panel is the exact account.
+ */
+export function staffStarterInvite(
+  pool: Pool,
+  starters: readonly StarterDefinition[],
+) {
+  return async (view: RequestRuntimeView, namespace: string) => {
+    const context = trustedContextForRequestRuntimeView(view);
+    const [starter] = starters;
+    if (!starter || !isStaffRequest(context)) return null;
+    const changes = await withTrustedRequestRead(
+      pool,
+      context,
+      async (client) => {
+        const author = await client.query(
+          'SELECT 1 WHERE EXISTS (SELECT FROM platform.customization_permission_roles())',
+        );
+        return author.rowCount === 1 ? starterChanges(client, context) : null;
+      },
+    );
+    if (!changes) return null;
+    const active = new Map(
+      changes
+        .filter((one) => one.live)
+        .flatMap((one) =>
+          createdRecordTypes(namespace, one.change).map(
+            (type) => [type.entityId, type.label] as const,
+          ),
+        ),
+    );
+    const { live } = starterProgress(namespace, starter, active, changes);
+    return live.size === starter.steps.length
+      ? null
+      : {
+          label: starter.label,
+          on: `${namespace}:entity.${starter.on}`,
+          live: live.size,
+          total: starter.steps.length,
+        };
   };
 }
