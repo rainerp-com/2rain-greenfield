@@ -6,7 +6,7 @@ import {
   type BillingRateTable,
 } from '../../canonical-model/src/billing.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
-import { planPriceUnit, PRICE_UNIT_WORDS } from './booked-record-draft.js';
+import { planPriceWords } from './booked-record-draft.js';
 
 /**
  * PRICE-FORMS-2: a price in words, pure. One wording for the price forms,
@@ -15,13 +15,11 @@ import { planPriceUnit, PRICE_UNIT_WORDS } from './booked-record-draft.js';
  */
 type Slot = AuthoredBillingPlan['slots'][number];
 
-/** What one slot's amount buys; a richer plan's slot is named by its ID. */
-export const slotWords = (plan: AuthoredBillingPlan, slot: Slot) => {
-  const unit = plan.slots.length === 1 ? planPriceUnit(plan) : null;
-  return unit
-    ? PRICE_UNIT_WORDS[unit]
-    : `for ${slot.id.replace(/[_-]+/gu, ' ')}`;
-};
+/** What one slot's amount buys. A plan with other terms is not described by
+ * one price: its slot is named by its ID, and the words say there is more. */
+export const slotWords = (plan: AuthoredBillingPlan, slot: Slot) =>
+  (plan.slots.length === 1 ? planPriceWords(plan) : null) ??
+  `for ${slot.id.replace(/[_-]+/gu, ' ')}, with the rule’s other terms`;
 export const slotUnit = (slot: Slot) =>
   slot.kind === 'money'
     ? slot.currency

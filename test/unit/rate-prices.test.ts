@@ -12,6 +12,7 @@ import {
   PRICE_UNIT_WORDS,
   type PriceUnit,
 } from '../../packages/customization/src/booked-record-draft.js';
+import { SERVICE_USE_PROTOCOL } from '../../packages/canonical-model/src/service-evidence.js';
 import { quoteBillingService } from '../../packages/domain/src/billing/quote.js';
 import {
   compileRatePlan,
@@ -141,6 +142,85 @@ test('the amount and unit shown are what one unit is charged', () => {
   }
 });
 
+test('a price for each unit says so, and a plan with other terms is never given a plain unit', () => {
+  const daily = planOf('day');
+  const fee = planOf('atStart');
+  const words = (plan: unknown) =>
+    prices.plans(viewOf(plan), TERMS)[0]!.slots[0]!.label;
+  const each = (extra: object, plan: typeof daily = daily) => ({
+    ...plan,
+    components: [{ ...plan.components[0]!, ...extra }],
+  });
+  assert.equal(
+    words(each({ perQuantity: true }, fee)),
+    'per unit, once, at the start (CAD)',
+    'a fee for each unit is shown as one fee',
+  );
+  // Time is always charged times the record's own quantity, when it has one.
+  const counted = {
+    ...daily,
+    bindings: {
+      ...daily.bindings,
+      agreedInterval: {
+        ...daily.bindings.agreedInterval,
+        quantityFieldId: NS + 'field.custom_visit_seats',
+      },
+    },
+  };
+  assert.equal(words(counted), 'per unit, per day (CAD)');
+  const proposal = propose(viewOf(counted), '5');
+  assert.ok('text' in proposal);
+  assert.deepEqual(
+    prices.stored(viewOf(counted), TERMS, 'Daily rate', proposal.text)!.prices,
+    ['CAD 5.00 per unit, per day'],
+  );
+  // A release states these two defaults on every time price.
+  assert.equal(
+    words(each({ partialTime: 'wholeStarted', minimumScope: 'perEnrollment' })),
+    'per day (CAD)',
+  );
+  for (const richer of [
+    each({ partialTime: 'prorateShortestTail' }),
+    each({ minimumDuration: { period: 'day', count: 3 } }),
+    each({ minimumMoney: 'price' }),
+    each({ cap: { rate: 'day', times: 5 } }),
+    each({ partial: { day: 'prorate' } }),
+    each({ discount: { kind: 'amount', amount: 'price', reason: 'r' } }, fee),
+    each(
+      {
+        timing: { when: 'arrears' },
+        minimumTerm: { period: 'month', count: 3 },
+        occurrence: {
+          kind: 'recurring',
+          cadence: { kind: 'anniversary', months: 1 },
+        },
+      },
+      fee,
+    ),
+    {
+      ...daily,
+      bindings: {
+        ...daily.bindings,
+        arrearsSource: {
+          kind: 'evidenceQuery',
+          queryId: TERMS,
+          protocol: SERVICE_USE_PROTOCOL,
+          subjectId: 's',
+          earlyReturn: {
+            bill: 'actualEnd',
+            minimumTerm: { period: 'day', count: 3 },
+          },
+        },
+      },
+    },
+  ])
+    assert.equal(
+      words(richer),
+      'for price, with the rule’s other terms (CAD)',
+      'a plan with other terms is described as a plain price',
+    );
+});
+
 test('cents are shown as stored, never dropped or rounded', () => {
   const view = viewOf(planOf('day'));
   for (const [typed, shown] of [
@@ -178,7 +258,19 @@ test('an amount or day the engine would misread is refused in words', () => {
   };
   for (const amount of ['', '-5', '45,00', '1e3', '045', '$45', '4 5'])
     assert.match(refusal(amount), /per day as a number, such as 45\.00/u);
-  assert.match(refusal('45.005'), /at most 2 decimal places/u);
+  assert.match(refusal('45.005'), /at most 2 decimal places\.$/u);
+  // A rule that could hold more decimals: the limit is this form's own.
+  const fine = planOf('day');
+  assert.deepEqual(
+    propose(
+      viewOf({ ...fine, slots: [{ ...fine.slots[0]!, scale: 4 }] }),
+      '45.005',
+    ),
+    {
+      refusal:
+        'Enter the price per day with at most 2 decimal places. This form takes no more, although this price rule could hold 4.',
+    },
+  );
   assert.match(refusal('45', ''), /Choose the day/u);
   assert.match(refusal('45', '2026-02-30'), /./u);
   assert.notEqual(refusal('45', '2026-02-30'), 'proposed');
