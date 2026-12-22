@@ -444,23 +444,26 @@ test(
         },
       );
 
-      await t.test('a bill and a return cannot take the same goods', async () => {
-        const order = await w.purchase(await w.item(), '10');
-        const from = await w.receive(order, '10', '4');
-        const draft = await w.draftReturn(order, from, '3');
-        const [billed, returned] = await Promise.allSettled([
-          w.bill(order, '40'),
-          invoke('goods_receipt_return', draft, 'manager'),
-        ]);
-        assert.notEqual(
-          billed.status,
-          returned.status,
-          'a bill and a return both took the same goods',
-        );
-        assert.deepEqual(await w.received(order), [
-          billed.status === 'fulfilled' ? '10' : '7',
-        ]);
-      });
+      await t.test(
+        'a bill and a return cannot take the same goods',
+        async () => {
+          const order = await w.purchase(await w.item(), '10');
+          const from = await w.receive(order, '10', '4');
+          const draft = await w.draftReturn(order, from, '3');
+          const [billed, returned] = await Promise.allSettled([
+            w.bill(order, '40'),
+            invoke('goods_receipt_return', draft, 'manager'),
+          ]);
+          assert.notEqual(
+            billed.status,
+            returned.status,
+            'a bill and a return both took the same goods',
+          );
+          assert.deepEqual(await w.received(order), [
+            billed.status === 'fulfilled' ? '10' : '7',
+          ]);
+        },
+      );
 
       await t.test(
         'the received figure rebuilds and reconciles with returns in it',

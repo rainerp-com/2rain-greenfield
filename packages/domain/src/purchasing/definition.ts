@@ -379,6 +379,24 @@ export function purchasingModuleDefinition(
         schemaVersion: version,
         supportStatus: 'supported',
       },
+      {
+        capabilityId: 'northstar.purchasing:capability.supplier_return',
+        capabilityVersion: 1,
+        declaredEffects: ['appendFact'],
+        kind: 'capabilityRequirement',
+        requiredProjections: [
+          'storage',
+          'policy',
+          'query',
+          'operation',
+          'surface',
+          'agent',
+          'reporting',
+          'verification',
+        ],
+        schemaVersion: version,
+        supportStatus: 'supported',
+      },
       ...(payables
         ? [
             {
@@ -594,8 +612,14 @@ export function purchasingModuleDefinition(
         'goods_receipt_line',
         `${namespace}:entity.goods_receipt_line`,
       ),
-      ...(['post', 'return'] as const).map((action) =>
-        receivingOperation(definitionIds, 'goods_receipt', action),
+      receivingOperation(definitionIds, 'goods_receipt', 'post'),
+      // SUPPLIER-RETURN-1: its own capability, so no role holds it until the
+      // owner names it on one.
+      receivingOperation(
+        definitionIds,
+        'goods_receipt',
+        'return',
+        'supplier_return',
       ),
       // Close, reopen and the committed cancel run through receiving, which
       // reads the order's receipts under its lock; the declared guard keeps
@@ -711,33 +735,23 @@ export function purchasingModuleDefinition(
       version: '1.0.0',
     },
     permissions: [
-      // SUPPLIER-RETURN-1: sending goods back is given by name only, so no
-      // role that holds everything receives it, and nobody has it by default.
-      {
+      ...(
+        [
+          'goods_receipt_post',
+          'goods_receipt_return',
+          'purchase_order_line_amend',
+        ] as const
+      ).map((local) => ({
         action: 'transition',
-        byNameOnly: true,
         kind: 'permissionDefinition',
-        label: 'Return to supplier',
-        permissionId: `${namespace}:permission.goods_receipt_return`,
+        label: local.replaceAll('_', ' '),
+        permissionId: `${namespace}:permission.${local}`,
         resource: reference(
           'entityReference',
-          `${namespace}:entity.goods_receipt`,
+          `${namespace}:entity.${local === 'purchase_order_line_amend' ? 'purchase_order_line' : 'goods_receipt'}`,
         ),
         schemaVersion: version,
-      },
-      ...(['goods_receipt_post', 'purchase_order_line_amend'] as const).map(
-        (local) => ({
-          action: 'transition',
-          kind: 'permissionDefinition',
-          label: local.replaceAll('_', ' '),
-          permissionId: `${namespace}:permission.${local}`,
-          resource: reference(
-            'entityReference',
-            `${namespace}:entity.${local === 'goods_receipt_post' ? 'goods_receipt' : 'purchase_order_line'}`,
-          ),
-          schemaVersion: version,
-        }),
-      ),
+      })),
       ...standardEntities.flatMap(([local, , entityId]) =>
         permissions(definitionIds, local, entityId).filter(
           (permission) =>
@@ -1424,6 +1438,7 @@ function receivingOperation(
   ids: PurchasingIds,
   local: string,
   action: string,
+  capability = 'receiving',
 ): Record<string, unknown> {
   return {
     confirmation: 'humanRequired',
@@ -1432,7 +1447,7 @@ function receivingOperation(
       schemaVersion: version,
       capability: reference(
         'capabilityReference',
-        'northstar.purchasing:capability.receiving',
+        `northstar.purchasing:capability.${capability}`,
       ),
     },
     kind: 'operationDefinition',

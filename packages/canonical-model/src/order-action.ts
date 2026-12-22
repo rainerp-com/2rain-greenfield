@@ -7,9 +7,6 @@ export const ORDER_ACTION_OPERATION_READER = 118;
 export const ORDER_STOCK_LINE_OPERATION_READER = 119;
 export const ORDER_RECEIPT_COST_OPERATION_READER = 121;
 export const ORDER_RECEIPT_ORIGIN_OPERATION_READER = 122;
-/** Sending goods back to a supplier: its own operation and grant, outside the
- * order action sets. It is never marked and never counted as a member. */
-export const SUPPLIER_RETURN_OPERATION = 'goods_receipt_return';
 const stockLineFields = z.strictObject({
   item_id: z.string(),
   unit_id: z.string(),
@@ -236,13 +233,6 @@ export function orderActionCatalog(
           : undefined;
     const marked = Object.hasOwn(op, 'orderAction');
     if (!marked && (!flow || op.lifecycle === 'retired')) continue;
-    if (
-      !marked &&
-      flow === 'inbound' &&
-      typeof op.operationId === 'string' &&
-      op.operationId.endsWith(':operation.' + SUPPLIER_RETURN_OPERATION)
-    )
-      continue;
     if (
       !flow ||
       op.lifecycle !== 'active' ||

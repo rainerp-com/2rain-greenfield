@@ -15,6 +15,13 @@ import type { InventoryAdjustmentPostingCommandV1 } from './inventory-posting-se
 export const RECEIVING_CAPABILITY_ID =
   'northstar.purchasing:capability.receiving' as const;
 export const RECEIVING_CAPABILITY_VERSION = 1 as const;
+/**
+ * SUPPLIER-RETURN-1. Sending received goods back is its own capability, so its
+ * right can be explicit-only: no role with every permission receives it. The
+ * posting itself runs in the receiving family.
+ */
+export const SUPPLIER_RETURN_CAPABILITY_ID =
+  'northstar.purchasing:capability.supplier_return' as const;
 export interface GoodsReceiptLine {
   readonly receiptLineId: string;
   readonly orderLineId: string;

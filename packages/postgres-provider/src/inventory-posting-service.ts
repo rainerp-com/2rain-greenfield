@@ -1057,9 +1057,7 @@ type ReceiptPosting = {
   readonly postingRole: 'receipt' | 'supplierReturn';
 };
 /** A goods receipt document: goods received, or received goods sent back. */
-function isReceiptPosting(
-  posting: ParsedPosting,
-): posting is ReceiptPosting {
+function isReceiptPosting(posting: ParsedPosting): posting is ReceiptPosting {
   return (
     posting.postingRole === 'receipt' ||
     posting.postingRole === 'supplierReturn'
@@ -1865,15 +1863,14 @@ export class PostgresInventoryPostingService {
         .toSorted(compareInventoryMovementOrderEntries);
 
       await assumeModuleRole(client);
-      const receiptEvidence =
-        isReceiptPosting(posting)
-          ? await lockReceipt(
-              client,
-              this.#binding.receipt!,
-              context,
-              posting.command,
-            )
-          : null;
+      const receiptEvidence = isReceiptPosting(posting)
+        ? await lockReceipt(
+            client,
+            this.#binding.receipt!,
+            context,
+            posting.command,
+          )
+        : null;
       const shipmentEvidence =
         posting.postingRole === 'shipment'
           ? await lockShipment(
@@ -7276,10 +7273,7 @@ function companionLineSides(
 async function verifyQuantityCompanions(
   binding: PostingStorageBinding,
   posting:
-    | Extract<
-        ParsedPosting,
-        { postingRole: 'issue' | 'return' | 'receive' }
-      >
+    | Extract<ParsedPosting, { postingRole: 'issue' | 'return' | 'receive' }>
     | ReceiptPosting
     | UnitTransferPosting,
   recordedAt: string,
