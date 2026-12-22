@@ -2971,58 +2971,6 @@ export function unreadRoles(role: StaffRoleScreen): string {
     .join('');
 }
 
-/** SHARED-NAMES-1: the page of a person who may see a shared type's names. */
-export function renderSharedNames(
-  label: string,
-  data: SharedNamesPage,
-  url: URL,
-  labelOf: (fieldId: string) => string,
-  recordHref: (recordId: string) => string | null,
-): string {
-  const columns = data.fields.map(({ fieldId, shown }) => ({
-    label: escapeHtml(labelOf(fieldId)),
-    shown,
-  }));
-  const cells = (values: readonly string[]) =>
-    columns.map(({ shown }, index) =>
-      shown
-        ? escapeHtml(values[index]!)
-        : `<span class="muted" data-name-withheld>${NAME_NOT_SHOWN}</span>`,
-    );
-  const heading = `<header class="surface-heading"><div><h1>${escapeHtml(label)}</h1></div></header><p role="note" data-shared-names-only>You see only the name, and the code or number, of these records. Everything else is not shown to you.</p>`;
-  if (data.kind === 'record')
-    return `${heading}<section class="panel"><dl>${cells(data.rows[0]!.values)
-      .map(
-        (cell, index) =>
-          `<div><dt>${columns[index]!.label}</dt><dd>${cell}</dd></div>`,
-      )
-      .join('')}</dl></section>`;
-  const page = (number: number) => {
-    const next = new URLSearchParams(url.searchParams);
-    next.set('page', String(number));
-    return escapeHtml(`${url.pathname}?${next.toString()}`);
-  };
-  return (
-    `${heading}<form method="get" role="search"><input type="hidden" name="surface" value="${escapeHtml(url.searchParams.get('surface') ?? '')}">` +
-    `<label>Search names and codes <input type="search" name="q" maxlength="200" value="${escapeHtml(data.search)}"></label> <button type="submit">Search</button></form>` +
-    `<p>${String(data.total)} matching records</p>` +
-    `<div class="table-scroll"><table><thead><tr>${columns
-      .map((column) => `<th scope="col">${column.label}</th>`)
-      .join('')}</tr></thead><tbody>${data.rows
-      .map(({ recordId, values }) => {
-        const href = recordHref(recordId);
-        return `<tr data-record-id="${escapeHtml(recordId)}">${cells(values)
-          .map(
-            (cell, index) =>
-              `<td data-column-label="${columns[index]!.label}">${index === 0 && href ? `<a href="${escapeHtml(href)}">${cell}</a>` : cell}</td>`,
-          )
-          .join('')}</tr>`;
-      })
-      .join('')}</tbody></table></div>` +
-    `<nav aria-label="Pages">${data.page > 1 ? `<a href="${page(data.page - 1)}">Previous</a> ` : ''}${data.more ? `<a href="${page(data.page + 1)}">Next</a>` : ''}</nav>`
-  );
-}
-
 function roleForm(base: string, role: StaffRoleScreen): string {
   const filled = role.request ?? role.saved;
   const chosen = new Set(filled?.permissionIds ?? []);
@@ -3151,6 +3099,58 @@ function renderRoleSlot(
     default:
       return undefined;
   }
+}
+
+/** SHARED-NAMES-1: the page of a person who may see a shared type's names. */
+export function renderSharedNames(
+  label: string,
+  data: SharedNamesPage,
+  url: URL,
+  labelOf: (fieldId: string) => string,
+  recordHref: (recordId: string) => string | null,
+): string {
+  const columns = data.fields.map(({ fieldId, shown }) => ({
+    label: escapeHtml(labelOf(fieldId)),
+    shown,
+  }));
+  const cells = (values: readonly string[]) =>
+    columns.map(({ shown }, index) =>
+      shown
+        ? escapeHtml(values[index]!)
+        : `<span class="muted" data-name-withheld>${NAME_NOT_SHOWN}</span>`,
+    );
+  const heading = `<header class="surface-heading"><div><h1>${escapeHtml(label)}</h1></div></header><p role="note" data-shared-names-only>You see only the name, and the code or number, of these records. Everything else is not shown to you.</p>`;
+  if (data.kind === 'record')
+    return `${heading}<section class="panel"><dl>${cells(data.rows[0]!.values)
+      .map(
+        (cell, index) =>
+          `<div><dt>${columns[index]!.label}</dt><dd>${cell}</dd></div>`,
+      )
+      .join('')}</dl></section>`;
+  const page = (number: number) => {
+    const next = new URLSearchParams(url.searchParams);
+    next.set('page', String(number));
+    return escapeHtml(`${url.pathname}?${next.toString()}`);
+  };
+  return (
+    `${heading}<form method="get" role="search"><input type="hidden" name="surface" value="${escapeHtml(url.searchParams.get('surface') ?? '')}">` +
+    `<label>Search names and codes <input type="search" name="q" maxlength="200" value="${escapeHtml(data.search)}"></label> <button type="submit">Search</button></form>` +
+    `<p>${String(data.total)} matching records</p>` +
+    `<div class="table-scroll"><table><thead><tr>${columns
+      .map((column) => `<th scope="col">${column.label}</th>`)
+      .join('')}</tr></thead><tbody>${data.rows
+      .map(({ recordId, values }) => {
+        const href = recordHref(recordId);
+        return `<tr data-record-id="${escapeHtml(recordId)}">${cells(values)
+          .map(
+            (cell, index) =>
+              `<td data-column-label="${columns[index]!.label}">${index === 0 && href ? `<a href="${escapeHtml(href)}">${cell}</a>` : cell}</td>`,
+          )
+          .join('')}</tr>`;
+      })
+      .join('')}</tbody></table></div>` +
+    `<nav aria-label="Pages">${data.page > 1 ? `<a href="${page(data.page - 1)}">Previous</a> ` : ''}${data.more ? `<a href="${page(data.page + 1)}">Next</a>` : ''}</nav>`
+  );
 }
 
 function renderFieldPreview(context: SurfaceComponentContext): string {
