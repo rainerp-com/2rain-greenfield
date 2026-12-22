@@ -500,7 +500,11 @@ test(
                 [o.line],
               );
               await post(stock.returnOperationId, back);
-              assert.deepEqual(await o.page(), ['5', '7', '2', '0', '0']);
+              assert.deepEqual(
+                await o.page(),
+                ['5', '7', '2', '0', '0'],
+                'a return closed goods the order did not owe',
+              );
               await o.run({ ordered: '7' });
               assert.deepEqual(await o.page(), ['7', '7', '2', '0', '2']);
               assert.equal(await o.demand(), 2);

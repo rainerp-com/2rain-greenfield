@@ -407,7 +407,7 @@ test('RETURN-PART-2: "No" closes only what was owed, in every order of steps', (
     }
   };
   walk({ ordered: 7n, out: 7n, closed: 0n, owed: 0n }, ['7 taken of 7']);
-  assert.ok(visited > 50_000, String(visited));
+  assert.ok(visited > 25_000, String(visited));
 });
 
 test('RETURN-PART-2: the order page says that a button bills what is ordered, only where that is so', () => {

@@ -40,10 +40,10 @@
     },
     {
       "name": "order-quietly-closed",
-      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "file": "packages/postgres-provider/src/line-stock-owed.ts",
       "claim": "Only goods a person said are not sent again lower what is owed: were every return read so, the one to be sent again would never be owed.",
-      "original": " AND r.${storage.column(back, again.field)} = '${again.no}')::text`",
-      "replacement": ")::text`",
+      "original": "  if (said.rows[0]?.answer !== answer.no) return [];\n",
+      "replacement": "  if (said.rows[0]?.answer === undefined) return [];\n",
       "test": {
         "files": ["test/postgres/put-back-part.test.ts"],
         "namePattern": "^RETURN-PART-2: part of a slip comes back, is sent again or not, and may be set aside$"
@@ -164,6 +164,82 @@
           "file": "test/postgres/document-stock-part-return-rule.test.ts",
           "name": "a return is of the movement it names",
           "expected": "location_id"
+        }
+      ]
+    },
+    {
+      "name": "no-closes-what-was-not-owed",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "“No, they are no longer owed” closes only what the order still owed: were everything that came back closed, an order lowered first and raised again would never owe, offer or demand those goods.",
+      "original": "  owed <= 0n ? 0n : owed < back ? owed : back;\n",
+      "replacement": "  owed <= 0n ? back : back;\n",
+      "test": {
+        "files": ["test/postgres/put-back-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "the order is lowered first, then the goods come back",
+          "expected": "Nothing on this record is left to take from stock"
+        },
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "the goods come back first, then the order is lowered",
+          "expected": "a return closed goods the order did not owe"
+        },
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "different answers, and a raise between two returns",
+          "expected": "a return closed goods the order did not owe"
+        },
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "only a part of what comes back was still owed",
+          "expected": "a return closed goods the order did not owe"
+        },
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "drafted before the order changes and confirmed after: what is owed then decides",
+          "expected": "a return closed goods the order did not owe"
+        }
+      ]
+    },
+    {
+      "name": "lowered-line-keeps-it-closed",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A line lowered after a “No” gives up what it had closed: were it kept, a raise back to the old quantity would owe nothing and nobody would be told.",
+      "original": "  if (!closesLinesOf(catalog, entity.entityId)) return;\n",
+      "replacement": "  if (closesLinesOf(catalog, entity.entityId)) return;\n",
+      "test": {
+        "files": ["test/postgres/put-back-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "the goods come back first, then the order is lowered",
+          "expected": "a return closed goods the order did not owe"
+        },
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "different answers, and a raise between two returns",
+          "expected": "a return closed goods the order did not owe"
+        }
+      ]
+    },
+    {
+      "name": "used-part-returns-rolled-back",
+      "file": "db/migrations/0238_part_return_rollback.sql",
+      "claim": "The live release never goes back to a design that reads a return of a part as the whole slip: were it to, 5 of 7 with the customer would read as back and be owed again.",
+      "original": "  IF found.confirmed+found.waiting>0 THEN\n",
+      "replacement": "  IF found.confirmed+found.waiting<0 THEN\n",
+      "test": {
+        "files": ["test/postgres/put-back-rollback.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-rollback.test.ts",
+          "name": "a return of 2 of 7, confirmed after the check and before the switch: the switch itself refuses",
+          "expected": "the switch went through although a return used the change"
         }
       ]
     }
