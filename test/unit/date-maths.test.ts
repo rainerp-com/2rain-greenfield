@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { withoutBooks } from '../helpers/application-before-stock-count-workflow.js';
 import {
   resolveTypedEntry,
   type SavedDateTime,
@@ -500,9 +501,12 @@ test('X7 validation: two date-times compare by instant; a literal or the busines
 });
 
 test('X7 compiler: date maths compiles, raises the operation floor to 19, and pins the targets out of every input', () => {
-  // The composed fixture also declares the commerce readers, which sit above
-  // date maths; isolate it so the floor measures date maths alone.
-  const result = compileRental(withoutCommerceReaders(dateMathsAuthored()));
+  // The composed fixture also declares the commerce readers and, since
+  // ACCOUNT-MAP-1, Books' account-map reader, which sit above date maths;
+  // isolate it so the floor measures date maths alone.
+  const result = compileRental(
+    withoutBooks(withoutCommerceReaders(dateMathsAuthored())),
+  );
   assert.ok(
     result.status === 'compiled',
     JSON.stringify(result.status === 'compiled' ? null : result.diagnostics),
