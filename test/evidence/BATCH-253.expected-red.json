@@ -18,6 +18,24 @@
           "expected": "the slip is not what the person typed"
         }
       ]
+    },
+    {
+      "name": "b253-live-check-takes-the-storage-lock",
+      "claim": "The live catalog check reads under the storage lock, so a preparation that commits between two of its reads is never reported as a surplus column. The mutant opens a plain transaction, as before.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      await beginLocked(client);\n      await setMaterializerScope(client, context);\n      const roots = await loadLiveRoots(client, context);\n",
+      "replacement": "      await client.query('BEGIN');\n      await setMaterializerScope(client, context);\n      const roots = await loadLiveRoots(client, context);\n",
+      "test": {
+        "files": ["test/postgres/module-storage-retired-generation.test.ts"],
+        "namePattern": "a preparation asked for in the middle of a live check"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-retired-generation.test.ts",
+          "name": "a preparation asked for in the middle of a live check waits its turn and is never read as a surplus column",
+          "expected": "CATALOG_DRIFT: surplus managed column"
+        }
+      ]
     }
   ]
 }
