@@ -16,6 +16,11 @@
           "file": "test/postgres/charge-so-far-possession.test.ts",
           "name": "a unit still out: every closed week shows, and Generate drafts them one by one",
           "expected": "every closed week must be in the part not yet billed"
+        },
+        {
+          "file": "test/postgres/charge-so-far-possession.test.ts",
+          "name": "a return recorded after a draft: the stale draft is owed again, once",
+          "expected": "the stale draft not counted beside them"
         }
       ]
     },
