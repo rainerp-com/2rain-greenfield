@@ -17,8 +17,19 @@ import {
   derivedOperandIds,
   termHeaderReads,
 } from '../../canonical-model/src/line-totals.js';
-import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
 import type {
+  DerivedDecimalDeclaration,
+  DerivedTerm,
+} from '../../canonical-model/src/line-totals-schema.js';
+import {
+  billsPricedLines,
+  pricedOperandIds,
+  pricingBehind,
+  pricingFieldIds,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
+import type {
+  DocumentGenerationBillTarget,
   DocumentGenerationDeclaration,
   PostingRuleDeclaration,
 } from '@north-star/canonical-model';
@@ -3115,6 +3126,53 @@ function structureSentences(from: DiffDefinition, to: DiffDefinition) {
   return out;
 }
 
+/**
+ * PRICED-SUPPLY-1: how a Bill button prices a line of a document with pricing
+ * rules, and what happens to a discount on a taxed document. Empty for a
+ * button that does neither, so earlier previews keep their words.
+ */
+function pricedBillWords(
+  to: DiffDefinition,
+  bill: DocumentGenerationBillTarget,
+  document: string,
+  named: (id: string) => string,
+): string {
+  const def = to as unknown as VersionedNormalizedApplicationPackage;
+  const derived =
+    (
+      to as unknown as {
+        derivedDecimals?: readonly DerivedDecimalDeclaration[];
+      }
+    ).derivedDecimals ?? [];
+  const lines = bill.lines;
+  const discounted = pricingBehind(derived, lines.amountFieldId).length > 0;
+  const copied = new Set((lines.copy ?? []).map((m) => m.to));
+  const rules = billsPricedLines(def, bill)
+    ? derived.find(
+        (d) =>
+          d.pricing &&
+          [...pricedOperandIds(def, d.entityId)].some((id) => copied.has(id)),
+      )?.pricing
+    : undefined;
+  const left = rules
+    ? pricingFieldIds(rules).filter((id) => !copied.has(id))
+    : [];
+  return (
+    (rules
+      ? `${document} works out each line's amount with its own pricing from the copied values, once, rounded half to even. ` +
+        `${named(lines.amountFieldId)} is the amount ${discounted ? 'after' : 'before'} discount and must agree with it; a line that does not is refused, so a discount is never missed or taken twice. ` +
+        left
+          .map(
+            (id) => `Nothing is copied into ${named(id)}, so it stays blank. `,
+          )
+          .join('')
+      : '') +
+    (lines.taxCode && (rules || discounted)
+      ? `${document} is taxed, and how tax applies to a discount is not decided yet, so a line with a discount is refused. `
+      : '')
+  );
+}
+
 /** X5-DOCGEN §7: the preview of a Raise button, in plain words. */
 function documentGenerationSentence(
   to: DiffDefinition,
@@ -3312,6 +3370,7 @@ function documentGenerationSentence(
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
+      pricedBillWords(to, target, document, named) +
       'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +
       (lines.lock === 'notIssued'
         ? ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be changed or archived.`

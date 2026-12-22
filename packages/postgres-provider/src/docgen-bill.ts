@@ -11,6 +11,14 @@ import {
   type DocumentGenerationBillTarget,
   type DocumentGenerationDeclaration,
 } from '../../canonical-model/src/document-generation.js';
+import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
+import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
+import {
+  DISCOUNT_ON_TAXED_BILL,
+  priceSuppliedLine,
+  pricingBehind,
+  takesDiscount,
+} from '../../canonical-model/src/priced-supply.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
@@ -133,6 +141,31 @@ function billKey(
     sourceId,
     lineId,
   ]);
+}
+
+/**
+ * PRICED-SUPPLY-1: the pinned derivations of one line type, as its own create
+ * operation computes them (empty when nothing on the line is computed).
+ */
+function lineDerivations(
+  operationPayload: unknown,
+  entityId: string,
+): readonly CompiledDerivedField[] {
+  for (const op of parsePinnedOperationCatalog(operationPayload))
+    if (
+      op.effect.kind === 'createRecordEffect' &&
+      op.effect.entity.targetId === entityId
+    )
+      return (
+        (
+          op as {
+            inputContract?: {
+              derivedFields?: readonly CompiledDerivedField[];
+            };
+          }
+        ).inputContract?.derivedFields ?? []
+      );
+  return [];
 }
 
 /**
@@ -284,7 +317,22 @@ export async function executeBill(
   );
   const earnedFieldId =
     bill.earned.kind === 'field' ? bill.earned.fieldId : undefined;
+  // PRICED-SUPPLY-1: the document's own pricing (run once by this press), and
+  // the rules already behind the source amount (is it after its discount?).
+  const operations = r.view.projections.operation.payload;
+  const documentLines = lineDerivations(operations, item.lines!.entityId);
+  const documentAmount = documentLines.find(
+    (d) => d.fieldId === item.lines!.amountFieldId,
+  );
+  const sourceRules = pricingBehind(
+    lineDerivations(operations, lineEntity.entityId),
+    bill.lines.amountFieldId,
+  );
+  const sourceRuleFields = [...new Set(sourceRules.flatMap(pricingFieldIds))];
   const lineCells: readonly (readonly [string, string])[] = [
+    ...sourceRuleFields.map(
+      (id, k) => [`rule${String(k)}`, column(lineEntity, id)] as const,
+    ),
     ['amount', column(lineEntity, bill.lines.amountFieldId)],
     ...(roleFieldId
       ? [['role', column(lineEntity, roleFieldId)] as const]
@@ -534,7 +582,30 @@ export async function executeBill(
         refusals.push(`${recordName} has no customer or currency to bill.`);
       else
         for (const line of pending) {
-          const amount = cents(line.cells.amount ?? null);
+          let amount = cents(line.cells.amount ?? null);
+          const copied = (bill.lines.copy ?? []).map((m, k) => ({
+            fieldId: m.to as string,
+            value: blank(line.cells[`copy${String(k)}`]),
+          }));
+          // PRICED-SUPPLY-1: the document's rules price the line, once.
+          if (documentAmount?.pricing && amount !== null) {
+            const priced = priceSuppliedLine(
+              documentLines,
+              documentAmount.fieldId,
+              Object.fromEntries(copied.map((c) => [c.fieldId, c.value])),
+              {
+                amount: line.cells.amount!,
+                discounted: sourceRules.length > 0,
+              },
+            );
+            if (priced.kind === 'refused') {
+              refusals.push(`${nameOf(line)} ${priced.reason}`);
+              continue;
+            }
+            amount = cents(priced.amount);
+            for (const [fieldId, value] of Object.entries(priced.computed))
+              copied.push({ fieldId, value });
+          }
           if (amount === undefined) {
             refusals.push(
               `${nameOf(line)} has an amount that is not a number with at most 2 decimals; correct it and bill again.`,
@@ -552,6 +623,21 @@ export async function executeBill(
             refusals.push(
               `${nameOf(line)} has a negative amount; a credit is not billed here.`,
             );
+            continue;
+          }
+          // Tax on a discount is the owner's decision: refused until made.
+          if (
+            issue.tax &&
+            (takesDiscount(sourceRules, (id) =>
+              blank(line.cells[`rule${String(sourceRuleFields.indexOf(id))}`]),
+            ) ||
+              (documentAmount?.pricing &&
+                takesDiscount(
+                  [documentAmount.pricing],
+                  (id) => copied.find((c) => c.fieldId === id)?.value ?? null,
+                )))
+          ) {
+            refusals.push(`${nameOf(line)} ${DISCOUNT_ON_TAXED_BILL}`);
             continue;
           }
           const role = bill.lines.role;
@@ -613,12 +699,7 @@ export async function executeBill(
             cents: amount.toString(),
             ...(roleId !== undefined && { roleId }),
             ...(taxCode !== undefined && { taxCode }),
-            ...(bill.lines.copy?.length && {
-              cells: bill.lines.copy.map((m, k) => ({
-                fieldId: m.to,
-                value: blank(line.cells[`copy${String(k)}`]),
-              })),
-            }),
+            ...(copied.length && { cells: copied }),
             sourceLine: line.record_id,
             sourceRevision: Number(line.revision),
             earned: earned ?? undefined,
