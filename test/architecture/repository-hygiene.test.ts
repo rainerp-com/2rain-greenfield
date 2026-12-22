@@ -192,6 +192,7 @@ const suiteDefinitions = [
       'test/unit/linked-step-return.test.ts',
       'test/unit/linked-step.test.ts',
       'test/unit/location-definition.test.ts',
+      'test/unit/locked-stages.test.ts',
       'test/unit/logic-block-review-fixes.test.ts',
       'test/unit/logic-block-use.test.ts',
       'test/unit/logic-block.test.ts',
