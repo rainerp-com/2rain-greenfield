@@ -1,3 +1,4 @@
+import { canonicalStockTrackingNumber } from '../../domain/src/inventory/contracts.js';
 import { INVENTORY_READ_MODEL_BINDINGS } from '../../domain/src/inventory/workspace.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -179,6 +180,53 @@ export const inventoryCountReadModel: SemanticQueryReadModelExecutor = async ({
       posted = null;
     }
   }
+  // LOT-SERIAL-2: what is posted here of each number the lines name. A page of
+  // many numbers states none of them until the review reads them all.
+  const numberOf = (row: SemanticRecordDto) => {
+    const value = row.values[field('stock_count_line_tracking_number')];
+    return typeof value === 'string' && value.trim()
+      ? canonicalStockTrackingNumber(value)
+      : null;
+  };
+  const byNumber = new Map<string, bigint>();
+  const numbered = result.records.filter((row) => numberOf(row) !== null);
+  if (posted && numbered.length <= MAXIMUM_NUMBERED_LINES) {
+    try {
+      for (const row of numbered) {
+        const item = String(row.values[field('stock_count_line_item_id')]);
+        const number = numberOf(row)!;
+        const movements = await list('movements', {
+          fieldFilters: [
+            { fieldId: field('inventory_movement_item_id'), value: item },
+            {
+              fieldId: field('inventory_movement_location_id'),
+              value: location as string,
+            },
+            {
+              fieldId: field('inventory_movement_tracking_number'),
+              value: number,
+            },
+          ],
+        });
+        byNumber.set(
+          `${item.toLowerCase()}\u001f${number}`,
+          movements.reduce(
+            (sum, movement) =>
+              sum +
+              scaled(
+                String(
+                  movement.values[field('inventory_movement_quantity_delta')],
+                ),
+              ),
+            0n,
+          ),
+        );
+      }
+    } catch (error) {
+      if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+      byNumber.clear();
+    }
+  }
   const rows: SemanticRecordDto[] = [];
   for (const row of result.records) {
     const values: Record<string, ImmutableJsonValue> = { ...row.values };
@@ -198,12 +246,18 @@ export const inventoryCountReadModel: SemanticQueryReadModelExecutor = async ({
       const item = String(
         row.values[field('stock_count_line_item_id')],
       ).toLowerCase();
-      const book = posted.get(item) ?? 0n;
+      const number = numberOf(row);
+      const book =
+        number === null
+          ? (posted.get(item) ?? 0n)
+          : (byNumber.get(`${item}\u001f${number}`) ?? null);
       const physical = stored('physical_quantity');
-      emit('count_book', decimal(book));
+      emit('count_book', book === null ? null : decimal(book));
       emit(
         'count_variance',
-        physical === null ? null : decimal(scaled(physical) - book),
+        physical === null || book === null
+          ? null
+          : decimal(scaled(physical) - book),
       );
     } else {
       emit('count_book', null);
@@ -213,6 +267,9 @@ export const inventoryCountReadModel: SemanticQueryReadModelExecutor = async ({
   }
   return { ...result, records: rows };
 };
+
+/** Most numbered lines a page states an expectation for (one read each). */
+const MAXIMUM_NUMBERED_LINES = 50;
 
 function canonical(value: string | null): string | null {
   return value === null ? null : decimal(scaled(value));

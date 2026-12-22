@@ -86,8 +86,14 @@ export async function trackedStockWorld(f: Fixture) {
     );
   const movementsOf = async (source: string) =>
     (
-      await f.pool.query<{ id: string; number: string; quantity: string }>(
+      await f.pool.query<{
+        id: string;
+        line: string;
+        number: string;
+        quantity: string;
+      }>(
         `SELECT record_id::text AS id, ${m('tracking_number')} AS number,
+                ${m('source_line')} AS line,
                 trim_scale(${m('quantity_delta')})::text AS quantity
            FROM ${fulfillmentTable(movement)}
           WHERE tenant_id = $1 AND ${m('source_id')} = $2 ORDER BY 2`,
@@ -261,13 +267,129 @@ export async function trackedStockWorld(f: Fixture) {
     return { orderId: order.recordId, lines: ids };
   };
   const salesPage = (orderId: string) =>
-    pageOf('sales_order_detail', 'commercial_sales_order_get', {
+    pageOf('sales_order_detail', 'commercial_order_get', {
       record: orderId,
     });
 
+  const entity = (local: string) =>
+    target.entities.find(
+      (value) => value.entityId === `${ns}:entity.${local}`,
+    )!;
+  const link = (relation: string) =>
+    q(
+      target.relations.find(
+        (value) => value.relationId === `${ns}:relation.${relation}`,
+      )!.relationColumn.physicalName,
+    );
+  /** The order's posted shipment and the hold each of its lines shipped. */
+  const lastShipment = async (orderId: string) => {
+    const { rows } = await f.pool.query<{
+      shipment: string;
+      line: string;
+      reservation: string;
+    }>(
+      `SELECT s.record_id::text AS shipment, l.record_id::text AS line,
+              l.${link('shipment_line_reservation')}::text AS reservation
+         FROM ${fulfillmentTable(entity('shipment'))} s
+         JOIN ${fulfillmentTable(entity('shipment_line'))} l
+           ON l.${link('shipment_line_shipment')} = s.record_id
+        WHERE s.${link('shipment_order')} = $1`,
+      [orderId],
+    );
+    return {
+      shipmentId: rows[0]!.shipment,
+      reservations: new Map(rows.map((row) => [row.line, row.reservation])),
+    };
+  };
+
+  /** A count, started, filled line by line, reviewed and posted. */
+  const count = async (
+    place: string,
+    found: (
+      lines: readonly {
+        id: string;
+        item: string;
+        number: string | null;
+        expected: string;
+      }[],
+    ) => Promise<ReadonlyMap<string, string>>,
+    extra: readonly {
+      item: string;
+      number: string | null;
+      physical: string;
+    }[] = [],
+  ) => {
+    const option = (name: string) => `${ns}:option.stock_count_${name}`;
+    const field = (name: string) => `${ns}:field.stock_count_line_${name}`;
+    const header = await f.create('stock_count', {
+      state: option('state_draft'),
+      kind: option('kind_initial'),
+      counted_at: new Date().toISOString(),
+      location_id: place,
+      count_type: option('count_type_cycle'),
+      counting_mode: option('counting_mode_open'),
+      reason_code: 'CYCLE',
+      reason_narrative: 'Counted',
+    });
+    await operate('stock_count_start', header);
+    const line = entity('stock_count_line');
+    const c = (name: string) =>
+      q(fulfillmentColumn(line, `stock_count_line_${name}`));
+    const { rows } = await f.pool.query<{
+      id: string;
+      revision: number;
+      item: string;
+      number: string | null;
+    }>(
+      `SELECT record_id::text AS id, revision::integer AS revision,
+              ${c('item_id')}::text AS item, ${c('tracking_number')} AS number
+         FROM ${fulfillmentTable(line)}
+        WHERE ${link('stock_count_line_session')} = $1 ORDER BY ${c('line_number')}`,
+      [header.recordId],
+    );
+    const lines = [];
+    for (const row of rows) {
+      const held = await stock(row.item);
+      lines.push({ ...row, expected: held[row.number ?? '-'] ?? '0' });
+    }
+    const physical = await found(lines);
+    for (const row of rows)
+      await f.invoke('stock_count_line_update', {
+        recordId: row.id,
+        expectedRevision: row.revision,
+        patch: { [field('physical_quantity')]: physical.get(row.id)! },
+      });
+    for (const [index, row] of extra.entries())
+      await f.create(
+        'stock_count_line',
+        {
+          line_number: String(rows.length + index + 1),
+          item_id: row.item,
+          unit_id: 'EA',
+          expected_quantity: '0',
+          counted_quantity: '0',
+          variance_quantity: '0',
+          physical_quantity: row.physical,
+          ...(row.number === null ? {} : { tracking_number: row.number }),
+        },
+        { session: header.recordId },
+      );
+    await operate('stock_count_review', {
+      ...header,
+      revision: header.revision + 1,
+    });
+    await operate('stock_count_post', {
+      ...header,
+      revision: header.revision + 2,
+    });
+    return header.recordId;
+  };
+
   return {
     buy,
+    count,
     item,
+    lastShipment,
     movementsOf,
     operate,
     page,
