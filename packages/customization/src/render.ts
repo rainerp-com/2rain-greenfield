@@ -19,6 +19,8 @@ import {
   billedAmountWords,
   chosenDiscounts,
   otherAmounts,
+  takenAmountWords,
+  takenLineTotals,
 } from './priced-bill-copies.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
 import { relationLabels } from './relation-labels.js';
@@ -3724,18 +3726,32 @@ function documentGenerationSentence(
             ? ''
             : `Each line counts as earned on its ${named(target.earned.fieldId)} date; a line dated after the invoice's day keeps the invoice from issuing.`;
     // BILL-TAKEN-1: what the lines took from stock, not what they ask for.
-    if (lines.kind === 'taken')
+    if (lines.kind === 'taken') {
+      const def = to as unknown as VersionedNormalizedApplicationPackage;
+      const table = def.fields.find((f) => f.fieldId === lines.priceFieldId)
+        ?.entity.targetId;
+      const totals = takenLineTotals(def, String(table), lines.priceFieldId);
+      const others = takenAmountWords(
+        def,
+        lines.priceFieldId,
+        totals.map((t) => t.id),
+        named,
+      );
       return (
         `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each quantity a ${lineTable(lines.relationId)} line took from stock on a confirmed slip, less what was put back, times the line's ${named(lines.priceFieldId)}, becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
         `Each line is rounded once, half to even, to the cent${lines.describeFieldId ? `, and its ${named(lines.describeFieldId)} says the quantity, unit and slip` : ''}. ` +
         (lines.totalFieldId
           ? `The press says when a line's ${named(lines.totalFieldId)} is not its ordered quantity times its ${named(lines.priceFieldId)}; it bills the ${named(lines.priceFieldId)}. `
-          : '') +
+          : totals.length
+            ? 'No line total was named to compare with, so a line agreed at another amount is not found by this button; the page and each press say so. '
+            : '') +
+        (others && `${others} `) +
         'A line whose item is not kept in stock is not billed by this button; each press names it, with its amount. ' +
         'Each line counts as earned on the day it was taken, so the invoice day must be that day or later. ' +
         `Each slip line is billed once; stock put back before it is billed is never billed, and a draft bill of stock that came back cannot be issued until the button is pressed again. Stock put back after its bill was issued leaves that bill standing: void it before billing more of the same line. A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
         'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record and its slips. A person confirms each press, also when the assistant proposes it.'
       );
+    }
     const twins = (
       (to as { documentGenerations?: readonly DocumentGenerationDeclaration[] })
         .documentGenerations ?? []

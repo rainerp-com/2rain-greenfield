@@ -1740,6 +1740,8 @@ export type LineStockFigures = {
        */
       readonly billing?: readonly {
         readonly operationId: string;
+        /** The design compares with no line total: said on the page too. */
+        readonly unnamedTotal: string | null;
         readonly cautions: readonly string[];
       }[];
     }

@@ -1,3 +1,4 @@
+import { canonicalize } from './canonicalize.js';
 import { billableCents } from './document-generation.js';
 
 /**
@@ -10,9 +11,100 @@ export interface TakenBillLine {
   readonly name: string;
   readonly ordered: string | null;
   readonly price: string | null;
-  /** The line total a person typed; the price per unit is what is billed. */
-  readonly total: string | null;
+  /** The line's other amounts, compared and never billed (`comparedAmounts`). */
+  readonly totals: readonly {
+    readonly label: string;
+    readonly amount: string | null;
+  }[];
 }
+
+/** What a button that bills what was taken compares its line amount with. */
+export interface ComparedAmounts {
+  readonly amounts: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
+  /**
+   * Said on the page and by every press that drafts: the design names no line
+   * total although its lines keep another amount. Null when it names one.
+   */
+  readonly unnamed: string | null;
+}
+
+/**
+ * The line total the design names, or every other amount of the line in the
+ * currency of its price when it names none: a discount agreed on the line is
+ * never billed away in silence, whichever way the button was made. Read from
+ * the surface manifest, so the page and the press compare the same amounts.
+ */
+export function comparedAmounts(
+  surfacePayload: unknown,
+  button: string,
+  lines: {
+    readonly priceFieldId: string;
+    readonly totalFieldId?: string | undefined;
+  },
+): ComparedAmounts {
+  const surface = surfacePayload as {
+    readonly logicalFieldBindings?: readonly {
+      readonly fieldId: string;
+      readonly entityId: string;
+      readonly logicalType: string;
+      readonly currency?: unknown;
+    }[];
+    readonly surfaces?: readonly {
+      readonly composition?: {
+        readonly children?: readonly {
+          readonly columns?: readonly {
+            readonly field?: string;
+            readonly label?: string;
+          }[];
+        }[];
+      };
+    }[];
+  };
+  const bindings = surface.logicalFieldBindings ?? [];
+  const price = bindings.find((b) => b.fieldId === lines.priceFieldId);
+  const named = lines.totalFieldId !== undefined;
+  const ids = named
+    ? [lines.totalFieldId!]
+    : price
+      ? bindings
+          .filter(
+            (b) =>
+              b.entityId === price.entityId &&
+              b.fieldId !== price.fieldId &&
+              b.logicalType === 'money' &&
+              canonicalize(b.currency ?? null) ===
+                canonicalize(price.currency ?? null),
+          )
+          .map((b) => b.fieldId)
+      : [];
+  const labels = new Map(
+    (surface.surfaces ?? [])
+      .flatMap((s) => s.composition?.children ?? [])
+      .flatMap((child) => child.columns ?? [])
+      .flatMap((c) => (c.field && c.label ? [[c.field, c.label]] : [])),
+  );
+  const labelOf = (id: string) => {
+    const words = id.slice(id.lastIndexOf(':') + 1).replace(/^.*_lines_/u, '');
+    const text = words.replace(/_/gu, ' ');
+    return labels.get(id) ?? text.charAt(0).toUpperCase() + text.slice(1);
+  };
+  const amounts = ids.map((fieldId) => ({ fieldId, label: labelOf(fieldId) }));
+  return {
+    amounts,
+    unnamed:
+      named || !amounts.length
+        ? null
+        : `“${button}” was set up without a line total to compare with. It bills the quantity taken times ${labelOf(lines.priceFieldId)}; ${listed(amounts.map((a) => a.label))} on the same line ${amounts.length > 1 ? 'are' : 'is'} not billed. Check each line before you issue.`,
+  };
+}
+
+const listed = (names: readonly string[]) =>
+  names.length > 1
+    ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`
+    : names[0]!;
 
 const blank = (value: string | null) => value === null || value.trim() === '';
 
@@ -30,21 +122,69 @@ const whole = (line: TakenBillLine) =>
   blank(line.ordered) || blank(line.price)
     ? undefined
     : billableCents(line.ordered!, line.price!);
-const typed = (line: TakenBillLine) =>
-  blank(line.total) ? undefined : billableCents(line.total!, '1');
+const inCents = (amount: string | null) =>
+  blank(amount) ? undefined : billableCents(amount!, '1');
 
-/** A typed total that is not quantity times price: both amounts, or null. */
-export function typedTotalSentence(line: TakenBillLine): string | null {
-  const [a, b] = [whole(line), typed(line)];
-  return a === undefined || b === undefined || a === b
-    ? null
-    : `${line.name}: ${plainDecimal(line.ordered!)} at ${plainDecimal(line.price!)} is ${centsText(a)}, not the ${centsText(b)} typed on the line; the price per unit is what is billed.`;
+/** Another amount of the line that is not quantity times price: both, named. */
+export function lineTotalSentences(line: TakenBillLine): readonly string[] {
+  const billed = whole(line);
+  return line.totals.flatMap(({ label, amount }) => {
+    const other = inCents(amount);
+    return billed === undefined || other === undefined || billed === other
+      ? []
+      : [
+          `${line.name}: ${plainDecimal(line.ordered!)} at ${plainDecimal(line.price!)} is ${centsText(billed)}, not the line's ${label} of ${centsText(other)}; the price per unit is what is billed.`,
+        ];
+  });
 }
 
 /** A line that never takes stock is named: this button never bills it. */
 export function notFromStockSentence(line: TakenBillLine): string {
-  const amount = typed(line) ?? whole(line);
+  const total = line.totals.length === 1 ? line.totals[0]!.amount : null;
+  const amount = inCents(total) ?? whole(line);
   return `${line.name}${amount === undefined ? '' : `, ${centsText(amount)},`} does not come from stock and is not billed by this button.`;
+}
+
+/**
+ * How a bill of goods that came back is corrected. A bill with a live credit
+ * on it cannot be voided, so the credit goes first. Nothing on this branch
+ * can credit a bill in part: the callers pass `credited` once CREDIT-PART-1
+ * is joined.
+ */
+export const voidAdvice = (bill: string, credited = false): string =>
+  credited ? 'Void the credit first, then the bill' : `Void ${bill}`;
+
+/** What stands of one order line that was edited after it was billed. */
+export interface ChangedLine {
+  readonly name: string;
+  /** On issued bills. */
+  readonly billed: {
+    readonly cents: bigint;
+    readonly bills: readonly string[];
+  };
+  /** On open drafts, each named as `draftWords` does. */
+  readonly drafts: readonly { readonly cents: bigint; readonly name: string }[];
+  readonly ordered: string;
+  /** Ordered less every live claim, on issued bills and on drafts. */
+  readonly left: string;
+  readonly unit: string;
+  readonly price: string;
+  /** Some of what is left was taken already, and is not drafted yet. */
+  readonly takenLeft: boolean;
+}
+
+/** The one sentence that says what of an edited line is still to bill. */
+export function changedLineSentence(line: ChangedLine): string {
+  const of = (quantity: string) =>
+    [plainDecimal(quantity), line.unit].filter(Boolean).join(' ');
+  const drafts = line.drafts
+    .map(({ cents, name }) => `${centsText(cents)} is on ${name}; `)
+    .join('');
+  return `${line.name} changed after it was billed. ${centsText(line.billed.cents)} stays billed on ${listed(line.billed.bills)}; ${drafts}${
+    /^0*(?:\.0*)?$/u.test(line.left) || line.left.startsWith('-')
+      ? 'nothing more of it is to bill.'
+      : `${of(line.left)} of ${of(line.ordered)} is still to bill, at ${plainDecimal(line.price)} each${line.takenLeft ? '' : ', once it is taken'}.`
+  }`;
 }
 
 /** Some goods are billed and no longer out: a bill or a draft is too high. */
@@ -53,9 +193,10 @@ export function billedMoreThanOutSentence(
   billed: string,
   out: string,
   unit: string | null,
+  credited = false,
 ): string {
   const of = unit ? ` ${unit}` : '';
-  return `${name}: ${plainDecimal(billed)}${of} billed by button, but only ${plainDecimal(out)}${of} still out, because goods came back. A draft bill is corrected by pressing the billing button again; an issued one must be voided.`;
+  return `${name}: ${plainDecimal(billed)}${of} billed by button, but only ${plainDecimal(out)}${of} still out, because goods came back. A draft bill is corrected by pressing the billing button again, or by removing the line on it when it is another kind of bill; an issued one must be voided${credited ? ', after its credit is voided' : ''}.`;
 }
 
 /** A bill with lines a person typed: they name no slip. */
@@ -81,6 +222,8 @@ export function handTypedSentences(
     readonly bills: readonly HandTypedBill[];
     readonly complete: boolean;
   },
+  /** An amount adds up bill lines: only for a person who may read them. */
+  amounts: boolean,
 ): readonly string[] {
   const said = (bills: readonly HandTypedBill[], whose: string) => {
     if (!bills.length) return [];
@@ -88,16 +231,12 @@ export function handTypedSentences(
       .slice(0, NAMED_BILLS)
       .map(
         (bill) =>
-          `${bill.number ?? 'a draft bill'} (${centsText(bill.cents)} typed by hand)`,
+          `${bill.number ?? 'a draft bill'} (${amounts ? `${centsText(bill.cents)} typed` : 'lines typed'} by hand)`,
       );
     const more = bills.length - names.length;
     if (more) names.push(`${String(more)} more`);
-    const list =
-      names.length > 1
-        ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`
-        : names[0]!;
     return [
-      `Check ${list} ${whose} before you issue the new draft: this button cannot tell what a typed line charges for, and the same goods could be billed twice.`,
+      `Check ${listed(names)} ${whose} before you issue the new draft: this button cannot tell what a typed line charges for, and the same goods could be billed twice.`,
     ];
   };
   return [

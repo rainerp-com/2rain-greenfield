@@ -20,9 +20,12 @@ import {
 import { SURFACE_READER_RUNGS } from '../../packages/canonical-model/src/reader-rungs.js';
 import {
   applyCustomizationPatches,
+  CustomizationPatchSchema,
   customizationTargets,
   deriveLineStockIds,
   draftDocumentGenerationFromInput,
+  draftLineBilling,
+  draftLinkedDocument,
   lineBillingKey,
   lineBillingTargets,
   matchesLinkedDocument,
@@ -43,14 +46,19 @@ import { PRICED_LINES_NOT_SUPPLIED } from '../../packages/canonical-model/src/li
 import {
   handTypedSentences,
   notFromStockSentence,
-  typedTotalSentence,
+  changedLineSentence,
+  lineTotalSentences,
+  voidAdvice,
 } from '../../packages/canonical-model/src/taken-billing-words.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 import {
   BILL,
+  chargeField,
+  chargeLessPercent,
   draftTakenOrder,
   NS,
   ORDER,
+  percentField,
   takenInvoice,
   takenOrderChange,
 } from '../helpers/taken-billing-fixture.js';
@@ -245,7 +253,12 @@ test('Customize and the AI drafter offer the same choice for a stock order', () 
     made[0]!.target.kind === 'bill' && made[0]!.target.lines.kind === 'taken',
   );
   assert.equal(made[0]!.target.lines.priceFieldId, field('quote'));
-  assert.equal(made[0]!.target.lines.totalFieldId, undefined);
+  // The only other amount of the line is its total, chosen by itself.
+  assert.equal(
+    made[0]!.target.lines.totalFieldId,
+    field('charge'),
+    'the assistant’s button compares with no line total',
+  );
 });
 
 test('a changed price field is another declaration; its reader has its own rung', () => {
@@ -327,19 +340,23 @@ test('the approver reads that a line without stock is not billed', () => {
 });
 
 test('the words of a press name both amounts, and only when they differ', () => {
-  const line = { name: 'A', ordered: '10.000', price: '5.00', total: '45' };
+  const at = (amount: string | null) => ({
+    name: 'A',
+    ordered: '10.000',
+    price: '5.00',
+    totals: [{ label: 'Charge', amount }],
+  });
+  assert.deepEqual(lineTotalSentences(at('45')), [
+    "A: 10 at 5 is 50.00, not the line's Charge of 45.00; the price per unit is what is billed.",
+  ]);
+  assert.deepEqual(lineTotalSentences(at('50.000')), []);
+  assert.deepEqual(lineTotalSentences(at(null)), []);
   assert.equal(
-    typedTotalSentence(line),
-    'A: 10 at 5 is 50.00, not the 45.00 typed on the line; the price per unit is what is billed.',
-  );
-  assert.equal(typedTotalSentence({ ...line, total: '50.000' }), null);
-  assert.equal(typedTotalSentence({ ...line, total: null }), null);
-  assert.equal(
-    notFromStockSentence({ ...line, total: '' }),
+    notFromStockSentence(at('')),
     'A, 50.00, does not come from stock and is not billed by this button.',
   );
   assert.equal(
-    notFromStockSentence({ ...line, total: null, price: null }),
+    notFromStockSentence({ ...at(null), price: null }),
     'A does not come from stock and is not billed by this button.',
   );
 });
@@ -369,7 +386,7 @@ test('the table of owed stock says when more is billed than is out', () => {
       ],
     })!.notes;
   assert.deepEqual(words('10'), [
-    'Line 1 · Kit: 10 EA billed by button, but only 3 EA still out, because goods came back. A draft bill is corrected by pressing the billing button again; an issued one must be voided.',
+    'Line 1 · Kit: 10 EA billed by button, but only 3 EA still out, because goods came back. A draft bill is corrected by pressing the billing button again, or by removing the line on it when it is another kind of bill; an issued one must be voided.',
   ]);
   assert.deepEqual(words('3'), []);
   assert.deepEqual(words(null), []);
@@ -382,21 +399,249 @@ test('bills typed by hand are named, a long list is counted, an unread rest is s
     cents: 5000n,
   });
   assert.deepEqual(
-    handTypedSentences('Order 1', { bills: [], complete: true }),
+    handTypedSentences('Order 1', { bills: [], complete: true }, true),
     [],
   );
-  const [linked, others, rest] = handTypedSentences('Order 1', {
+  const found = {
     bills: [
       bill('CB-9'),
       bill('CB-8', true),
       ...['CB-7', 'CB-6', 'CB-5'].map((n) => bill(n)),
     ],
     complete: false,
-  });
+  };
+  const [linked, others, rest] = handTypedSentences('Order 1', found, true);
   assert.match(linked!, /^Check CB-8 \(50\.00 typed by hand\) for Order 1 /u);
   assert.match(
     others!,
     /CB-9 .*CB-7 .*CB-6 .* and 1 more of the same customer/u,
   );
   assert.match(rest!, /older ones were not checked/u);
+  const plain = handTypedSentences('Order 1', found, false).join(' ');
+  assert.match(plain, /^Check CB-8 \(lines typed by hand\) for Order 1 /u);
+  assert.doesNotMatch(plain, /50\.00/u, 'an amount of unread lines was told');
+});
+
+/** The order form's order without its button, with more columns or rules. */
+function unbilled(
+  columns: readonly { label: string; format: string }[] = [],
+  rules: readonly unknown[] = [],
+  charge = true,
+) {
+  const drafted = draftLinkedDocument(
+    firstPartyAuthored,
+    `${NS}entity.location`,
+    'Dispatch orders',
+    'exactDecimal',
+    {
+      linesLabel: 'Entries',
+      valueLabel: 'Requested',
+      stock: 'demandAndTake',
+      reference: { label: 'Product', target: `${NS}entity.item` },
+      headerReference: { label: 'Customer', target: `${NS}entity.party` },
+      columns: [
+        { label: 'Quote', format: 'money' },
+        ...(charge ? [{ label: 'Charge', format: 'money' }] : []),
+        ...columns,
+      ] as never,
+    },
+  );
+  const invoice = {
+    ...change,
+    patches: change.patches.slice(
+      change.patches.findIndex(
+        (m) => m.kind === 'addRecordType' && m.label === 'Customer bill',
+      ),
+      change.patches.findIndex((m) => m.kind === 'declareDocumentGeneration'),
+    ),
+  };
+  const patches = [
+    preparePatchForRecording(CustomizationPatchSchema.parse(drafted)),
+    invoice,
+    ...rules.map((rule) =>
+      preparePatchForRecording(CustomizationPatchSchema.parse(rule)),
+    ),
+  ];
+  const result = applyCustomizationPatches(
+    firstPartyAuthored,
+    patches,
+    undefined,
+    true,
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result).slice(0, 900));
+  return result.authored;
+}
+const draftOnto = (base: unknown, member: unknown, asDraft: boolean) =>
+  applyCustomizationPatches(
+    base as never,
+    [preparePatchForRecording(CustomizationPatchSchema.parse(member))],
+    undefined,
+    asDraft,
+  );
+
+test('with several other amounts the line total is asked for, on every route', () => {
+  const base = unbilled([{ label: 'Cost', format: 'money' }]);
+  const targets = customizationTargets(
+    normalizeApplicationPackage(base) as never,
+  );
+  const target = targets.lineBilling!.find(
+    (t) => t.taken && t.amount === field('quote'),
+  )!;
+  const key = lineBillingKey(target);
+  assert.throws(
+    () => draftLineBilling([target], key, 'Bill'),
+    /Choose which amount of the line is its total: Charge, Cost\./u,
+    'a line total was guessed or left out',
+  );
+  const assistant = (billTotal?: string) =>
+    draftDocumentGenerationFromInput(targets, {
+      kind: 'declareDocumentGeneration',
+      label: 'Bill',
+      billMapping: key,
+      ...(billTotal && { billTotal }),
+    });
+  assert.throws(() => assistant(), /Choose which amount of the line/u);
+  assert.throws(
+    () => assistant(field('requested')),
+    /Choose which amount of the line/u,
+  );
+  const { member } = draftLineBilling(
+    [target],
+    key,
+    'Bill',
+    {},
+    field('charge'),
+  );
+  assert.deepEqual(assistant(field('charge')), member);
+  assert.equal(draftOnto(base, member, true).status, 'applied');
+  // Any other way to hand the same change over is refused in words.
+  const lines = { ...(member.target as { lines: object }).lines };
+  delete (lines as { total?: string }).total;
+  const silent = { ...member, target: { ...member.target, lines } };
+  for (const [change, name] of [
+    [silent, 'alone'],
+    [
+      {
+        kind: 'changeSet',
+        patches: [
+          silent,
+          {
+            kind: 'addField',
+            entity: `${NS}entity.${ORDER}`,
+            field: { label: 'Remark', type: 'text' },
+          },
+        ],
+      },
+      'in a set',
+    ],
+  ] as const) {
+    const refused = draftOnto(base, change, true);
+    assert.ok(
+      refused.status === 'refused',
+      `a button without a line total was drafted ${name}`,
+    );
+    assert.equal(
+      refused.message,
+      'Bill bills a quantity times a price, but its lines also keep Charge and Cost. Choose which of them is the line total, so that a line agreed at another amount is named before it is billed.',
+    );
+  }
+  // One that is already published is replayed as it is, and says so.
+  const old = draftOnto(base, silent, false);
+  assert.ok(old.status === 'applied', 'a published button no longer replays');
+  assert.match(
+    approved(old.authored),
+    /No line total was named to compare with/u,
+  );
+});
+
+const approved = (authored: unknown) =>
+  renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalizeApplicationPackage(firstPartyAuthored) as never,
+    to: normalizeApplicationPackage(authored as never) as never,
+    storage: [],
+  }).text;
+
+test('the owner and the approver read the other amount and the discount', () => {
+  const base = unbilled(
+    [],
+    [percentField(ORDER), chargeField(ORDER), chargeLessPercent(ORDER)],
+    false,
+  );
+  const offered = takenBillingTargets(base);
+  assert.deepEqual(
+    offered.map((t) => t.amount),
+    [field('quote')],
+    'an amount for the whole line was offered as the price of one unit',
+  );
+  const words =
+    'The quantity taken times Quote is the amount that is billed. Charge on the same line is another amount and can differ; it is not billed. Percent off is not taken off by this button.';
+  assert.ok(offered[0]!.description.endsWith(words), offered[0]!.description);
+  const { member } = draftLineBilling(
+    offered,
+    lineBillingKey(offered[0]!),
+    'B',
+  );
+  const made = draftOnto(base, member, true);
+  assert.ok(made.status === 'applied');
+  const quoted = words.replace(/Quote|Charge|Percent off/gu, '“$&”');
+  assert.ok(
+    approved(made.authored).includes(quoted),
+    'the approved text hides the discount',
+  );
+  const model = normalizeApplicationPackage(made.authored);
+  const [button] = documentGenerationsOf(model);
+  assert.ok(button?.target.kind === 'bill');
+  assert.match(
+    documentGenerationProblem(model, {
+      ...button,
+      target: {
+        ...button.target,
+        lines: {
+          ...button.target.lines,
+          priceFieldId: field('charge'),
+          totalFieldId: field('quote'),
+        },
+      },
+    } as DocumentGenerationDeclaration) ?? '',
+    /Charge is worked out from the line's quantity; choose the price of one unit\./u,
+    'ten would be billed at the amount of all ten, ten times',
+  );
+});
+
+test('an edited line counts drafts; a bill with a credit is voided after it', () => {
+  const line = {
+    name: 'Kit on Order 1',
+    billed: { cents: 3500n, bills: ['CB-1'] },
+    drafts: [],
+    ordered: '12.000',
+    left: '5.000',
+    unit: 'EA',
+    price: '5.00',
+    takenLeft: false,
+  };
+  assert.equal(
+    changedLineSentence(line),
+    'Kit on Order 1 changed after it was billed. 35.00 stays billed on CB-1; 5 EA of 12 EA is still to bill, at 5 each, once it is taken.',
+  );
+  assert.match(
+    changedLineSentence({ ...line, takenLeft: true }),
+    /still to bill, at 5 each\.$/u,
+  );
+  for (const left of ['0', '0.000', '-2'])
+    assert.equal(
+      changedLineSentence({
+        ...line,
+        left,
+        drafts: [
+          { cents: 2500n, name: 'the draft customer bill of CAD 25.00' },
+        ],
+      }),
+      'Kit on Order 1 changed after it was billed. 35.00 stays billed on CB-1; 25.00 is on the draft customer bill of CAD 25.00; nothing more of it is to bill.',
+    );
+  assert.equal(voidAdvice('CB-1'), 'Void CB-1');
+  assert.equal(
+    voidAdvice('CB-1', true),
+    'Void the credit first, then the bill',
+  );
 });

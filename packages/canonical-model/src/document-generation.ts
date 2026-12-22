@@ -30,7 +30,11 @@ import {
   pricedLineEntities,
 } from './line-pricing.js';
 import { derivedOperandIds, termHeaderReads } from './line-totals.js';
-import { pricedBillProblem, pricedOperandIds } from './priced-supply.js';
+import {
+  fieldsBehind,
+  pricedBillProblem,
+  pricedOperandIds,
+} from './priced-supply.js';
 import { quantityEntries } from './quantity-entry.js';
 import { withoutTrailing } from './linear-text.js';
 import type { DerivedTerm } from './line-totals-schema.js';
@@ -1218,6 +1222,25 @@ function billProblem(
     if (!price)
       return `Choose a price of ${lines.label}: a stored amount in a currency.`;
     if (typeof price === 'string') return price;
+    // BILL-TAKEN-1: ten taken at an amount for all ten would be billed ten
+    // times over.
+    const quantity = lineStockBindings(def).find(
+      (b) => b.binding.host.lines === billed.relationId,
+    )?.binding.host.quantity;
+    const derived = (
+      (
+        def as Def & {
+          derivedDecimals?: readonly (Parameters<
+            typeof fieldsBehind
+          >[0][number] & { readonly entityId: string })[];
+        }
+      ).derivedDecimals ?? []
+    ).filter((d) => d.entityId === lines.entityId);
+    if (
+      quantity !== undefined &&
+      fieldsBehind(derived, price.fieldId).includes(quantity)
+    )
+      return `${price.label} is worked out from the line's quantity; choose the price of one unit.`;
     if (bill.lines.totalFieldId !== undefined) {
       const total = amountIn(bill.lines.totalFieldId);
       if (!total)

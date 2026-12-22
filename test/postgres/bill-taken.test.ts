@@ -17,7 +17,6 @@ import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabiliti
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import {
-  applyCustomizationPatches,
   customPermissionBindings,
   deriveLineStockIds,
 } from '../../packages/customization/src/index.js';
@@ -35,20 +34,22 @@ import {
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
-import {
-  firstPartyAuthored,
-  migrationsDirectory,
-} from '../helpers/customization-fixture.js';
+import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import {
+  ASSISTED,
   BILL,
+  EARLIER,
+  LISTED,
   NS,
   ORDER,
+  recorded,
   takenOrderChange,
+  withOtherRoutes,
 } from '../helpers/taken-billing-fixture.js';
 
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -58,28 +59,18 @@ const local = (operationId: string) =>
 const role = (name: string) => `northstar.ledger:role.${name}`;
 
 test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t) => {
-  const applied = applyCustomizationPatches(
-    firstPartyAuthored,
-    // The owner lets a bill name its order, by hand and optional.
-    [
-      takenOrderChange(),
-      {
-        kind: 'addLink',
-        entity: `${NS}entity.${BILL}`,
-        target: `${NS}entity.${ORDER}`,
-        label: 'Order',
-      } as never,
-    ],
-    undefined,
-    true,
-  );
-  assert.ok(
-    applied.status === 'applied',
-    JSON.stringify(applied.status === 'applied' ? null : applied),
-  );
+  // The owner lets a bill name its order, by hand and optional; other order
+  // types got the same button in the other ways there are.
+  const { patches } = recorded([takenOrderChange()], {
+    kind: 'addLink',
+    entity: `${NS}entity.${BILL}`,
+    target: `${NS}entity.${ORDER}`,
+    label: 'Order',
+  });
+  const authored = withOtherRoutes(patches).authored as Record<string, unknown>;
   const compiledApplication = rentalApplication(
-    applied.authored as never,
-    customPermissionBindings(applied.authored),
+    authored as never,
+    customPermissionBindings(authored),
   );
   await withEphemeralPostgres(
     'bill-taken',
@@ -263,15 +254,18 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
           lines: readonly {
             readonly quantity: string;
             readonly price: string;
-            readonly total: string;
+            /** Left out where the line works it out. */
+            readonly total?: string;
+            readonly percent?: string;
             readonly perSlip: string;
             readonly item?: string;
             readonly name?: string;
           }[],
           buyer = customer,
+          kind = ORDER,
         ) => {
           const { recordId } = await world.create(
-            ORDER,
+            kind,
             { name, currency: 'CAD' },
             { customer: buyer, location },
           );
@@ -280,38 +274,43 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             ids.push(
               (
                 await world.create(
-                  `${ORDER}_lines`,
+                  `${kind}_lines`,
                   {
                     line_number: String(k + 1),
                     description:
                       line.name ?? (k ? `Kit ${String(k + 1)}` : 'Seal kit'),
                     requested: line.quantity,
                     quote: line.price,
-                    charge: line.total,
+                    ...(line.total !== undefined && { charge: line.total }),
+                    ...(line.percent !== undefined && {
+                      percent_off: line.percent,
+                    }),
                     batch_size: line.perSlip,
                   },
                   { parent: recordId, product: line.item ?? product },
                 )
               ).recordId,
             );
-          await invoke(`${ORDER}_action_open`, {
+          await invoke(`${kind}_action_open`, {
             recordId,
             expectedRevision: 1,
           });
           return { id: recordId, lines: ids };
         };
         /** Take what the order's limit lets out, and confirm the slip. */
-        const ship = async (recordId: string) => {
-          await invoke(local(STOCK.takeOperationId), { recordId });
+        const ship = async (recordId: string, kind = ORDER) => {
+          const stock = deriveLineStockIds(`${NS}entity.${kind}_lines`);
+          const slips = stock.slipEntityId.split(':entity.')[1]!;
+          await invoke(local(stock.takeOperationId), { recordId });
           const slip = (
             await pool.query<{ id: string }>(
-              `SELECT record_id::text AS id FROM ${table(STOCK.slipEntityId.split(':entity.')[1]!)}
-                WHERE tenant_id=$1 AND ${link(`${STOCK.slipEntityId.split(':entity.')[1]!}_dispatch_orders`)}=$2
-                ORDER BY ${col(`${STOCK.slipEntityId.split(':entity.')[1]!}_taken_at`)} DESC LIMIT 1`,
+              `SELECT record_id::text AS id FROM ${table(slips)}
+                WHERE tenant_id=$1 AND ${link(`${slips}_${kind.replace('custom_', '')}`)}=$2
+                ORDER BY ${col(`${slips}_taken_at`)} DESC LIMIT 1`,
               [scope[0], recordId],
             )
           ).rows[0]!.id;
-          await confirm(STOCK.issueOperationId, slip);
+          await confirm(stock.issueOperationId, slip);
           return slip;
         };
         const putBack = async (slip: string) => {
@@ -320,11 +319,11 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
           });
           await confirm(STOCK.returnOperationId, made.readBack!.recordId);
         };
-        const press = async (recordId: string) =>
+        const press = async (recordId: string, kind = ORDER) =>
           (
-            await invoke(`${ORDER}_customer_bill_generate`, {
+            await invoke(`${kind}_customer_bill_generate`, {
               recordId,
-              expectedRevision: await revision(ORDER, recordId),
+              expectedRevision: await revision(kind, recordId),
             })
           ).capabilityResult as {
             documentId: string | null;
@@ -332,10 +331,10 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             withdrawn: number;
             notes: string[];
           };
-        const billing = `${NS}operation.${ORDER}_customer_bill_generate`;
         const positions = lineStockPositionRead(runtime.queryGateway, reader);
         /** The record page's own button: what is read before and after it. */
-        const pressPage = async (recordId: string) => {
+        const pressPage = async (recordId: string, kind = ORDER) => {
+          const billing = `${NS}operation.${kind}_customer_bill_generate`;
           let token = '';
           const post = (submission: Record<string, string>) =>
             runtime.entry.run(MANAGER, async (view) => {
@@ -352,7 +351,7 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
               const { html } = await submitCompositionAction(
                 view,
                 surface,
-                `/?surface=${encodeURIComponent(surface.surfaceId)}&record=${recordId}&${encodeURIComponent(`${NS}parameter.${ORDER}_get_legal_entity_scope`)}=${COMPANY}`,
+                `/?surface=${encodeURIComponent(surface.surfaceId)}&record=${recordId}&${encodeURIComponent(`${NS}parameter.${kind}_get_legal_entity_scope`)}=${COMPANY}`,
                 {
                   compositionAction: action.actionId,
                   ...(token && { taskToken: token }),
@@ -382,10 +381,10 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
           };
         };
         /** What the record page says under its table of owed stock. */
-        const pageNotes = async (recordId: string) => {
+        const pageNotes = async (recordId: string, kind = ORDER) => {
           const [table] = await runtime.entry.run(MANAGER, (view) =>
             positions(view, COMPANY, {
-              entityId: `${NS}entity.${ORDER}`,
+              entityId: `${NS}entity.${kind}`,
               recordId,
             }),
           );
@@ -536,7 +535,7 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             assert.deepEqual(
               await pageNotes(first.id),
               [
-                'Line 1 · Sample: 10 EA billed by button, but only 3 EA still out, because goods came back. A draft bill is corrected by pressing the billing button again; an issued one must be voided.',
+                'Line 1 · Sample: 10 EA billed by button, but only 3 EA still out, because goods came back. A draft bill is corrected by pressing the billing button again, or by removing the line on it when it is another kind of bill; an issued one must be voided.',
               ],
               'the page hides that returned goods are still billed',
             );
@@ -629,7 +628,7 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
               'the price per unit was not billed',
             );
             assert.deepEqual(notes, [
-              'Seal kit on Order 4: 6 at 1.23 is 7.38, not the 33.06 typed on the line; the price per unit is what is billed.',
+              "Seal kit on Order 4: 6 at 1.23 is 7.38, not the line's Charge of 33.06; the price per unit is what is billed.",
             ]);
           },
         );
@@ -674,14 +673,14 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             const { review, result } = await pressPage(eight.id);
             assert.match(
               review,
-              /data-task-cautions>.*Line 1 · Sample: 10 at 5 is 50\.00, not the 45\.00 typed on the line; the price per unit is what is billed\..*value="confirm"/su,
+              /data-task-cautions>.*Line 1 · Sample: 10 at 5 is 50\.00, not the line&#39;s Charge of 45\.00; the price per unit is what is billed\..*value="confirm"/su,
               'both amounts were not said before Confirm',
             );
             const done = await result();
             assert.match(done, /: done, with notes</u);
             assert.match(
               done,
-              /Seal kit on Order 8: 10 at 5 is 50\.00, not the 45\.00 typed on the line/u,
+              /Seal kit on Order 8: 10 at 5 is 50\.00, not the line&#39;s Charge of 45\.00/u,
               'both amounts were not said after the press',
             );
           },
@@ -764,12 +763,102 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             assert.deepEqual(await shown(more.documentId!), [
               ['5 EA · Order 10/2', '25.00'],
             ]);
+            const rest =
+              /^Seal kit on Order 10 changed after it was billed\. 35\.00 stays billed on CB-\d+; 25\.00 is on the draft customer bill of CAD 25\.00 \(it has no number yet\); nothing more of it is to bill\.$/u;
+            assert.equal(more.notes.length, 1, more.notes.join(' | '));
             assert.match(
-              more.notes.join(' '),
-              /nothing more of it is to bill\./u,
+              more.notes[0]!,
+              rest,
+              'the draft of this press is not counted',
+            );
+            // A person who presses again must not type those 5 by hand.
+            for (const time of ['third', 'fourth']) {
+              const again = await refusal(press(ten2.id));
+              assert.match(
+                again.replace(' Nothing new to bill on Order 10.', ''),
+                rest,
+                `the ${time} press says goods on a draft are still to bill`,
+              );
+            }
+            await issue(more.documentId!, '25');
+            assert.match(
+              await refusal(press(ten2.id)),
+              /60\.00 stays billed on CB-\d+ and CB-\d+; nothing more of it is to bill\./u,
             );
           },
         );
+
+        await t.test(
+          'a refused press counts the lines that wait on their draft',
+          async () => {
+            const sold = await order('Order 17', [{ ...ten, perSlip: '4' }]);
+            await ship(sold.id);
+            await issue((await press(sold.id)).documentId!, '20');
+            await ship(sold.id);
+            await press(sold.id);
+            await editLine(sold.lines[0]!, { requested: '14', quote: '-1' });
+            const text = await refusal(press(sold.id));
+            assert.match(text, /stays on its open invoice as it was/u);
+            assert.match(
+              text,
+              /20\.00 stays billed on CB-\d+; 20\.00 is on the draft customer bill of CAD 20\.00 \(it has no number yet\); 6 EA of 14 EA is still to bill/u,
+              'a line that waits on its draft is said to be still to bill',
+            );
+          },
+        );
+
+        // Bill lines on an invoice, the assistant, and a stored button that
+        // names no line total: 10 at 5.00 where 45.00 was agreed.
+        for (const [kind, route, line] of [
+          [LISTED, 'added to an existing order type', { total: '45' }],
+          [ASSISTED, 'drafted by the assistant', { percent: '10' }],
+          [EARLIER, 'published without a line total', { total: '45' }],
+        ] as const)
+          await t.test(
+            `a discount is said before and after a press of a button ${route}`,
+            async () => {
+              const agreed = await order(
+                `Agreed ${kind}`,
+                [{ quantity: '10', price: '5', perSlip: '7', ...line }],
+                customer,
+                kind,
+              );
+              await ship(agreed.id, kind);
+              const both =
+                '10 at 5 is 50.00, not the line&#39;s Charge of 45.00; the price per unit is what is billed.';
+              const { review, result } = await pressPage(agreed.id, kind);
+              const before = review.slice(0, review.indexOf('value="confirm"'));
+              assert.ok(
+                before.includes(both),
+                'both amounts were not said before Confirm',
+              );
+              const done = await result();
+              assert.match(done, /: done, with notes</u);
+              assert.ok(
+                done.includes(both),
+                'both amounts were not said after the press',
+              );
+              const unnamed =
+                '“Bill taken” was set up without a line total to compare with. It bills the quantity taken times Quote; Charge on the same line is not billed. Check each line before you issue.';
+              const page = await pageNotes(agreed.id, kind);
+              assert.deepEqual(
+                [before, done].map((html) => html.includes(unnamed)),
+                kind === EARLIER ? [true, true] : [false, false],
+                'a button without a line total does not say so',
+              );
+              assert.equal(page.includes(unnamed), kind === EARLIER);
+              await ship(agreed.id, kind);
+              const rest = await press(agreed.id, kind);
+              assert.ok(
+                rest.notes.some((n) => n.includes('Charge of 45.00')),
+                'the second part was billed in silence',
+              );
+              assert.deepEqual(await shown(rest.documentId!), [
+                [`3 EA · Agreed ${kind}/2`, '15.00'],
+                [`7 EA · Agreed ${kind}/1`, '35.00'],
+              ]);
+            },
+          );
 
         await t.test(
           'a refused line keeps its draft and its claim; corrected, it is billed once',
@@ -955,7 +1044,7 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
               `Check ${number} (35.00 typed by hand) for ${record} before you issue the new draft: this button cannot tell what a typed line charges for, and the same goods could be billed twice.`,
               'Check a draft bill (12.50 typed by hand) of the same customer before you issue the new draft: this button cannot tell what a typed line charges for, and the same goods could be billed twice.',
             ];
-            const { review, result } = await pressPage(sold.id);
+            const { review } = await pressPage(sold.id);
             assert.ok(
               !review.includes('99.00'),
               'a bill of another order was named',
@@ -965,7 +1054,37 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
                 review.includes(sentence),
                 'the typed bills were not named before Confirm',
               );
-            const done = await result();
+            // The amounts add up bill lines: another right than the bill's.
+            const allow = (on: boolean) =>
+              pool.query(
+                `UPDATE platform.current_policy_permission_grants
+                    SET revoked_at=CASE WHEN $3::boolean THEN NULL ELSE now() END
+                  WHERE tenant_id=$1 AND permission_id=$2`,
+                [scope[0], `${NS}permission.${BILL}_lines_read`, on],
+              );
+            assert.ok((await allow(false)).rowCount);
+            try {
+              const hidden = await pressPage(sold.id);
+              const pressed = await press(sold.id);
+              for (const [where, text] of [
+                ['before Confirm', hidden.review],
+                ['by the press', pressed.notes.join(' ')],
+              ] as const) {
+                assert.ok(
+                  text.includes(`Check ${number} (lines typed by hand) for `),
+                  `the typed bill was not named ${where}`,
+                );
+                assert.ok(
+                  !text.includes('35.00 typed') && !text.includes('12.50'),
+                  `an amount of bill lines was told ${where}`,
+                );
+              }
+              await issue(pressed.documentId!, '35');
+            } finally {
+              await allow(true);
+            }
+            await ship(sold.id);
+            const done = await (await pressPage(sold.id)).result();
             for (const sentence of said('Order 16'))
               assert.ok(
                 done.includes(sentence),

@@ -17,6 +17,7 @@ import {
   openComposedApplicationRuntime,
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
   requiresIssueReview,
@@ -184,14 +185,17 @@ test('what was taken shares one draft with time, and is never lost on a removed 
             { parent: recordId, product },
           );
           await s.move(JOB, recordId, 'open');
+          await takeRest(recordId, `${name}/1`);
+          return recordId;
+        };
+        const takeRest = async (recordId: string, slipName: string) => {
           await s.invoke(local(STOCK.takeOperationId), { recordId });
           const [slip] = await w.world.list(`${NS}:query.${SLIP}_list`, {
             fieldFilters: [
-              { fieldId: `${NS}:field.${SLIP}_name`, value: `${name}/1` },
+              { fieldId: `${NS}:field.${SLIP}_name`, value: slipName },
             ],
           });
           await confirm(STOCK.issueOperationId, slip!.recordId);
-          return recordId;
         };
         const removeLine = async (document: string, invoice: string) => {
           const [line] = await w.world.list(
@@ -259,6 +263,26 @@ test('what was taken shares one draft with time, and is never lost on a removed 
         const [live, line, draft, issued] = Object.values(jobs);
         const sent = await s.issue(issued!.draft, '50');
         assert.equal(sent.outcome, 'succeeded', JSON.stringify(sent));
+        // Billed for 10, edited to 15, and the other 5 drafted on this type.
+        const edited = await job('Edited');
+        const first = (await press(edited, GOODS)).documentId!;
+        assert.equal((await s.issue(first, '50')).outcome, 'succeeded');
+        const column = (field: string) =>
+          physicalNameFor('column', `${NS}:field.${JOB}_lines_${field}`);
+        const parent = physicalNameFor(
+          'column',
+          `${NS}:relation.${JOB}_lines_parent/target-record-id`,
+        );
+        // The job closes its lines once it is open; an owner's own lifecycle
+        // may not. The stored edit is made here directly.
+        const changed = await w.admin.query(
+          `UPDATE north_star_module.${physicalNameFor('table', `${NS}:entity.${JOB}_lines`)}
+              SET revision=revision+1, ${column('quantity')}=15, ${column('charge')}=75 WHERE ${parent}=$1`,
+          [edited],
+        );
+        assert.equal(changed.rowCount, 1);
+        await takeRest(edited, 'Edited/2');
+        await press(edited, GOODS);
         assert.equal((await service.rollback()).status, 'rolledBack');
         await publish(SERVICE_INVOICE);
         mark('the button bills onto the second type');
@@ -267,6 +291,11 @@ test('what was taken shares one draft with time, and is never lost on a removed 
           await refused(live!.id, SERVICE_INVOICE),
           'Seal kit on Live: 10 EA taken on Live/1 is already on the draft customer bill of CAD 50.00 (it has no number yet) and is not billed here. Issue that draft, or remove the line there and press again. Nothing new to bill on Live.',
           'the draft that holds the goods is not named',
+        );
+        assert.match(
+          await refused(edited, SERVICE_INVOICE),
+          /25\.00 is on the draft customer bill of CAD 25\.00 \(it has no number yet\); nothing more of it is to bill\. Nothing new to bill on Edited\.$/u,
+          'goods on a draft of another type are said to be still to bill',
         );
 
         for (const { draft: removed } of [line!, draft!])

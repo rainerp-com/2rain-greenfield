@@ -17,9 +17,10 @@ import {
   type LineStockSlipLine,
 } from '../../canonical-model/src/line-stock.js';
 import {
+  comparedAmounts,
   handTypedSentences,
   notFromStockSentence,
-  typedTotalSentence,
+  lineTotalSentences,
 } from '../../canonical-model/src/taken-billing-words.js';
 import type {
   ImmutableJsonValue,
@@ -44,6 +45,7 @@ import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-r
 import { withTrustedRequestRead } from './request-context.js';
 import { storageOf } from './charge-so-far.js';
 import { handTypedBills, issueOf } from './docgen-hand-typed.js';
+import { draftedElsewhere, invoiceTypesOf } from './docgen-open-drafts.js';
 import {
   frozenLineStockBindings,
   lineStockMachines,
@@ -151,24 +153,38 @@ export function lineStockPositionRead(
             for (const button of buttons)
               typed.set(
                 button.operationId,
-                await typedCautions(pool, view, company, record, button).catch(
-                  () => [
-                    'Bills typed by hand could not be checked; look for one that already charges for these goods.',
-                  ],
-                ),
+                await typedCautions(
+                  queries,
+                  pool,
+                  view,
+                  company,
+                  record,
+                  button,
+                ).catch(() => [
+                  'Bills typed by hand could not be checked; look for one that already charges for these goods.',
+                ]),
               );
           return {
             ...base,
             status: 'ready' as const,
             ...figures,
             ...(buttons.length && {
-              billing: buttons.map((button) => ({
-                operationId: button.operationId,
-                cautions: [
-                  ...cautions(button.lines),
-                  ...(typed.get(button.operationId) ?? []),
-                ],
-              })),
+              billing: buttons.map((button) => {
+                const compared = comparedAmounts(
+                  view.projections.surface.payload,
+                  button.label,
+                  button.lines,
+                );
+                return {
+                  operationId: button.operationId,
+                  unnamedTotal: compared.unnamed,
+                  cautions: [
+                    ...(compared.unnamed ? [compared.unnamed] : []),
+                    ...cautions(button.lines.priceFieldId, compared.amounts),
+                    ...(typed.get(button.operationId) ?? []),
+                  ],
+                };
+              }),
             }),
             ...(billed && {
               lines: figures.lines.map((line) => ({
@@ -188,9 +204,11 @@ export function lineStockPositionRead(
 /**
  * BILL-TAKEN-1: bills with lines typed by hand that may charge for the same
  * goods. Asked only after `billedQuantities` found that the person may read
- * every bill type of these buttons.
+ * every bill type of these buttons; an amount adds up the bill's lines, so it
+ * is told only to a person who may read those too.
  */
 async function typedCautions(
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
   pool: Pool,
   view: RequestRuntimeView,
   company: string,
@@ -202,6 +220,12 @@ async function typedCautions(
     button.documentEntityId,
   );
   if (!issue?.item.lines) return unavailable();
+  const amounts =
+    (await queries.previewEligibility(
+      view,
+      getOf(issue.item.lines.entityId),
+      company,
+    )) === 'eligible';
   const storage = await storageOf(pool, view);
   return handTypedSentences(
     'this record',
@@ -219,11 +243,13 @@ async function typedCautions(
           company,
         ),
     ),
+    amounts,
   );
 }
 
 interface TakenButton {
   readonly operationId: string;
+  readonly label: string;
   readonly documentEntityId: string;
   readonly counterpartyRelationId: string;
   readonly currency: DocumentGenerationBillTarget['currency'];
@@ -243,6 +269,7 @@ function takenButtons(
       view.projections.surface.payload as {
         documentGenerations?: readonly {
           operationId: string;
+          label: string;
           sourceEntityId: string;
           target: {
             documentEntityId?: string;
@@ -256,7 +283,7 @@ function takenButtons(
         }[];
       }
     ).documentGenerations ?? []
-  ).flatMap(({ operationId, sourceEntityId, target }) =>
+  ).flatMap(({ operationId, label, sourceEntityId, target }) =>
     sourceEntityId === binding.host.entity &&
     target.documentEntityId &&
     target.counterpartyRelationId &&
@@ -266,6 +293,7 @@ function takenButtons(
       ? [
           {
             operationId,
+            label,
             documentEntityId: target.documentEntityId,
             counterpartyRelationId: target.counterpartyRelationId,
             currency: target.currency,
@@ -318,9 +346,10 @@ async function billedQuantities(
           id: string;
           line: string | null;
           quantity: string | null;
+          issued: boolean;
         }>(
           `SELECT s.line_id::text AS id, to_jsonb(s)->>'origin_line_id' AS line,
-                  trim_scale((to_jsonb(s)->>'quantity')::numeric)::text AS quantity
+                  trim_scale((to_jsonb(s)->>'quantity')::numeric)::text AS quantity, s.issued
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
             WHERE NOT s.released`,
           [DOCGEN_CAPABILITY, company, prefix],
@@ -333,7 +362,22 @@ async function billedQuantities(
           WHERE s.line_id <> ALL ($3::uuid[])`,
         [lineIds, binding.host.lineEntity, claims.map((claim) => claim.id)],
       );
-      return { claims, whole: new Set(whole.rows.map((row) => row.line)) };
+      // On a removed draft, or as a removed line, the goods are free again:
+      // the next press bills them, so they are not shown as billed.
+      const drafted = claims.filter((claim) => !claim.issued);
+      const at = drafted.length
+        ? await draftedElsewhere(
+            client,
+            await storageOf(pool, view),
+            invoiceTypesOf(view.projections.operation.payload, ''),
+            trustedContextForRequestRuntimeView(view),
+            drafted.map((claim) => claim.id),
+          )
+        : undefined;
+      return {
+        claims: claims.filter((claim) => at?.get(claim.id)?.live !== false),
+        whole: new Set(whole.rows.map((row) => row.line)),
+      };
     },
   );
   const sums = new Map<string, bigint>();
@@ -615,29 +659,32 @@ async function figuresOf(
   const figures = lineStockFigures(hostLines, slipLines);
   const fromStock = new Set(figures.map((line) => line.lineId));
   /** BILL-TAKEN-1: said before a press, from this person's own reads. */
-  const cautions = (button: TakenButton['lines']) =>
+  const cautions = (
+    priceFieldId: string,
+    compared: readonly { readonly fieldId: string; readonly label: string }[],
+  ) =>
     hostLines.flatMap(({ row, lineId, lineNumber, item: named, quantity }) => {
       const name = `Line ${String(lineNumber)}${named ? ` · ${named}` : ''}`;
-      const hidden = [button.priceFieldId, button.totalFieldId].some(
-        (id) =>
-          id !== undefined &&
-          (row.withheldFieldIds?.includes(id) || !(id in row.values)),
+      const hidden = [priceFieldId, ...compared.map((c) => c.fieldId)].some(
+        (id) => row.withheldFieldIds?.includes(id) || !(id in row.values),
       );
       const words = {
         name,
         ordered: quantity,
-        price: hidden ? null : cell(row, button.priceFieldId),
-        total:
-          hidden || button.totalFieldId === undefined
-            ? null
-            : cell(row, button.totalFieldId),
+        price: hidden ? null : cell(row, priceFieldId),
+        totals: hidden
+          ? []
+          : compared.map(({ fieldId, label }) => ({
+              label,
+              amount: cell(row, fieldId),
+            })),
       };
       if (!fromStock.has(lineId)) return [notFromStockSentence(words)];
       if (hidden)
         return [
           `${name}: its amounts are not shown to you, so its total was not compared.`,
         ];
-      return typedTotalSentence(words) ?? [];
+      return lineTotalSentences(words);
     });
   return {
     cautions,

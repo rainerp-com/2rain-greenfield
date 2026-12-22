@@ -57,6 +57,8 @@ export function takenSource(
   operationPayload: unknown,
   storage: StorageTargetPayloadV1,
   lines: DocumentGenerationTakenLines,
+  /** The line's other amounts, compared with what is billed. */
+  compared: readonly string[],
   unbound: () => Error,
 ): TakenSource & { readonly slipEntityId: string } {
   const binding = lineStockBindings(operationPayload).find(
@@ -101,9 +103,9 @@ export function takenSource(
       ...(binding.host.unit
         ? [['unit', at.column(host, binding.host.unit)] as const]
         : []),
-      ...(lines.totalFieldId
-        ? [['total', at.column(host, lines.totalFieldId)] as const]
-        : []),
+      ...compared.map(
+        (id, k) => [`total${String(k)}`, at.column(host, id)] as const,
+      ),
     ],
     async stocked(client, itemIds) {
       if (!itemIds.length) return new Set();

@@ -123,6 +123,7 @@ export function linePositionWords(
             'Stock is out for a line that was removed or changed its item. Put that slip back.',
           ]
         : []),
+      ...(position.billing ?? []).flatMap((b) => b.unnamedTotal ?? []),
       // BILL-TAKEN-1: a customer charged for goods they no longer have.
       ...position.lines.flatMap((line) => {
         const out = decimalUnits(line.taken) - decimalUnits(line.putBack);

@@ -24,6 +24,9 @@ import {
   isDiscount,
   otherAmounts,
   pricedBillCopies,
+  takenAmountWords,
+  takenLineTotals,
+  workedOutFrom,
   type DiscountChoice,
 } from './priced-bill-copies.js';
 import {
@@ -786,10 +789,14 @@ export interface LineBillingTarget {
   readonly description: string;
   /** BILL-TAKEN-1: `amount` is the price of one unit, billed for what the
    * lines took from stock; `describe` is the bill line's text field. */
-  readonly taken?: { readonly describe?: string };
+  readonly taken?: {
+    readonly describe?: string;
+    /** The line's other amounts: one of them is its total, compared with. */
+    readonly totals: readonly { readonly id: string; readonly label: string }[];
+  };
 }
 
-/** `total`: the line's typed total a taken bill is compared with. */
+/** `total`: the line's own total a taken bill is compared with. */
 export function lineBillingMember(
   t: LineBillingTarget,
   label: string,
@@ -849,9 +856,11 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
   const links = rows(source, 'relations').filter(active);
   const fields = rows(source, 'fields').filter(active);
   const linkLabel = relationLabels(source);
-  const taking = new Set<string>(
+  const taking = new Map<string, string>(
     taken
-      ? lineStockBindings(source).map(({ binding }) => binding.host.lines)
+      ? lineStockBindings(source).map(
+          ({ binding }) => [binding.host.lines, binding.host.quantity] as const,
+        )
       : [],
   );
   if (taken && !taking.size) return [];
@@ -929,6 +938,23 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
           )
         )
           continue;
+        // An amount worked out from the quantity is no price of one unit.
+        if (
+          taken &&
+          workedOutFrom(
+            def,
+            String(amount.fieldId),
+            taking.get(String(parent.relationId))!,
+          )
+        )
+          continue;
+        const totals = taken
+          ? takenLineTotals(
+              source,
+              String(table.entityId),
+              String(amount.fieldId),
+            )
+          : [];
         // BILL-TAKEN-1: what was taken never goes onto a document that prices it.
         const copy = taken
           ? []
@@ -950,7 +976,12 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
           .map((d) => ` · ${discountQuestion(d)}`)
           .join('');
         const others = taken
-          ? ''
+          ? takenAmountWords(
+              def,
+              String(amount.fieldId),
+              totals.map((t) => t.id),
+              nameOf,
+            )
           : billedAmountWords(
               String(amount.label),
               otherAmounts(def, String(amount.fieldId)).map(nameOf),
@@ -975,6 +1006,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             ...(taken && {
               taken: {
                 ...(typeof describe === 'string' && { describe }),
+                totals,
               },
             }),
           };
@@ -1014,7 +1046,9 @@ export const lineBillingKey = (t: LineBillingTarget) =>
     t.amount,
     t.currency,
     // Only a taken choice adds to the key: every other key keeps its text.
-    ...(t.taken ? ['taken', t.taken.describe ?? ''] : []),
+    ...(t.taken
+      ? ['taken', t.taken.describe ?? '', t.taken.totals.map((x) => x.id)]
+      : []),
     ...(t.copy ? [t.copy] : []),
     ...(t.discounts?.length
       ? [t.discounts.map((d) => [d.into, d.preselected ?? null])]
@@ -1045,11 +1079,35 @@ export const openDiscounts = (
       d.preselected === undefined &&
       answers[d.into] === undefined,
   );
+
+/** The line totals of a mapping somebody has still to choose from. */
+export const openTotals = (target: LineBillingTarget) =>
+  (target.taken?.totals.length ?? 0) > 1 ? target.taken!.totals : [];
+
+/**
+ * The amount of the line a bill of what was taken is compared with: the only
+ * other one, or the one that was chosen. Never left out in silence.
+ */
+function chosenTotal(target: LineBillingTarget, answer: string | undefined) {
+  const totals = target.taken?.totals ?? [];
+  if (answer === undefined && totals.length < 2) return totals[0];
+  const chosen = totals.find((t) => t.id === answer);
+  if (!chosen)
+    throw new Error(
+      totals.length
+        ? `Choose which amount of the line is its total: ${totals.map((t) => t.label).join(', ')}. The press compares it with what is billed.`
+        : 'This billing rule has no line total to choose.',
+    );
+  return chosen;
+}
+
 export function draftLineBilling(
   targets: readonly LineBillingTarget[],
   key: string,
   label: string,
   answers: DiscountAnswers = {},
+  /** Which listed amount is the line's total, when there are several. */
+  totalFieldId?: string,
 ) {
   const target = targets.find((t) => lineBillingKey(t) === key);
   if (!target)
@@ -1062,6 +1120,7 @@ export function draftLineBilling(
     throw new Error(
       `Choose what fills ${open.intoLabel}: ${open.from.map((f) => f.label).join(', ')}, or none.`,
     );
+  const total = chosenTotal(target, totalFieldId);
   const chosen = discounts.map((d) => {
     const id =
       answers[d.into] === undefined
@@ -1084,8 +1143,13 @@ export function draftLineBilling(
     member: lineBillingMember(
       { ...target, ...(copy.length && { copy }) },
       label,
+      total?.id,
     ),
     description: target.description,
+    /** What a bill of what was taken is compared with, beside the preview. */
+    total: total
+      ? `The page and the press say when a line’s ${total.label} is not its quantity times its price per unit. The price per unit is what is billed.`
+      : null,
     /** The pairs that were chosen, said beside the preview. */
     discounts: chosen.map(({ from, intoLabel }) =>
       from
@@ -1119,6 +1183,8 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   repeat: z.enum(['once', 'eachPress']).optional(),
   billMapping: z.string().min(1).max(2000).optional(),
   billDiscounts: BillDiscounts.optional(),
+  // BILL-TAKEN-1: which listed amount is the line's total.
+  billTotal: id.optional(),
   // RATED-SOURCES-1: the Customize screen's collect form (collect-draft.ts).
   collect: CollectDraft.optional(),
   // HOURS-TO-BILL-1: the Customize screen's clocked-time form.
@@ -1143,6 +1209,7 @@ const BillingDraft = z.strictObject({
   label: z.string().min(1).max(60),
   billMapping: z.string().min(1).max(2000),
   billDiscounts: BillDiscounts.optional(),
+  billTotal: id.optional(),
 });
 
 export function draftDocumentGenerationFromInput(
@@ -1197,7 +1264,7 @@ export function draftDocumentGenerationFromInput(
   const parsed = BillingDraft.safeParse(input);
   if (!parsed.success)
     throw new Error(
-      'A billing button has only kind, label, billMapping (a listed billing key, copied exactly) and billDiscounts (one answer for each listed discount field).',
+      'A billing button has only kind, label, billMapping (a listed billing key, copied exactly) billDiscounts (one answer for each listed discount field) and billTotal (one of the listed line totals).',
     );
   return draftLineBilling(
     targets.lineBilling ?? [],
@@ -1206,5 +1273,6 @@ export function draftDocumentGenerationFromInput(
     Object.fromEntries(
       (parsed.data.billDiscounts ?? []).map((d) => [d.into, d.from]),
     ),
+    parsed.data.billTotal,
   ).member;
 }
