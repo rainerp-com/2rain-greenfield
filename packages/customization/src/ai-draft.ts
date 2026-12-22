@@ -454,6 +454,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.costObjectTargets?.length
+      ? [
+          'Record types that can collect costs without a manual journal (declareJournalCostObject with kind and entityId alone):',
+          ...targets.costObjectTargets.map(
+            (t) => '- ' + t.entityId + ' — ' + t.label,
+          ),
+        ]
+      : []),
     ...(targets.postingTargets?.length
       ? [
           'Posting targets and their allowed counter roles:',

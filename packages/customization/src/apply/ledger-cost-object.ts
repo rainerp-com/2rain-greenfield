@@ -6,7 +6,12 @@ import { type Json, type Outcome, list, nextOrder, refusal } from './shared.js';
 
 /** Persist the target, source and relation choices by ID so a replay cannot
  * silently bind the posting to a different type. The compiler verifies the FK
- * and the exact get against the materialized release. */
+ * and the exact get against the materialized release.
+ *
+ * COST-MANY-1: a manual journal names one record type, and it was the only way
+ * in, so only one type could collect costs. Without a journal the member marks
+ * the type alone: stock taken for it, a bill line or a posting rule that links
+ * to it can then carry its cost. A journal already bound keeps its type. */
 export function declareJournalCostObject(
   authored: Json,
   patch: Extract<
@@ -14,8 +19,15 @@ export function declareJournalCostObject(
     { kind: 'declareJournalCostObject' }
   >,
 ): Outcome | null {
+  const { operationId, relationId, scope } = patch;
+  if (
+    operationId === undefined ||
+    relationId === undefined ||
+    scope === undefined
+  )
+    return collectCosts(authored, patch.entityId);
   const op = list(authored, 'operations').find(
-    (o) => o.operationId === patch.operationId && o.lifecycle !== 'retired',
+    (o) => o.operationId === operationId && o.lifecycle !== 'retired',
   );
   const binding = op?.documentPosting as Json | undefined;
   const reject = (message: string) =>
@@ -33,11 +45,11 @@ export function declareJournalCostObject(
     (r) => r.relationId === (binding.lines as Json).relation,
   );
   const sourceId =
-    patch.scope === 'header'
+    scope === 'header'
       ? (binding.header as Json).entity
       : (parent?.sourceEntity as Json | undefined)?.targetId;
   if (!sourceId) return reject('The journal has no matching source.');
-  const existing = relations.find((r) => r.relationId === patch.relationId);
+  const existing = relations.find((r) => r.relationId === relationId);
   if (existing) {
     if (
       existing.ownership !== 'reference' ||
@@ -49,7 +61,7 @@ export function declareJournalCostObject(
       return reject('The recorded relation has a different source or target.');
   } else {
     if (
-      !patch.relationId.startsWith(
+      !relationId.startsWith(
         String(sourceId).split(':')[0] + ':relation.custom_',
       )
     )
@@ -62,7 +74,7 @@ export function declareJournalCostObject(
     relations.push({
       kind: 'relationDefinition',
       schemaVersion: 'v6',
-      relationId: patch.relationId,
+      relationId,
       sourceEntity: ref(sourceId),
       targetEntity: ref(patch.entityId),
       ownership: 'reference',
@@ -79,16 +91,16 @@ export function declareJournalCostObject(
   if (!types.some((t) => t.entityId === patch.entityId))
     types.push({ entityId: patch.entityId });
   binding.bindingVersion = COST_OBJECT_BINDING_VERSION;
-  binding.costObject = { scope: patch.scope, relationId: patch.relationId };
+  binding.costObject = { scope, relationId };
   for (const surface of list(authored, 'surfaces')) {
     const editor = surface.documentEditor as Json | undefined;
     if (!editor || editor.parentRelationId !== parent?.relationId) continue;
     const links = (editor[
-      patch.scope === 'header' ? 'headerRelations' : 'lineRelations'
+      scope === 'header' ? 'headerRelations' : 'lineRelations'
     ] ??= []) as Json[];
-    if (!links.some((l) => l.fieldId === patch.relationId))
+    if (!links.some((l) => l.fieldId === relationId))
       links.push({
-        fieldId: patch.relationId,
+        fieldId: relationId,
         label: 'Cost object',
         reference: {
           queryId: target.queryId,
@@ -97,5 +109,17 @@ export function declareJournalCostObject(
         },
       });
   }
+  return null;
+}
+
+function collectCosts(authored: Json, entityId: string): Outcome | null {
+  const reject = (message: string) =>
+    refusal('CUSTOMIZE_POSTING_CONFLICT', message);
+  if (!linkTarget(authored, entityId)?.companyOwned)
+    return reject('The cost object needs a company-scoped record read.');
+  const types = (authored.costObjects ??= []) as Json[];
+  if (types.some((type) => type.entityId === entityId))
+    return reject('This record type already collects costs.');
+  types.push({ entityId });
   return null;
 }

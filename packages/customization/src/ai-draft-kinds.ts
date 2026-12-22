@@ -369,7 +369,7 @@ export const DRAFTER_KINDS = {
   declareJournalCostObject: {
     input: member('declareJournalCostObject'),
     guidance:
-      'Bind a manual journal to a company-owned record type. Choose a single header or line source and its relation ID. For a new optional link use a tenant relation ID.',
+      'Let a company-owned record type collect costs, so each of its records shows its own profit and loss. Any number of record types can. A manual journal can name one of them: to bind it, choose a listed journal operationId, a single header or line scope and its relation ID (for a new optional link a tenant relation ID). For every other type, or when no journal is listed, send kind and entityId alone.',
   },
   declareOpenItemPosting: {
     input: OpenItemPostingChoiceSchema,

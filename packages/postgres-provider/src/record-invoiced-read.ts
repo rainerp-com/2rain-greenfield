@@ -353,7 +353,7 @@ function cell(row: SemanticRecordDto, fieldId: string): string | null {
     ? null
     : String(value);
 }
-const money = (units: bigint, scale: number) => {
+export const money = (units: bigint, scale: number) => {
   const [whole, fraction = ''] = unitsDecimal(units).split('.');
   return scale ? `${whole!}.${fraction.padEnd(scale, '0')}` : whole!;
 };

@@ -262,6 +262,7 @@ interface CustomizationTargets {
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
+  readonly costObjectTargets?: NonNullable<ServiceTargets['costObjectTargets']>;
   readonly journalCostObjectTargets?: NonNullable<
     ServiceTargets['journalCostObjectTargets']
   >;
@@ -2274,6 +2275,18 @@ function journalCostObjectForms(targets: CustomizationTargets): string {
     .join('');
 }
 
+/** COST-MANY-1: a record type that collects costs beside the others. */
+function costObjectForm(targets: CustomizationTargets): string {
+  if (!targets.costObjectTargets?.length) return '';
+  const choices = targets.costObjectTargets
+    .map(
+      (t) =>
+        `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`,
+    )
+    .join('');
+  return `<form method="post" data-customize-form="collectCosts"><fieldset class="panel"><legend>Costs on a record type</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareJournalCostObject"><label>Record type<select name="entityId">${choices}</select></label><p>Each of its records then shows its own profit and loss. A cost belongs to one record only. Manual journal lines keep naming the record type they name now.</p><button class="primary-action">Review costs</button></fieldset></form>`;
+}
+
 function postingForms(targets: CustomizationTargets): string {
   return (targets.postingTargets ?? [])
     .map((t) => {
@@ -2310,6 +2323,7 @@ function fieldForm(targets: CustomizationTargets): string {
     .join('');
   return (
     journalCostObjectForms(targets) +
+    costObjectForm(targets) +
     postingForms(targets) +
     `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label>` +
     // The field picker's "Pick from" label sits on its own line: the web
@@ -2951,6 +2965,8 @@ export function patchFromForm(
   };
   switch (form.kind) {
     case 'declareJournalCostObject': {
+      if (!form.operationId)
+        return { kind: form.kind, entityId: form.entityId };
       const operationId = String(form.operationId ?? '');
       const [namespace, local] = operationId.split(':operation.');
       return {

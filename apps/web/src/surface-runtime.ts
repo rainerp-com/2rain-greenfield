@@ -5,6 +5,7 @@ import type {
 } from '../../../packages/customization/src/record-additions.js';
 import type { LineStockPositionGateway } from './line-position.js';
 import type {
+  LinkedFiguresGateway,
   RaisedFromGateway,
   RecordInvoicedGateway,
 } from './record-invoiced.js';
@@ -658,6 +659,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordInvoiced?: RecordInvoicedGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
   readonly raisedFrom?: RaisedFromGateway;
+  /** COST-MANY-1: figures of the cost-collecting records that link here. */
+  readonly linkedFigures?: LinkedFiguresGateway;
   readonly chargeSources?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
@@ -2028,6 +2031,11 @@ async function renderSurfaceRuntimeWithDataInContext(
             ...(invoiced && { invoiced }),
             ...(raisedFrom?.records.length && { raisedFrom }),
           };
+          // COST-MANY-1: the same person's panel; nothing where it is not.
+          const linkedFigures = page.costObjectProfitAndLoss
+            ? await gateways.linkedFigures?.(view, compositionScope, page)
+            : undefined;
+          if (linkedFigures?.length) data = { ...data, linkedFigures };
         }
         if (
           reads &&

@@ -165,6 +165,7 @@ export interface DiffDefinition extends LayoutDefinition {
   /** TIME-CLOCK slice 1: the business's time rules (setTimeClockRules). */
   readonly timeClockRules?: unknown;
   /** TAX-2: document tax declarations (declareDocumentTax). */
+  readonly costObjects?: readonly Json[] | undefined;
   readonly openItemPostings?:
     | readonly {
         id: string;
@@ -719,6 +720,27 @@ export function renderReleaseDiff(input: {
       `Attribute ${entityLabel(to, String((b!.header as Json).entity))} expenses and income to ${entityLabel(to, String(target))}, selected ${link.scope === 'line' ? 'on each line' : 'on the journal header'}.`,
     );
   }
+  // COST-MANY-1: a type that collects costs without a journal naming it.
+  const named = new Set(
+    (to.operations ?? []).flatMap((op) => {
+      const link = (op.documentPosting as Json | undefined)?.costObject as
+        Json | undefined;
+      const relation = to.relations?.find(
+        (r) => r.relationId === link?.relationId,
+      );
+      return link
+        ? [String((relation?.targetEntity as Json | undefined)?.targetId)]
+        : [];
+    }),
+  );
+  for (const { entityId } of to.costObjects ?? [])
+    if (
+      !named.has(String(entityId)) &&
+      !from.costObjects?.some((old) => old.entityId === entityId)
+    )
+      lines.push(
+        `Each ${entityLabel(to, String(entityId))} record can collect costs and shows its own profit and loss. No cost already posted to another record moves.`,
+      );
   for (const rule of to.openItemPostings ?? []) {
     if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
     const roles = rule.counterRole;
