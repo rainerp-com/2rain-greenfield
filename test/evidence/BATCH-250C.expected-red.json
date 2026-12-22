@@ -214,18 +214,58 @@
     },
     {
       "name": "sibling-generation-never-accounts",
-      "claim": "Fix round 1 (review S1): whether a failed go-live changed stored tables is decided per target release, because a retired plan is accounted per release. A sibling generation of the same release that never entered go-live (a worker pass cut after staging, a review sent again unchanged) does not account the tightened table. The mutant decides per generation row again; the sibling accounts it and the live check is green over the check no live design declares.",
+      "claim": "Fix round 1 (review S1), re-pointed by STORAGE-ON-1: what a failed go-live left over a live column, or wrote by a backfill, is explained by nothing, whichever generation of its release is asked. (Deciding the attempt per generation row again no longer changes any answer, since the object rule holds it.) The mutant lets the failed release's own plan explain everything it left; the live check is green over an index no live design declares and over backfilled values.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
-      "original": "                 AND attempt_generation.target_release_id = generation.target_release_id\n",
-      "replacement": "                 AND attempt_generation.generation_id = generation.generation_id\n",
+      "original": "      !harmless.has(key) &&\n",
+      "replacement": "      harmless.size < 0 &&\n",
       "test": {
         "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a failed go-live that tightened a live table inside its attempt is named, never accounted (item 3)",
+          "expected": "a go-live that tightened a live table and failed was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a failed go-live that added an index over a live column inside its attempt is named, never accounted (item 3)",
+          "expected": "a go-live that added an index over a live column and failed was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
           "name": "a sibling generation that never entered go-live does not account a failed go-live of its release (S1)",
           "expected": "a sibling generation accounted a failed go-live that tightened a live table"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a backfill cut after a committed batch counts as having entered go-live (S2)",
+          "expected": "a go-live cut inside its backfill was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another refused release with the same field, prepared first, does not account a failed go-live (D1)",
+          "expected": "another release that names the field accounted an index only a failed go-live added"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another refused release with the same field, prepared after the failure, does not account it (D1)",
+          "expected": "a later lapsed release accounted an index only a failed go-live added"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another company's refused release with the same field does not account a failed go-live (D1)",
+          "expected": "another company's release accounted an index only a failed go-live added"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a unique index only a failed go-live built is not accepted for the same field without uniqueness (D1)",
+          "expected": "a design without uniqueness was prepared over a unique index a failed go-live built"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another refused release with the same field does not account a cut backfill (D1)",
+          "expected": "another release that names the field accounted a cut backfill"
         }
       ]
     },
