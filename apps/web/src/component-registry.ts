@@ -151,6 +151,11 @@ import type {
 } from './surface-contract.js';
 import type { StaffRefundScreen } from './staff-refund-screen.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
+import {
+  approvalForm,
+  renderApprovalSlot,
+  type StaffApprovalScreen,
+} from './staff-approval-screen.js';
 
 export interface SurfaceRelationPickerOption {
   readonly label: string;
@@ -396,6 +401,7 @@ export type SurfaceDataRenderState =
         readonly reviewWithheld?: string;
         readonly refund?: StaffRefundScreen;
         readonly role?: StaffRoleScreen;
+        readonly approval?: StaffApprovalScreen;
       };
       readonly importTask?: { company: string; state: ImportTaskState };
       readonly reportHtml?: string;
@@ -2315,6 +2321,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     refund,
     activationGiveUps = [],
     role,
+    approval,
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
@@ -2598,6 +2605,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         : undefined,
     );
     if (roleSlot !== undefined) return roleSlot;
+  }
+  if (approval?.request) {
+    const approvalSlot = renderApprovalSlot(context.slot.slot, base, approval);
+    if (approvalSlot !== undefined) return approvalSlot;
   }
   if (refund?.request) {
     const refundSlot = renderRefundSlot(
@@ -3172,6 +3183,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             (role?.choices.length
               ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${roleForm(base, role)}</details>`
+              : '') +
+            (approval?.types.length
+              ? `<details class="draft-more"${approval.saved ? ' open' : ''}><summary>${approval.saved ? 'Saved approval of a move' : 'Approval of a move'}</summary>${approvalForm(base, approval)}</details>`
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)

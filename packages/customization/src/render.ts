@@ -2652,7 +2652,7 @@ function moveMeaningSentences(
  * put on, taken off, or given another approver, decider right, set of states
  * or requester rule is a sentence the design's reviewer reads.
  */
-function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
+export function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
   interface Found {
     readonly name: string;
     readonly approval: Json;

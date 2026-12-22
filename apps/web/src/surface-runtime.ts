@@ -278,6 +278,11 @@ import type {
   StaffRefundResult,
 } from './staff-refund-screen.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
+import {
+  sameApproval,
+  type StaffApprovalChoice,
+  type StaffApprovalResult,
+} from './staff-approval-screen.js';
 
 /** Session transport for the forms emitted by the existing ERP renderer. */
 export function withStaffSession(
@@ -417,6 +422,7 @@ type FieldPreviewRequest = {
   payable?: StaffPayableChoice;
   refund?: StaffRefundChoice;
   role?: StaffRoleChoice;
+  approval?: StaffApprovalChoice;
   base: string;
   label: string;
   save?: string;
@@ -505,6 +511,17 @@ export interface SurfaceRuntimeGateways {
     },
     role?: StaffRoleChoice,
   ) => Promise<StaffRoleResult | null>;
+  // APPROVAL-FORM-1: the provider of the approval of a move.
+  readonly approvalDraft?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    target: {
+      recordSurfaceId: string;
+      builderSurfaceId: string;
+      queryId: string;
+      entityId: string;
+    },
+    approval?: StaffApprovalChoice,
+  ) => Promise<StaffApprovalResult | null>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -2123,10 +2140,11 @@ async function renderSurfaceRuntimeWithDataInContext(
           builderSurfaceId: pair.builder.surfaceId,
           queryId: binding.query.queryId,
           entityId: record.entityId,
-          // A refund or role previews no field: the field gateway checks
-          // access only.
+          // A refund, role or approval previews no field: the field gateway
+          // checks access only.
           ...(reads.preview &&
             !reads.preview.refund &&
+            !reads.preview.approval &&
             !reads.preview.role && {
               label: reads.preview.label,
               ...(reads.preview.document && {
@@ -2343,7 +2361,10 @@ async function renderSurfaceRuntimeWithDataInContext(
               code: 'FIELD_PREVIEW_STALE',
             });
           const draft = result.status === 'preview' ? result.draft : undefined;
-          const own = reads.preview?.refund || reads.preview?.role;
+          const own =
+            reads.preview?.refund ||
+            reads.preview?.role ||
+            reads.preview?.approval;
           const save = own ? undefined : reads.preview?.save;
           const review = own ? undefined : reads.preview?.review;
           if (review !== undefined) {
@@ -2597,6 +2618,68 @@ async function renderSurfaceRuntimeWithDataInContext(
               },
             };
           }
+        }
+        // APPROVAL-FORM-1: the approval of a move is rebuilt by its provider
+        // for this record's active Builder pair. Only its own token saves it.
+        const approvalRequest = reads.preview?.approval;
+        if (
+          gateways.approvalDraft &&
+          data.status === 'READY' &&
+          data.fieldPreview &&
+          (!reads.preview || approvalRequest)
+        ) {
+          const shown = await gateways.approvalDraft(
+            view,
+            {
+              recordSurfaceId: pair.record.surfaceId,
+              builderSurfaceId: pair.builder.surfaceId,
+              queryId: binding.query.queryId,
+              entityId: record.entityId,
+            },
+            approvalRequest,
+          );
+          // The settings shown and saved are the ones the change stores.
+          if (
+            approvalRequest &&
+            (!shown ||
+              shown.status === 'ready' ||
+              (shown.status === 'preview' &&
+                !sameApproval(shown.stored, approvalRequest)))
+          )
+            return renderApplicationDiagnostic(409, {
+              code: 'FIELD_PREVIEW_STALE',
+            });
+          const approvalSave = approvalRequest && reads.preview?.save;
+          if (approvalSave !== undefined) {
+            if (shown?.status !== 'preview')
+              return renderApplicationDiagnostic(403, {
+                code: 'OPERATION_PERMISSION_DENIED',
+              });
+            const { draft } = shown;
+            writeDraft = () => draft.save(approvalSave);
+          }
+          if (shown)
+            data = {
+              ...data,
+              fieldPreview: {
+                ...data.fieldPreview,
+                approval: {
+                  types: shown.types,
+                  roles: shown.roles,
+                  ...(approvalRequest && { request: approvalRequest }),
+                  ...(shown.status === 'ready' &&
+                    shown.saved && { saved: shown.saved }),
+                  ...(shown.status === 'invalid' && { refusal: shown.refusal }),
+                  ...(shown.status === 'preview' && {
+                    sentences: shown.sentences,
+                    ...(approvalSave === undefined && {
+                      offer: shown.draft.token,
+                    }),
+                  }),
+                },
+              },
+            };
+          if (shown?.status === 'invalid') statusCode = 422;
         }
       } else if ((await gateways.fieldPreview(view))?.status === 'eligible') {
         data = { ...data, customizeHref: link };
