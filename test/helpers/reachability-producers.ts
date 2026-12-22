@@ -121,6 +121,7 @@ export const reachabilityProducers = [
     'test/unit/retired-plan-cache.test.ts',
     'test/unit/declare-labour-cost-customize.test.ts',
     'test/unit/unit-stock-compile.test.ts',
+    'test/unit/preparation-clock.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',

@@ -210,6 +210,7 @@ const suiteDefinitions = [
       'test/unit/party-definition.test.ts',
       'test/unit/posted-freeze.test.ts',
       'test/unit/posting-rule.test.ts',
+      'test/unit/preparation-clock.test.ts',
       'test/unit/prepared-template.test.ts',
       'test/unit/production-start.test.ts',
       'test/unit/progress-binder.test.ts',

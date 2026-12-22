@@ -254,8 +254,17 @@ async function main() {
         // setting, stored with the company, decides (OWNER-ACTIVATION-3).
         upgrades: upgrades === 'activate',
       };
+      const { preparationTimesListener } =
+        await import('@north-star/postgres-provider/preparation-clock');
       const pass = async () => {
-        const result = await runStaffWorkerPass(worker, realm);
+        // PREPARE-CLOCK-1: one line of numbers for each review prepared.
+        const result = await preparationTimesListener.run(
+          (times) =>
+            void process.stderr.write(
+              'ERP_PREPARATION_TIMES ' + JSON.stringify(times) + '\n',
+            ),
+          () => runStaffWorkerPass(worker, realm),
+        );
         process.stdout.write(JSON.stringify(result) + '\n');
         // Refusals and failures announce themselves with their reasons.
         for (const outcome of result.activations)

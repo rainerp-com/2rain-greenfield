@@ -21,6 +21,7 @@
     "./customization-service": "./src/customization-service.ts",
     "./verification-leftovers": "./src/verification-leftovers.ts",
     "./change-title": "./src/change-title.ts",
+    "./preparation-clock": "./src/preparation-clock.ts",
     "./staff-worker-wake": "./src/staff-worker-wake.ts",
     "./go-live-probe": "./src/go-live-probe.ts",
     "./document-pdf-worker": "./src/document-pdf-worker.mjs",

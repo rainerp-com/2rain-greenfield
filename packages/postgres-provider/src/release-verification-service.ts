@@ -144,6 +144,7 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { runThenCleanup } from './run-then-cleanup.js';
+import { preparationClock, timedStep } from './preparation-clock.js';
 import { lineStockBindings } from '../../canonical-model/src/line-stock.js';
 import { quantityEntries } from '../../canonical-model/src/quantity-entry.js';
 import { fulfillmentBinding } from './fulfillment.js';
@@ -382,14 +383,18 @@ export class PostgresReleaseVerificationService {
     assertUuid(command.evidenceId, 'evidenceId');
     assertUuid(command.releaseId, 'releaseId');
     const binding = releaseVerificationBinding(command.compiledRelease);
-    await this.assertStagedCandidate(context, command, binding);
+    await timedStep('candidate', () =>
+      this.assertStagedCandidate(context, command, binding),
+    );
     const existing = await this.read(
       context,
       command.evidenceId,
       command.compiledRelease,
     );
     if (existing) return () => Promise.resolve(existing);
-    await this.#recoverLeftovers(context, command, leftovers);
+    await timedStep('leftovers', () =>
+      this.#recoverLeftovers(context, command, leftovers),
+    );
 
     const workflowPool = binding.workflows
       ? this.workflowVerifierPool
@@ -776,7 +781,7 @@ export class PostgresReleaseVerificationService {
         ),
     );
     // Review H1: reached only once the probe cleanup has succeeded.
-    return persist();
+    return timedStep('evidence', persist);
   }
 
   async #executeSemanticCandidateWithExecutor<TResult>(
@@ -1965,6 +1970,8 @@ class SemanticVerificationExecutor {
       CapabilityVerificationRefusalExpectation
     >,
     private readonly verifierPool?: Pool,
+    /** Its place among the lanes of this check; 0 is the company's own. */
+    private readonly lane = 0,
   ) {
     this.#operations = (
       view.projections.operation.payload as unknown as {
@@ -2117,6 +2124,17 @@ class SemanticVerificationExecutor {
   }
 
   async execute(scenario: VerificationScenario) {
+    const clock = preparationClock.getStore();
+    if (!clock) return this.#execute(scenario);
+    const began = performance.now();
+    try {
+      return await this.#execute(scenario);
+    } finally {
+      clock.scenario(this.lane, scenario.kind, performance.now() - began);
+    }
+  }
+
+  async #execute(scenario: VerificationScenario) {
     const token = this.#token(scenario.kind);
     switch (scenario.kind) {
       case 'coupledRecord':
@@ -2347,6 +2365,7 @@ class SemanticVerificationExecutor {
     let inFlight = 0;
     let maxInFlight = 0;
     let deadlockRetries = 0;
+    const began = performance.now();
     try {
       await deadlockRetryNotice.run(
         (error) => {
@@ -2380,6 +2399,15 @@ class SemanticVerificationExecutor {
       );
     } finally {
       watch.stop();
+      const times = leftover
+        ? undefined
+        : preparationClock.getStore()?.lane(this.lane);
+      if (times) {
+        times.cleanupMs += performance.now() - began;
+        times.created += records.length;
+        times.archived += archived;
+        times.deadlockRetries += deadlockRetries;
+      }
       cleanupReports.getStore()?.push(
         Object.freeze({
           serialReason: order.serialReason,
@@ -5410,6 +5438,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const EVIDENCE_RESULTS_PER_STATEMENT = 500;
+
 async function insertEvidence(
   client: PoolClient,
   context: TrustedRequestContext,
@@ -5472,24 +5502,37 @@ async function insertEvidence(
       context.principalId,
     ],
   );
-  for (const result of resultSet.results) {
+  // PREPARE-CLOCK-1: the same rows, sent in batches instead of one statement
+  // per result.
+  for (
+    let at = 0;
+    at < resultSet.results.length;
+    at += EVIDENCE_RESULTS_PER_STATEMENT
+  ) {
+    const batch = resultSet.results.slice(
+      at,
+      at + EVIDENCE_RESULTS_PER_STATEMENT,
+    );
     await client.query(
       `INSERT INTO platform.release_verification_results (
          tenant_id, environment_id, verification_evidence_id, scenario_id,
          scenario_fingerprint, result_version, positive_probe_digest,
          negative_probe_digest, provider, provider_run_id
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+       )
+       SELECT $1::uuid, $2::uuid, $3::uuid, result.*
+         FROM unnest($4::text[], $5::text[], $6::text[], $7::text[],
+                     $8::text[], $9::text[], $10::text[]) AS result`,
       [
         context.tenantId,
         context.environmentId,
         evidenceId,
-        result.scenarioId,
-        result.scenarioFingerprint,
-        result.schemaVersion,
-        result.positiveProbeDigest,
-        result.negativeProbeDigest,
-        result.provider,
-        result.providerRunId,
+        batch.map((result) => result.scenarioId),
+        batch.map((result) => result.scenarioFingerprint),
+        batch.map((result) => result.schemaVersion),
+        batch.map((result) => result.positiveProbeDigest),
+        batch.map((result) => result.negativeProbeDigest),
+        batch.map((result) => result.provider),
+        batch.map((result) => result.providerRunId),
       ],
     );
   }

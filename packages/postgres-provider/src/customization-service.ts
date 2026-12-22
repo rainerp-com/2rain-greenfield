@@ -30,6 +30,7 @@ import {
 import { compileWorkflowUnattendedOperations } from './workflow-verification.js';
 import { verifiedGenerationsSql } from './verified-release-generation.js';
 import { workerLogDetail } from './worker-log-detail.js';
+import { timedPreparation, timedStep } from './preparation-clock.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { consumeStaffConfirmation } from './staff-refund-draft.js';
 import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
@@ -4385,7 +4386,9 @@ export class PostgresCustomizationService {
         return row?.marked ?? null;
       };
       try {
-        const result = await this.#prepareRequest(request, call);
+        const result = await timedPreparation(() =>
+          this.#prepareRequest(request, call),
+        );
         // A refusal decided before the inserting function is recorded here;
         // one the function decided is already recorded (this is then a no-op).
         if (
@@ -4551,10 +4554,8 @@ export class PostgresCustomizationService {
         record.resultingReleaseId === active.releaseId
       )
         return 'STALE';
-      const { parent, candidate } = await this.#reproduce(
-        context,
-        active,
-        record,
+      const { parent, candidate } = await timedStep('compile', () =>
+        this.#reproduce(context, active, record),
       );
       // Review R2: the stored bytes re-admitted as the author would have
       // drafted them: the stored kind is the parsed kind, the bytes are the
@@ -4682,11 +4683,13 @@ export class PostgresCustomizationService {
         if (!recorded?.recorded) return 'UNCLAIMED';
         try {
           prepared = (
-            await this.#prepareStorage(
-              context,
-              identity,
-              preparationId,
-              generationId,
+            await timedStep('storage', () =>
+              this.#prepareStorage(
+                context,
+                identity,
+                preparationId,
+                generationId,
+              ),
             )
           ).prepared;
         } catch (error) {
