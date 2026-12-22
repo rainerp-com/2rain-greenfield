@@ -1,8 +1,8 @@
 # BATCH-255 — eight finished pieces joined onto batch 254
 
-Status: IN PROGRESS (eight pieces joined and pushed; the lane's gates are still running)
+Status: BUILT (eight pieces joined; the pull request's full run is the gate)
 CI tier: pending full
-Branch `packet/BATCH-255` from `origin/packet/BATCH-254` `edb78fc6e`, merged once more at `abe1ec436`. Integrator lane: no new feature. No permission, role or grant is added by any piece. Critical: migrations 0237 to 0239, money (invoicing, billing, bank accounts), what a file or the assistant may put on a form. Stops: none.
+Branch `packet/BATCH-255` from `origin/packet/BATCH-254` `edb78fc6e`, merged once more at `abe1ec436`, `27350d567` and `a7000a33c`. Integrator lane: no new feature. No permission, role or grant is added by any piece. Critical: migrations 0237 to 0239, money (invoicing, billing, bank accounts), what a file or the assistant may put on a form. Stops: none.
 
 ## Merges, each its own commit
 1. FILL-FROM-FILE-2 `536629694`. 2. CONTRACT-DRAFT-1 `97755115c` (SIGNED-MOVE-1 `2d3f8a8b9` was already in 254). 3. MONEY-TO-BANK-1 `1a3cddc89`. 4. PRICED-SUPPLY-1 `9c40a591b`. 5. RATE-CARD-1 `c5c473640`. 6. THREE-IN-ONE-1 `2c352ce08`. Then, by "JOIN NOW" in the notes: 7. BILLING-FOLLOWUPS-1 `c645e2951`. 8. HOURS-TO-BILL-1 `ddcaf5c02`.
@@ -26,14 +26,14 @@ Branch `packet/BATCH-255` from `origin/packet/BATCH-254` `edb78fc6e`, merged onc
 - `contract-sign-browser` was red: it wrote rights the owner now holds by DOC-GRANTS-1. Batch 254 cured the same test; its version is taken.
 - Two unit files stood twice in the lists and three shards were over budget; the architecture suite found both.
 
-## Gates (sandbox PostgreSQL 16, Node 22.22.2, the machine's Chromium)
-(running)
+## Gates
+The lane stopped after the last join without writing down its runs, so none is claimed here. The orchestrator merged `a7000a33c` and ran: production build, `regen-shared --check`, repository-hygiene 13/13, test-reachability 25/25, `customize-open` 3/3. The pull request's full run is the gate for everything else.
 
 ## Controls for GitHub
-(list)
+156 new or re-pointed since batch 254: FILL-FROM-FILE-2 50, PRICED-SUPPLY-1 21, BILLING-FOLLOWUPS-1 19, CONTRACT-DRAFT-1 15, MONEY-TO-BANK-1 10, HOURS-TO-BILL-1 9, RATE-CARD-1 8, THREE-IN-ONE-1 8, BATCH-255 4 of its own, 12 older ones.
 
 ## Not verified
-(running)
+The lane's own database and browser runs (not written down). No person has clicked the join.
 
 ## For the owner, two sentences each
 - **Fill from file.** A form can be filled from a PDF, picture or spreadsheet; you check the marked values and save. No deployment shows the button until you choose the AI provider and the scanner.
@@ -46,7 +46,7 @@ Branch `packet/BATCH-255` from `origin/packet/BATCH-254` `edb78fc6e`, merged onc
 - **Hours to the invoice.** Clocked time becomes invoice lines at a selling rate you set, once. Pay rates are never used or shown.
 
 ## Questions waiting for the owner
-Weekly-only prices cut at the month's edge; which way half a cent goes; tax on a discount; who may read shared items and customers in a one-company role.
+Weekly-only prices cut at the month's edge; which way half a cent goes; tax on a discount.
 
 ## Test it yourself
 1. Customize, "New customer receipt": choose "Goes straight to the bank account", publish, issue a payment of 15: the trial balance shows Bank 15.00.

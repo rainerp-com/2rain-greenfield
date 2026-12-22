@@ -31,7 +31,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   applyCustomizationPatches,
-  customizationTargets,
+  customizableRecordTypes,
   draftSettlement,
   draftChargeRecord,
   draftReceiptPayable,
@@ -516,9 +516,9 @@ export function pairedBuilderEntity(
     )
   )
     return null;
-  const entity = customizationTargets(
-    definition as unknown as Parameters<typeof customizationTargets>[0],
-  ).recordTypes.find((candidate) => candidate.entityId === target.entityId);
+  const entity = customizableRecordTypes(
+    definition as unknown as Parameters<typeof customizableRecordTypes>[0],
+  ).find((candidate) => candidate.entityId === target.entityId);
   return entity ?? null;
 }
 
