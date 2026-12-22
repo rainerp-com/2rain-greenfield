@@ -573,8 +573,9 @@ export interface StaffReviewRequestStatus {
 export interface StaffReviewRequestLine {
   readonly patchId: string;
   readonly label: string;
-  /** OWNER-JOURNEYS-5: LIVE is an APPROVED request the worker made live. */
-  readonly status: StaffReviewRequestStatus['status'] | 'LIVE';
+  /** OWNER-JOURNEYS-5: LIVE is an APPROVED request the worker made live.
+   *  BATCH-250C (round 2, D2): NOT_LIVE is one it closed or gave up. */
+  readonly status: StaffReviewRequestStatus['status'] | 'LIVE' | 'NOT_LIVE';
   readonly refusalCode: StaffReviewRefusalCode | null;
   readonly sentence: string;
 }
@@ -1393,8 +1394,21 @@ function staffReviewRefusalFor(error: unknown): StaffReviewRefusalCode | null {
     return null;
   }
   if (error instanceof ModuleStorageMaterializationError)
-    return 'STORAGE_REFUSED';
+    return storageLockBusy(error) ? null : 'STORAGE_REFUSED';
   return null;
+}
+
+/**
+ * BATCH-250C (review J2): the one storage lock was held by another company's
+ * preparation. That clears by itself, so the worker gives the claim back
+ * (WAIT, no attempt spent) instead of refusing with a sentence that tells the
+ * author to rename a field.
+ */
+function storageLockBusy(error: unknown): boolean {
+  return (
+    error instanceof ModuleStorageMaterializationError &&
+    error.code === 'MIGRATION_LOCK_TIMEOUT'
+  );
 }
 
 /**
@@ -1412,6 +1426,7 @@ const STAFF_REVIEW_WAITING_REFUSALS: ReadonlySet<string> = new Set([
 function staffReviewWaits(error: unknown): boolean {
   if (error instanceof CustomizationServiceRefusal)
     return STAFF_REVIEW_WAITING_REFUSALS.has(error.code);
+  if (storageLockBusy(error)) return true;
   return (
     error instanceof Error && 'code' in error && String(error.code) === '55P03'
   );
@@ -4222,10 +4237,31 @@ export class PostgresCustomizationService {
                 [actor.tenantId, actor.environmentId, row.patch_id],
               )
             ).rows[0]?.live === true;
+          // BATCH-250C (round 2, D2): an approved request the worker closed
+          // or gave up never goes live, so its line stops saying it will.
+          const notLive =
+            status.status === 'APPROVED' && !live
+              ? (
+                  await client.query<{ reason: string }>(
+                    `SELECT given.reason
+                       FROM platform.release_activation_preparations AS prep
+                       JOIN platform.release_approvals AS approval USING (tenant_id, environment_id, preparation_id)
+                       JOIN platform.staff_activation_give_ups AS given USING (tenant_id, environment_id, activation_attempt_id)
+                      WHERE prep.tenant_id = $1 AND prep.environment_id = $2
+                        AND prep.staff_review_patch_id = $3
+                      ORDER BY given.recorded_at DESC LIMIT 1`,
+                    [actor.tenantId, actor.environmentId, row.patch_id],
+                  )
+                ).rows[0]?.reason
+              : undefined;
           lines.push({
             patchId: row.patch_id,
             label: staffReviewLabel(row.patch_kind, row.payload),
-            status: live ? 'LIVE' : status.status,
+            status: live
+              ? 'LIVE'
+              : notLive !== undefined
+                ? 'NOT_LIVE'
+                : status.status,
             refusalCode: status.refusalCode,
             // BATCH-250B: once live, an own approval still says so in the
             // words SOLE-OWNER-APPROVAL-1 keeps in the history for ever.
@@ -4233,7 +4269,9 @@ export class PostgresCustomizationService {
               ? status.ownApproved
                 ? 'Live: made live by the staff worker. Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it.'
                 : 'Live: approved and made live by the staff worker.'
-              : staffReviewRequestSentence(status),
+              : notLive !== undefined
+                ? `Approved, but it did not go live: ${notLive}`
+                : staffReviewRequestSentence(status),
           });
           if (lines.length === 5) break;
         }
@@ -4640,7 +4678,10 @@ export class PostgresCustomizationService {
             )
           ).prepared;
         } catch (error) {
-          if (error instanceof ModuleStorageMaterializationError) {
+          if (
+            error instanceof ModuleStorageMaterializationError &&
+            !storageLockBusy(error)
+          ) {
             // The author reads the closed code; the worker log keeps why.
             console.error('STAFF_REVIEW_STORAGE_REFUSED', {
               request: request.request_id,

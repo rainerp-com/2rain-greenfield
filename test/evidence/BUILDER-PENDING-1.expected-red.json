@@ -22,10 +22,10 @@
     },
     {
       "name": "builder-pending-interrupted",
-      "claim": "A different target cannot stage over a preparation interrupted before its decision was recorded: since STAFF-DRAFTS-1 the next worker pass retires the interrupted storage before anything stages again on that live release. STORAGE-RETIRE-2 (review F2) moved the retire into platform.staff_review_generation_released (under the request rows' lock), so the mutant now leaves the generation PREPARED there.",
-      "file": "db/migrations/0218_storage_ever_active_releases.sql",
-      "original": "  UPDATE north_star_internal.module_storage_generations g SET state='EXPIRED'\n",
-      "replacement": "  UPDATE north_star_internal.module_storage_generations g SET state=g.state\n",
+      "claim": "A different target cannot stage over a preparation interrupted before its decision was recorded: since STAFF-DRAFTS-1 the next worker pass retires the interrupted storage before anything stages again on that live release. STORAGE-RETIRE-2 (review F2) moved the retire into platform.staff_review_generation_released (under the request rows' lock), so the mutant now leaves the generation PREPARED there. (BATCH-250C: re-pointed at 0219, which redefines the function.)",
+      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
+      "original": "  UPDATE north_star_internal.module_storage_generations g SET state='EXPIRED'\n   WHERE (g.tenant_id,g.environment_id,g.generation_id)=(t,e,generation) AND g.state='PREPARED'\n",
+      "replacement": "  UPDATE north_star_internal.module_storage_generations g SET state=g.state\n   WHERE (g.tenant_id,g.environment_id,g.generation_id)=(t,e,generation) AND g.state='PREPARED'\n",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "a cut after staging cannot leave a staff decision or duplicate a generation"

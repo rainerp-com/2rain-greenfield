@@ -215,10 +215,25 @@ type StaffBannerNotice =
       readonly failures: number;
       readonly request: {
         readonly label: string;
-        readonly status: StaffReviewRequestStatus['status'] | 'LIVE';
+        readonly status:
+          StaffReviewRequestStatus['status'] | 'LIVE' | 'NOT_LIVE';
         readonly patchId: string;
       };
     };
+
+/**
+ * BATCH-250C fix round 2 (review D2): the fixed sentences migration 0219
+ * (staff_review_generation_released) records when the worker closes an
+ * approved change, as against giving it up after counted refusals.
+ */
+export const WORKER_CLOSED_REASONS = Object.freeze([
+  'Its go-live ended without switching it on, so the staff worker closed it.',
+  'Its approval lapsed before it went live, so the staff worker closed it.',
+  'Another change went live before it, so the staff worker closed it.',
+] as const);
+
+/** How long a closed change is shown once something else has gone live. */
+const WORKER_CLOSED_SHOWN_DAYS = 7;
 
 export async function activationGiveUps(
   client: Pick<PoolClient, 'query'>,
@@ -230,6 +245,7 @@ export async function activationGiveUps(
     failures: number;
     attempt: string;
     change: string | null;
+    closed?: true;
   }[]
 > {
   const { rows } = await client.query<{
@@ -237,9 +253,14 @@ export async function activationGiveUps(
     failures: number;
     attempt: string;
     change: string | null;
+    closed: boolean;
   }>(
     `SELECT given.reason, given.failures,
             given.activation_attempt_id::text AS attempt,
+            -- BATCH-250C (review S5, round 2 D2): closed by the worker
+            -- settling it, not after counted refusals; read from the row's
+            -- own fixed sentence, never from comparing times.
+            given.reason = ANY($4::text[]) AS closed,
             coalesce(nullif(btrim(patch.display_label), ''),
                      CASE WHEN approval.customization_upgrade_id IS NOT NULL
                           THEN 'an upgrade' END) AS change
@@ -257,16 +278,28 @@ export async function activationGiveUps(
         AND patch.environment_id = prep.environment_id
         AND patch.patch_id = prep.staff_review_patch_id
       WHERE given.tenant_id = $1 AND given.environment_id = $2
-        AND approval.expected_fence = $3
+        -- Round 2, D2: a change closed because another went live first is
+        -- by definition behind the live fence, so a closed one is shown for
+        -- some days whatever has gone live since.
+        AND (approval.expected_fence = $3
+          OR (given.reason = ANY($4::text[])
+            AND given.recorded_at > clock_timestamp() - make_interval(days => $5)))
       ORDER BY given.recorded_at DESC, given.activation_attempt_id
       LIMIT 4`,
-    [context.tenantId, context.environmentId, fence],
+    [
+      context.tenantId,
+      context.environmentId,
+      fence,
+      [...WORKER_CLOSED_REASONS],
+      WORKER_CLOSED_SHOWN_DAYS,
+    ],
   );
-  return rows.map(({ reason, failures, attempt, change }) => ({
+  return rows.map(({ reason, failures, attempt, change, closed }) => ({
     reason,
     failures,
     attempt,
     change,
+    ...(closed && { closed: true as const }),
   }));
 }
 
