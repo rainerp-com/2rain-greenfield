@@ -193,7 +193,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
-    // same three for a staff role (ROLE-PUBLISH-SIGNED-1).
+    // same three for a staff role (ROLE-PUBLISH-SIGNED-1); preview and draft
+    // for the approval of a move (APPROVAL-FORM-1).
     '<button type="submit">': 20,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
@@ -347,7 +348,7 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
   // APPROVAL-FORM-1: preview and save; staff review does not admit it yet.
   const approval = registry.slice(
     registry.indexOf('export function approvalForm('),
-    registry.indexOf('function renderFieldPreview('),
+    registry.indexOf('function refundForm('),
   );
   assert.deepEqual(
     [...approval.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
