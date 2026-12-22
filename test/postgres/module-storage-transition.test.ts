@@ -1685,8 +1685,12 @@ test('compiled module materialization is isolated, convergent, and provenance-cl
             await assertCatalogDrift(
               materializer,
               contexts.a,
+              // STORAGE-ON-1: a plain column the ended go-live added is
+              // explained by its own plan; the one its backfill wrote is not.
               new RegExp(
-                `surplus managed column ${obsoleteRoot.tableName}\\.${obsoleteRoot.columnName}`,
+                `surplus managed column (?:${obsoleteRoots
+                  .map((root) => `${root.tableName}\\.${root.columnName}`)
+                  .join('|')})(?:;|$)`,
               ),
             );
             const staleReference = await pool.query<{

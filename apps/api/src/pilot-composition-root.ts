@@ -5,6 +5,8 @@ import {
   staffFieldPreview,
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
+import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
 import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
@@ -15,6 +17,7 @@ import {
   composedTaskInputReview,
 } from '../../../packages/postgres-provider/src/bank-completion-review.js';
 import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
+import { goLiveProbe } from '../../../packages/postgres-provider/src/go-live-probe.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
 import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
@@ -133,6 +136,7 @@ export async function createPilotApplication(options: {
       recordTemplates,
       recordApprovals,
       viewer,
+      timeClock,
     } = composeServingGateways(
       pool,
       evidence,
@@ -186,6 +190,8 @@ export async function createPilotApplication(options: {
         companyCivilDays,
         chargeSources: staffChargeSources(pool, queryGateway),
         activationSettings: staffActivationSettings(pool),
+        // RENTAL-FORMS-1: the price form of a record a rate plan bills.
+        ratePrices: ratePrices(pool),
         // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
         ...(options.drafting && {
           withdrawReview: staffReviewWithdraw(
@@ -211,6 +217,16 @@ export async function createPilotApplication(options: {
         // where the staff draft writer is composed. Its token label differs.
         ...(options.drafting && {
           refundDraft: staffRefundDraft(pool, queryGateway, {
+            key: options.rateKey,
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
+          }),
+        }),
+        // RENTAL-FORMS-1: a record with a booked period and a price rule,
+        // same writer, reviewed and approved as every other design.
+        ...(options.drafting && {
+          designDraft: staffDesignDraft(pool, queryGateway, {
             key: options.rateKey,
             write: options.drafting.draftStaffPreview,
             submit: options.drafting.requestStaffReview,
@@ -253,6 +269,9 @@ export async function createPilotApplication(options: {
         taskJournal: createTaskJournal(pool),
         // The starter's name on an unfinished Task (and the viewer value).
         viewer: viewer as never,
+        // OWNER-REPAIR-1: the signed-in person's own clock, as in the local
+        // demo: it says who is clocked in, so Clock in and out are offered.
+        timeClock: timeClock as never,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(
@@ -278,6 +297,7 @@ export async function createPilotApplication(options: {
         ),
         readSnapshot: (work, opts) => withReadSnapshot(pool, work, opts),
         requestWork: createRequestWorkProbe(),
+        pageFailed: goLiveProbe(pool, service),
       },
     );
     return { server, close };

@@ -7,6 +7,7 @@ import {
   type StaffStockPlan,
   distinctStaffReferences,
   type StaffLineReference,
+  type StaffInvoiceReceipt,
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
@@ -19,6 +20,7 @@ import type {
 import {
   staffReviewNotSent,
   staffReviewOffer,
+  staffSaveWaits,
   submitConfirmed,
 } from './staff-refund-draft.js';
 import type { Pool, PoolClient } from 'pg';
@@ -36,12 +38,15 @@ import {
   staffChargeTargets,
   type StaffChargeChoice,
   draftProgressChain,
+  draftStockedBooking,
+  type StockedBookingChoice,
   staffProgressTargets,
   draftSupplierSettlement,
   savedSupplierSettlement,
   type StaffPayableChoice,
   staffSettlementTargets,
   draftLinkedDocument,
+  recordCostJournal,
   receiptLineSource,
   linkedDocumentStock,
   hasStockCostInputs,
@@ -49,6 +54,7 @@ import {
   parseCustomizationPatch,
   customerCreditRefundPreview,
   refundReferenceTargets,
+  heldReferenceTargets,
 } from '@north-star/customization';
 import {
   trustedContextForRequestRuntimeView,
@@ -219,6 +225,12 @@ type StaffBannerNotice =
           StaffReviewRequestStatus['status'] | 'LIVE' | 'NOT_LIVE';
         readonly patchId: string;
       };
+    }
+  | {
+      readonly reason: string;
+      readonly failures: number;
+      /** GO-LIVE-WAIT-1: the author's request list could not be read. */
+      readonly requestsUnread: true;
     };
 
 /**
@@ -547,6 +559,8 @@ export function staffFieldPreview(
       readonly fieldType?: StaffLineValueType;
       readonly chain?: { readonly target: string; readonly nextLabel: string };
       readonly charge?: StaffChargeChoice;
+      /** UNIT-STOCK-2: two new record types, their booking and its stock. */
+      readonly booking?: StockedBookingChoice;
       readonly payable?: StaffPayableChoice;
       readonly receipt?: {
         readonly target: string;
@@ -563,10 +577,14 @@ export function staffFieldPreview(
         readonly progressBaseUnit?: true;
         readonly stockLimitLabel?: string;
         readonly enteredUnits?: true;
+        readonly openApproval?: true;
+        readonly recordCost?: true;
+        readonly timeEntries?: true;
         readonly invoice?: {
           readonly label: string;
           readonly amountLabel: string;
           readonly prefix: string;
+          readonly receipt?: StaffInvoiceReceipt;
         };
         readonly linesLabel: string;
         readonly valueLabel: string;
@@ -618,9 +636,10 @@ export function staffFieldPreview(
       },
     );
     if (!source || source.status === 'eligible') return source;
-    if (target && drafts?.requests && drafts.submit)
+    if (target && drafts?.requests && drafts.submit) {
+      const lines = await drafts.requests(context);
       source.givenUp.push(
-        ...(await drafts.requests(context)).map((line) => ({
+        ...(lines ?? []).map((line) => ({
           reason: line.sentence,
           failures: 0,
           request: {
@@ -630,6 +649,14 @@ export function staffFieldPreview(
           },
         })),
       );
+      // GO-LIVE-WAIT-1: a failed read is said, never shown as an empty list.
+      if (lines === null)
+        source.givenUp.push({
+          reason: 'Your review requests could not be read just now.',
+          failures: 0,
+          requestsUnread: true,
+        });
+    }
     if (target) {
       const definition = parseNormalizedApplicationPackageJson(
         source.definition,
@@ -718,7 +745,12 @@ export function staffFieldPreview(
             sourceLabel: pick.sourceLabel,
           });
       }
+      // Its records link to an item and to two places the author may read.
+      const bookingOffered = ['item', 'location'].every((family) =>
+        referenceChoices.some((c) => c.target.endsWith(`:entity.${family}`)),
+      );
       const choices = {
+        ...(bookingOffered && { bookingOffered: true as const }),
         ...(source.givenUp.length && { activationGiveUps: source.givenUp }),
         referenceChoices,
         ...(chargeChoices.length && { chargeChoices }),
@@ -814,6 +846,15 @@ export function staffFieldPreview(
             !distinctStaffReferences(referenceChoices).some(
               (c) => c.target === target.charge?.account,
             ))) ||
+        (target.booking !== undefined &&
+          (!target.booking ||
+            !bookingOffered ||
+            target.charge !== undefined ||
+            target.chain !== undefined ||
+            target.payable !== undefined ||
+            target.receipt !== undefined ||
+            target.document !== undefined ||
+            fieldType !== 'text')) ||
         (target.chain !== undefined &&
           (!target.chain ||
             target.payable !== undefined ||
@@ -856,59 +897,77 @@ export function staffFieldPreview(
                 product: target.charge.product ?? '',
               })
             : draftChargeRecord(authored, target.label.trim(), target.charge)
-          : target.chain
-            ? draftProgressChain(authored, target.label.trim(), target.chain)
-            : target.payable
-              ? draftSupplierSettlement(
-                  authored,
-                  target.label.trim(),
-                  target.payable,
-                )
-              : target.receipt
-                ? draftSettlement(authored, target.label.trim(), target.receipt)
-                : target.document
-                  ? draftLinkedDocument(
+          : target.booking
+            ? draftStockedBooking(authored, target.label.trim(), target.booking)
+            : target.chain
+              ? draftProgressChain(authored, target.label.trim(), target.chain)
+              : target.payable
+                ? draftSupplierSettlement(
+                    authored,
+                    target.label.trim(),
+                    target.payable,
+                  )
+                : target.receipt
+                  ? draftSettlement(
                       authored,
-                      entity.entityId,
                       target.label.trim(),
-                      fieldType,
-                      {
-                        ...(target.document.columns && {
-                          columns: target.document.columns,
-                        }),
-                        ...(headerReference && { headerReference }),
-                        ...(reference && { reference }),
-                        ...(target.document.invoice !== undefined && {
-                          invoice: target.document.invoice,
-                        }),
-                        ...(target.document.stockLimitLabel !== undefined && {
-                          stockLimitLabel: target.document.stockLimitLabel,
-                        }),
-                        ...(target.document.progressBaseUnit !== undefined && {
-                          progressBaseUnit: target.document.progressBaseUnit,
-                        }),
-                        ...(target.document.enteredUnits !== undefined && {
-                          enteredUnits: target.document.enteredUnits,
-                        }),
-                        ...(target.document.progressRateLabel !== undefined && {
-                          progressRateLabel: target.document.progressRateLabel,
-                        }),
-                        ...(target.document.progressLabel !== undefined && {
-                          progressLabel: target.document.progressLabel,
-                        }),
-                        ...(target.document.stock !== undefined && {
-                          stock: target.document.stock,
-                        }),
-                        linesLabel: target.document.linesLabel.trim(),
-                        valueLabel: target.document.valueLabel.trim(),
-                      },
+                      target.receipt,
                     )
-                  : {
-                      kind: 'addField',
-                      entity: entity.entityId,
-                      field: { type: fieldType, label: target.label.trim() },
-                      screens: 'record',
-                    },
+                  : target.document
+                    ? draftLinkedDocument(
+                        authored,
+                        entity.entityId,
+                        target.label.trim(),
+                        fieldType,
+                        {
+                          ...(target.document.columns && {
+                            columns: target.document.columns,
+                          }),
+                          ...(headerReference && { headerReference }),
+                          ...(reference && { reference }),
+                          ...(target.document.invoice !== undefined && {
+                            invoice: target.document.invoice,
+                          }),
+                          ...(target.document.stockLimitLabel !== undefined && {
+                            stockLimitLabel: target.document.stockLimitLabel,
+                          }),
+                          ...(target.document.progressBaseUnit !==
+                            undefined && {
+                            progressBaseUnit: target.document.progressBaseUnit,
+                          }),
+                          ...(target.document.enteredUnits !== undefined && {
+                            enteredUnits: target.document.enteredUnits,
+                          }),
+                          ...(target.document.openApproval !== undefined && {
+                            openApproval: target.document.openApproval,
+                          }),
+                          ...(target.document.recordCost !== undefined && {
+                            recordCost: target.document.recordCost,
+                          }),
+                          ...(target.document.timeEntries !== undefined && {
+                            timeEntries: target.document.timeEntries,
+                          }),
+                          ...(target.document.progressRateLabel !==
+                            undefined && {
+                            progressRateLabel:
+                              target.document.progressRateLabel,
+                          }),
+                          ...(target.document.progressLabel !== undefined && {
+                            progressLabel: target.document.progressLabel,
+                          }),
+                          ...(target.document.stock !== undefined && {
+                            stock: target.document.stock,
+                          }),
+                          linesLabel: target.document.linesLabel.trim(),
+                          valueLabel: target.document.valueLabel.trim(),
+                        },
+                      )
+                    : {
+                        kind: 'addField',
+                        entity: entity.entityId,
+                        field: { type: fieldType, label: target.label.trim() },
+                        screens: 'record',
+                      },
       );
       if (parsed.status !== 'parsed')
         return { status: 'invalid' as const, entityLabel, ...choices };
@@ -975,6 +1034,17 @@ export function staffFieldPreview(
         ...(target.document?.enteredUnits && {
           enteredUnitsAvailable: true as const,
         }),
+        ...(target.document?.openApproval && {
+          openApprovalAvailable: true as const,
+        }),
+        ...(target.document?.timeEntries && {
+          timeEntriesAvailable: true as const,
+        }),
+        // Offered while a manual journal can still name one record type.
+        ...(target.document?.stock === 'demandAndTakeWithCost' &&
+          recordCostJournal(authored) && {
+            recordCostAvailable: true as const,
+          }),
         ...(target.document?.progressRateLabel && {
           progressRateAvailable: true as const,
         }),
@@ -992,6 +1062,10 @@ export function staffFieldPreview(
         ...(target.charge && {
           chargeAvailable: true as const,
           charge: target.charge,
+        }),
+        ...(target.booking && {
+          bookingAvailable: true as const,
+          booking: target.booking,
         }),
         ...(target.chain && {
           chainAvailable: true as const,
@@ -1021,6 +1095,7 @@ export function staffFieldPreview(
           reference ||
           target.receipt ||
           target.charge ||
+          target.booking ||
           target.chain ||
           target.payable) && {
           policyEpoch: source.policyEpoch,
@@ -1067,16 +1142,9 @@ export function staffFieldPreview(
               // BATCH-250: a save pressed while a change is going live is
               // refused under the release lock. Nothing was saved, and it is
               // no permission matter: the page shows the service's sentence.
-              if (
-                submit &&
-                error instanceof Error &&
-                'code' in error &&
-                error.code === 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
-              )
-                return Object.freeze({
-                  status: 'notSent' as const,
-                  message: error.message,
-                });
+              // GO-LIVE-WAIT-1: so is one that waited 10 s for that lock.
+              const waits = submit && staffSaveWaits(error);
+              if (waits) return waits;
               throw error;
             }
             if (outcome.status === 'drafted') {
@@ -1173,12 +1241,26 @@ export async function staffRefundPreview(
   view: RequestRuntimeView,
   definition: VersionedNormalizedApplicationPackage,
   request?: unknown,
+  /** DEPOSIT-HOLD-1: also read which records the money may be held for. */
+  holds = false,
 ) {
   const authored = canonicalAuthoredProjection(definition) as unknown as Record<
     string,
     unknown
   >;
-  const readable = await readableRefundReferences(queries, view, authored);
+  const credits = await readableRefundReferences(queries, view, authored);
+  const held =
+    holds && credits.length
+      ? await readableRefundReferences(
+          queries,
+          view,
+          authored,
+          heldReferenceTargets(authored).filter(
+            ({ target }) => !credits.some((c) => c.target === target),
+          ),
+        )
+      : [];
+  const readable = [...credits, ...held];
   return customerCreditRefundPreview(authored, readable, request);
 }
 
@@ -1244,13 +1326,24 @@ export function staffRefundDisplay(
     label: choice.label,
     customerLabel: choice.customerLabel,
   }));
+  // DEPOSIT-HOLD-1: named only when there is one, so a refund-only page is
+  // unchanged.
+  const held = result.heldTargets.length
+    ? {
+        heldTargets: result.heldTargets.map(({ target, label }) => ({
+          target,
+          label,
+        })),
+      }
+    : {};
   if (result.status !== 'preview')
-    return { status: result.status, entityLabel, choices };
+    return { status: result.status, entityLabel, choices, ...held };
   const { refund } = result;
   return {
     status: 'preview' as const,
     entityLabel,
     choices,
+    ...held,
     refund: {
       label: refund.label,
       applicationLabel: refund.applicationLabel,
@@ -1260,6 +1353,9 @@ export function staffRefundDisplay(
       customerLabel: refund.customerLabel,
       debitRoleId: refund.issue.debitRoleId,
       creditRoleId: refund.issue.creditRoleId,
+      ...(refund.heldFor === undefined
+        ? {}
+        : { heldFor: refund.heldFor, heldForLabel: refund.heldForLabel }),
     },
   };
 }

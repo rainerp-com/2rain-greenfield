@@ -514,10 +514,9 @@ test('the staff worker recovers a killed pass, never trusts a forged admission, 
       // STEP 4: the drafting screens' status line, the author's own
       // requests in plain words (newest first, at most five).
       const lines = new Map(
-        (await review.drafting.staffReviewRequestLines(owner)).map((line) => [
-          line.patchId,
-          line,
-        ]),
+        ((await review.drafting.staffReviewRequestLines(owner)) ?? []).map(
+          (line) => [line.patchId, line],
+        ),
       );
       assert.equal(lines.get(resumed.patchId)?.status, 'PREPARED');
       assert.match(
@@ -576,7 +575,7 @@ test('the staff worker recovers a killed pass, never trusts a forged admission, 
       );
       assert.equal(unattended?.status, 'UNATTENDED');
       const stalledLine = (
-        await review.drafting.staffReviewRequestLines(owner)
+        (await review.drafting.staffReviewRequestLines(owner)) ?? []
       ).find((line) => line.patchId === stalled[0]!.patchId);
       assert.match(
         stalledLine?.sentence ?? '',

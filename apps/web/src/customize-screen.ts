@@ -68,6 +68,15 @@ import {
   type BookingSlotTasksTarget,
 } from '../../../packages/customization/src/booking-slot-tasks-draft.js';
 import {
+  draftBookableResource,
+  draftBookingSlot,
+} from '../../../packages/customization/src/booking-slot.js';
+import {
+  draftSlotStock,
+  slotStockSentence,
+  type SlotStockTarget,
+} from '../../../packages/customization/src/booking-slot-stock.js';
+import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogRevision,
@@ -239,6 +248,9 @@ interface CustomizationTargets {
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
+  readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
+  readonly bookableResources?: ServiceTargets['bookableResources'];
+  readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly structures?: ServiceTargets['structures'];
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
@@ -1114,6 +1126,86 @@ export async function renderCustomizeScreen(
             )}</p></section>`,
           );
         }
+        if (submission.kind === 'declareBookingSlot') {
+          const { bookableResources = [], bookingOwners = [] } =
+            await loadTargets();
+          const resourceEntityId = String(submission.bookResource ?? '');
+          const roleLabel = String(submission.roleLabel ?? '').trim();
+          const tracked = submission.tracked === 'on';
+          // A record type no role books yet is made bookable in the same change.
+          const resource = bookableResources.some(
+            (r) => r.entityId === resourceEntityId && r.declared,
+          )
+            ? []
+            : [
+                draftBookableResource(bookableResources, {
+                  kind: 'declareBookableResource',
+                  bookableResource: {
+                    action: 'declare',
+                    entityId: resourceEntityId,
+                  },
+                }),
+              ];
+          const slot = draftBookingSlot(
+            bookableResources,
+            bookingOwners,
+            {
+              kind: 'declareBookingSlot',
+              bookingSlot: {
+                action: 'declare',
+                ownerEntityId: String(submission.bookOwner ?? ''),
+                resourceEntityId,
+                role: slug(roleLabel).slice(0, 40),
+                roleLabel,
+                fulfilment: tracked ? 'tracked' : 'scheduled',
+                ...(tracked
+                  ? { maxBackdateDays: Number(submission.lateDays ?? 0) }
+                  : {}),
+              },
+            },
+            resource,
+          );
+          return drafted(
+            await service.draft(
+              resource.length
+                ? { kind: 'changeSet', patches: [...resource, slot] }
+                : slot,
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        }
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.stockAction
+        ) {
+          const members = draftSlotStock(
+            (await loadTargets()).bookingSlotStock ?? [],
+            submission.stockAction === 'unlinkStock'
+              ? {
+                  action: 'unlinkStock',
+                  slotId: String(submission.slotId ?? ''),
+                }
+              : {
+                  action: 'linkStock',
+                  slotId: String(submission.slotId ?? ''),
+                  item: String(submission.stockItem ?? ''),
+                  location: String(submission.stockLocation ?? ''),
+                  outLocation: String(submission.stockOutLocation ?? ''),
+                },
+          );
+          return drafted(
+            await service.draft(
+              members.length === 1
+                ? members[0]!
+                : { kind: 'changeSet', patches: members },
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        }
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -1871,7 +1963,9 @@ function overviewGroups(
         documentGenerationForms(targets.documentGenerations ?? []),
         lineBillingForm(targets.lineBilling ?? []),
         collectForms(targets.collect ?? []),
+        bookingRoleForm(targets),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
+        bookingSlotStockForms(targets.bookingSlotStock ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
         metricPicker(targets),
@@ -2095,7 +2189,7 @@ function recordTypeDetails(
     .join('');
   const links = Array.from({ length: 4 }, (_, index) => {
     const n = index + 1;
-    return `<div><label>Link ${n} name <input name="link_${n}_label"></label><label>Target <select name="link_${n}_target"><option value="">Choose a record type</option>${linkOptions}</select></label><label>Customer link recipient <select name="link_${n}_recipientScope"><option value="">No</option><option value="tenantShared">Shared contact</option><option value="entityOwned">Company contact</option></select></label></div>`;
+    return `<div><label>Link ${n} name <input name="link_${n}_label"></label><label>Target <select name="link_${n}_target"><option value="">Choose a record type</option>${linkOptions}</select></label><label>Customer link recipient <select name="link_${n}_recipientScope"><option value="">No</option><option value="tenantShared">Shared contact</option><option value="entityOwned">Company contact</option></select></label>${linkTargets ? `<label><input type="checkbox" name="link_${n}_required"> Link ${n} is required</label>` : ''}</div>`;
   }).join('');
   const states = Array.from({ length: 8 }, (_, index) => {
     const n = index + 1;
@@ -3059,6 +3153,7 @@ export function patchFromForm(
           entity,
           label: value(`${key}_label`),
           target: value(`${key}_target`),
+          ...(value(`${key}_required`) === 'on' ? { required: true } : {}),
           ...(value(`${key}_recipientScope`)
             ? { recipientScope: value(`${key}_recipientScope`) }
             : {}),
@@ -3503,8 +3598,14 @@ function describe(patch: PatchSummary): string {
       return 'Bookable by named record once a role books it; nothing changes until then';
     case 'declareBookingSlot':
       return 'Booking role: adds Hold, Confirm and Cancel';
-    case 'addBookingSlotTasks':
-      return 'Adds Hold, Confirm and Cancel to the record page';
+    case 'addBookingSlotTasks': {
+      const { choices } = patch as { choices?: object };
+      return choices && 'stock' in choices
+        ? choices.stock
+          ? 'Hand over and Return move stock'
+          : 'Hand over and Return stop moving stock'
+        : 'Adds Hold, Confirm and Cancel to the record page';
+    }
     case 'limitBookingStates':
       return 'When a booking role may be booked';
     default:
@@ -5660,6 +5761,45 @@ function bookingSlotTasksForms(
       (t) =>
         `<form method="post"><fieldset class="panel"><legend>Book ${escapeHtml(t.roleLabel)} from the ${escapeHtml(t.ownerLabel)} page</legend><p>${escapeHtml(bookingSlotTasksSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><button>Review booking Tasks</button></fieldset></form>`,
     )
+    .join('');
+}
+
+/** UNIT-STOCK-2: the form for a booking role (`declareBookingSlot`), offered
+ * for record types whose page can carry its buttons. */
+function bookingRoleForm(targets: CustomizationTargets): string {
+  const owners = (targets.bookingOwners ?? []).filter((o) => o.recordPage);
+  const resources = targets.bookableResources ?? [];
+  if (!owners.length || !resources.length) return '';
+  const choices = (offers: readonly { entityId: string; label: string }[]) =>
+    `<option value="">Choose a record type</option>${options(
+      [...offers]
+        .sort((a, b) => a.label.localeCompare(b.label))
+        .map((o) => [o.entityId, o.label] as const),
+    )}`;
+  return `<form method="post"><fieldset class="panel"><legend>Let one record book another</legend><p>A record you built books one named record of another type for the hours a person chooses; nobody else can book it for the same hours. Its page gets Hold, Confirm and Cancel. With hand-over and return tracked it also gets those two, each confirmed by a person. The name of the booking and whether it is tracked are permanent.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareBookingSlot"><label>Record that books <select name="bookOwner" required>${choices(owners)}</select></label><label>Record it books <select name="bookResource" required>${choices(resources)}</select></label><label>Name of the booking <input name="roleLabel" required maxlength="40"></label><label><input type="checkbox" name="tracked"> Track hand-over and return</label><label>Days a hand-over or return may be recorded late <input name="lateDays" type="number" min="0" max="31" value="0"></label><button>Review booking</button></fieldset></form>`;
+}
+
+/** UNIT-STOCK-2: what stock a tracked role's Hand over and Return move. */
+function bookingSlotStockForms(targets: readonly SlotStockTarget[]): string {
+  return targets
+    .map((t) => {
+      const head = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}">`;
+      const legend = `<legend>Stock moved by ${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}</legend>`;
+      const pick = (
+        label: string,
+        name: string,
+        of: SlotStockTarget['items'],
+        chosen: string | undefined,
+      ) =>
+        `<label>${escapeHtml(label)} <select name="${name}" required><option value="">Choose a link of the ${escapeHtml(t.resourceLabel)}</option>${of.map((l) => `<option value="${escapeHtml(l.id)}"${l.id === chosen ? ' selected' : ''}>${escapeHtml(l.label)}</option>`).join('')}</select></label>`;
+      const link = t.problem
+        ? `<fieldset class="panel">${legend}<p>${escapeHtml(t.problem)}</p></fieldset>`
+        : `<form method="post"><fieldset class="panel">${legend}<p>${escapeHtml(slotStockSentence(t))}</p>${head}<input type="hidden" name="stockAction" value="linkStock">${pick('Which item it is in stock', 'stockItem', t.items, t.linked?.item)}${pick('Where it sits when it is available', 'stockLocation', t.locations, t.linked?.location)}${pick('Where it is when it is out', 'stockOutLocation', t.locations, t.linked?.outLocation)}<button>Review stock moved</button></fieldset></form>`;
+      const stop = t.linked
+        ? `<form method="post"><fieldset class="panel"><legend>Stop moving stock with ${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}</legend><p>Hand over and Return stay, and move no stock. This cannot go live while a ${escapeHtml(t.resourceLabel)} is handed over: return it first.</p>${head}<input type="hidden" name="stockAction" value="unlinkStock"><button>Review removal</button></fieldset></form>`
+        : '';
+      return link + stop;
+    })
     .join('');
 }
 

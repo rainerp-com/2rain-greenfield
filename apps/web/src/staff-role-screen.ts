@@ -69,6 +69,7 @@ export type StaffRoleResult =
               readonly reviewToken: string;
             }
           | { readonly status: 'saved' | 'reused'; readonly withheld: string }
+          | { readonly status: 'notSent'; readonly message: string }
         >;
         submit?(
           token: string,

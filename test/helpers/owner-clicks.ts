@@ -439,6 +439,45 @@ export function ownerClicks(
       });
     },
 
+    /**
+     * OWNER-REPAIR-1: an address a person was handed (as an invitation link
+     * is handed over), typed into the address bar of this page.
+     */
+    async visit(address: string) {
+      note('visit ' + address);
+      assert.equal(new URL(address).origin, origin, 'not this ERP: ' + address);
+      await navigation(() => {
+        addressed++;
+        return page.goto(address);
+      });
+    },
+
+    /** OWNER-REPAIR-1: the account menu's link named `name`. */
+    async account(name: string) {
+      note('account menu ' + name);
+      await settled();
+      await page.getByLabel('Account and diagnostics', { exact: true }).click();
+      const link = await one(
+        page.getByRole('link', { name, exact: true }),
+        'account menu entry ' + name,
+      );
+      await navigation(() => link.click());
+    },
+
+    /** OWNER-REPAIR-1: whether the main region has a button or link `name`. */
+    async offers(name: string) {
+      await settled();
+      return (
+        (await main
+          .locator('button, a')
+          .filter({ hasText: exactly(name) })
+          .count()) > 0
+      );
+    },
+
+    /** The address of this page, as a person copies it. */
+    address: () => page.url(),
+
     /** OWNER-JOURNEYS-5: open the same page again (the browser's reload). */
     async reload() {
       note('reload');
@@ -530,6 +569,54 @@ export function ownerClicks(
         '"' + name + '"',
       );
       await navigation(() => control.click({ timeout: limit }), limit);
+    },
+
+    /**
+     * OWNER-REPAIR-1: a task that opens in a window over the page (a record
+     * page's own button, such as Add role): press it, fill the window's
+     * fields by their labels, press `submit` in the window, and wait until
+     * the window is gone and the page says "<name>: done". The page's
+     * script answers in place, so no page load is waited for.
+     */
+    async taskWindow(
+      name: string,
+      values: Readonly<Record<string, string>>,
+      submit = name,
+    ) {
+      note('task window ' + name);
+      await settled();
+      const opener = await one(
+        main
+          .locator('button, a')
+          .filter({ visible: true, hasText: exactly(name) }),
+        '"' + name + '"',
+      );
+      await opener.click();
+      const open = page.locator('dialog[open]');
+      await until(
+        async () => (await open.count()) === 1 && inflight.size === 0,
+        'the window of ' + name + ' did not open',
+      );
+      for (const [label, value] of Object.entries(values))
+        await api.fill(label, value, open);
+      await (
+        await one(
+          open
+            .locator('button')
+            .filter({ visible: true, hasText: exactly(submit) }),
+          '"' + submit + '" in the window of ' + name,
+        )
+      ).click();
+      await until(
+        async () =>
+          (await open.count()) === 0 &&
+          inflight.size === 0 &&
+          loads >= pending() &&
+          text(await main.innerText()).includes(name + ': done'),
+        name + ' did not finish',
+      );
+      note('  shows ' + (await heading()));
+      return text(await main.innerText());
     },
 
     /**

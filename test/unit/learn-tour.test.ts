@@ -193,8 +193,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
-    // same three for a staff role (ROLE-PUBLISH-SIGNED-1).
-    '<button type="submit">': 18,
+    // same three for a staff role (ROLE-PUBLISH-SIGNED-1), three for the
+    // booked record and price rule forms (RENTAL-FORMS-1), and the preview of
+    // bookings that move stock (UNIT-STOCK-2).
+    '<button type="submit">': 22,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
@@ -231,7 +233,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button>': 3,
     '<button name="everywhere" value="true">': 1,
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
-    '<button type="submit">': 2,
+    // RENTAL-FORMS-1: one price review per price rule of the record.
+    '<button type="submit">': 3,
     '<button name="cardRecover" value="\' + escapeHtml(r.inbox) + \'">': 1,
     '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
     anchored: 1,
@@ -241,7 +244,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" class="primary-action">': 1,
     // Choose a credit for review, then confirm on a separate page.
     // TASKS-SURVIVE-1: Review again on an expired review.
-    '<button class="primary-action" type="submit">': 3,
+    // OWNER-REPAIR-1: + Ask for approval, on a move that needs one.
+    '<button class="primary-action" type="submit">': 4,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,
     '<button name="action" value="approve">': 1,
@@ -321,6 +325,27 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
   const registry = readFileSync(
     resolve('apps/web/src/component-registry.ts'),
     'utf8',
+  );
+  const design = registry.slice(
+    registry.indexOf('function bookedRecordForm('),
+    registry.indexOf('function refundForm('),
+  );
+  assert.deepEqual(
+    [
+      ...[...design.matchAll(/<button type="submit">([^<$]+)<\/button>/gu)].map(
+        (match) => match[1],
+      ),
+      ...[...design.matchAll(/^\s+'(Save draft|Send for review)',$/gmu)].map(
+        (match) => match[1],
+      ),
+    ],
+    [
+      'Preview booking record',
+      'Preview price rule',
+      'Save draft',
+      'Send for review',
+    ],
+    'the Builder must list each distinct booking and price rule decision',
   );
   const refund = registry.slice(
     registry.indexOf('function refundForm('),

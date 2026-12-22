@@ -59,6 +59,18 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} was taken for part of these hours while you were choosing. Choose another unit or other hours.`,
       returnsToEntry: true,
     },
+    // UNIT-STOCK-2: met on the owner's own clicks; both had no words, so the
+    // page said the booking might have been made.
+    'booking.startInPast': {
+      sentence: () =>
+        'The start has already passed. Choose a start that is still to come.',
+      returnsToEntry: true,
+    },
+    'booking.elapsedInterval': {
+      sentence: () =>
+        'These hours are already over, or they end before they start. Choose hours that are still to come.',
+      returnsToEntry: true,
+    },
     'booking.staleRevision': {
       sentence: () =>
         'This booking changed since you opened it. Check it and try again.',
@@ -203,6 +215,17 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     'booking.stockLinkRemoved': {
       sentence: (w) =>
         `${w.unit} left as stock, and this app has since been changed so that its role no longer moves stock. Nothing was changed. Ask whoever changes the app to link the role to stock again, then return it.`,
+      returnsToEntry: false,
+    },
+    // UNIT-STOCK-2: the confirmation is for one item, from one place to another.
+    'booking.stockReviewChanged': {
+      sentence: (w) =>
+        `What handing over or returning ${w.unit} moves in stock changed after you reviewed it: its item, where it sits or where it goes. Nothing was changed. Review it again before you confirm.`,
+      returnsToEntry: true,
+    },
+    'booking.stockReviewRequired': {
+      sentence: (w) =>
+        `Handing over or returning ${w.unit} also moves its stock, so the item and both places must be reviewed first. Nothing was changed. Use Hand over or Return on the record.`,
       returnsToEntry: false,
     },
     'booking.stockLinkedRole': {

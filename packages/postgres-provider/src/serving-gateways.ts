@@ -303,7 +303,7 @@ export function composeServingGateways(
       runtimePool,
       commercialReadModelWithInventoryCost,
     ),
-    [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel,
+    [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel(runtimePool),
     // A receipt's lines with what each can still reverse (ORDER-PARITY).
     [RECEIVING_CAPABILITY_ID]: receivingReadModel,
     [INVENTORY_POSTING_CAPABILITY_ID]: inventoryCountReadModel,
@@ -879,6 +879,23 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['previewLineFill']>
   ) {
     return (await this.#gateway(args[0])).previewLineFill(...args);
+  }
+
+  /** UNIT-STOCK-2: a review read, live like an issue's (never a page snapshot). */
+  override async previewUnitStock(
+    ...args: Parameters<SemanticOperationGateway['previewUnitStock']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewUnitStock(...args));
+  }
+
+  // RENTAL-FORMS-1: a preview runs a step's own write path and rolls it back,
+  // so, as an invocation, it runs outside the page's read snapshot.
+  override async previewTaskStep(
+    ...args: Parameters<SemanticOperationGateway['previewTaskStep']>
+  ): ReturnType<SemanticOperationGateway['previewTaskStep']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewTaskStep(...args));
   }
 
   override async previewTaskEligibility(

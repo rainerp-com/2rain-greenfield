@@ -55,6 +55,7 @@ import {
   draftMoveKinds,
   draftLineStockEdit,
   draftPatchFromRequest,
+  draftStockedBooking,
   lineBillingKey,
   parseCustomizationPatch,
   preparePatchForRecording,
@@ -130,6 +131,10 @@ const SCREEN_SPLITS: Readonly<
     bill: 'submission.billMapping',
     collect: 'submission.collectInvoice',
   },
+  addBookingSlotTasks: {
+    tasks: 'draftBookingSlotTasksChoice(',
+    stock: 'submission.stockAction',
+  },
   declareCustomerLink: {
     view: "submission.kind === 'declareCustomerLink'",
     decide: 'submission.approveOperationId',
@@ -142,7 +147,9 @@ const SCREEN_SPLITS: Readonly<
 function staffModes(): string[] {
   const modes = new Set(
     [
-      ...STAFF.matchAll(/target\.(charge|chain|payable|receipt|document)\b/gu),
+      ...STAFF.matchAll(
+        /target\.(booking|charge|chain|payable|receipt|document)\b/gu,
+      ),
     ].map((m) => m[1]!),
   );
   assert.ok(STAFF.includes('customerCreditRefundPreview('));
@@ -157,6 +164,10 @@ const DOCUMENT_ADDONS = [
   'invoice',
   'stockLimitLabel',
   'progressLabel',
+  // OWNER-REPAIR-1: the three boxes of a new record with lines.
+  'openApproval',
+  'recordCost',
+  'timeEntries',
 ] as const;
 function expectedKeys(): string[] {
   const keys: string[] = [];
@@ -223,11 +234,13 @@ async function aiPatch(
   targets: CustomizationTargets,
   kind: string,
   input: unknown,
+  definition?: Row,
 ): Promise<unknown> {
   const result = await draftPatchFromRequest(
     scripted(kind, input),
     'Make the change the owner asked for',
     targets,
+    ...(definition ? [{ definition }] : []),
   );
   assert.ok(
     'status' in result && result.status === 'parsed',
@@ -471,9 +484,17 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     kind: 'addBoardViewRevision',
     status: { via: 'draftBoardRevision' },
   },
-  'screen addBookingSlotTasks': {
+  'screen addBookingSlotTasks · stock': {
+    kind: 'addBookingSlotTasks',
+    status: { via: 'draftSlotStock' },
+  },
+  'screen addBookingSlotTasks · tasks': {
     kind: 'addBookingSlotTasks',
     status: { via: 'draftBookingSlotTasksChoice' },
+  },
+  'screen declareBookingSlot': {
+    kind: 'declareBookingSlot',
+    status: { via: 'draftBookingSlot' },
   },
   'screen addCalculatedDisplayField': {
     kind: 'addCalculatedDisplayField',
@@ -961,6 +982,84 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     kind: 'changeSet',
     status: { gap: GAP_STAFF_DOCUMENT },
   },
+  // UNIT-STOCK-2: the assistant drafts the same members, each read over the
+  // ones before it, so one request makes the whole design.
+  'staff booking': {
+    kind: 'changeSet',
+    status: measured(async () => {
+      const design = draftStockedBooking(appBase, 'Visit', {
+        record: 'Tool',
+        itemLink: 'Stock item',
+        homeLink: 'Kept at',
+        outLink: 'Out at',
+      });
+      assert.ok(design?.kind === 'changeSet');
+      const [tool, item, home, out, visit] = design.patches;
+      const slotId = `${ns}slot.custom_visit_tool`;
+      const link = (name: string) => `${ns}relation.custom_tool_${name}`;
+      return {
+        builder: parsed(design),
+        ai: await aiPatch(
+          targetsOf(appBase),
+          'changeSet',
+          {
+            kind: 'changeSet',
+            patches: [
+              tool,
+              item,
+              home,
+              out,
+              visit,
+              {
+                kind: 'declareBookableResource',
+                bookableResource: {
+                  action: 'declare',
+                  entityId: `${ns}entity.custom_tool`,
+                },
+              },
+              {
+                kind: 'declareBookingSlot',
+                bookingSlot: {
+                  action: 'declare',
+                  ownerEntityId: `${ns}entity.custom_visit`,
+                  resourceEntityId: `${ns}entity.custom_tool`,
+                  role: 'tool',
+                  roleLabel: 'Tool',
+                  fulfilment: 'tracked',
+                },
+              },
+              {
+                kind: 'addBookingSlotTasks',
+                bookingSlotTasks: {
+                  action: 'linkStock',
+                  slotId,
+                  item: link('stock_item'),
+                  location: link('kept_at'),
+                  outLocation: link('out_at'),
+                },
+              },
+            ],
+          },
+          normalizeApplicationPackage(appBase) as unknown as Row,
+        ),
+      };
+    }),
+  },
+  // OWNER-REPAIR-1: each box adds a member the drafter already has its own
+  // input for (time entries: one of the frozen exceptions); the document it
+  // sits in stays the gap counted above.
+  'staff document · openApproval': {
+    kind: 'requireApproval',
+    status: { member: true },
+  },
+  'staff document · recordCost': {
+    kind: 'declareJournalCostObject',
+    status: { member: true },
+  },
+  'staff document · timeEntries': {
+    kind: 'addTimeEntries',
+    status: { exception: true },
+  },
   'staff charge': {
     kind: 'declareDocumentMatch',
     status: { gap: GAP_STAFF_SETTLEMENT('draftChargeRecord') },
@@ -1003,8 +1102,6 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
 const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareResourceEligibility',
   'declareBookingClass',
-  'declareBookableResource',
-  'declareBookingSlot',
   'addRatePlanVersion',
   'declareItemFlow',
   'addUploadCategory',
@@ -1031,6 +1128,7 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [
   'declareLifecycle', // addRecordType / extendRecordType
+  'declareBookableResource', // declareBookingSlot, for a type no role books yet
   'declareOpenItem', // the contextual staff builder's invoice
 ];
 

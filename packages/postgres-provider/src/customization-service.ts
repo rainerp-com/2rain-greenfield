@@ -62,7 +62,9 @@ import {
   type ReuseProposal,
   type ReuseReport,
   matchesCustomerCreditRefund,
+  matchesBookedRecord,
   matchesLinkedDocument,
+  matchesPriceRule,
   preparePatchForRecording,
   pinCompiledPostings,
   authoredBindingIdsProblem,
@@ -249,6 +251,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_CHANGE_NOT_FOUND'
   | 'CUSTOMIZE_DRAFT_STALE'
   | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
+  // UNIT-STOCK-2: a unit is out whose way back into stock the change removes.
+  | 'CUSTOMIZE_STOCK_UNITS_OUT'
   | 'CUSTOMIZE_NOT_APPROVED'
   | 'REPORT_INDEX_UNAVAILABLE'
   | 'CUSTOMIZE_ALREADY_ACTIVE'
@@ -259,6 +263,9 @@ export type CustomizationRefusalCode =
   // Fix round F4: a RECONCILING swap whose durable receipt could not be read.
   | 'CUSTOMIZE_ACTIVATION_UNCONFIRMED'
   | 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
+  // GO-LIVE-WAIT-1: the staff worker holds the release lock (it is checking
+  // another change or making one live); nothing was recorded, retryable.
+  | 'CUSTOMIZE_RELEASE_BUSY'
   | 'CUSTOMIZE_RELEASE_REVISION_CONFLICT'
   | 'CUSTOMIZE_ROLLBACK_NOT_REVERSIBLE'
   // OPEN-ITEM-1 s3 fix F1: a release that drops or changes a declared role.
@@ -514,15 +521,14 @@ export type StaffReviewRefusalCode =
  * a change that adds storage is not sent for review from this screen.
  */
 export const STAFF_STORAGE_REVIEWS_OFF =
-  'This change adds storage (a new field or record type), and this company does not send those for review from this screen yet: a review refused after its storage was prepared could block every later storage change. Changes without storage, such as staff roles, can be sent. Ask your administrator to turn on storage reviews (STAFF_ERP_DRAFTING=on) when the fix is installed.';
+  'This change adds storage (a new field or record type), and this installation is set not to send those for review from this screen. Changes without storage, such as staff roles, can be sent. Ask your administrator to turn on storage reviews (STAFF_ERP_DRAFTING=on).';
 
 /** STAFF-DRAFTS-1 (ruling 4): mirrors of the migration's named limits. */
 export const STAFF_REVIEW_REQUESTS_PER_AUTHOR = 3;
 export const STAFF_REVIEW_REQUESTS_PER_TENANT = 10;
 /** Requests one worker pass prepares at most (review R5). */
 export const STAFF_REVIEW_REQUESTS_PER_PASS = 2;
-/** The NOTIFY channel; its payload is always empty (ruling 5, review R4). */
-export const STAFF_REVIEW_REQUEST_CHANNEL = 'northstar_staff_review_requests';
+export { STAFF_REVIEW_REQUEST_CHANNEL } from './staff-worker-wake.js';
 
 /** The kinds a staff review admits today, by channel (vertical A). */
 const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
@@ -594,7 +600,7 @@ const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
   // STORAGE-RETIRE-2 (review F8): the plain next step; the worker log keeps
   // the materializer's reason, which this screen never shows.
   STORAGE_REFUSED:
-    'its storage could not be prepared: a change that was not approved may have stored a field or record type of the same name in another shape, or a calculated value was added to a record type that already holds records. Give the field or record type another label, or leave out the calculated value, and send it again',
+    'its storage could not be prepared: a change that was not approved may have stored a field or record type of the same name in another shape, or a calculated value was added to a record type that already holds records. Give the field or record type another label, or leave out the calculated value, and send it again. If it is refused under another label too, a new label does not help: ask whoever runs the staff worker, whose log says what has to be cleared',
   REPORT_INDEX_UNAVAILABLE: 'a report index it needs could not be prepared',
   ANOTHER_REVIEW_PENDING:
     "another change's storage is waiting for a decision, and only one can be prepared at a time; send it again once that one is decided",
@@ -612,6 +618,9 @@ const STAFF_REVIEW_DETAIL_SENTENCES: Readonly<Record<string, string>> =
   Object.freeze({
     CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED:
       'a calculation is used where the application no longer allows it',
+    // UNIT-STOCK-2: raised three times running, so units stayed out meanwhile.
+    CUSTOMIZE_STOCK_UNITS_OUT:
+      'records are handed over now, and this change removes or changes the stock they move when returned; press Return on each booking first',
   });
 
 /** The status line's sentence for one request (ruling 4). */
@@ -1434,6 +1443,9 @@ function staffReviewWaits(error: unknown): boolean {
 
 /** STAFF-DRAFTS-1: the ERP waits this long for the release-scope lock. */
 const STAFF_DRAFT_LOCK_TIMEOUT_MILLISECONDS = 10_000;
+/** GO-LIVE-WAIT-1: what a person reads when that wait ends without the lock. */
+export const STAFF_RELEASE_BUSY =
+  'Another change is being checked or made live, so this one could not be saved yet. Try again in a minute.';
 
 export class PostgresCustomizationService {
   /** SANDBOXED-LOGIC-2: the people with a calculation check in flight. */
@@ -4175,11 +4187,11 @@ export class PostgresCustomizationService {
    * STAFF-APPROVAL-MERGE-1 (orchestrator ruling 4): the author's own most
    * recent review requests (at most five), each read through the
    * session-bound status function, for the drafting screens' status line.
-   * Nothing about anyone else's requests is read.
+   * Nothing about anyone else's requests is read. Null: the read failed.
    */
   async staffReviewRequestLines(
     actor: TrustedRequestContext,
-  ): Promise<readonly StaffReviewRequestLine[]> {
+  ): Promise<readonly StaffReviewRequestLine[] | null> {
     if (!isStaffRequest(actor)) return [];
     return withTrustedRequestTransaction(
       this.connection.runtimePool,
@@ -4277,7 +4289,14 @@ export class PostgresCustomizationService {
         }
         return lines;
       },
-    ).catch(() => []);
+    ).catch((error: unknown) => {
+      // GO-LIVE-WAIT-1: a failed read is not an empty list. Null says so, the
+      // page keeps the lines it last showed, and the log keeps the reason.
+      console.error('STAFF_REVIEW_REQUEST_LINES_UNREAD', {
+        error: workerLogDetail(error),
+      });
+      return null;
+    });
   }
 
   /** STAFF-DRAFTS-1 (review R7): withdraw one's own undecided request. */
@@ -4573,6 +4592,9 @@ export class PostgresCustomizationService {
         const authored = canonicalAuthoredProjection(parentDefinition);
         if (
           !matchesCustomerCreditRefund(authored, stored) &&
+          // RENTAL-FORMS-1: the booked record and price rule forms.
+          !matchesBookedRecord(authored, stored) &&
+          !matchesPriceRule(authored, stored) &&
           !matchesLinkedDocument(authored, stored)
         )
           return 'KIND_NOT_ADMITTED';
@@ -4646,6 +4668,12 @@ export class PostgresCustomizationService {
           return 'STORAGE_REFUSED';
         throw error;
       }
+      // Before any storage is staged. No staff design removes a link today.
+      await this.#refuseStrandedUnits(
+        context,
+        active.releaseId,
+        record.resultingReleaseId,
+      );
       await assertExactSwapTriggerEnabled(admin);
       // The reviewers' text, bound exactly as an approval binds it.
       const binding = withStoredSharingReport(
@@ -5227,7 +5255,12 @@ export class PostgresCustomizationService {
         parent,
         candidate,
         await this.#ownLeftovers(context, record.resultingReleaseId),
-      ).catch(refuseStoredComputationOnRows);
+      ).catch(refuseOnLiveRows);
+      await this.#refuseStrandedUnits(
+        context,
+        active.releaseId,
+        record.resultingReleaseId,
+      );
       const identity = await this.#identity(context, record.resultingReleaseId);
       // Review announce item: a release whose calculation fails its own
       // examples is refused with that sentence, as a Customize refusal, not
@@ -5986,11 +6019,13 @@ export class PostgresCustomizationService {
     // around recording, and never repairs scopes (the worker does, each pass);
     // it refuses while the live pointer is unproven. Both sides wait for the
     // lock a bounded time (review R5), so a held lock never hangs them.
-    if ('draftingOnly' in this.connection)
+    if ('draftingOnly' in this.connection) {
+      let entered = false;
       return withReleaseScopeLock(
         this.connection.runtimePool,
         this.connection.identities.runtime,
         async (client) => {
+          entered = true;
           const pointer = await this.#provenPointer(context);
           const state = await this.#state(
             context,
@@ -6000,7 +6035,22 @@ export class PostgresCustomizationService {
           return run(client, context, { ...state, pointer });
         },
         { lockTimeoutMilliseconds: STAFF_DRAFT_LOCK_TIMEOUT_MILLISECONDS },
-      );
+      ).catch((error: unknown) => {
+        // GO-LIVE-WAIT-1: only the wait for this lock is named so; a lock
+        // timeout inside the work keeps its own error.
+        if (
+          !entered &&
+          error instanceof Error &&
+          'code' in error &&
+          error.code === '55P03'
+        )
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_RELEASE_BUSY',
+            STAFF_RELEASE_BUSY,
+          );
+        throw error;
+      });
+    }
     return withReleaseScopeLock(
       this.#full().adminPool,
       this.connection.identities.runtime,
@@ -6066,6 +6116,20 @@ export class PostgresCustomizationService {
     return pointer;
   }
 
+  /** UNIT-STOCK-2: said before anyone approves; the pointer write asks again
+   * for every activation and rollback (0224). */
+  async #refuseStrandedUnits(
+    context: TrustedRequestContext,
+    live: MintedUuid,
+    next: MintedUuid,
+  ) {
+    const { rows } = await this.#full().adminPool.query<{ units: string }>(
+      'SELECT north_star_internal.booking_stock_stranded($1,$2,$3,$4)::text AS units',
+      [context.tenantId, context.environmentId, live, next],
+    );
+    if (Number(rows[0]!.units) > 0) throw stockUnitsOutRefusal(rows[0]!.units);
+  }
+
   /**
    * Swap, re-read the pointer and reconcile the inventory scopes to it, inside
    * `#locked` and through its connection: a concurrent swap waits, so a scope
@@ -6095,7 +6159,7 @@ export class PostgresCustomizationService {
         kernel,
         system,
         activationAttemptId,
-      ).catch(refuseStoredComputationOnRows);
+      ).catch(refuseOnLiveRows);
     let activated = await activate();
     const backoff = SWAP_RETRY_BACKOFF_MILLISECONDS.values();
     while (activated.status === 'RECONCILING' && activated.retryable) {
@@ -7399,12 +7463,37 @@ function scheduleOffsetText(offset: {
   return `${String(offset.amount)} ${unit}${offset.amount === 1 ? '' : 's'} ${offset.direction}`;
 }
 
-/** ADR-0094 gaps b and c: the named refusal, from any of its three sites. */
-function refuseStoredComputationOnRows(error: unknown): never {
+/** UNIT-STOCK-2: removing or changing a role's stock link while units of it
+ * are out would leave them no way back into stock. */
+function stockUnitsOutRefusal(
+  units: string,
+  then = 'publish this change again.',
+): CustomizationServiceRefusal {
+  const one = Number(units) === 1;
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_STOCK_UNITS_OUT',
+    `${units} ${one ? 'record is' : 'records are'} handed over now, and this change removes or changes the stock ${one ? 'it moves' : 'they move'} when returned, so ${one ? 'it' : 'they'} could not come back into stock. Press Return on ${one ? 'its booking' : 'each booking'}, then ${then}`,
+  );
+}
+
+/** The refusal the database raised inside the pointer write, in words with
+ * what to do after the return; null for any other error. */
+export function stockUnitsOut(
+  error: unknown,
+  then?: string,
+): CustomizationServiceRefusal | null {
+  return error instanceof Error && error.message === 'booking.stockUnitsOut'
+    ? stockUnitsOutRefusal(String((error as { detail?: unknown }).detail), then)
+    : null;
+}
+
+/** ADR-0094 gaps b and c: the named refusal, from any of its three sites; and
+ * UNIT-STOCK-2's, raised by the database inside the pointer write. */
+function refuseOnLiveRows(error: unknown): never {
   if (error instanceof StoredComputationOnRowsRefusal)
     throw new CustomizationServiceRefusal(
       'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
       error.message,
     );
-  throw error;
+  throw stockUnitsOut(error) ?? error;
 }

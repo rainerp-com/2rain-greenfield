@@ -29,6 +29,7 @@ const WITHHELD = [
   'STAFF_COMPILED_APPLICATION_FILE',
   'STAFF_AUTHORED_APPLICATION_FILE',
   'CONTACT_ORIGIN',
+  'STAFF_TRUSTED_INGRESS_ADDRESSES',
 ];
 
 export async function startDeployedStaffProcess(input: {
@@ -38,6 +39,12 @@ export async function startDeployedStaffProcess(input: {
   readonly address: string;
   readonly ca: Buffer;
   readonly env: Readonly<Record<string, string>>;
+  /**
+   * OWNER-REPAIR-1: forward as the documented ingress does (docs/operations/
+   * staff-signin.md): X-Real-IP is overwritten with the address the browser
+   * connected from, and the process is told this listener is its ingress.
+   */
+  readonly clientAddresses?: boolean;
 }): Promise<DeployedStaffProcess> {
   const inherited = { ...process.env };
   for (const name of WITHHELD) delete inherited[name];
@@ -48,6 +55,9 @@ export async function startDeployedStaffProcess(input: {
       env: {
         ...inherited,
         ...input.env,
+        ...(input.clientAddresses && {
+          STAFF_TRUSTED_INGRESS_ADDRESSES: '127.0.0.1',
+        }),
         STAFF_BIND_ADDRESS: input.address,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -107,7 +117,11 @@ export async function startDeployedStaffProcess(input: {
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  const agent = new Agent({ keepAlive: true, maxSockets: 32 });
+  // One connection per request. A kept connection can be closed by the server
+  // (5 s idle) in the moment this proxy re-uses it: that answered 502 for a
+  // stylesheet on GitHub (run 50984685790), a fault of this helper, not of the
+  // process under test.
+  const agent = new Agent({ keepAlive: false, maxSockets: 32 });
   const forward = (req: IncomingMessage, res: ServerResponse) => {
     const upstream = request(
       {
@@ -118,7 +132,9 @@ export async function startDeployedStaffProcess(input: {
         agent,
         method: req.method,
         path: req.url,
-        headers: req.headers,
+        headers: input.clientAddresses
+          ? { ...req.headers, 'x-real-ip': req.socket.remoteAddress ?? '' }
+          : req.headers,
       },
       (answer) => {
         // Raw headers keep every Set-Cookie line as the process wrote it.

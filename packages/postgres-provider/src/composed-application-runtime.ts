@@ -157,6 +157,7 @@ import {
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
+import { ratePrices } from './rate-prices.js';
 import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
@@ -284,6 +285,8 @@ export interface ComposedApplicationRuntime {
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
   readonly taskInputReview: ReturnType<typeof composedTaskInputReview>;
+  /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
+  readonly ratePrices: ReturnType<typeof ratePrices>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
   readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
@@ -605,6 +608,7 @@ export async function createComposedApplicationRuntime(
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),
       ),
+      ratePrices: ratePrices(runtimePool),
       taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:
@@ -1131,7 +1135,12 @@ async function selectBootRelease(
     };
   } catch (error) {
     if (error instanceof UnsupportedReleaseRuntimeCapabilityError) throw error;
-    if (!previous || options.releaseSelection?.kind === 'rollback') throw error;
+    const { recordUpgradeRefusal, stockUnitsOut } =
+      await import('./customization-service.js');
+    if (!previous || options.releaseSelection?.kind === 'rollback')
+      throw stockUnitsOut(error, 'roll back again.') ?? error;
+    // UNIT-STOCK-2: a unit that is out keeps the old release live; say so.
+    const unitsOut = stockUnitsOut(error, 'start the application again.');
     const verified = await readVerifiedServing(runtimePool, runtimeContext);
     if (!verified) throw error;
     const serving = await loadServingRelease(
@@ -1142,11 +1151,11 @@ async function selectBootRelease(
     await reconcileInventoryScopeToPointer(admin, identities.runtime, verified);
     const refusal = {
       status: 'refused' as const,
-      code: 'CUSTOMIZE_UPGRADE_FAILED',
-      message:
-        'The proposed platform release could not be activated. The verified release is still live.',
+      code: unitsOut?.code ?? 'CUSTOMIZE_UPGRADE_FAILED',
+      message: unitsOut
+        ? `${unitsOut.message} The verified release is still live.`
+        : 'The proposed platform release could not be activated. The verified release is still live.',
     };
-    const { recordUpgradeRefusal } = await import('./customization-service.js');
     const diagnostic =
       baseReleaseRoot && /^[a-f0-9]{64}$/u.test(baseReleaseRoot)
         ? await recordUpgradeRefusal(runtimePool, runtimeContext, {

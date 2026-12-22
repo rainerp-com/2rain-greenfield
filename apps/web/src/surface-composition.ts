@@ -84,6 +84,8 @@ import {
   resolveInterval,
   shownInterval,
   slotBinding,
+  stockReview,
+  type StockReview,
   usesBookingValues,
 } from './booking-task.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
@@ -1545,6 +1547,48 @@ function applicable(action: Action, data: CompositionData): boolean {
   return !action.rows || taskRows(action, data).length > 0;
 }
 
+/**
+ * OWNER-REPAIR-1: whether a Task shows or sends anything from the record's
+ * sections. Its own operation is authorized by the server either way.
+ */
+export function taskUsesSections(action: Action): boolean {
+  return Boolean(
+    action.datasetId ||
+    action.rows ||
+    action.stockImpacts ||
+    action.presentation?.task ||
+    action.conditions.some((c) => c.value.source === 'selected') ||
+    action.steps.some((step) =>
+      step.bindings.some((b) => b.value.source === 'selected'),
+    ),
+  );
+}
+
+/**
+ * Whether a Task may go on while a section of the record is unread: only one
+ * made of clock operations alone that uses no section. Any other may post
+ * lines it never names (an order's Invoice bills them all), so it is refused.
+ */
+export function taskRunsWithoutSections(
+  action: Action,
+  operations: readonly {
+    readonly operationId: string;
+    readonly timeClock?: unknown;
+  }[],
+): boolean {
+  return (
+    !taskUsesSections(action) &&
+    action.steps.length > 0 &&
+    action.steps.every((step) =>
+      operations.some(
+        (operation) =>
+          operation.operationId === step.operation.targetId &&
+          operation.timeClock !== undefined,
+      ),
+    )
+  );
+}
+
 /** Presentation consumes refreshed, governed cells; it never derives business quantities. */
 export function renderCompositionHeader(
   surface: CompiledSurfaceDefinition,
@@ -2940,6 +2984,8 @@ interface TaskSession {
     readonly presentation: TaskConfirmationSnapshot | null;
     /** What the review step showed for an input it resolved, by input id. */
     readonly shown: Readonly<Record<string, string>> | null;
+    /** UNIT-STOCK-2: the stock a hand-over moves, as shown and confirmed. */
+    readonly stock?: StockReview;
     /** The rows the plan includes, in order, with their canonical values. */
     readonly rows: readonly string[];
     readonly rowInputs: Readonly<
@@ -3639,7 +3685,11 @@ async function submitTaskStage(
         );
         if (
           fresh.fieldsFailed ||
-          fresh.children.some((child) => child.status === 'failed') ||
+          (fresh.children.some((child) => child.status === 'failed') &&
+            !taskRunsWithoutSections(
+              session.action,
+              parsePinnedOperationCatalog(view.projections.operation.payload),
+            )) ||
           Object.entries(session.data.selections).some(
             ([key, selected]) =>
               fresh.selections[key]?.recordId !== selected.recordId,
@@ -3785,14 +3835,14 @@ async function submitTaskStage(
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(session.action.label)}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
       );
     }
     return renderTask(
-      `<section class="panel" data-composition-task>${session ? `<h1>${h(session.action.label)}</h1>` : ''}${taskPolicy && renderData && !session?.prepared ? renderTaskSummary(renderData, taskPolicy) : ''}<div class="composition-task-layout"><div>${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div>${!taskPolicy && selection ? `<section class="composition-task-context"><h2>Current selection</h2>${selection}</section>` : ''}</div></section>`,
+      `<section class="panel" data-composition-task>${session ? `<h1>${h(taskLabel(session.action, renderData))}</h1>` : ''}${taskPolicy && renderData && !session?.prepared ? renderTaskSummary(renderData, taskPolicy) : ''}<div class="composition-task-layout"><div>${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div>${!taskPolicy && selection ? `<section class="composition-task-context"><h2>Current selection</h2>${selection}</section>` : ''}</div></section>`,
       renderData,
       renderData ? 200 : 422,
     );
@@ -4268,7 +4318,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -4282,9 +4332,9 @@ async function submitTaskStage(
       current.prepared
     ) {
       const quantity = quantities[0]!;
-      return `${current.action.label} ${plainDecimal(sumDecimals(current.prepared.rows.map((row) => current.prepared!.rowInputs[row]![quantity.inputId]!)))}`;
+      return `${taskLabel(current.action, current.data)} ${plainDecimal(sumDecimals(current.prepared.rows.map((row) => current.prepared!.rowInputs[row]![quantity.inputId]!)))}`;
     }
-    return `Confirm ${current.action.label}`;
+    return `Confirm ${taskLabel(current.action, current.data)}`;
   };
   const requestApprovalButton = approvalOperation
     ? '<button name="taskStage" value="requestApproval">Request approval</button>'
@@ -4587,8 +4637,79 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(reviewed.message)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
+      const stock = await stockReview(
+        view,
+        current.action,
+        current.data.bookings,
+        current.data.record.recordId,
+        current.data.scope,
+        gateways,
+        (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
+      ).catch((failure: unknown) => ({
+        refusal:
+          bookingRefusal(
+            bookingCode(failure) ?? '',
+            '',
+            {
+              unit: reviewSlot ? bookingUnitWords(reviewSlot) : 'The unit',
+              owner: ownerLabel(surface),
+              role: 'booking',
+              zone: bookingZone(current.data),
+              pinnedDeadline: null,
+              verb: bookingVerbWords('change'),
+              handedOverAt: null,
+              states: null,
+            },
+            Date.now(),
+          )?.sentence ??
+          'The stock this moves could not be read just now. Nothing was changed. Try again.',
+      }));
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (stock && 'refusal' in stock)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(stock.refusal)}</p></div>${back}`,
+        );
       if (reviewed?.kind === 'reviewed' && reviewed.carried)
         current.inputs = { ...current.inputs, ...reviewed.carried };
+      // RENTAL-FORMS-1: a Task of one step on this record alone shows what
+      // the step's own executor says it would do, when it can say.
+      const [only, ...others] = current.action.steps;
+      const stepPreview =
+        only &&
+        !others.length &&
+        !current.action.inputs.length &&
+        current.data.scope
+          ? await gateways.operationGateway
+              .previewTaskStep(view, only.operation.targetId, {
+                recordId: current.data.record.recordId,
+                expectedRevision: current.data.record.revision,
+                company: current.data.scope,
+              })
+              .catch(() => ({
+                kind: 'refused' as const,
+                message: 'This could not be worked out. Try again.',
+              }))
+          : null;
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (stepPreview?.kind === 'refused')
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${back}`,
+        );
+      const stepHtml = stepPreview
+        ? `<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
+            stepPreview.rows.length
+              ? `<table><thead><tr>${stepPreview.columns.map((c) => `<th scope="col">${h(c)}</th>`).join('')}</tr></thead><tbody>${stepPreview.rows.map((row) => `<tr>${row.map((cell) => `<td>${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+              : ''
+          }</section>`
+        : '';
       const prepared = Object.freeze({
         id: randomUUID(),
         inputs:
@@ -4599,6 +4720,7 @@ async function submitTaskStage(
           reviewed?.kind === 'reviewed'
             ? Object.freeze({ ...reviewed.shown })
             : null,
+        ...(stock ? { stock } : {}),
         presentation,
         rows: Object.freeze(includedRows),
         rowInputs: Object.freeze(
@@ -4615,7 +4737,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -4760,6 +4882,13 @@ async function submitTaskStage(
               ? (canonicalDecimal(value) ?? value)
               : value;
       }
+      // UNIT-STOCK-2: the stock this step moves, exactly as it was shown.
+      const stock = current.prepared?.stock?.arguments[step.stepId];
+      if (stock)
+        object.arguments = {
+          ...(object.arguments as Record<string, ImmutableJsonValue>),
+          ...stock,
+        };
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,
@@ -5450,9 +5579,9 @@ async function submitTaskStage(
     }
     const stage = direct ? 'apply' : 'prepare';
     const label = direct
-      ? current.action.label
+      ? taskLabel(current.action, current.data)
       : (current.action.presentation?.task?.confirmation.reviewLabel ??
-        `Review ${current.action.label}`);
+        `Review ${taskLabel(current.action, current.data)}`);
     const liveReview = !direct;
     return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
   });

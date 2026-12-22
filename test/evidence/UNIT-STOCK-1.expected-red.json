@@ -77,7 +77,7 @@
     {
       "name": "unit-stock-company",
       "claim": "(e) The transfer that satisfies a booking is in the unit's own company. Without this equality a transfer is accepted while the unit belongs to another company.",
-      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "file": "db/migrations/0224_unit_stock_books.sql",
       "original": "AND (d.entity_id,d.record_id,d.company_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id,a.company_id))",
       "replacement": "AND (d.entity_id,d.record_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id))",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "unit-stock-owner-company",
       "claim": "(e) The transfer that satisfies a booking is in the booking record's own company. Without this equality a transfer is accepted while the record that booked the unit belongs to another company.",
-      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "file": "db/migrations/0224_unit_stock_books.sql",
       "original": "AND (d.entity_id,d.record_id,d.company_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id,a.company_id))",
       "replacement": "AND (d.entity_id,d.record_id,d.company_id)=(a.source_entity_id,a.source_record_id,a.company_id))",
       "test": {

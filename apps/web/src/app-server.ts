@@ -6,6 +6,7 @@ import {
   isStaffStockReceipt,
   type StaffLineColumn,
   type StaffLineReference,
+  type StaffInvoiceReceipt,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
 import {
@@ -62,6 +63,7 @@ import {
   withAssistantPanel,
   type AssistantMount,
 } from './assistant-panel.js';
+import { DESIGN_CONTROLS, staffDesignChoice } from './staff-design-screen.js';
 import { staticAsset, type StaticAsset } from './surface-assets.js';
 import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
 import { CSRF_REQUEST_HEADER, mountDocumentHttp } from './document-http.js';
@@ -81,6 +83,7 @@ import {
 
 import {
   FRAGMENT_REQUEST_HEADER,
+  renderAppBeingUpdated,
   renderApplicationDiagnostic,
   renderSurfaceRuntime,
   renderRecordApprovals,
@@ -126,6 +129,16 @@ export interface SurfaceRuntimeServerOptions {
     options?: { readonly retry?: boolean },
   ) => Promise<T>;
   readonly requestWork?: RequestWorkProbe;
+  /**
+   * GO-LIVE-WAIT-1: told every error that leaves a person without their page;
+   * it logs the real reason and answers true only when a go-live caused it.
+   * Absent, or when it cannot tell, the page keeps its own words.
+   */
+  readonly pageFailed?: (failed: {
+    readonly error: unknown;
+    readonly where: string;
+    readonly fence: number | null;
+  }) => Promise<boolean>;
   readonly selectedDemoActor?: (
     cookie: string | undefined,
   ) => 'buyer' | 'manager';
@@ -347,6 +360,7 @@ export function createSurfaceRuntimeServer(
         frames,
         options.roleGuide,
         tourMemory,
+        options.pageFailed,
       );
     };
     const probe = options.requestWork;
@@ -375,6 +389,7 @@ async function handleRequest(
   frames: Readonly<Record<string, MapFrameDocument>> = {},
   roleGuide?: RoleGuideSource,
   tourMemory: GuideTourMemory = { tasks: new Map() },
+  pageFailed?: SurfaceRuntimeServerOptions['pageFailed'],
 ): Promise<void> {
   response.setHeader('cache-control', 'no-store');
   response.setHeader(
@@ -400,6 +415,36 @@ async function handleRequest(
   }
 
   const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
+  // GO-LIVE-WAIT-1: the release this request first saw; a page read again
+  // under a newer one still began on this one.
+  let firstFence: number | null = null;
+  const seen = (view: RequestRuntimeView) => {
+    firstFence ??= view.pointer.fence;
+    return view;
+  };
+  const failedPage = async (
+    error: unknown,
+    where: string,
+    otherwise: () => SurfaceRuntimeResponse,
+  ): Promise<SurfaceRuntimeResponse> => {
+    // Signed out, or an identity the request may not choose: a real refusal.
+    if (
+      error instanceof AuthenticationRequiredError ||
+      error instanceof UntrustedIdentityInputError
+    )
+      return otherwise();
+    const updating =
+      (await pageFailed?.({ error, where, fence: firstFence }).catch(
+        () => false,
+      )) === true;
+    if (!updating) return otherwise();
+    response.setHeader('retry-after', '5');
+    return renderAppBeingUpdated(
+      request.method === 'GET'
+        ? url.pathname + url.search
+        : policyChangedRedirect(url).location!,
+    );
+  };
   // Preview, Save draft and Send for review share the staff Builder route.
   // Never dispatch these submissions as a task, operation or fragment.
   const form = staffForms.get(request);
@@ -441,10 +486,12 @@ async function handleRequest(
           posted,
         );
       })
-      .catch(() =>
-        renderApplicationDiagnostic(403, {
-          code: 'OPERATION_PERMISSION_DENIED',
-        }),
+      .catch((error: unknown) =>
+        failedPage(error, 'go-live settings', () =>
+          renderApplicationDiagnostic(403, {
+            code: 'OPERATION_PERMISSION_DENIED',
+          }),
+        ),
       );
     writeHtml(response, result);
     return;
@@ -482,11 +529,72 @@ async function handleRequest(
           SURFACE_STYLESHEET.href,
         ),
       )
-      .catch(() =>
+      .catch((error: unknown) =>
+        failedPage(error, 'withdraw a review', () =>
+          renderApplicationDiagnostic(403, {
+            code: 'OPERATION_PERMISSION_DENIED',
+          }),
+        ),
+      );
+    writeHtml(response, result);
+    return;
+  }
+  // RENTAL-FORMS-1: the booked record and price rule forms carry their own
+  // closed set of controls; one that is not exactly theirs is refused.
+  if (form && Object.hasOwn(form, 'designKind')) {
+    const design = staffDesignChoice(form);
+    const { previewSave: save, previewReview: review } = form;
+    if (
+      !gateways?.fieldPreview ||
+      !gateways.designDraft ||
+      !readSnapshot ||
+      url.pathname !== '/' ||
+      request.headers[FRAGMENT_REQUEST_HEADER] !== undefined ||
+      !sameOriginRequest(request) ||
+      !design ||
+      !/^[a-f0-9]{64}$/u.test(form.previewBase ?? '') ||
+      (save !== undefined &&
+        (review !== undefined || !/^[a-f0-9]{64}$/u.test(save))) ||
+      (review !== undefined &&
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
+          review,
+        )) ||
+      !url.searchParams.get('surface') ||
+      [...url.searchParams.keys()].some(
+        (key) => url.searchParams.getAll(key).length !== 1,
+      )
+    ) {
+      writeHtml(
+        response,
+        renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        }),
+      );
+      return;
+    }
+    const preview = {
+      base: form.previewBase!,
+      label: form.previewLabel!,
+      design,
+      ...(save !== undefined && { save }),
+      ...(review !== undefined && { review }),
+    };
+    const result = await readSnapshot(
+      (finishReads) =>
+        entry.run({ headers: request.headers }, (view) =>
+          renderSurfaceRuntimeWithData(seen(view), url.href, gateways, null, {
+            finishReads,
+            preview,
+          }),
+        ),
+      { retry: save === undefined && review === undefined },
+    ).catch((error: unknown) =>
+      failedPage(error, 'customize', () =>
         renderApplicationDiagnostic(403, {
           code: 'OPERATION_PERMISSION_DENIED',
         }),
-      );
+      ),
+    );
     writeHtml(response, result);
     return;
   }
@@ -517,6 +625,7 @@ async function handleRequest(
     const extra = previewColumns(form, previewOnly);
     const charge = previewCharge(form);
     const chain = previewChain(form);
+    const booking = previewBooking(form);
     const receipt = previewReceipt(form);
     const refund = previewRefund(form);
     const role = previewRole(form);
@@ -538,6 +647,15 @@ async function handleRequest(
             ...(stockLimitLabel && { stockLimitLabel }),
             ...(form.previewEnteredUnits === 'yes' && {
               enteredUnits: true as const,
+            }),
+            ...(form.previewOpenApproval === 'yes' && {
+              openApproval: true as const,
+            }),
+            ...(form.previewRecordCost === 'yes' && {
+              recordCost: true as const,
+            }),
+            ...(form.previewTimeEntries === 'yes' && {
+              timeEntries: true as const,
             }),
             ...(extra?.invoice && { invoice: extra.invoice }),
             ...(extra?.columns.length && { columns: extra.columns }),
@@ -561,6 +679,7 @@ async function handleRequest(
       !extra ||
       charge === null ||
       chain === null ||
+      booking === null ||
       payable === null ||
       receipt === null ||
       refund === null ||
@@ -574,6 +693,7 @@ async function handleRequest(
           ))) ||
       (role &&
         (charge ||
+          booking ||
           chain ||
           receipt ||
           payable ||
@@ -588,9 +708,9 @@ async function handleRequest(
           !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
             refundReview,
           ))) ||
-      [charge, chain, receipt, payable].filter(Boolean).length > 1 ||
-      (refund && (charge || chain || receipt || payable)) ||
-      ((charge || chain || receipt || payable || refund) &&
+      [charge, booking, chain, receipt, payable].filter(Boolean).length > 1 ||
+      (refund && (charge || booking || chain || receipt || payable)) ||
+      ((charge || booking || chain || receipt || payable || refund) &&
         (document || fieldType !== 'text' || !form.previewLabel?.trim())) ||
       ((extra.pairs > 0 || extra.invoiceFields) && !document) ||
       (form.previewStockLimit !== undefined &&
@@ -612,6 +732,11 @@ async function handleRequest(
             stock === 'valued' ||
             isStaffStockReceipt(stock)
           ))) ||
+      // OWNER-REPAIR-1: ticked boxes of a new record with lines. The draft
+      // provider refuses a box that does not fit the chosen stock action.
+      ['previewOpenApproval', 'previewRecordCost', 'previewTimeEntries'].some(
+        (box) => form[box] !== undefined && (form[box] !== 'yes' || !document),
+      ) ||
       (form.previewProgressRate !== undefined &&
         (!document ||
           form.previewProgressRate.length > 80 ||
@@ -642,13 +767,18 @@ async function handleRequest(
           (form.previewProgressBaseUnit === undefined ? 0 : 1) +
           (form.previewEnteredUnits === undefined ? 0 : 1) +
           (form.previewStockLimit === undefined ? 0 : 1) +
+          (form.previewOpenApproval === undefined ? 0 : 1) +
+          (form.previewRecordCost === undefined ? 0 : 1) +
+          (form.previewTimeEntries === undefined ? 0 : 1) +
           extra.invoiceFields +
           (charge ? (charge.product ? 3 : 2) : 0) +
           (form.chargePrefix === undefined ? 0 : 1) +
           (form.chargeComparison === undefined ? 0 : 1) +
           (chain ? 2 : 0) +
+          (booking ? bookingControls.length : 0) +
           (receipt ? 3 : 0) +
           (refund ? 3 : 0) +
+          (form.previewRefundHeldFor === undefined ? 0 : 1) +
           (role ? 1 : 0) +
           (payable ? payableControls.length : 0) +
           2 * extra.pairs ||
@@ -684,6 +814,7 @@ async function handleRequest(
       ...(document && { document }),
       ...(charge && { charge }),
       ...(chain && { chain }),
+      ...(booking && { booking }),
       ...(receipt && { receipt }),
       ...(refund && {
         refund: { ...refund, label: form.previewLabel.trim() },
@@ -699,14 +830,18 @@ async function handleRequest(
     const result = await readSnapshot(
       (finishReads) =>
         entry.run({ headers: request.headers }, (view) =>
-          renderSurfaceRuntimeWithData(view, url.href, gateways, null, {
+          renderSurfaceRuntimeWithData(seen(view), url.href, gateways, null, {
             finishReads,
             preview,
           }),
         ),
       { retry: previewOnly },
-    ).catch(() =>
-      renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' }),
+    ).catch((error: unknown) =>
+      failedPage(error, 'customize', () =>
+        renderApplicationDiagnostic(403, {
+          code: 'OPERATION_PERMISSION_DENIED',
+        }),
+      ),
     );
     writeHtml(response, result);
     return;
@@ -1364,7 +1499,7 @@ async function handleRequest(
           ? await readSnapshot((finishReads) =>
               entry.run({ headers: request.headers }, (view) =>
                 renderSurfaceRuntimeWithData(
-                  (pageView = view),
+                  (pageView = seen(view)),
                   url.href,
                   pageGateways,
                   null,
@@ -1444,18 +1579,16 @@ async function handleRequest(
       );
       return;
     }
-    if (error instanceof RequestRuntimeViewRefusalError) {
-      writeHtml(
-        response,
-        renderApplicationDiagnostic(500, runtimeViewRefusalMessage(error)),
-      );
-      return;
-    }
     writeHtml(
       response,
-      renderApplicationDiagnostic(500, {
-        code: 'REQUEST_RUNTIME_VIEW_UNAVAILABLE',
-      }),
+      await failedPage(error, 'page', () =>
+        renderApplicationDiagnostic(
+          500,
+          error instanceof RequestRuntimeViewRefusalError
+            ? runtimeViewRefusalMessage(error)
+            : { code: 'REQUEST_RUNTIME_VIEW_UNAVAILABLE' },
+        ),
+      ),
     );
   }
 }
@@ -1528,7 +1661,14 @@ const payableControls = [
   'previewPaymentPrefix',
   'previewAllocation',
 ];
+const bookingControls = [
+  'previewBooked',
+  'previewBookedItem',
+  'previewBookedHome',
+  'previewBookedOut',
+];
 const lineControlNames = [
+  ...bookingControls,
   ...payableControls,
   'chargeTarget',
   'chargeAccount',
@@ -1548,15 +1688,22 @@ const lineControlNames = [
   'previewProgressBaseUnit',
   'previewEnteredUnits',
   'previewStockLimit',
+  'previewOpenApproval',
+  'previewRecordCost',
+  'previewTimeEntries',
   'previewInvoice',
   'previewInvoiceAmount',
   'previewInvoicePrefix',
+  'previewInvoiceReceipt',
+  'previewInvoiceReceiptPrefix',
+  'previewInvoiceApplication',
   'previewReceiptTarget',
   'previewReceiptPrefix',
   'previewApplication',
   'previewRefundCredit',
   'previewRefundPrefix',
   'previewRefundApplication',
+  'previewRefundHeldFor',
   'previewRefundReview',
   'previewRolePermission',
   'previewRoleReview',
@@ -1628,6 +1775,22 @@ function previewCharge(form: Readonly<Record<string, string>>) {
         },
       }),
   };
+}
+
+/** UNIT-STOCK-2: the four names beside the booking record's own. */
+function previewBooking(form: Readonly<Record<string, string>>) {
+  if (!bookingControls.some((key) => Object.hasOwn(form, key)))
+    return undefined;
+  const [record, itemLink, homeLink, outLink] = bookingControls.map((key) =>
+    form[key]?.trim(),
+  );
+  return record &&
+    itemLink &&
+    homeLink &&
+    outLink &&
+    [record, itemLink, homeLink, outLink].every((name) => name.length <= 80)
+    ? { record, itemLink, homeLink, outLink }
+    : null;
 }
 
 function previewChain(form: Readonly<Record<string, string>>) {
@@ -1710,10 +1873,13 @@ function previewRefund(form: Readonly<Record<string, string>>) {
   const credit = form.previewRefundCredit;
   const applicationLabel = form.previewRefundApplication;
   const prefix = form.previewRefundPrefix;
+  // DEPOSIT-HOLD-1: empty or absent pays the customer back in cash.
+  const heldFor = form.previewRefundHeldFor;
   if (
     credit === undefined &&
     applicationLabel === undefined &&
-    prefix === undefined
+    prefix === undefined &&
+    heldFor === undefined
   )
     return undefined;
   if (
@@ -1723,10 +1889,18 @@ function previewRefund(form: Readonly<Record<string, string>>) {
     !applicationLabel?.trim() ||
     applicationLabel.length > 80 ||
     !prefix ||
-    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix)
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
+    (heldFor &&
+      (!CanonicalIdSchema.safeParse(heldFor).success ||
+        !heldFor.includes(':entity.')))
   )
     return null;
-  return { credit, applicationLabel: applicationLabel.trim(), prefix };
+  return {
+    credit,
+    applicationLabel: applicationLabel.trim(),
+    prefix,
+    ...(heldFor ? { heldFor } : {}),
+  };
 }
 
 // ROLE-PUBLISH-SIGNED-1: the role name is previewLabel; the selection is one
@@ -1797,10 +1971,26 @@ function previewColumns(
   const fields = { columns, pairs, ...links, invoice: undefined };
   if (label === undefined && amountLabel === undefined && prefix === undefined)
     return { ...fields, invoiceFields: 0 };
-  // A browser posts the three unused controls even when changing the plan.
+  // OWNER-REPAIR-1: the payment applied to the invoice, all three or none.
+  const receipt = {
+    label: form.previewInvoiceReceipt?.trim(),
+    prefix: form.previewInvoiceReceiptPrefix,
+    applicationLabel: form.previewInvoiceApplication?.trim(),
+  };
+  const sent = Object.values(receipt).filter((v) => v !== undefined).length;
+  if (sent !== 0 && sent !== 3) return null;
+  const paid = Object.values(receipt).some((value) => value);
+  if (sent && !paid && !previewOnly) return null;
+  // A browser posts the unused controls even when changing the plan.
   // A signed decision must omit the entire group or name the exact choice.
-  if (previewOnly && label === '' && amountLabel === '' && prefix === '')
-    return { ...fields, invoiceFields: 3 };
+  if (
+    previewOnly &&
+    label === '' &&
+    amountLabel === '' &&
+    prefix === '' &&
+    !paid
+  )
+    return { ...fields, invoiceFields: 3 + sent };
   const matches = columns.filter((column) => column.label === amountLabel);
   if (
     !label ||
@@ -1812,13 +2002,25 @@ function previewColumns(
       form.previewStock !== 'demandAndTakeWithCost') ||
     !amountLabel ||
     matches.length !== 1 ||
-    matches[0]?.format !== 'money'
+    matches[0]?.format !== 'money' ||
+    (paid &&
+      (!receipt.label ||
+        receipt.label.length > 80 ||
+        !receipt.applicationLabel ||
+        receipt.applicationLabel.length > 80 ||
+        !receipt.prefix ||
+        !/^[A-Z][A-Z0-9]{0,7}$/u.test(receipt.prefix)))
   )
     return null;
   return {
     ...fields,
-    invoiceFields: 3,
-    invoice: { label, amountLabel, prefix },
+    invoiceFields: 3 + sent,
+    invoice: {
+      label,
+      amountLabel,
+      prefix,
+      ...(paid && { receipt: receipt as StaffInvoiceReceipt }),
+    },
   };
 }
 
@@ -1905,7 +2107,8 @@ async function readFormSubmission(
   }
   const values = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
   if (
-    (values.has('previewBase') ||
+    (DESIGN_CONTROLS.some((name) => values.has(name)) ||
+      values.has('previewBase') ||
       values.has('previewLabel') ||
       values.has('previewType') ||
       lineControlNames.some((name) => values.has(name)) ||
@@ -1921,6 +2124,7 @@ async function readFormSubmission(
           'previewLabel',
           'previewType',
           ...lineControlNames,
+          ...DESIGN_CONTROLS,
           'previewLines',
           'previewValue',
           'previewSave',
