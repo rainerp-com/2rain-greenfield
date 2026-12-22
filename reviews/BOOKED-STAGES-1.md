@@ -1,80 +1,75 @@
 Verdict: REVISE
-568d3c78a15b4e40443a9826d2f849e30ff7d658
+5f4bc243d11e6a01b8c4810047a72c2c1f1add77
 
-Round 1. Read: the packet's own commits on both runs of the lane, and what the nine merges changed by hand. Pure functions were run in a folder of my own (the draft, the preview, the compiler's check, the billing review). No test, control or database was run.
-In short: the lock itself is sound on every route I could follow, the old approval and the old signature do not count, and the figures of the journey are right. One defect blocks: a contracted record can never be corrected, and two ordinary hires then cannot be billed at all. It is not silent (the page refuses), but the page tells the person to do something this design makes impossible. The fix is small.
+Round 2. Read: the packet's own commits after 568d3c78a, and the code they rest on. In a folder of my own I drafted this design with its price rule by the pure functions and read every action it writes. No test, control, browser or database was run.
+In short: B1 is closed. A contracted hire whose hours differ can be corrected and billed. But the way back opens a new hole beside it: the corrected hire can be billed while it is only a Quote again, with no approval and no signature, although three texts say it cannot. The fix is small.
 
 ## Blocking
-**B1. A contracted hire whose dates differ from its booking can never be billed by the application.**
-- Where: `packages/customization/src/booked-record-draft.ts`, `BOOKED_STAGES.transitions`: Contracted leads only to Closed and Cancelled, and all three are locked. The two refusals are `possessionBeforeStart` (`canonical-model/src/billing-refusals.ts:36`) and `billing.agreedEndDiffersFromBooking` (`domain/src/billing/service-use.ts:101-107`). For both, the only way out named is to edit the record's start or end.
-- Case 1, picked up early. The record starts 4 May 09:00, day price 45.00. The customer comes at 08:00: staff press Change hours (allowed while Contracted), then Hand over; the unit is back on 5 May 08:00. Generate charges answers (I ran the review with these times): "The booked unit was handed over on 4 May, 08:00, before this record starts (4 May, 09:00). Change its start to 4 May, 08:00, then generate charges again." There is no Edit, no Revise, and a direct request is refused. The 45.00, and the fee drafted by the same press, cannot be charged there, now or later.
-- Case 2, extended, with "Charge until the agreed end" chosen on the price form. The record ends 6 May, Change hours moves the booking to 8 May, the unit is back 7 May: "Change this record's end to 8 May, then generate charges again." Impossible in the same way. The same happens when the Hold's End is typed only a few minutes from the record's End and the unit comes back early; Hold does not fill the dates in (follow-up P9).
-- Before this packet the edit was the way out, and `billing-binding-possession.test.ts:472` proves it ("moving Starts at to it bills the days out"). Correcting the hand-over time is no way out: the design adds that permission, but no action uses it.
-- The clicked journey does not meet this, because it types a start ten minutes in the past and the rule that bills to the return.
-- Nobody is told. The form and the approver read "To change an approved one, press Revise", nothing about a contracted one. The record does not list it.
-- Fix expected: a way back of its own name from Contracted to Quote (for example "Change contract"). The booking limit already refuses it while a unit is held, confirmed or out. The approval and the signature must then be asked again, which is right, because the customer signed other dates. I applied such an action to this design, with a document to sign, by today's `extendLifecycle`: it is accepted, the lock check stays satisfied and the document is still made only while Approved. Say in the preview, in one sentence, how a contracted record is changed, and when it cannot be. Another way that keeps the dates of booking and record equal is as good.
-- Test: in `booked-stages.test.ts`, contracted, Change hours to one hour earlier, Hand over, Return, Generate refused; then the way back, the start edited, approved and contracted again, Generate drafts the time once. Also: the way back is refused while the unit is out.
+**B2. After "Change the contract" the hire is billed on dates and prices nobody approved or signed.**
+- Where: `customization/src/apply/billing-binding.ts:638` (`delete generate.precondition`): Generate charges has no stage condition. In the drafted design it has none, while Edit, Publish, Override and Assign price each have "Quote". The runtime does not ask for the stage either (`billing-generate.ts` checks revision, company, archive). Until this fix that was harmless: a record at Quote had never had a unit out. `BOOKED_STAGES.transitions` now takes a used record there.
+- Case: day price 45.00, "charge until the agreed end", signed for 4 to 6 May. The booking is moved to 8 May and the unit is back on 7 May. While Contracted, Generate is refused. Staff press Change the contract, set the end to 8 May and press Generate charges at once: CAD 180.00 (4 days) is drafted and can be issued. Signed were two days, 90.00. The record can stay a Quote, or be pressed "Cancel quote", for good.
+- Price too: at Quote the price form is open again. A new day price that reaches back to 4 May is charged on this returned, unbilled hire. (The same right could do that before, from another Quote; new is only that it is offered on the hire itself.)
+- Customer too: as long as nothing is issued, another customer can be chosen and billed.
+- It is silent. The review of Generate says nothing about the stage. And people are told the opposite: "These hours can be billed only after the contract is changed and signed again" (`booking-billing-hours.ts:94`), and "it is a Quote again and has to be approved and signed again" (preview and approver).
+- Fix expected, one of these (orchestrator to rule):
+  (a) refuse Generate, on every route, while the record is in a stage before the one that books. The design already states those stages: the booking limit on Hold. Allowed: those stages and Closed. Not Cancelled: "Cancel quote" leads there from Quote, which would be the same hole; the confirmation of Cancel contract must then say that time not billed is lost. The refusal names the next action. A record type without such a limit keeps today's behaviour, byte for byte. Mind "Approved": it is locked too, but not signed yet, so "locked" is not the right test.
+  (b) at the least: the Generate review and the closing sentence say "This record is a Quote: what it says now is not approved or signed", and the three texts above are made true.
+- Test: in `booked-stages-billing.test.ts`, in both cases, press Generate after the edit and before `contract(...)`: refused (or the sentence), nothing drafted; after it, billed once, 45.00 and 180.00. Today that press gives `succeeded`. One control that removes the condition.
 
-## The lock: routes followed, all refused by the server
-| Route | What stops it |
-|---|---|
-| Edit page, board, bulk edit, fill from file, assistant, workflow, direct request | all use the one update operation; its condition is read on the stored row, under its lock, and again on the changed row |
-| A link of the record changed on its own | reads the conditions of the record's update operations |
-| A line added, changed, archived, restored | the parent guard; and a type with lines is edited in its first stage only |
-| A staff-approved edit | the compiler refuses the release |
-| Import | creates only, in the first stage, which cannot be locked |
-| A linked step from another record | moves a stage only, under the same move rules |
-| Calculated or copied values | written only inside an admitted write |
-| Archive and restore | allowed, change no value; archive is refused while a booking is live |
-- There is no record merge in the product.
-- One way stays: an approval that itself asks for values, put later on an action that leaves a locked stage, writes those values. I drafted "Contract asks for Agreed price" on this design: admitted. Such an approval is bound to the values it shows, so somebody does approve them. With a document it is refused (SIGNED-MOVE-1). Not blocking, but `LOCKED_STAGE_HINT` ("nobody can change the record") should say so.
-- **Races.** An edit and an approval take the same row lock. The approval counts only for the exact version (`image_digest`), Contract only with a signature of the present version.
-- **After Revise.** Old approval, old open request and old signature: none counts, each tested. An old document sent by hand is accepted by the server and cannot be signed; the record says so.
-- **`settleEditLimits`.** With no locked stage it computes exactly what `settleSignedTerms` did. With one, the two sets are joined, and retiring the signature keeps the locks. The narrower rules (lines, customer decision) win, and the compiler checks the result, not the drafting.
-- **Older program.** A release with the setting asks for rung 145 and is refused below it. Without the setting no key is written; the digest of a design without the new boxes is pinned.
-- **Locked for good.** The check in words is as ruled. It counts Contracted as fine because Closed is an end; that is the gap of B1.
+## B1 of round 1: closed at the cause
+- `Change the contract` (Contracted to Quote) is an ordinary move with a right of its own. The two hires of round 1 are both tested with figures (45.00; 180.00).
+- Shorter, late: never refused; the amount follows the use. Longer: only "until the agreed end" refuses, and now has its way out. Early: refused, then corrected.
+- Deposit held: it stays on the record, the move says what is held, nothing is posted.
+- Partly billed: moving the start past issued charges is refused ("change its start back"), another customer too ("void them first"); both can now be followed because the record can be opened. Voided: released, billed anew.
+- Several prices: the refusals do not look at the prices, so the same way out works for RATE-CARD-1's rules. Which window they count from is RATE-START-1.
+- **Limit that stays, as ruled:** while the unit is out the contract cannot be changed. A five-month hire picked up an hour early cannot be billed at all until it is back, so the owner's "bill at least every 28 days" fails for it. It is said at Hand over, but not that nothing can be billed meanwhile. Put it under "Owner may change"; BILL-AT-CAP-1's list will show such hires as refused each time.
 
-## The approver
-- Nobody approves their own request unless the owner chose Yes, or is the only person who may approve and named a role nobody stands in. Both are decided in the database, at the decision and again when it is used. The page then says "nobody else checked it".
-- The form only makes a new record type, so it cannot weaken an approval that exists. The worker rebuilds the choice whole.
-- Left as they are (Anyone, No), the two boxes stop an owner alone at Quote. The hint under them and the preview say it.
-
-## Booking, stock, money
-- Hold, Confirm and Change hours only while Contracted. Hand over needs a confirmed booking, and no action leaves Contracted while one is live. Close and Cancel are refused then, on every route.
-- **Closed with a deposit still held, or with time not billed: allowed.** Nothing is lost: the record shows "still held for this record and owed back", and Generate works on a closed record. No sentence says it; add one to the preview and to "Owner may change".
-- Amounts are typed and charge nothing; the form says so.
-
-## Is the customer billed for time before the unit went out? No.
-The record's note reads as if the charge began at the agreed start. The review names the pricing window from there; the amount follows the use. With the form's own rule, day price 45.00, agreed start 4 May 09:00:
-- handed over 3 days late, out 20 hours: 45.00 (not 180.00); 3 days late, out 3 days: 135.00; 2 hours late, out 23 hours: 45.00, one day.
-So it is not a fault in the amount and no choice is needed for one price. Correct the note under "Found": the period shown is the window's, not the time charged. For several prices the window's start does matter; that is RATE-START-1. The once-only fee is dated at the agreed start.
-
-## The clicked journey (read, not run)
-- The owner clicks every business step, alone; the customer signs in a second browser that reaches only the customer pages. The real worker process makes the eight designs live. SQL only reads. Named as fixtures: the hosting company's two steps, virtual passkeys, the scanner stand-in, a second computer.
-- By my own sums: time 45.00 + fee 25.00 = 70.00. Deposit 300.00 - 70.00 = 230.00 back. Receivables -300 + 300 - 300 + 70 + 230 = 0. Trial balance: 300.00 undeposited + 4.00 stock = 304.00; 230.00 bank + 4.00 accrued + 70.00 revenue = 304.00. Five stock movements: the arrival, and two for each of the two transfers. All as asserted.
-- The receipt stays in Undeposited funds, so Bank shows 230.00 credit. Right, but say it under "Found".
-
-## Tests and controls
-- All 18 controls: the `original` occurs once and the mutation removes what is named. The two of SIGNED-MOVE-1 and the two of RENTAL-FORMS-1 keep their mutation; none is weaker.
-- `contract-sign-browser` got stricter: it gives no rights and checks that the owner holds each one.
-- The assistant's draft equals the form's for stock, stages, approver and amounts (test read). No industry word in the packet's runtime code.
-
-## Missing in the record (another lane is writing it; not held against the packet)
-CONTROLS_HERE and GATES_HERE. No result for the journey nor for its two controls (`bs1-time-billed-twice`, `bs1-deposit-left-on-books`), nor for the lock test and its controls. The second of the two could go red earlier than on its own sentence: look at the message.
+## What I looked for and found sound
+- **Unit freed, booked twice, out unsigned:** no. The move and Hold take the same lock on the record. A live hold, a confirmed booking or a unit out refuses the move on every route (tested while out). At Quote and Approved nothing can be held, confirmed or moved, and Hand over needs a confirmed booking. A booking already returned stays as it was; a second one with use is refused.
+- **Approval and signature for Contract:** both really asked again (new test, with an edit to 1,200). The signature is compared with the record's exact version. An old document can still be sent by hand, but not signed; a signature that arrives after the move is refused in the same way. The old signed one stays readable as signed for an earlier version; a person voids it.
+- **Two people at once:** each move and edit names the version it was read at; the later one is refused. A draft made before the move cannot be issued until charges are generated again.
+- **Who:** whoever has the action's own right. The approver's text now names the ways back with their stages.
+- **Other routes** (lines, assistant, direct request, import, linked action): unchanged since round 1; nothing in these commits touches the lock.
+- `wayToEdit` reads the released actions only and gives no right. `withWayToEdit` keeps the code and the facts of a refusal, in Generate and in the quote.
+- Points 4 to 6 of the ruling: done. `NAMED_APPROVER_WAITS` moved. The hint about an approval that asks for values: done.
 
 ## Not blocking
-- **Prices follow the lock.** A price rule copies the record's edit condition, so Publish, Override and Assign price work only on a record that is still a Quote (seen in the drafted design). Good: an approved or contracted hire cannot be given another price of its own. But the price form says "publish the price on one of the records": add "that is still a Quote", because a business with only contracted records finds no place to set next month's price. A new general price dated back still reaches time not yet billed on a contracted hire; the author reads that signed amounts are not compared with prices, the approver does not.
-- `NAMED_APPROVER_WAITS` was put between `approvalSentences` and its own comment in `render.ts`; move it up.
-- Status line and shard numbers in the record are behind the branch.
+- **Closing can bring B1 back.** Closed has no way out. If the hours differ, the confirmation gives the refusal ("press Change the contract first") and then "You can still confirm": add "after that these hours can never be billed". A person who may not see charges is told nothing (`surface-runtime.ts`, `if (!charge) return undefined`): a neutral sentence gives no figure away.
+- **Hold's warning gives the later way, not the better one.** It says "press Change the contract once it is back". Before Hold nothing is out: say "change it now, or, once it is out, when it is back". The same at Hand over: cancel the booking first.
+- A quote with no published price is told on every cancel "What is not billed yet could not be worked out: no price is published". True, but noise.
+- "Change the contract" does not say in its own confirmation that approval and signature are lost.
 
-## Join notes
-- **BATCH-254 (165de04eb).** Here to there: 0231 signed_move is 0232, 0233 is 0235, 0234 is 0236, 0235 owner_document_grants is 0233; keep 254's files and its evidence paths. 0232 receipt_names is the only new one: next free number after 0236, re-point `contract-receipt-names-record`, take the snapshot again. Rung 145 is STOCK_PART_RETURN there and 146 SIGNED_MOVE: the locked stage takes the next free after BOOKING-EDGES-1's 147 and GREEN-TAG-1's. Shards from 221: 206 would hold 1,000 s + 110 s, over the 1,100 s limit; 196 would hold 420 + 270 s. `render.ts`: keep both sides.
-- **BOOKING-EDGES-1.** `guard-move.ts:663` there still calls `settleSignedTerms`, which git may join without a clash and which no longer exists: rename it to `settleEditLimits`. Clashes in `compiler.ts`, `document-posting-engines.ts`, `reader-rungs.ts`: keep every floor and both refusals.
-- **RATE-CARD-1.** Clash in `booked-record-draft.ts` (`pricePlan`, `planPriceUnits`, `matchesPriceRule`) and `staff-design-screen.ts`: keep its several prices and this packet's stages. The journey reads the price form's sentences and "per day (CAD)": run it again.
-- **RATE-START-1.** Same files as 254 and RATE-CARD-1. It keeps `possessionBeforeStart`, so it does not close B1.
-- **BOOKED-STOCK-1.** Its clash in the draft file is RATE-CARD-1's code. Its 0231 is taken. The journey reads "Stock by location": run it again.
-- **GREEN-TAG-1.** Clashes in `guard-move.ts`, `ai-draft-kinds.ts` (keep the `locked` guidance), `ai-draft.ts`, `customize-screen.ts`, `compiler.ts`; after BOOKING-EDGES-1.
-- **FILL-FROM-FILE-2.** Clash only in `app-server.ts` with APPROVAL-FORM-2's controls. Filling saves by the ordinary edit, so the lock holds; it needs no rule of its own.
+## The control that stood still for half an hour
+Not proved by reading. What I found:
+- Every step in the browser has a limit (20 s; saving a design 60 s; going live 120 s). Neither journey has a limit of its own, and the closing steps of the fixture (`closeInOrder`: browser, second computer, processes, database) have none. This control ends in an expected failure in the middle of a page, so it is the closing that most likely hung: an idle database fits. **A person could not meet that.** Give both journeys a `timeout` and each closing step a limit with its name, and the next one explains itself.
+- The other candidate a person could meet, older than this packet: Generate holds one database connection and reads the quote on a second. The staff program has six and waits for one without a limit. Six people pressing Generate in the same moment would wait for each other for ever, with an idle database. One clicking owner cannot cause it. Worth a small packet: a waiting limit on the pool.
+- It is not the known self-wait of RENTAL-FORMS-1: that read runs inside `withinHeldStaffSession`.
+
+## The two journeys on GitHub
+- Measured in the sandbox: 687 and 707 s; 758 s. Other lanes saw GitHub take 1.7 to 2 times that: 1,200 to 1,520 s. The job itself stops at 30 minutes, so they would probably end, but over the 1,100 s ceiling for a file alone in its shard. The tags (690, 760) are sandbox seconds in a list that holds GitHub seconds, so the packing check passes on wrong figures.
+- First run both once on GitHub on the joined tree: batches 254 to 256 made Customize faster. If one is over 1,100 s, the smallest honest split is by design, not by cutting assertions:
+  signing: the form with the document only (one design), quote to signed Contract, Close; stock: the form with stock and the two supply designs, booked, out, back, value unmoved;
+  billing: the form and the two price rules, out and back, 70.00 once, "Not billed yet"; deposit: the form, the receipt, the held money, the refund: held, given back, closing sentence.
+  The record then says which company shows what. What is lost: signed document with stock in one company, and the deposit paying the invoice (`owner-clicks-deposit` shows that one).
+- Also at risk there: first opening of Customize after a go-live has 20 s; it went red twice on GitHub in batch 254.
+
+## Tests and controls
+- 22 controls, each `original` occurs once at this tip; the four new ones remove what they name. `bs1-refusal-names-no-way` and `bs1-hours-not-warned` are about words, and genuine.
+- No control for "not while the unit is out" by name; `bs1-booking-given-back` removes that same protection. Let it name `booked-stages-billing` too.
+- The new lock test edits before the second approval. Missing: approve again with no edit.
+- No clicked journey presses Change the contract. The page test does not press it either (it is invoked). Add it to the billing journey when it is split.
+
+## Join notes for BATCH-256 (764254f71)
+- **Migrations: this packet now brings none.** All five are there: 0231 is 0232, 0232 receipt_names is 0237, 0233 is 0235, 0234 is 0236, 0235 is 0233 (same text; two comment lines differ). Drop this branch's files, keep 256's evidence paths. The record's note that receipt_names takes a new number is out of date.
+- Rung: `LOCKED_STAGE_OPERATION_READER` 145 becomes 153 or the next free. Shards from 252; 196 would hold 470 s of this packet's alone.
+- `billing-quote.ts`: in 256 `billingAnswer` words more refusals OUTSIDE the place where this packet adds the way back, so "Correct its quantity" or "Check its start and end" on a locked record names no way. Add the way after `billingAnswer`, and choose by code, not by the words "Change its" or "Put back".
+- `booked-record-draft.ts`: keep 256's several prices and this packet's stages; `priceRuleSentences` needs both endings ("publish all its prices together on one of the records that is still Quote"). `document-posting-engines.ts`: keep both floors. `staff-design-screen.ts`: accept both lists of boxes. `surface-composition.ts`: one line, keep both warnings.
+- **BOOKED-STOCK-1** (in 256): run both stock files and the signing journey again; a booked unit's stock is now held.
+- **BOOKING-EDGES-1:** search for `settleSignedTerms` after the join (`guard-move.ts:665`), typecheck. Its Hold starts from the record's dates, so the few-minutes case goes away. `Change the contract` leads into Quote: rules it keeps on every move into a stage apply to it.
+- **GREEN-TAG-1:** both it and BOOKING-EDGES-1 replace `booking_move_open`; its 0238 must come last and carry both. Its `editableIn` and this packet's `locked` both say where a record is edited: refuse a stage that is in both, and let `settleEditLimits` be the one writer.
+- **RATE-START-1, BILL-AT-CAP-1:** clash in the draft file, `render.ts`, `staff-design-screen.ts`. "Ready to bill" presses Generate for many records: B2's condition must hold there too, with its reason per row.
+- **SCHED-3A:** `render.ts` and `surface-composition.ts`; its 0237 needs a new number.
+- After the join run: `booked-stages`, `-lock`, `-billing`, both journeys, `billing-binding-possession`, `charge-so-far*`, `rate-card*`, `owner-clicks-deposit`, `signed-move`, `contract-draft`, `test/unit/booked-record-draft`, `locked-stages`.
 
 ## Not verified
-Every PostgreSQL and browser result, all controls red and restored, the journey's time, the snapshot, the production build, full CI.
+Every PostgreSQL and browser result, all controls red and restored, the times, the build, full CI. B2 was read from the drafted design and the code, not pressed.
