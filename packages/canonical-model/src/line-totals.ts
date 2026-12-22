@@ -1,5 +1,6 @@
 import {
   displayArithmeticType,
+  type DisplayArithmetic,
   type DisplayDecimalType,
 } from './calculated-display.js';
 import {
@@ -17,24 +18,66 @@ import {
   type TemporalRead,
   type TemporalValue,
 } from './date-maths.js';
+import { withoutTrailing } from './linear-text.js';
 import { comparesDateTimes } from './formula-validation-bindings.js';
+import { documentGenerationsOf } from './document-generation.js';
+import {
+  bindingMinorUnit,
+  LINE_PRICING_ROUNDING,
+  MAXIMUM_PERCENT_SCALE,
+  parseLinePricing,
+  priceLine,
+  type Ratio,
+  pricingFieldIds,
+  type LinePricing,
+} from './line-pricing.js';
+import {
+  calculationChildren,
+  comparisonRefusal,
+  conditionOperands,
+  countDays,
+  DAY_COUNT_TYPE,
+  evaluateCondition,
+  parseCalculationTerm,
+  parseDayCount,
+  roundedType,
+  roundExact,
+  unifiedType,
+} from './derived-calculation.js';
+import type {
+  CalculationRounding,
+  DerivedCondition,
+} from './line-totals-schema.js';
 import {
   DATE_MATHS_UNITS,
   DURATION_ROUNDINGS,
   MAXIMUM_DURATION_SCALE,
+  MAXIMUM_QUOTIENT_SCALE,
+  QUOTIENT_ROUNDINGS,
+  type DerivedArithmetic,
 } from './line-totals-schema.js';
 import {
   aggregateChildFieldIds,
   aggregateReadQuery,
   aggregateShape,
+  aggregateStageField,
   bindAggregateFilter,
   bindAggregateWindow,
+  directlyWrittenEntityIds,
   type CompiledAggregateFilter,
   type CompiledAggregateWindow,
 } from './filtered-aggregates.js';
 import { formulaFieldType } from './formula-validation-bindings.js';
 import {
+  DEFAULT_TIME_TOTAL_SCALE,
+  TIME_TOTAL_SENTENCES,
+  TIME_TOTAL_WHOLE_DIGITS,
+  TIME_TOTAL_SOURCE,
+  timeTotalRead,
+} from './time-totals.js';
+import {
   AGGREGATE_OPERATORS,
+  MAXIMUM_TIME_TOTAL_SCALE,
   MAXIMUM_WINDOW_SHIFT,
 } from './line-totals-schema.js';
 import {
@@ -43,6 +86,7 @@ import {
 } from './schemas.js';
 import type { FormulaValidationFieldType } from './formula-validation-bindings.js';
 import type { ValidationPredicate } from './formula-validation.js';
+import { byNameOnlyPermissions, selectionHolds } from './permission-by-name.js';
 
 /**
  * ADR-0094: three optional v6 declarations, each the general form of a block.
@@ -94,7 +138,9 @@ export { comparesDateTimes } from './formula-validation-bindings.js';
 export {
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
+  NESTED_AGGREGATE_QUERY_READER,
 } from './filtered-aggregates.js';
+export { TIME_TOTAL_QUERY_READER } from './time-totals.js';
 export { validatesAggregates } from './formula-validation-bindings.js';
 /** The maximum a drafter offers when the author names none (owner Q3). */
 export const DEFAULT_MAXIMUM_LINES = 1_000;
@@ -103,6 +149,12 @@ export const MAXIMUM_DERIVED_DEPTH = 4;
 export const MAXIMUM_ROLLUP_PRECISION = 38;
 
 export {
+  declaresDivision,
+  DIVISION_OPERATION_READER,
+} from './derived-division.js';
+export {
+  DERIVED_ARITHMETIC,
+  MAXIMUM_QUOTIENT_SCALE,
   lineTotalsSchemas,
   compiledResolvedValuesSchema,
   type CompiledResolvedValue,
@@ -131,9 +183,17 @@ export interface CompiledDerivedField {
   readonly fieldId: string;
   readonly precision: number;
   readonly scale: number;
-  readonly rounding: 'halfAwayFromZero';
+  /** BILLING-RULES-REDO-1: `halfEven` exactly when `pricing` is pinned. */
+  readonly rounding: 'halfAwayFromZero' | 'halfEven';
   readonly expression: DerivedTerm;
   readonly absentAs?: Readonly<Record<string, string>>;
+  /**
+   * BILLING-RULES-REDO-1: the line's pricing rules, applied to the
+   * expression's exact value and rounded once, half to even, to `scale`
+   * (line-pricing.ts). Absent for every other value, so earlier bytes are
+   * unchanged.
+   */
+  readonly pricing?: LinePricing;
   /**
    * X7: a derived DATE or DATE-TIME target (a shift or a copy of a date
    * value). It has no decimal digits: its precision and scale are pinned as
@@ -141,6 +201,59 @@ export interface CompiledDerivedField {
    * date-time. Absent for a decimal target, so slice-1 bytes are unchanged.
    */
   readonly valueType?: 'date' | 'dateTime';
+  /**
+   * UNIVERSAL-CALCULATIONS-2 ruling 3: the totals of the record's own lines
+   * this stored formula reads. The runtime computes each at every save while
+   * the document is a draft, and refreshes the stored value in the same
+   * transaction as every line write; once posted or issued it is frozen.
+   * Absent when the formula reads no total, so earlier bytes are unchanged.
+   */
+  readonly totals?: readonly CompiledRollup[];
+}
+
+/**
+ * G16-LINKED-READS-S2: the lines whose stored derived values read this
+ * header (one hop through `relationId`), and the header fields they read. A
+ * header write that changes one of `fieldIds` re-derives every live line of
+ * the header in the same transaction (`headerDependents` on the header's
+ * update and transition contracts).
+ */
+export interface CompiledHeaderDependent {
+  readonly lineEntityId: string;
+  readonly relationId: string;
+  readonly fieldIds: readonly string[];
+}
+
+/** The pinned `headerDependents` key, read exactly; `null` when malformed. */
+export function parseCompiledHeaderDependents(
+  value: unknown,
+): readonly CompiledHeaderDependent[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const out: CompiledHeaderDependent[] = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (
+      !isRecord(entry) ||
+      !exactKeys(entry, ['fieldIds', 'lineEntityId', 'relationId']) ||
+      !isId(entry.lineEntityId) ||
+      !isId(entry.relationId) ||
+      !Array.isArray(entry.fieldIds) ||
+      entry.fieldIds.length === 0 ||
+      !entry.fieldIds.every(isId) ||
+      new Set(entry.fieldIds).size !== entry.fieldIds.length ||
+      seen.has(`${entry.lineEntityId} ${entry.relationId}`)
+    )
+      return null;
+    seen.add(`${entry.lineEntityId} ${entry.relationId}`);
+    out.push(
+      Object.freeze({
+        lineEntityId: entry.lineEntityId,
+        relationId: entry.relationId,
+        fieldIds: Object.freeze([...(entry.fieldIds as string[])]),
+      }),
+    );
+  }
+  return Object.freeze(out);
 }
 
 /** A line write's totalled parent: the header lock and the line maximum. */
@@ -162,12 +275,32 @@ export interface CompiledRollup {
   readonly lineQueryId: string;
   /** G13: absent for a sum, so slice-1 bytes are unchanged. */
   readonly operator?: 'count' | 'min' | 'max';
-  /** G13: the children are the records that point here through a link. */
-  readonly source?: 'link';
+  /**
+   * G13: the children are the records that point here through a link.
+   * TIME-TOTALS-1: `timeEntries` is the time clocked on the record itself;
+   * `relationId` is then its time block, `lineEntityId` the record type,
+   * `lineQueryId` its Time list read, and a count counts entries.
+   */
+  readonly source?: 'link' | 'timeEntries';
+  /**
+   * TIME-TOTALS-1: the Time list's read permission, checked in SQL in each
+   * record's own company; from the release, never from a request.
+   */
+  readonly timePermissionId?: string;
+  /**
+   * TIME-TOTALS-1: a roll-up of clocked-time totals reads at most this many
+   * records in its one time read (the relation's declared line maximum).
+   */
+  readonly maximumLines?: number;
   /** G13: a child counts only when this holds (TRUE, not unknown). */
   readonly filter?: CompiledAggregateFilter;
   /** G13: a child counts only when its date is inside this window. */
   readonly window?: CompiledAggregateWindow;
+  /**
+   * ROLLUPS-S1: the children's own total this one adds (or compares), in
+   * place of `aggregandFieldId`; it is never itself nested.
+   */
+  readonly aggregandTotal?: CompiledRollup;
 }
 
 /**
@@ -205,6 +338,30 @@ const isScale = (value: unknown, maximum: number): value is number =>
 
 function parseTerm(value: unknown, depth: number): DerivedTerm | null {
   if (!isRecord(value) || depth > MAXIMUM_DERIVED_DEPTH) return null;
+  // UNIVERSAL-CALCULATIONS-1: least, greatest, round, if/else, day counts.
+  const calculation = parseCalculationTerm<DerivedTerm>(
+    value,
+    depth,
+    parseTerm,
+    MAXIMUM_DERIVED_DEPTH,
+  );
+  if (calculation !== undefined) return calculation;
+  if (value.kind === 'dayCount') return parseDayCount(value, depth, parseTerm);
+  // G16-LINKED-READS-S2: one hop to the line's own header.
+  if (value.kind === 'path')
+    return exactKeys(value, ['kind', 'relationIds', 'fieldId']) &&
+      Array.isArray(value.relationIds) &&
+      value.relationIds.length === 1 &&
+      isId(value.relationIds[0]) &&
+      isId(value.fieldId)
+      ? Object.freeze({
+          kind: 'path',
+          relationIds: Object.freeze([value.relationIds[0]]) as readonly [
+            string,
+          ],
+          fieldId: value.fieldId,
+        })
+      : null;
   if (value.kind === 'field')
     return exactKeys(value, ['kind', 'fieldId']) && isId(value.fieldId)
       ? Object.freeze({ kind: 'field', fieldId: value.fieldId })
@@ -253,12 +410,24 @@ function parseTerm(value: unknown, depth: number): DerivedTerm | null {
         })
       : null;
   }
+  // FAB-GAPS-2: a quotient carries its declared scale and rounding; no other
+  // operator does.
+  const divide = value.operator === 'divide';
   if (
     value.kind !== 'arithmetic' ||
-    !exactKeys(value, ['kind', 'operator', 'left', 'right']) ||
+    !exactKeys(
+      value,
+      divide
+        ? ['kind', 'operator', 'left', 'right', 'scale', 'rounding']
+        : ['kind', 'operator', 'left', 'right'],
+    ) ||
     (value.operator !== 'add' &&
       value.operator !== 'subtract' &&
-      value.operator !== 'multiply')
+      value.operator !== 'multiply' &&
+      !divide) ||
+    (divide &&
+      (!isScale(value.scale, MAXIMUM_QUOTIENT_SCALE) ||
+        !(QUOTIENT_ROUNDINGS as readonly unknown[]).includes(value.rounding)))
   )
     return null;
   const left = parseTerm(value.left, depth + 1);
@@ -266,9 +435,15 @@ function parseTerm(value: unknown, depth: number): DerivedTerm | null {
   return left && right
     ? Object.freeze({
         kind: 'arithmetic',
-        operator: value.operator,
+        operator: value.operator as DerivedArithmetic,
         left,
         right,
+        ...(divide
+          ? {
+              scale: Number(value.scale),
+              rounding: 'halfAwayFromZero' as const,
+            }
+          : {}),
       })
     : null;
 }
@@ -293,7 +468,7 @@ export function parseCompiledDerivedFields(
           'rounding',
           'scale',
         ],
-        ['absentAs', 'valueType'],
+        ['absentAs', 'pricing', 'totals', 'valueType'],
       ) ||
       (entry.valueType !== undefined &&
         ((entry.valueType !== 'date' && entry.valueType !== 'dateTime') ||
@@ -307,13 +482,38 @@ export function parseCompiledDerivedFields(
       Number(entry.precision) < 1 ||
       Number(entry.precision) > MAXIMUM_ROLLUP_PRECISION ||
       !isScale(entry.scale, Number(entry.precision)) ||
-      entry.rounding !== 'halfAwayFromZero'
+      entry.rounding !==
+        (entry.pricing === undefined ? 'halfAwayFromZero' : 'halfEven') ||
+      (entry.pricing !== undefined && entry.valueType !== undefined)
     )
       return null;
     const expression = parseTerm(entry.expression, 1);
     if (!expression) return null;
     const absentAs = parseAbsentAs(entry.absentAs);
     if (absentAs === null) return null;
+    // UNIVERSAL-CALCULATIONS-2 ruling 3: the totals it reads, each a plain
+    // total of the record's own lines (no window, no nested total).
+    const totals =
+      entry.totals === undefined
+        ? undefined
+        : parseCompiledRollups(entry.totals);
+    if (
+      totals === null ||
+      (totals !== undefined &&
+        (!totals.length ||
+          totals.some(
+            (total) =>
+              total.source !== undefined ||
+              total.window !== undefined ||
+              total.aggregandTotal !== undefined,
+          )))
+    )
+      return null;
+    const pricing =
+      entry.pricing === undefined
+        ? undefined
+        : parseLinePricing(entry.pricing, isId);
+    if (pricing === null) return null;
     seen.add(entry.fieldId);
     out.push(
       Object.freeze({
@@ -321,12 +521,14 @@ export function parseCompiledDerivedFields(
         fieldId: entry.fieldId,
         precision: Number(entry.precision),
         scale: Number(entry.scale),
-        rounding: 'halfAwayFromZero',
+        rounding: pricing ? 'halfEven' : 'halfAwayFromZero',
         expression,
         ...(absentAs ? { absentAs: Object.freeze(absentAs) } : {}),
+        ...(pricing ? { pricing } : {}),
         ...(entry.valueType
           ? { valueType: entry.valueType as 'date' | 'dateTime' }
           : {}),
+        ...(totals ? { totals } : {}),
       }),
     );
   }
@@ -358,12 +560,16 @@ function inEvaluationOrder(
   entries: readonly {
     readonly fieldId: string;
     readonly expression: DerivedTerm;
+    readonly pricing?: LinePricing;
   }[],
 ): boolean {
   const ids = new Set(entries.map(({ fieldId }) => fieldId));
   const evaluated = new Set<string>();
   for (const entry of entries) {
-    for (const operand of termFields(entry.expression))
+    for (const operand of [
+      ...termFields(entry.expression),
+      ...(entry.pricing ? pricingFieldIds(entry.pricing) : []),
+    ])
       if (ids.has(operand) && !evaluated.has(operand)) return false;
     evaluated.add(entry.fieldId);
   }
@@ -493,9 +699,12 @@ export function parseCompiledRollups(
   ];
   const optional = new Set([
     'aggregandFieldId',
+    'aggregandTotal',
     'filter',
+    'maximumLines',
     'operator',
     'source',
+    'timePermissionId',
     'window',
   ]);
   for (const entry of value) {
@@ -525,13 +734,81 @@ export function parseCompiledRollups(
         !(AGGREGATE_OPERATORS as readonly unknown[]).includes(operator))
     )
       return null;
+    // TIME-TOTALS-1: the time clocked on the record itself: hours (a sum,
+    // spelled by omission) or entries (count), under a pinned permission,
+    // reading no field, condition, window or inner total.
     if (
+      entry.source === TIME_TOTAL_SOURCE ||
+      entry.timePermissionId !== undefined
+    ) {
+      if (
+        entry.source !== TIME_TOTAL_SOURCE ||
+        !isId(entry.timePermissionId) ||
+        (operator !== undefined && operator !== 'count') ||
+        (operator === 'count' && entry.scale !== 0) ||
+        Number(entry.scale) > MAXIMUM_TIME_TOTAL_SCALE ||
+        [
+          'aggregandFieldId',
+          'aggregandTotal',
+          'filter',
+          'maximumLines',
+          'window',
+        ].some((key) => Object.hasOwn(entry, key))
+      )
+        return null;
+      seen.add(entry.fieldId);
+      out.push(
+        Object.freeze({
+          fieldId: entry.fieldId,
+          lineEntityId: entry.lineEntityId,
+          relationId: entry.relationId,
+          precision: Number(entry.precision),
+          scale: Number(entry.scale),
+          lineQueryId: entry.lineQueryId,
+          ...(operator === 'count' ? { operator: 'count' as const } : {}),
+          source: TIME_TOTAL_SOURCE,
+          timePermissionId: entry.timePermissionId,
+        }),
+      );
+      continue;
+    }
+    // ROLLUPS-S1: a total of totals names the inner total in place of a
+    // field, reads it through a link, and is never nested twice.
+    let aggregandTotal: CompiledRollup | undefined;
+    if (entry.aggregandTotal !== undefined) {
+      if (
+        operator === 'count' ||
+        entry.aggregandFieldId !== undefined ||
+        entry.source !== 'link' ||
+        !isRecord(entry.aggregandTotal) ||
+        Object.hasOwn(entry.aggregandTotal, 'aggregandTotal')
+      )
+        return null;
+      const inner = parseCompiledRollups([entry.aggregandTotal]);
+      // A self-link (a phase under a phase) is admitted: the read joins the
+      // two levels under distinct aliases (rollup_line_N, rollup_line_N_inner).
+      if (inner?.length !== 1) return null;
+      aggregandTotal = inner[0];
+      // TIME-TOTALS-1: clocked-time totals are added, never compared.
+      if (
+        aggregandTotal?.source === TIME_TOTAL_SOURCE &&
+        (operator !== undefined ||
+          !Number.isSafeInteger(entry.maximumLines) ||
+          Number(entry.maximumLines) < 1)
+      )
+        return null;
+    } else if (
       operator === 'count'
         ? entry.aggregandFieldId !== undefined
         : !isId(entry.aggregandFieldId)
     )
       return null;
     if (entry.source !== undefined && entry.source !== 'link') return null;
+    if (
+      entry.maximumLines !== undefined &&
+      aggregandTotal?.source !== TIME_TOTAL_SOURCE
+    )
+      return null;
     const filter =
       entry.filter === undefined
         ? undefined
@@ -547,9 +824,13 @@ export function parseCompiledRollups(
         fieldId: entry.fieldId,
         lineEntityId: entry.lineEntityId,
         relationId: entry.relationId,
-        ...(operator === 'count'
+        ...(operator === 'count' || aggregandTotal
           ? {}
           : { aggregandFieldId: entry.aggregandFieldId as string }),
+        ...(aggregandTotal ? { aggregandTotal } : {}),
+        ...(aggregandTotal?.source === TIME_TOTAL_SOURCE
+          ? { maximumLines: Number(entry.maximumLines) }
+          : {}),
         precision: Number(entry.precision),
         scale: Number(entry.scale),
         lineQueryId: entry.lineQueryId,
@@ -563,6 +844,10 @@ export function parseCompiledRollups(
     );
   }
   return Object.freeze(out);
+}
+
+export function isTimeEntryRollup(total: CompiledRollup): boolean {
+  return total.source === TIME_TOTAL_SOURCE;
 }
 
 /**
@@ -731,7 +1016,7 @@ function parseAggregateWindow(value: unknown): CompiledAggregateWindow | null {
 // The evaluator: the one rounding site
 // ---------------------------------------------------------------------------
 
-interface Exact {
+export interface Exact {
   readonly coefficient: bigint;
   readonly scale: number;
 }
@@ -764,6 +1049,46 @@ export function roundHalfAwayFromZero(value: Exact, scale: number): bigint {
   return negative ? -quotient : quotient;
 }
 
+/**
+ * FAB-GAPS-2: `left / right` rounded ONCE, half away from zero, to `scale`
+ * digits: `2 / 3` at scale 2 is `0.67`, `-1 / 8` at scale 2 is `-0.13`. A
+ * zero divisor is `null` (the derived value is absent), never an error or an
+ * infinity. The quotient is computed from the exact operands: no float and
+ * no intermediate rounding.
+ */
+export function exactQuotient(
+  left: Exact,
+  right: Exact,
+  scale: number,
+  mode: CalculationRounding = 'halfAwayFromZero',
+): Exact | null {
+  if (right.coefficient === 0n) return null;
+  // left/right = (lc / 10^ls) / (rc / 10^rs) = lc * 10^rs / (rc * 10^ls);
+  // at `scale` digits the coefficient is that times 10^scale.
+  const numerator = left.coefficient * 10n ** BigInt(right.scale + scale);
+  const denominator = right.coefficient * 10n ** BigInt(left.scale);
+  const negative = numerator < 0n !== denominator < 0n;
+  const n = numerator < 0n ? -numerator : numerator;
+  const d = denominator < 0n ? -denominator : denominator;
+  let quotient = n / d;
+  const remainder = n % d;
+  // UNIVERSAL-CALCULATIONS-1 fix round (S1): the exact remainder decides the
+  // owner's mode in one step; a tie is exactly twice the remainder.
+  if (remainder !== 0n) {
+    const twice = remainder * 2n;
+    const up =
+      mode === 'ceiling'
+        ? !negative
+        : mode === 'floor'
+          ? negative
+          : mode === 'halfAwayFromZero'
+            ? twice >= d
+            : twice > d || (twice === d && quotient % 2n === 1n);
+    if (up) quotient += 1n;
+  }
+  return { coefficient: negative ? -quotient : quotient, scale };
+}
+
 /** A coefficient at `scale` in canonical spelling (no trailing zeros). */
 export function canonicalDecimalText(
   coefficient: bigint,
@@ -775,7 +1100,7 @@ export function canonicalDecimalText(
     '0',
   );
   if (!scale) return sign + digits;
-  const fraction = digits.slice(-scale).replace(/0+$/u, '');
+  const fraction = withoutTrailing(digits.slice(-scale), '0');
   const text = digits.slice(0, -scale) + (fraction ? `.${fraction}` : '');
   return text === '0' ? '0' : sign + text;
 }
@@ -795,7 +1120,9 @@ export type DerivedOutcome =
   | { readonly kind: 'absent' }
   | { readonly kind: 'overflow' }
   /** X7: a civil-day duration between date-times captured in two zones. */
-  | { readonly kind: 'zoneMismatch' };
+  | { readonly kind: 'zoneMismatch' }
+  /** BILLING-RULES-REDO-1: a priced line's rule inputs, refused by name. */
+  | { readonly kind: 'pricingInvalid'; readonly reason: string };
 
 /**
  * Evaluate one derived target over a row's values. Intermediate results are
@@ -810,13 +1137,17 @@ export function evaluateDerivedField(
   field: Pick<
     CompiledDerivedField,
     'expression' | 'precision' | 'scale' | 'absentAs' | 'valueType'
-  >,
+  > &
+    Partial<Pick<CompiledDerivedField, 'pricing'>>,
   values: Readonly<Record<string, unknown>>,
 ): DerivedOutcome {
   let overflow = false;
   let zoneMismatch = false;
-  const read = (fieldId: string): Exact | null | undefined => {
-    const raw = values[fieldId];
+  const read = (
+    key: string,
+    fieldId: string = key,
+  ): Exact | null | undefined => {
+    const raw = values[key];
     const value =
       raw === null || raw === undefined ? field.absentAs?.[fieldId] : raw;
     if (value === null || value === undefined) return null;
@@ -857,8 +1188,58 @@ export function evaluateDerivedField(
       }
       case 'decimalLiteral':
         return exactOf(term.value);
+      // G16-LINKED-READS-S2: the header's value, read under the header lock.
+      // UNIVERSAL-CALCULATIONS-2 fix (S1): keyed by the LINK and the field
+      // (`pathOperandKey`), so two links to one record type, a link to the
+      // header's own type and a link to the record's own type each read
+      // their own record, never another link's value or the record's own.
+      case 'path': {
+        const value = read(
+          pathOperandKey(term.relationIds[0], term.fieldId),
+          term.fieldId,
+        );
+        if (value === undefined)
+          throw new TypeError(
+            `derived operand ${term.fieldId} is not a decimal`,
+          );
+        return value;
+      }
       case 'shift':
         throw new TypeError('a shifted date is not a decimal');
+      // UNIVERSAL-CALCULATIONS-1: exact, absent when an operand is absent.
+      case 'least':
+      case 'greatest': {
+        const left = evaluate(term.left);
+        const right = evaluate(term.right);
+        if (!left || !right) return null;
+        const scale = Math.max(left.scale, right.scale);
+        const a = align(left, scale);
+        const b = align(right, scale);
+        return {
+          coefficient: (term.kind === 'least' ? a <= b : a >= b) ? a : b,
+          scale,
+        };
+      }
+      case 'round': {
+        const coefficient = roundedTo(term.operand, term.scale, term.rounding);
+        return coefficient === null ? null : { coefficient, scale: term.scale };
+      }
+      case 'conditional': {
+        const holds = evaluateCondition(term.when, evaluate);
+        return holds === null ? null : evaluate(holds ? term.then : term.else);
+      }
+      case 'dayCount': {
+        const from = temporal(term.from);
+        const to = temporal(term.to);
+        if (from.kind !== 'date' || to.kind !== 'date') {
+          if (from.kind === 'absent' || to.kind === 'absent') return null;
+          throw new TypeError('a day count reads two dates');
+        }
+        return {
+          coefficient: BigInt(countDays(from.day, to.day, term.days)),
+          scale: 0,
+        };
+      }
       case 'duration': {
         const outcome = durationBetween(
           temporal(term.from),
@@ -876,6 +1257,8 @@ export function evaluateDerivedField(
         const left = evaluate(term.left);
         const right = evaluate(term.right);
         if (!left || !right) return null;
+        if (term.operator === 'divide')
+          return exactQuotient(left, right, term.scale ?? 0);
         if (term.operator === 'multiply')
           return {
             coefficient: left.coefficient * right.coefficient,
@@ -891,6 +1274,50 @@ export function evaluateDerivedField(
       }
     }
   };
+  /**
+   * UNIVERSAL-CALCULATIONS-1 fix round (S1): `round(x, scale, mode)` as a
+   * coefficient at `scale`. A quotient in the rounded position (the operand,
+   * or a branch of an if/else or min/max under it) is computed straight to
+   * the round's places by the round's mode from the exact operands: it is
+   * never first rounded half away from zero (`round([A] / 8, 2, half_even)`
+   * of 1.00 is 0.12, not 0.13). Every mode is monotone, so rounding the
+   * smaller or larger value equals the smaller or larger rounded value. A
+   * quotient declared coarser than the round keeps its own places. The
+   * binder refuses a quotient anywhere else under a round
+   * (`roundsAQuotientTwice`).
+   */
+  const roundedTo = (
+    term: DerivedTerm,
+    scale: number,
+    mode: CalculationRounding,
+  ): bigint | null => {
+    if (
+      term.kind === 'arithmetic' &&
+      term.operator === 'divide' &&
+      (term.scale ?? 0) >= scale
+    ) {
+      const left = evaluate(term.left);
+      const right = evaluate(term.right);
+      if (!left || !right) return null;
+      return exactQuotient(left, right, scale, mode)?.coefficient ?? null;
+    }
+    if (term.kind === 'conditional') {
+      const holds = evaluateCondition(term.when, evaluate);
+      return holds === null
+        ? null
+        : roundedTo(holds ? term.then : term.else, scale, mode);
+    }
+    if (term.kind === 'least' || term.kind === 'greatest') {
+      const left = roundedTo(term.left, scale, mode);
+      const right = roundedTo(term.right, scale, mode);
+      if (left === null || right === null) return null;
+      return (term.kind === 'least' ? left <= right : left >= right)
+        ? left
+        : right;
+    }
+    const value = evaluate(term);
+    return value ? roundExact(value, scale, mode) : null;
+  };
   if (field.valueType) {
     const result = temporal(field.expression);
     if (zoneMismatch) return { kind: 'zoneMismatch' };
@@ -905,11 +1332,81 @@ export function evaluateDerivedField(
       ? { kind: 'overflow' }
       : { kind: 'value', value: text, coefficient: null };
   }
-  const exact = evaluate(field.expression);
+  // BILLING-RULES-REDO-1 fix lane: a priced gross is carried as an exact
+  // ratio, so a quotient in it is never rounded before the line is.
+  const ratio = (term: DerivedTerm): Ratio | null => {
+    if (term.kind !== 'arithmetic') {
+      const value = evaluate(term);
+      return value
+        ? {
+            numerator: value.coefficient,
+            denominator: 10n ** BigInt(value.scale),
+          }
+        : null;
+    }
+    const left = ratio(term.left);
+    const right = ratio(term.right);
+    if (!left || !right) return null;
+    let numerator: bigint;
+    let denominator: bigint;
+    if (term.operator === 'divide') {
+      if (right.numerator === 0n) return null;
+      numerator = left.numerator * right.denominator;
+      denominator = left.denominator * right.numerator;
+    } else if (term.operator === 'multiply') {
+      numerator = left.numerator * right.numerator;
+      denominator = left.denominator * right.denominator;
+    } else {
+      const a = left.numerator * right.denominator;
+      const b = right.numerator * left.denominator;
+      numerator = term.operator === 'add' ? a + b : a - b;
+      denominator = left.denominator * right.denominator;
+    }
+    if (denominator < 0n) {
+      numerator = -numerator;
+      denominator = -denominator;
+    }
+    let a = numerator < 0n ? -numerator : numerator;
+    let b = denominator;
+    while (b) [a, b] = [b, a % b];
+    return a > 1n
+      ? { numerator: numerator / a, denominator: denominator / a }
+      : { numerator, denominator };
+  };
+  const exact = field.pricing ? null : evaluate(field.expression);
+  const gross = field.pricing ? ratio(field.expression) : null;
   if (zoneMismatch) return { kind: 'zoneMismatch' };
   if (overflow) return { kind: 'overflow' };
-  if (!exact) return { kind: 'absent' };
-  const coefficient = roundHalfAwayFromZero(exact, field.scale);
+  let coefficient: bigint;
+  if (field.pricing) {
+    // BILLING-RULES-REDO-1: the rules read the exact gross and round once,
+    // half to even (line-pricing.ts); a blank input counts as no rule.
+    const priced = priceLine(
+      gross,
+      field.pricing,
+      (fieldId) => {
+        const value = read(fieldId);
+        if (value === undefined)
+          throw new TypeError(`pricing operand ${fieldId} is not a decimal`);
+        return value;
+      },
+      (fieldId) => {
+        const value = values[fieldId];
+        if (value === null || value === undefined || value === false)
+          return false;
+        if (value === true) return true;
+        throw new TypeError(`pricing operand ${fieldId} is not yes or no`);
+      },
+      field.scale,
+    );
+    if (priced.kind === 'absent') return { kind: 'absent' };
+    if (priced.kind === 'invalid')
+      return { kind: 'pricingInvalid', reason: priced.reason };
+    coefficient = priced.coefficient;
+  } else {
+    if (!exact) return { kind: 'absent' };
+    coefficient = roundHalfAwayFromZero(exact, field.scale);
+  }
   const magnitude = coefficient < 0n ? -coefficient : coefficient;
   if (magnitude >= 10n ** BigInt(field.precision)) return { kind: 'overflow' };
   return {
@@ -956,10 +1453,17 @@ export function sameStoredOperand(left: unknown, right: unknown): boolean {
  * kept, so a tz database upgrade never moves a deadline on an unrelated edit.
  */
 export function derivedOperandsChanged(
-  field: Pick<CompiledDerivedField, 'expression' | 'absentAs'>,
+  field: Pick<CompiledDerivedField, 'expression' | 'absentAs'> &
+    Partial<Pick<CompiledDerivedField, 'pricing'>>,
   changed: ReadonlySet<string>,
 ): boolean {
-  for (const id of termFields(field.expression))
+  // S1: a path is named by its link and field (`pathOperandKey`), so an edit
+  // of the record's own field never marks a linked read of the same field
+  // ID changed, nor the other way round.
+  for (const id of termOperandKeys(field.expression))
+    if (changed.has(id)) return true;
+  // BILLING-RULES-REDO-1: a changed pricing input re-prices the line.
+  for (const id of field.pricing ? pricingFieldIds(field.pricing) : [])
     if (changed.has(id)) return true;
   return Object.keys(field.absentAs ?? {}).some((id) => changed.has(id));
 }
@@ -969,11 +1473,10 @@ export function termHasDateMaths(term: DerivedTerm): boolean {
   switch (term.kind) {
     case 'duration':
     case 'shift':
+    case 'dayCount':
       return true;
-    case 'arithmetic':
-      return termHasDateMaths(term.left) || termHasDateMaths(term.right);
     default:
-      return false;
+      return termChildren(term).some(termHasDateMaths);
   }
 }
 
@@ -988,7 +1491,10 @@ export function evaluateDerivedChain(
   fields: readonly (Pick<
     CompiledDerivedField,
     'expression' | 'precision' | 'scale' | 'absentAs' | 'valueType'
-  > & { readonly fieldId: string })[],
+  > &
+    Partial<Pick<CompiledDerivedField, 'pricing'>> & {
+      readonly fieldId: string;
+    })[],
   values: Readonly<Record<string, unknown>>,
 ): {
   readonly values: Readonly<Record<string, TemporalValue | null>>;
@@ -1047,6 +1553,14 @@ export interface BoundLineTotals {
   readonly derivedTotals: ReadonlyMap<string, readonly CompiledDerivedTotal[]>;
   /** X12: some derived value reads another derived value of its row. */
   readonly chained: boolean;
+  /**
+   * G16-LINKED-READS-S2: by header entity, the lines that read it (absent
+   * when nothing reads a header, so earlier bytes are unchanged).
+   */
+  readonly headerDependents?: ReadonlyMap<
+    string,
+    readonly CompiledHeaderDependent[]
+  >;
   /** X7: some derived value reads or writes a date or date-time. */
   readonly dateMaths: boolean;
   /**
@@ -1059,7 +1573,16 @@ export interface BoundLineTotals {
   >;
   /** G13: some aggregate counts, filters, windows or reads through a link. */
   readonly filteredAggregates: boolean;
+  /** ROLLUPS-S1: some total reads a total of the records it counts. */
+  readonly nestedAggregates?: boolean;
+  /** TIME-TOTALS-1: some total reads clocked time (reader rung). */
+  readonly timeAggregates?: boolean;
   readonly declared: boolean;
+  /**
+   * FAB-GAPS-2: the type of each total and derived total (currency as the
+   * binding it reads through), for a screen to offer them as operands.
+   */
+  readonly totalTypes: ReadonlyMap<string, DisplayDecimalType>;
 }
 
 export type LineTotalsBinding =
@@ -1202,6 +1725,26 @@ function storedBindingField(binding: string | null): {
   return { via: parts.slice(0, -1), fieldId: parts.at(-1)! };
 }
 
+/**
+ * FAB-GAPS-2: a stored decimal, money or quantity field's type as the
+ * binder types an operand (currency as the binding it reads through), or
+ * null when the field is none or has no declared currency.
+ */
+export function decimalOperandType(
+  revision: PackageV6,
+  field: Field,
+): DisplayDecimalType | null {
+  const typed = decimalTypeOf(revision, field);
+  return typed
+    ? {
+        precision: typed.precision,
+        scale: typed.scale,
+        currency: typed.currency,
+        unit: typed.unit,
+      }
+    : null;
+}
+
 function decimalTypeOf(
   revision: PackageV6,
   field: Field,
@@ -1224,6 +1767,209 @@ function decimalTypeOf(
   };
 }
 
+/**
+ * FAB-GAPS-2: the type of `left / right` at the quotient's declared scale,
+ * or the owner-facing reason it has none. Money divided by money of the same
+ * currency (read through the same field) is a plain number, as is a quantity
+ * divided by a quantity of the same unit; money or a quantity divided by a
+ * plain number keeps its currency or unit, and money divided by a quantity is
+ * money (a price per unit). A plain number divided by money or a quantity has
+ * no meaning here. The integer part is bounded by dividing by the smallest
+ * non-zero divisor the right operand's scale can hold.
+ */
+export function quotientType(
+  left: DisplayDecimalType,
+  right: DisplayDecimalType,
+  scale: number,
+): DisplayDecimalType | string {
+  let currency: string | null;
+  let unit: string | null;
+  if (right.currency) {
+    if (left.currency !== right.currency)
+      return left.currency
+        ? 'Divide amounts of the same currency, read through the same field.'
+        : 'A number or quantity cannot be divided by money.';
+    currency = null;
+    unit = null;
+  } else if (right.unit) {
+    if (left.currency) {
+      currency = left.currency;
+      unit = null;
+    } else if (left.unit !== right.unit)
+      return left.unit
+        ? 'Divide quantities of the same unit.'
+        : 'A number cannot be divided by a quantity.';
+    else {
+      currency = null;
+      unit = null;
+    }
+  } else {
+    currency = left.currency;
+    unit = left.unit;
+  }
+  const precision = left.precision - left.scale + right.scale + scale;
+  if (precision > 76 || scale > 36)
+    return 'The exact intermediate result is larger than 76 digits or scale 36.';
+  return { precision: Math.max(precision, 1), scale, currency, unit };
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-1: the type of a least / greatest / round /
+ * conditional term, or the owner-facing reason it has none. `typeOf` types
+ * one operand (null when it already refused).
+ */
+function calculationType(
+  term: Extract<
+    DerivedTerm,
+    { kind: 'least' | 'greatest' | 'round' | 'conditional' }
+  >,
+  typeOf: (term: DerivedTerm) => DisplayDecimalType | null,
+): DisplayDecimalType | string | null {
+  if (term.kind === 'round') {
+    const operand = typeOf(term.operand);
+    return operand && roundedType(operand, term.scale);
+  }
+  if (term.kind === 'conditional') {
+    const check = (condition: DerivedCondition<DerivedTerm>): string | null => {
+      if (condition.kind !== 'compare') {
+        for (const entry of condition.terms) {
+          const found = check(entry);
+          if (found) return found;
+        }
+        return null;
+      }
+      const pair = adopted(condition.left, condition.right, typeOf);
+      if (!pair) return '';
+      return comparisonRefusal(pair[0], pair[1]);
+    };
+    const condition = check(term.when);
+    if (condition !== null) return condition || null;
+    const branches = adopted(term.then, term.else, typeOf);
+    return branches && unifiedType(branches[0], branches[1], 'conditional');
+  }
+  const pair = adopted(term.left, term.right, typeOf);
+  return pair && unifiedType(pair[0], pair[1], term.kind);
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-1: both sides' types, where a plain literal
+ * (`0`, `8`) facing money or a quantity is read in that side's currency and
+ * unit: `greatest(margin, 0)` is zero of the margin's currency, never a
+ * conversion. Two typed sides keep their own measures (and are refused when
+ * they differ).
+ */
+function adopted(
+  left: DerivedTerm,
+  right: DerivedTerm,
+  typeOf: (term: DerivedTerm) => DisplayDecimalType | null,
+): readonly [DisplayDecimalType, DisplayDecimalType] | null {
+  const a = typeOf(left);
+  const b = typeOf(right);
+  if (!a || !b) return null;
+  const measure = (type: DisplayDecimalType, from: DisplayDecimalType) => ({
+    ...type,
+    currency: from.currency,
+    unit: from.unit,
+  });
+  if (left.kind === 'decimalLiteral' && right.kind !== 'decimalLiteral')
+    return [measure(a, b), b];
+  if (right.kind === 'decimalLiteral' && left.kind !== 'decimalLiteral')
+    return [a, measure(b, a)];
+  return [a, b];
+}
+
+function arithmeticRefusal(
+  operator: DisplayArithmetic,
+  left: DisplayDecimalType,
+  right: DisplayDecimalType,
+): string {
+  return operator === 'multiply'
+    ? left.currency && right.currency
+      ? 'Money cannot be multiplied by money.'
+      : left.unit && right.unit
+        ? 'A quantity cannot be multiplied by a quantity.'
+        : 'The exact intermediate result is larger than 76 digits or scale 36.'
+    : left.currency !== right.currency
+      ? 'Add or subtract amounts of the same currency, read through the same field.'
+      : left.unit !== right.unit
+        ? 'Add or subtract quantities of the same unit.'
+        : 'The exact intermediate result is larger than 76 digits or scale 36.';
+}
+
+/** FAB-GAPS-2: the type of one arithmetic step, or why it has none. */
+function arithmeticType(
+  term: Extract<DerivedTerm, { kind: 'arithmetic' }>,
+  left: DisplayDecimalType,
+  right: DisplayDecimalType,
+): DisplayDecimalType | string {
+  if (term.operator === 'divide')
+    return quotientType(left, right, term.scale ?? 0);
+  return (
+    displayArithmeticType(term.operator, left, right) ??
+    arithmeticRefusal(term.operator, left, right)
+  );
+}
+
+/** FAB-GAPS-2: the term divides somewhere. */
+export function termHasDivision(term: DerivedTerm): boolean {
+  return (
+    (term.kind === 'arithmetic' && term.operator === 'divide') ||
+    termChildren(term).some(termHasDivision)
+  );
+}
+
+export const ROUNDED_QUOTIENT_SENTENCE =
+  'A rounding is applied once: round the division itself (round([Amount] / 8, 2, half_even)), or put the division in a field of its own and round that field.';
+
+/** The term or any term inside it satisfies `test`. */
+function someTerm(
+  term: DerivedTerm,
+  test: (term: DerivedTerm) => boolean,
+): boolean {
+  return (
+    test(term) || termChildren(term).some((child) => someTerm(child, test))
+  );
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-1 fix round (S1): a round whose operand holds a
+ * quotient outside the rounded position (under +, -, x or another division)
+ * would round that quotient twice: first half away from zero at its own
+ * places, then by the owner's mode (which then does nothing). The evaluator
+ * rounds a quotient in the rounded position once (`roundedTo`); any other
+ * quotient under a round is refused at compile.
+ */
+export function roundsAQuotientTwice(term: DerivedTerm): boolean {
+  // `rounded`: the term is in the rounded position of the nearest round.
+  const walk = (
+    term: DerivedTerm,
+    rounded: boolean,
+    inRound: boolean,
+  ): boolean => {
+    if (term.kind === 'round') return walk(term.operand, true, true);
+    if (term.kind === 'arithmetic') {
+      if (term.operator === 'divide' && inRound && !rounded) return true;
+      return (
+        walk(term.left, false, inRound) || walk(term.right, false, inRound)
+      );
+    }
+    if (term.kind === 'conditional')
+      return (
+        conditionOperands(term.when).some((operand) =>
+          walk(operand, false, false),
+        ) ||
+        walk(term.then, rounded, inRound) ||
+        walk(term.else, rounded, inRound)
+      );
+    if (term.kind === 'least' || term.kind === 'greatest')
+      return (
+        walk(term.left, rounded, inRound) || walk(term.right, rounded, inRound)
+      );
+    return termChildren(term).some((child) => walk(child, false, inRound));
+  };
+  return walk(term, false, false);
+}
+
 function literalType(value: string): DisplayDecimalType {
   const digits = value.replace(/^-/u, '').replace('.', '');
   const scale = value.includes('.') ? value.split('.')[1]!.length : 0;
@@ -1243,20 +1989,174 @@ function termChildren(term: DerivedTerm): readonly DerivedTerm[] {
       return [term.from, term.to];
     case 'shift':
       return [term.from, term.amount];
+    case 'least':
+    case 'greatest':
+    case 'round':
+    case 'conditional':
+    case 'dayCount':
+      return calculationChildren(term);
     default:
       return [];
   }
 }
 
+/**
+ * UNIVERSAL-CALCULATIONS-1: a condition nests one level per `all` / `any`
+ * and one for its comparison, exactly as the pinned parser reads it, so the
+ * binder never admits a term the runtime's parser would refuse.
+ */
+function conditionDepth(condition: DerivedCondition<DerivedTerm>): number {
+  return condition.kind === 'compare'
+    ? 1 + Math.max(termDepth(condition.left), termDepth(condition.right))
+    : 1 + Math.max(...condition.terms.map(conditionDepth));
+}
+
+/**
+ * FAB-GAPS-2: a quotient inside a larger expression keeps no more places than
+ * the value plus the power of ten of each literal multiplier above it (x 100
+ * turns two places into four), so the value is rounded once. Returns the
+ * places allowed at the first quotient finer than that, or null.
+ */
+export function nestedQuotientTooFine(
+  term: DerivedTerm,
+  places: number,
+  top = true,
+): number | null {
+  if (term.kind === 'arithmetic') {
+    if (term.operator === 'divide' && !top && (term.scale ?? 0) > places)
+      return places;
+    const power = (side: DerivedTerm): number =>
+      side.kind === 'decimalLiteral' && /^10*$/u.test(side.value)
+        ? side.value.length - 1
+        : 0;
+    const extra =
+      term.operator === 'multiply'
+        ? Math.max(power(term.left), power(term.right))
+        : 0;
+    const into = term.operator === 'divide' ? places : places + extra;
+    return (
+      nestedQuotientTooFine(term.left, into, false) ??
+      nestedQuotientTooFine(term.right, into, false)
+    );
+  }
+  for (const child of termChildren(term)) {
+    const found = nestedQuotientTooFine(child, places, false);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
 function termDepth(term: DerivedTerm): number {
+  if (term.kind === 'conditional')
+    return (
+      1 +
+      Math.max(
+        conditionDepth(term.when),
+        termDepth(term.then),
+        termDepth(term.else),
+      )
+    );
   const children = termChildren(term);
   return children.length ? 1 + Math.max(...children.map(termDepth)) : 1;
 }
 
 function termFields(term: DerivedTerm, out = new Set<string>()): Set<string> {
-  if (term.kind === 'field') out.add(term.fieldId);
+  // G16-LINKED-READS-S2: a header operand is named by its own field ID, so
+  // X12's staleness refusals (a total, a derived total, a core-written
+  // figure) apply across the hop exactly as on the row.
+  if (term.kind === 'field' || term.kind === 'path') out.add(term.fieldId);
   for (const child of termChildren(term)) termFields(child, out);
   return out;
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-2 fix (S1): the key a value read through a link
+ * (a header or a linked record) is held under in a row's values: the link
+ * and the field together. No field ID contains a space, so it never equals
+ * a field ID of the row.
+ */
+export function pathOperandKey(relationId: string, fieldId: string): string {
+  return `${relationId} ${fieldId}`;
+}
+
+/** S1: the operand keys a derivation reads: a field by ID, a path by link. */
+export function termOperandKeys(
+  term: DerivedTerm,
+  out = new Set<string>(),
+): Set<string> {
+  if (term.kind === 'field') out.add(term.fieldId);
+  if (term.kind === 'path')
+    out.add(pathOperandKey(term.relationIds[0], term.fieldId));
+  for (const child of termChildren(term)) termOperandKeys(child, out);
+  return out;
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-2 ruling 3: some declaration of the package names
+ * the record type as the document it drafts or bills into (billing drafts, a
+ * generation's bill target): the server then writes its lines itself.
+ */
+function namesDocumentEntity(
+  value: unknown,
+  entityId: string,
+  depth = 0,
+): boolean {
+  if (depth > 24 || typeof value !== 'object' || value === null) return false;
+  if (Array.isArray(value))
+    return value.some((item) => namesDocumentEntity(item, entityId, depth + 1));
+  return Object.entries(value).some(([key, item]) =>
+    key === 'documentEntityId'
+      ? item === entityId
+      : namesDocumentEntity(item, entityId, depth + 1),
+  );
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-2 re-review (B1): the field IDs a derivation reads
+ * through more than one route (its own field and a link, or two links). An
+ * absence default is keyed by field ID, so on such a field it would apply to
+ * every route; the binder refuses it there.
+ */
+export function fieldsReadByManyRoutes(term: DerivedTerm): Set<string> {
+  const routes = new Map<string, number>();
+  for (const key of termOperandKeys(term)) {
+    const fieldId = key.includes(' ') ? key.slice(key.indexOf(' ') + 1) : key;
+    routes.set(fieldId, (routes.get(fieldId) ?? 0) + 1);
+  }
+  return new Set(
+    [...routes].filter(([, count]) => count > 1).map(([fieldId]) => fieldId),
+  );
+}
+
+/** G16-LINKED-READS-S2: the header operands a derivation reads, by relation. */
+export function termHeaderReads(
+  term: DerivedTerm,
+  out: { relationId: string; fieldId: string }[] = [],
+): { relationId: string; fieldId: string }[] {
+  if (
+    term.kind === 'path' &&
+    !out.some(
+      (read) =>
+        read.relationId === term.relationIds[0] &&
+        read.fieldId === term.fieldId,
+    )
+  )
+    out.push({ relationId: term.relationIds[0], fieldId: term.fieldId });
+  for (const child of termChildren(term)) termHeaderReads(child, out);
+  return out;
+}
+
+/**
+ * G16-LINKED-READS-S2 fix round (finding 2): a query filter that compares
+ * the field (by its field reference) reads it.
+ */
+function queryFilterReads(value: unknown, fieldId: string): boolean {
+  if (Array.isArray(value))
+    return value.some((entry) => queryFilterReads(entry, fieldId));
+  if (!isRecord(value)) return false;
+  if (value.kind === 'fieldReference' && value.targetId === fieldId)
+    return true;
+  return Object.values(value).some((entry) => queryFilterReads(entry, fieldId));
 }
 
 /** The field IDs a derivation reads. */
@@ -1307,6 +2207,9 @@ export function readsRollups(query: {
  * the runtime could not honour. A revision without declarations binds to an
  * empty result, and nothing is emitted for it.
  */
+/** ROLLUPS-S1 fix round 1: most lines one total of totals may visit per read. */
+export const NESTED_LINE_CEILING = 1_000_000;
+
 export function bindLineTotals(
   revision: VersionedNormalizedApplicationPackage,
 ): LineTotalsBinding {
@@ -1322,6 +2225,7 @@ export function bindLineTotals(
     transitionLocked: new Map(),
     filteredAggregates: false,
     declared: false,
+    totalTypes: new Map(),
   };
   if (revision.languageVersion !== 'v6' || !declaresLineTotals(revision))
     return { status: 'bound', binding: empty };
@@ -1355,6 +2259,164 @@ export function bindLineTotals(
   const derivedTotalIds = new Set(
     declarations.derivedTotals.map((d) => d.fieldId),
   );
+  // UNIVERSAL-CALCULATIONS-2 ruling 3: the totals a stored formula reads,
+  // typed before the totals themselves are bound (checked against them at
+  // the end), and the stored formulas reading each.
+  const provisionalTotals = new Map<string, DisplayDecimalType>();
+  const totalReads = new Map<string, Set<string>>();
+  // Ruling 3 admits only a total of the record's own lines read as its own
+  // value; a total of another record (a header's, or one through a link)
+  // keeps X12's refusal.
+  const ownTotal = (entityId: string, totalId: string) =>
+    declarations.rollups.some(
+      (entry) => entry.fieldId === totalId && entry.entityId === entityId,
+    );
+  const pathFieldIds = (term: DerivedTerm) =>
+    new Set(
+      [...termOperandKeys(term)]
+        .filter((key) => key.includes(' '))
+        .map((key) => key.slice(key.indexOf(' ') + 1)),
+    );
+  const storedTotalRead = (
+    entityId: string,
+    target: Field,
+    totalId: string,
+  ): DisplayDecimalType | string => {
+    const total = declarations.rollups.find(
+      (entry) => entry.fieldId === totalId,
+    );
+    const lineRelation =
+      total?.relationId === undefined
+        ? undefined
+        : v6.relations.find(
+            (relation) =>
+              relation.relationId === total.relationId &&
+              relation.lifecycle === 'active',
+          );
+    if (
+      !total ||
+      total.entityId !== entityId ||
+      total.source !== undefined ||
+      !lineRelation ||
+      lineRelation.ownership !== 'parentScopedChild' ||
+      lineRelation.cardinality !== 'manyToOne' ||
+      lineRelation.targetEntity.targetId !== entityId
+    )
+      return "A stored value reads a total of this record's own lines only; compute it as a derived total of the record instead.";
+    if (total.window)
+      return 'A stored value cannot read a total with a date window; compute it as a derived total of the record instead.';
+    const lineEntityId = lineRelation.sourceEntity.targetId;
+    // Every write of these lines refreshes the stored value; a line the
+    // server, a line fill, a record template or a generation writes would
+    // not, so such lines are refused by name (deny by default).
+    // (G13 already refuses a total over lines the server inserts, open-item
+    // lines included; this names the stored case by its own sentence.)
+    written ??= directlyWrittenEntityIds(v6);
+    const fills = (v6 as { lineFills?: readonly { targetLines?: string }[] })
+      .lineFills;
+    const generations = documentGenerationsOf(revision);
+    if (
+      written.has(lineEntityId) ||
+      namesDocumentEntity(v6, entityId) ||
+      fills?.some((fill) => fill.targetLines === total.relationId) ||
+      generations.some(
+        (generation) =>
+          (generation.target.kind === 'bill' &&
+            generation.target.documentEntityId === entityId) ||
+          (generation.target.kind === 'collect' &&
+            generation.sourceEntityId === entityId) ||
+          (generation.target.kind !== 'bill' &&
+            generation.target.kind !== 'collect' &&
+            generation.target.lines?.toRelationId === total.relationId),
+      ) ||
+      v6.surfaces.some(
+        (surface) =>
+          'recordTemplateBinding' in surface &&
+          (
+            surface.recordTemplateBinding as
+              { body?: { parentRelationId?: string } } | undefined
+          )?.body?.parentRelationId === total.relationId,
+      )
+    )
+      return 'A stored value cannot read a total of lines the server, a line fill, a record template or a generation writes; compute it as a derived total of the record instead.';
+    // Fix round 3 (1b): an edit or archive of a progress measure's source
+    // line is written after the receipt (the floor), so after the refresh.
+    if (
+      (
+        v6 as { progressMeasures?: readonly { sourceLineType: string }[] }
+      ).progressMeasures?.some(
+        (measure) => measure.sourceLineType === lineEntityId,
+      )
+    )
+      return 'A stored value cannot read a total of lines a progress measure counts; compute it as a derived total of the record instead.';
+    // Fix round 3 (2b): the refresh is the record's own edit action.
+    if (
+      !v6.operations.some(
+        (operation) =>
+          operation.lifecycle === 'active' &&
+          operation.effect.kind === 'updateRecordEffect' &&
+          operation.effect.entity.targetId === entityId,
+      )
+    )
+      return 'A record whose stored value reads a total of its lines needs an edit action, so a line write can refresh it.';
+    // Fix round 3 (1d): a line value computed, through its own chain, from
+    // a total of the line's own lines changes by a refresh that never
+    // refreshes this record in turn.
+    const fromLineTotal = (fieldId: string, seen: Set<string>): boolean => {
+      if (rollupFields.has(fieldId) || derivedTotalIds.has(fieldId))
+        return true;
+      if (seen.has(fieldId)) return false;
+      seen.add(fieldId);
+      const declaration = declarations.derived.find(
+        (entry) => entry.fieldId === fieldId && entry.entityId === lineEntityId,
+      );
+      return (
+        declaration !== undefined &&
+        [...termFields(declaration.expression)].some((operand) =>
+          fromLineTotal(operand, seen),
+        )
+      );
+    };
+    if (
+      total.aggregandFieldId !== undefined &&
+      fromLineTotal(total.aggregandFieldId, new Set())
+    )
+      return 'A stored value cannot total a value its lines compute from a total of their own lines; compute it as a derived total of the record instead.';
+    if (total.operator === 'count')
+      return {
+        precision: String(total.maximumLines).length,
+        scale: 0,
+        currency: null,
+        unit: null,
+      };
+    const aggregand =
+      total.aggregandFieldId === undefined
+        ? undefined
+        : fieldOf(lineEntityId, total.aggregandFieldId);
+    const type =
+      aggregand && !temporalTypeOf(aggregand)
+        ? decimalTypeOf(v6, aggregand)
+        : null;
+    if (!type)
+      return 'A stored value reads a total of a number its lines store; compute it as a derived total of the record instead.';
+    // Whoever reads the stored value reads the lines' number it totals.
+    const lineEntity = entities.get(lineEntityId);
+    const exposed =
+      lineEntity && exposureRefusal(entityId, target, aggregand!, lineEntity);
+    if (exposed) return exposed;
+    // At the header, a total's currency is the header field its lines read
+    // (as the total's own binding types it).
+    const stored = storedBindingField(type.binding);
+    return {
+      precision:
+        total.operator === 'sum'
+          ? type.precision + String(total.maximumLines).length
+          : type.precision,
+      scale: type.scale,
+      currency: stored ? `stored:${stored.fieldId}` : type.currency,
+      unit: type.unit,
+    };
+  };
   // Figures the core writes by direct update on an open item (OPEN-ITEM-1)
   // and a taxed document (TAX-2), by field, with the role's name.
   const coreWritten = new Map<string, string>();
@@ -1770,6 +2832,275 @@ export function bindLineTotals(
         : null;
   let dateMaths = false;
 
+  // G16-LINKED-READS-S2: a stored derived value on a line may read a field
+  // of the line's own header, one hop through the line table's parent
+  // relation, and nothing else. The same function refuses at apply
+  // (customization `addDerivedValue`), so compile and apply cannot drift.
+  const headerReads = new Map<string, Map<string, Set<string>>>();
+  let written: ReadonlySet<string> | null = null;
+  // G16-LINKED-READS-S2 fix round (findings 1, 2): what a stored value that
+  // shows a header field owes, whether it reads the field directly or
+  // through other stored values of its row (`headerExposed` below).
+  const exposureRefusal = (
+    lineEntityId: string,
+    target: Field,
+    source: Field,
+    header: PackageV6['entities'][number],
+  ): string | null => {
+    const name = String(source.label);
+    // I6: the stored copy is classified no lower than its source.
+    if (
+      source.classification === 'internal' &&
+      target.classification === 'public'
+    )
+      return `${String(target.label)} would show ${name}, which is internal; classify ${String(target.label)} as internal too.`;
+    const headerId = header.entityId;
+    // Amendment 6: whoever reads the stored copy reads the header field:
+    // every role that holds a read of the line's value holds a full read of
+    // the header that shows the field.
+    const permissionOf = (query: PackageV6['queries'][number]) =>
+      query.permission.targetId;
+    // Fix round (finding 2): a sum of the value, and a filter that reads it,
+    // read it as surely as a selection does.
+    const lineReads = v6.queries
+      .filter(
+        (query) =>
+          query.lifecycle === 'active' &&
+          query.sourceEntity.targetId === lineEntityId &&
+          (('selections' in query &&
+            query.selections.some(
+              (selection) => selection.field.targetId === target.fieldId,
+            )) ||
+            ('aggregate' in query &&
+              query.aggregate.field.targetId === target.fieldId) ||
+            queryFilterReads(query.filter, target.fieldId)),
+      )
+      .map(permissionOf);
+    const headerReadPermissions = new Set(
+      v6.queries
+        .filter(
+          (query) =>
+            query.lifecycle === 'active' &&
+            query.tier === 'q0' &&
+            query.sourceEntity.targetId === headerId &&
+            !('readModel' in query && query.readModel) &&
+            query.filter?.kind === 'booleanPredicate' &&
+            query.filter.value &&
+            'selections' in query &&
+            query.selections.some(
+              (selection) => selection.field.targetId === source.fieldId,
+            ),
+        )
+        .map(permissionOf),
+    );
+    const roles = (
+      v6 as PackageV6 & {
+        staffRoles?: readonly {
+          readonly applicationPermissions: 'all' | readonly string[];
+        }[];
+      }
+    ).staffRoles;
+    // LABOUR-COST-1: "all" holds every read except one given by name only,
+    // so an "all" role reads the lines only through an unmarked line read
+    // and the header only through an unmarked header read.
+    const byName = byNameOnlyPermissions(v6);
+    const holds = roles
+      ? roles.every(
+          ({ applicationPermissions: granted }) =>
+            !lineReads.some((id) => selectionHolds(granted, id, byName)) ||
+            [...headerReadPermissions].some((id) =>
+              selectionHolds(granted, id, byName),
+            ),
+        )
+      : lineReads.every((id) => headerReadPermissions.has(id));
+    if (!holds || !headerReadPermissions.size)
+      return `Everyone who can see ${String(target.label)} must be able to see ${name} on ${String(header.label)}; give every role that reads the lines a read of ${String(header.label)} first.`;
+    return null;
+  };
+  const linkReadRefusal = (
+    entityId: string,
+    target: Field,
+    source: Field | undefined,
+    name: string,
+    relation: PackageV6['relations'][number],
+  ): string | null => {
+    const linkedId = relation.targetEntity.targetId;
+    const linked = entities.get(linkedId);
+    if (
+      !linked ||
+      linked.lifecycle !== 'active' ||
+      !source ||
+      source.entity.targetId !== linkedId ||
+      source.lifecycle !== 'active'
+    )
+      return `${name} is not a field of the record this link points to.`;
+    if (
+      source.classification !== 'public' &&
+      source.classification !== 'internal'
+    )
+      return `${name} is restricted, so a stored value cannot read it.`;
+    const type = !temporalTypeOf(source) && decimalTypeOf(v6, source);
+    if (!type)
+      return `A stored value reads a number or quantity from a linked record; ${name} is not one.`;
+    if (type.currency !== null)
+      return `A stored value cannot read money from a linked record yet; ${name} is money.`;
+    written ??= directlyWrittenEntityIds(v6);
+    if (written.has(entityId))
+      return `A stored value cannot read a linked record when the server writes this record itself; show ${name} as a column instead.`;
+    // UNIVERSAL-CALCULATIONS-2 fix (L3): the link must stay as created. A
+    // link that already has a set-later operation (whichever was declared
+    // first) is refused here, so the stored value and the link never
+    // disagree; the dependents registry refuses the other order.
+    if (
+      v6.operations.some(
+        (operation) =>
+          operation.lifecycle === 'active' &&
+          operation.effect.kind === 'setRelationEffect' &&
+          operation.effect.relationId === relation.relationId,
+      )
+    )
+      return `${name} is read through a link that can be changed after the record is created; a stored value reads only a link fixed when the record is created.`;
+    return exposureRefusal(entityId, target, source, linked);
+  };
+  const headerReadRefusal = (
+    lineEntityId: string,
+    target: Field,
+    read: { readonly relationId: string; readonly fieldId: string },
+  ): string | null => {
+    const source = fields.get(read.fieldId);
+    const name = source ? String(source.label) : read.fieldId;
+    const headerOnly = `Show ${name} as a column instead; a stored value can only read this record's own header.`;
+    const relation = v6.relations.find(
+      (candidate) =>
+        candidate.relationId === read.relationId &&
+        candidate.lifecycle === 'active',
+    );
+    // UNIVERSAL-CALCULATIONS-2 (a): a number of a record this record links
+    // to (a reference link, fixed once created: a link a formula reads has no
+    // set-later operation, `link-set-dependents.ts` deny by default), read
+    // in the record's company when the record is written. A later change of
+    // the linked record alone does not recalculate it (no fan-out).
+    // UNIVERSAL-CALCULATIONS-2 re-review (C): the header is ONLY the line
+    // table's parent relation, decided first and positively; every other
+    // relation is a link (read as a linked record, never as the header: no
+    // header lock, no re-derive fan-out from the linked record) or refused.
+    const parent =
+      relation?.ownership === 'parentScopedChild' &&
+      relation.cardinality === 'manyToOne' &&
+      relation.sourceEntity.targetId === lineEntityId &&
+      relation.targetEntity.targetId !== lineEntityId;
+    if (
+      !parent &&
+      relation &&
+      relation.ownership === 'reference' &&
+      relation.cardinality === 'manyToOne' &&
+      relation.sourceEntity.targetId === lineEntityId
+    )
+      return linkReadRefusal(lineEntityId, target, source, name, relation);
+    if (!relation || !parent) return headerOnly;
+    const headerId = relation.targetEntity.targetId;
+    const header = entities.get(headerId);
+    if (
+      !header ||
+      header.lifecycle !== 'active' ||
+      !source ||
+      source.entity.targetId !== headerId ||
+      source.lifecycle !== 'active'
+    )
+      return headerOnly;
+    if (
+      source.classification !== 'public' &&
+      source.classification !== 'internal'
+    )
+      return `${name} is restricted, so a stored value cannot read it.`;
+    if (temporalTypeOf(source))
+      return `A stored value reads a number or quantity from its header; ${name} is a date.`;
+    const type = decimalTypeOf(v6, source);
+    if (!type)
+      return `A stored value reads a number or quantity from its header; ${name} is not one.`;
+    if (type.currency !== null)
+      return `A stored value cannot read money from its header yet; ${name} is money. Show it as a column instead.`;
+    // Amendment 3: every header writer must re-derive and every line
+    // inserter read the header; a server writer does neither.
+    written ??= directlyWrittenEntityIds(v6);
+    if (written.has(headerId) || written.has(lineEntityId))
+      return `A stored value cannot read its header when the server writes ${String(header.label)} or its lines itself; show ${name} as a column instead.`;
+    if (
+      !v6.operations.some(
+        (operation) =>
+          operation.lifecycle === 'active' &&
+          operation.effect.kind === 'updateRecordEffect' &&
+          operation.effect.entity.targetId === lineEntityId,
+      )
+    )
+      return 'A line whose stored value reads its header needs an edit action, so a header change can re-derive it.';
+    const exposed = exposureRefusal(lineEntityId, target, source, header);
+    if (exposed) return exposed;
+    const byLine = headerReads.get(headerId) ?? new Map<string, Set<string>>();
+    const key = `${lineEntityId} ${read.relationId}`;
+    byLine.set(key, (byLine.get(key) ?? new Set()).add(read.fieldId));
+    headerReads.set(headerId, byLine);
+    return null;
+  };
+
+  // BILLING-RULES-REDO-1: a priced line's rules (line-pricing.ts). The
+  // value is money rounded to its currency's minor unit; each rule reads a
+  // plain stored field of the same line that nothing derives, totals or the
+  // core writes, so a rule input is always a person's entry.
+  const pricingRefusal = (
+    entityId: string,
+    targetId: string,
+    targetType: Typed,
+    pricing: NonNullable<DerivedDecimalDeclaration['pricing']>,
+  ): string | null => {
+    const minor = bindingMinorUnit(targetType.currency);
+    if (minor === null || targetType.unit !== null)
+      return 'A priced line amount is a money field with a declared currency.';
+    if (targetType.scale !== minor)
+      return `A priced line amount keeps its currency's ${String(minor)} decimal places, so it is rounded once to the minor unit.`;
+    const ids = pricingFieldIds(pricing);
+    if (!ids.length)
+      return 'Choose at least one pricing rule: no charge, percent off or amount off.';
+    if (new Set([...ids, targetId]).size !== ids.length + 1)
+      return 'Each pricing rule reads its own field, other than the amount it prices.';
+    for (const fieldId of ids) {
+      const field = fieldOf(entityId, fieldId);
+      if (!field)
+        return 'A pricing rule reads an active field of the same line.';
+      if (
+        derivedTargets.has(fieldId) ||
+        rollupFields.has(fieldId) ||
+        derivedTotalIds.has(fieldId) ||
+        coreWritten.has(fieldId)
+      )
+        return 'A pricing rule reads a value a person enters on the line, not a computed one.';
+    }
+    if (pricing.noChargeFieldId !== undefined) {
+      const field = fieldOf(entityId, pricing.noChargeFieldId)!;
+      if (field.fieldType.kind !== 'booleanFieldType')
+        return 'No charge reads a yes/no field of the line.';
+    }
+    if (pricing.percentOffFieldId !== undefined) {
+      const type = decimalTypeOf(
+        v6,
+        fieldOf(entityId, pricing.percentOffFieldId)!,
+      );
+      if (!type || type.currency !== null || type.unit !== null)
+        return 'Percent off reads a plain number field of the line (no currency or unit).';
+      if (type.scale > MAXIMUM_PERCENT_SCALE)
+        return `Percent off keeps at most ${String(MAXIMUM_PERCENT_SCALE)} decimal places.`;
+    }
+    if (pricing.amountOffFieldId !== undefined) {
+      const type = decimalTypeOf(
+        v6,
+        fieldOf(entityId, pricing.amountOffFieldId)!,
+      );
+      if (!type || type.currency !== targetType.currency)
+        return 'Amount off reads a money field of the line in the same currency as the amount it prices.';
+    }
+    return null;
+  };
+
   // Derived decimals.
   let derived = new Map<string, CompiledDerivedField[]>();
   const derivedTypes = new Map<string, Typed>();
@@ -1804,12 +3135,43 @@ export function bindLineTotals(
       );
     if (termDepth(declaration.expression) > MAXIMUM_DERIVED_DEPTH)
       return refuse(path, id, 'Nest a derivation at most four levels deep.');
+    // BILLING-RULES-REDO-1: half to even is the priced line's rounding, and
+    // only a priced line's (line-pricing.ts).
+    if (
+      (declaration.rounding === LINE_PRICING_ROUNDING) !==
+      (declaration.pricing !== undefined)
+    )
+      return refuse(
+        path,
+        id,
+        declaration.pricing
+          ? 'A priced line is rounded half to even.'
+          : 'Only a priced line is rounded half to even.',
+      );
+    if (targetTemporal && declaration.pricing)
+      return refuse(path, id, 'A priced line is a money amount, not a date.');
     const operands = termFields(declaration.expression);
     // X12: a stored derived value reads stored inputs and other derived
     // values of its row (in evaluation order), never a total: a total changes
     // when its lines change, which never rewrites this row. Read a total in a
     // derived total, which is computed on read.
     for (const operand of operands) {
+      // UNIVERSAL-CALCULATIONS-2 ruling 3: a total of the record's own lines
+      // is storable (recomputed at every draft save and line write, frozen
+      // at post or issue); every other total stays a derived total.
+      if (
+        rollupFields.has(operand) &&
+        !derivedTotalIds.has(operand) &&
+        ownTotal(declaration.entityId, operand) &&
+        !pathFieldIds(declaration.expression).has(operand)
+      ) {
+        const read = storedTotalRead(declaration.entityId, target, operand);
+        if (typeof read === 'string') return refuse(path, id, read);
+        provisionalTotals.set(operand, read);
+        const reads = totalReads.get(id) ?? new Set<string>();
+        totalReads.set(id, reads.add(operand));
+        continue;
+      }
       if (rollupFields.has(operand) || derivedTotalIds.has(operand))
         return refuse(
           path,
@@ -1832,6 +3194,14 @@ export function bindLineTotals(
           id,
           `A derivation cannot read itself: ${id} -> ${id}.`,
         );
+    }
+    // G16-LINKED-READS-S2: a header operand is checked before its type is
+    // read, so a path through any other link is refused by name. X12 above
+    // is the one refusal of a total, on the row and across the hop alike
+    // (`termFields` names a header operand by its own field ID).
+    for (const read of termHeaderReads(declaration.expression)) {
+      const message = headerReadRefusal(declaration.entityId, target, read);
+      if (message) return refuse(path, id, message);
     }
     let refusal: string | null = null;
     // X7: a date or date-time operand: a date or logical date-time field, or
@@ -1915,7 +3285,18 @@ export function bindLineTotals(
           unit: null,
         };
       }
+      // G16-LINKED-READS-S2: admitted by `headerReadRefusal` above.
+      if (term.kind === 'path') {
+        const source = fields.get(term.fieldId);
+        const type = source && decimalTypeOf(v6, source);
+        if (!type)
+          refusal =
+            'A stored value reads a number or quantity from its header.';
+        return type ?? null;
+      }
       if (term.kind === 'field') {
+        const total = provisionalTotals.get(term.fieldId);
+        if (total) return total;
         const field = fieldOf(declaration.entityId, term.fieldId);
         if (field && temporalTypeOf(field)) {
           refusal =
@@ -1928,23 +3309,39 @@ export function bindLineTotals(
             'An operand is a decimal, money or quantity field of the same record with a declared currency.';
         return type ?? null;
       }
+      // UNIVERSAL-CALCULATIONS-1: a day count reads two dates.
+      if (term.kind === 'dayCount') {
+        const from = temporalOf(term.from);
+        const to = temporalOf(term.to);
+        if (!from || !to) return null;
+        if (from.kind !== 'date' || to.kind !== 'date') {
+          refusal =
+            'Weekdays and weekend days are counted between two dates, not date-times.';
+          return null;
+        }
+        return DAY_COUNT_TYPE;
+      }
+      if (
+        term.kind === 'least' ||
+        term.kind === 'greatest' ||
+        term.kind === 'round' ||
+        term.kind === 'conditional'
+      ) {
+        const result = calculationType(term, typeOf);
+        if (typeof result === 'string') {
+          refusal = result;
+          return null;
+        }
+        return result;
+      }
       const left = typeOf(term.left);
       const right = typeOf(term.right);
       if (!left || !right) return null;
-      const result = displayArithmeticType(term.operator, left, right);
-      if (!result)
-        refusal =
-          term.operator === 'multiply'
-            ? left.currency && right.currency
-              ? 'Money cannot be multiplied by money.'
-              : left.unit && right.unit
-                ? 'A quantity cannot be multiplied by a quantity.'
-                : 'The exact intermediate result is larger than 76 digits or scale 36.'
-            : left.currency !== right.currency
-              ? 'Add or subtract amounts of the same currency, read through the same field.'
-              : left.unit !== right.unit
-                ? 'Add or subtract quantities of the same unit.'
-                : 'The exact intermediate result is larger than 76 digits or scale 36.';
+      const result = arithmeticType(term, left, right);
+      if (typeof result === 'string') {
+        refusal = result;
+        return null;
+      }
       return result;
     };
     // X7: an absence default is a number for a number operand; an absent
@@ -2032,6 +3429,19 @@ export function bindLineTotals(
     const resultType = typeOf(declaration.expression);
     if (refusal || !resultType)
       return refuse(path, id, refusal ?? 'Invalid derivation.');
+    // UNIVERSAL-CALCULATIONS-1: an explicit rounding finer than the field
+    // would be rounded a second time when stored.
+    const finerRound = (term: DerivedTerm): boolean =>
+      (term.kind === 'round' && term.scale > targetType.scale) ||
+      termChildren(term).some(finerRound);
+    if (finerRound(declaration.expression))
+      return refuse(
+        path,
+        id,
+        `A rounding is applied once: round to no more than the ${String(targetType.scale)} decimal places of the field it fills.`,
+      );
+    if (roundsAQuotientTwice(declaration.expression))
+      return refuse(path, id, ROUNDED_QUOTIENT_SENTENCE);
     // X7: a duration is rounded once, to its own scale; a finer duration
     // feeding a coarser field would be rounded twice.
     const finer = (term: DerivedTerm): boolean =>
@@ -2042,6 +3452,28 @@ export function bindLineTotals(
         path,
         id,
         'A duration is rounded once: declare its scale no finer than the field it fills.',
+      );
+    // FAB-GAPS-2: a quotient that IS the value is rounded once, to the
+    // field; a finer quotient would be rounded twice.
+    const nestedFine = nestedQuotientTooFine(
+      declaration.expression,
+      targetType.scale,
+    );
+    if (nestedFine !== null)
+      return refuse(
+        path,
+        id,
+        `A division is rounded once: a division inside a larger expression keeps no more than ${String(nestedFine)} decimal places here (the value's places plus the power of ten it is multiplied by).`,
+      );
+    if (
+      declaration.expression.kind === 'arithmetic' &&
+      declaration.expression.operator === 'divide' &&
+      (declaration.expression.scale ?? 0) > targetType.scale
+    )
+      return refuse(
+        path,
+        id,
+        `A division is rounded once: declare its scale no finer than the field it fills (${String(targetType.scale)} decimal places).`,
       );
     if (resultType.currency !== targetType.currency)
       return refuse(
@@ -2055,8 +3487,18 @@ export function bindLineTotals(
         id,
         'The derivation and its target have the same unit.',
       );
+    if (declaration.pricing) {
+      const message = pricingRefusal(
+        declaration.entityId,
+        id,
+        targetType,
+        declaration.pricing,
+      );
+      if (message) return refuse(path, id, message);
+    }
     const frozen = requireFrozenCurrency(path, id, targetType.binding, true);
     if (frozen) return frozen;
+    const routedTwice = fieldsReadByManyRoutes(declaration.expression);
     let absentAs: Record<string, string> | undefined;
     for (const entry of declaration.absentAs ?? []) {
       if (
@@ -2068,6 +3510,12 @@ export function bindLineTotals(
           id,
           'An absence default names one operand of this derivation once.',
         );
+      if (routedTwice.has(entry.fieldId))
+        return refuse(
+          path,
+          id,
+          'An absence default names an operand read through one route; this field is read through more than one link.',
+        );
       (absentAs ??= {})[entry.fieldId] = entry.value;
     }
     const list = derived.get(declaration.entityId) ?? [];
@@ -2078,9 +3526,14 @@ export function bindLineTotals(
         fieldId: id,
         precision: targetType.precision,
         scale: targetType.scale,
-        rounding: 'halfAwayFromZero',
+        rounding: declaration.pricing
+          ? LINE_PRICING_ROUNDING
+          : 'halfAwayFromZero',
         expression: declaration.expression,
         ...(absentAs ? { absentAs: Object.freeze(absentAs) } : {}),
+        ...(declaration.pricing
+          ? { pricing: parseLinePricing(declaration.pricing, () => true)! }
+          : {}),
       }),
     );
     derived.set(declaration.entityId, list);
@@ -2093,8 +3546,13 @@ export function bindLineTotals(
   {
     const ordered = new Map<string, CompiledDerivedField[]>();
     for (const [entityId, list] of derived) {
-      const order = evaluationOrder(list, (entry) =>
-        termFields(entry.expression),
+      const order = evaluationOrder(
+        list,
+        (entry) =>
+          new Set([
+            ...termFields(entry.expression),
+            ...(entry.pricing ? pricingFieldIds(entry.pricing) : []),
+          ]),
       );
       if (order.status === 'cycle')
         return refuse(
@@ -2107,6 +3565,71 @@ export function bindLineTotals(
     }
     derived = ordered;
   }
+
+  // G16-LINKED-READS-S2 fix round (finding 1): a stored value that reads
+  // another stored value of its row which shows a header field shows that
+  // field too. Walk each line type's values in evaluation order, carrying the
+  // header fields each one shows; every value in that closure owes I6 and the
+  // reader proof, by the same sentence as a direct read.
+  // UNIVERSAL-CALCULATIONS-2 (a): each carried source keeps the record type
+  // it lives on (a header or a linked record), so a chain through both is
+  // checked against the right one.
+  const exposedSources = new Map<string, ReadonlyMap<string, string>>();
+  // The first header or linked record a value shows, by relation: a total of
+  // such a value is shown only on that record, over its own lines.
+  const headerExposed = new Map<
+    string,
+    { readonly headerId: string; readonly relationId: string }
+  >();
+  for (const [entityId, list] of derived)
+    for (const entry of list) {
+      let shown: { headerId: string; relationId: string } | undefined;
+      const sources = new Map<string, string>();
+      for (const read of termHeaderReads(entry.expression)) {
+        const relation = v6.relations.find(
+          (candidate) => candidate.relationId === read.relationId,
+        );
+        if (!relation)
+          return refuse(
+            '$.derivedDecimals',
+            entry.fieldId,
+            'Invalid derivation.',
+          );
+        sources.set(read.fieldId, relation.targetEntity.targetId);
+        shown ??= {
+          headerId: relation.targetEntity.targetId,
+          relationId: read.relationId,
+        };
+      }
+      for (const operand of termFields(entry.expression)) {
+        for (const [sourceId, ownerId] of exposedSources.get(operand) ?? [])
+          sources.set(sourceId, ownerId);
+        shown ??= headerExposed.get(operand);
+      }
+      if (!sources.size) continue;
+      const target = fieldOf(entityId, entry.fieldId);
+      if (!target)
+        return refuse(
+          '$.derivedDecimals',
+          entry.fieldId,
+          'Invalid derivation.',
+        );
+      for (const [sourceId, ownerId] of sources) {
+        const source = fields.get(sourceId);
+        const owner = entities.get(ownerId);
+        if (!owner)
+          return refuse(
+            '$.derivedDecimals',
+            entry.fieldId,
+            'Invalid derivation.',
+          );
+        const message =
+          source && exposureRefusal(entityId, target, source, owner);
+        if (message) return refuse('$.derivedDecimals', entry.fieldId, message);
+      }
+      exposedSources.set(entry.fieldId, sources);
+      if (shown) headerExposed.set(entry.fieldId, shown);
+    }
 
   // No validation watches a derived target: its witnesses would have to be
   // sent as input, and a derived value is nobody's input.
@@ -2146,10 +3669,13 @@ export function bindLineTotals(
   // lines or the records that link to it, filtered and windowed).
   const rollups = new Map<string, CompiledRollup[]>();
   const rollupTypes = new Map<string, Typed & { readonly entityId: string }>();
+  const totalTypes = new Map<string, DisplayDecimalType>();
   const totalled = new Map<string, CompiledTotalledRelation[]>();
   // G13: child transitions lock the parent under a widened aggregate.
   const transitionLocked = new Map<string, CompiledTotalledRelation[]>();
   let filteredAggregates = false;
+  let nestedAggregates = false;
+  let timeAggregates = false;
   const declaredIds = new Set<string>([
     ...v6.fields.map((field) => field.fieldId),
     ...(v6.calculatedDisplayFields ?? []).map((field) => field.fieldId),
@@ -2172,7 +3698,19 @@ export function bindLineTotals(
         )
         .map((field) => [field.fieldId, field]),
     );
-  for (const declaration of declarations.rollups) {
+  // ROLLUPS-S1: a total of totals binds after every plain total, so its
+  // inner total is found whatever the IDs' sort order (normalize sorts).
+  const readsTotal = (declaration: RollupDeclaration) =>
+    declaration.aggregandFieldId !== undefined &&
+    rollupFields.has(declaration.aggregandFieldId);
+  const exposedTotals = new Map<
+    string,
+    { readonly headerId: string; readonly relationId: string }
+  >();
+  for (const declaration of [
+    ...declarations.rollups.filter((entry) => !readsTotal(entry)),
+    ...declarations.rollups.filter(readsTotal),
+  ]) {
     const path = '$.rollups';
     const id = declaration.fieldId;
     if (declaredIds.has(id))
@@ -2190,10 +3728,110 @@ export function bindLineTotals(
       );
     if (!activeEntity(declaration.entityId))
       return refuse(path, id, 'A total belongs to an active record type.');
+    // TIME-TOTALS-1: the time clocked on the record itself, in place of a
+    // relation. Hours (sum) or entries (count), read in SQL under the Time
+    // list's permission; it reads no field, so it takes no filter or window.
+    if (
+      declaration.source !== undefined ||
+      declaration.relationId === undefined ||
+      declaration.scale !== undefined
+    ) {
+      if (
+        declaration.source?.kind !== TIME_TOTAL_SOURCE ||
+        declaration.relationId !== undefined
+      )
+        return refuse(path, id, TIME_TOTAL_SENTENCES.source);
+      if (
+        declaration.aggregandFieldId !== undefined ||
+        declaration.filter !== undefined ||
+        declaration.window !== undefined ||
+        (declaration.operator === 'count' && declaration.scale !== undefined)
+      )
+        return refuse(path, id, TIME_TOTAL_SENTENCES.shape);
+      if (declaration.operator !== 'sum' && declaration.operator !== 'count')
+        return refuse(path, id, TIME_TOTAL_SENTENCES.operator);
+      const read = timeTotalRead(v6, declaration.entityId);
+      if (!read)
+        return refuse(
+          path,
+          id,
+          TIME_TOTAL_SENTENCES.noClock(
+            String(
+              entities.get(declaration.entityId)?.label ?? declaration.entityId,
+            ),
+          ),
+        );
+      if (
+        !v6.queries.some(
+          (query) =>
+            query.sourceEntity.targetId === declaration.entityId &&
+            readsRollups(query),
+        )
+      )
+        return refuse(
+          path,
+          id,
+          'A total is read by an active direct get of its record type.',
+        );
+      const count = declaration.operator === 'count';
+      const timeScale = count
+        ? 0
+        : (declaration.scale ?? DEFAULT_TIME_TOTAL_SCALE);
+      const timeType: Typed = {
+        precision: TIME_TOTAL_WHOLE_DIGITS + timeScale,
+        scale: timeScale,
+        currency: null,
+        unit: null,
+        binding: null,
+      };
+      timeAggregates = true;
+      rollupTypes.set(id, { entityId: declaration.entityId, ...timeType });
+      totalTypes.set(id, timeType);
+      const list = rollups.get(declaration.entityId) ?? [];
+      list.push(
+        Object.freeze({
+          fieldId: id,
+          lineEntityId: declaration.entityId,
+          relationId: read.blockId,
+          precision: timeType.precision,
+          scale: timeScale,
+          lineQueryId: read.queryId,
+          ...(count ? { operator: 'count' as const } : {}),
+          source: TIME_TOTAL_SOURCE,
+          timePermissionId: read.permissionId,
+        }),
+      );
+      rollups.set(declaration.entityId, list);
+      continue;
+    }
+    const relationId = declaration.relationId;
     const shape = aggregateShape(v6, declaration);
     if ('status' in shape) return refuse(path, id, shape.message);
     if (shape.widened) filteredAggregates = true;
     const lineEntityId = shape.childEntityId;
+    // G16-LINKED-READS-S2 fix round (finding 2): a total of a value that
+    // shows a header field (or of such a total) shows it to whoever reads
+    // the record it is on; only that header, through its own lines, is read
+    // by the readers the proof already holds to the header read.
+    const shown =
+      declaration.aggregandFieldId === undefined
+        ? undefined
+        : (headerExposed.get(declaration.aggregandFieldId) ??
+          exposedTotals.get(declaration.aggregandFieldId));
+    if (shown) {
+      if (
+        declaration.relationId !== shown.relationId ||
+        declaration.entityId !== shown.headerId
+      ) {
+        const header = String(entities.get(shown.headerId)?.label);
+        return refuse(
+          path,
+          id,
+          `A total of a value that shows ${header}'s numbers can only be shown on ${header}, over its own lines.`,
+        );
+      }
+      exposedTotals.set(id, shown);
+    }
     const lineEntity = entities.get(lineEntityId);
     if (!lineEntity || lineEntity.lifecycle !== 'active')
       return refuse(
@@ -2213,6 +3851,7 @@ export function bindLineTotals(
     let precision: number;
     let resultType: Typed;
     let aggregandId: string | undefined;
+    let aggregandTotal: CompiledRollup | undefined;
     if (operator === 'count') {
       if (declaration.aggregandFieldId !== undefined)
         return refuse(
@@ -2227,6 +3866,82 @@ export function bindLineTotals(
         currency: null,
         unit: null,
         binding: null,
+      };
+    } else if (
+      declaration.aggregandFieldId !== undefined &&
+      rollupFields.has(declaration.aggregandFieldId) &&
+      !fieldOf(lineEntityId, declaration.aggregandFieldId)
+    ) {
+      // ROLLUPS-S1: a total of the counted records' own total (a project
+      // adds its phases' material cost), computed on read, one level deep.
+      const inner = rollups
+        .get(lineEntityId)
+        ?.find((entry) => entry.fieldId === declaration.aggregandFieldId);
+      const innerType = rollupTypes.get(declaration.aggregandFieldId);
+      if (!inner || !innerType || innerType.entityId !== lineEntityId)
+        return refuse(
+          path,
+          id,
+          'A total of totals reads a total of the records it counts.',
+        );
+      // Its window's ends are the child's own dates, which neither list
+      // that authorizes the total selects: a reader could learn them.
+      if (inner.window)
+        return refuse(
+          path,
+          id,
+          'A total of totals reads an inner total without a date window.',
+        );
+      if (inner.aggregandTotal)
+        return refuse(
+          path,
+          id,
+          'A total of totals reads a total of plain lines or records, one level deep.',
+        );
+      // TIME-TOTALS-1: a roll-up of clocked time adds its records' seconds
+      // and divides once; a smallest or largest would compare rounded hours.
+      if (inner.source === TIME_TOTAL_SOURCE && operator !== 'sum')
+        return refuse(path, id, TIME_TOTAL_SENTENCES.rollupOperator);
+      if (
+        typeof innerType.currency === 'string' &&
+        innerType.currency.startsWith('stored:')
+      )
+        return refuse(
+          path,
+          id,
+          'A total of totals adds fixed-currency amounts only.',
+        );
+      if (shape.source !== 'link')
+        return refuse(
+          path,
+          id,
+          'A total of totals reads the records that link to it; lines have no totals of their own.',
+        );
+      // Cost: each counted record runs its own inner total, so one read
+      // visits up to outer x inner lines. Refuse a product past the ceiling.
+      const innerMaximum =
+        totalled
+          .get(inner.lineEntityId)
+          ?.find((entry) => entry.relationId === inner.relationId)
+          ?.maximumLines ?? 1;
+      if (declaration.maximumLines * innerMaximum > NESTED_LINE_CEILING)
+        return refuse(
+          path,
+          id,
+          `A total of totals may read at most ${String(NESTED_LINE_CEILING)} lines in all (its records times each record's lines): lower the maximum lines of this total or of the total it adds.`,
+        );
+      nestedAggregates = true;
+      aggregandTotal = inner;
+      precision =
+        operator === 'sum'
+          ? innerType.precision + String(declaration.maximumLines).length
+          : innerType.precision;
+      resultType = {
+        precision,
+        scale: innerType.scale,
+        currency: innerType.currency,
+        unit: innerType.unit,
+        binding: innerType.binding,
       };
     } else {
       const aggregand =
@@ -2310,6 +4025,7 @@ export function bindLineTotals(
         childFields,
         dateTimeFieldIds,
         (field) => formulaFieldType(field, v6),
+        aggregateStageField(v6, lineEntityId, declaration.label),
       );
       if (bound.status === 'refused') return refuse(path, id, bound.message);
       filter = bound.filter;
@@ -2357,14 +4073,14 @@ export function bindLineTotals(
     const lineQuery = aggregateReadQuery(
       v6,
       lineEntityId,
-      aggregateChildFieldIds(declaration),
+      aggregateChildFieldIds(declaration).filter(
+        (fieldId) => fieldId !== aggregandTotal?.fieldId,
+      ),
     );
     if ('status' in lineQuery) return refuse(path, id, lineQuery.message);
     const lineQueryId = lineQuery.queryId;
     const relations = totalled.get(lineEntityId) ?? [];
-    const prior = relations.find(
-      (entry) => entry.relationId === declaration.relationId,
-    );
+    const prior = relations.find((entry) => entry.relationId === relationId);
     if (prior && prior.maximumLines !== declaration.maximumLines)
       return refuse(
         path,
@@ -2374,7 +4090,7 @@ export function bindLineTotals(
     if (!prior) {
       relations.push(
         Object.freeze({
-          relationId: declaration.relationId,
+          relationId: relationId,
           maximumLines: declaration.maximumLines,
         }),
       );
@@ -2385,10 +4101,10 @@ export function bindLineTotals(
     // slice-1 releases keep their bytes).
     if (shape.widened) {
       const locked = transitionLocked.get(lineEntityId) ?? [];
-      if (!locked.some((entry) => entry.relationId === declaration.relationId))
+      if (!locked.some((entry) => entry.relationId === relationId))
         locked.push(
           Object.freeze({
-            relationId: declaration.relationId,
+            relationId: relationId,
             maximumLines: declaration.maximumLines,
           }),
         );
@@ -2405,7 +4121,7 @@ export function bindLineTotals(
           surface.recordTemplateBinding as {
             body?: { parentRelationId?: string };
           }
-        ).body?.parentRelationId === declaration.relationId,
+        ).body?.parentRelationId === relationId,
     );
     if (templated && declaration.maximumLines < 200)
       return refuse(
@@ -2414,13 +4130,18 @@ export function bindLineTotals(
         'A record template can create up to 200 lines, more than this line maximum.',
       );
     rollupTypes.set(id, { entityId: declaration.entityId, ...resultType });
+    totalTypes.set(id, resultType);
     const list = rollups.get(declaration.entityId) ?? [];
     list.push(
       Object.freeze({
         fieldId: id,
         lineEntityId,
-        relationId: declaration.relationId,
+        relationId: relationId,
         ...(aggregandId !== undefined ? { aggregandFieldId: aggregandId } : {}),
+        ...(aggregandTotal ? { aggregandTotal } : {}),
+        ...(aggregandTotal?.source === TIME_TOTAL_SOURCE
+          ? { maximumLines: declaration.maximumLines }
+          : {}),
         precision,
         scale: resultType.scale,
         lineQueryId,
@@ -2533,36 +4254,86 @@ export function bindLineTotals(
       if (cached) return cached;
       const walk = (term: DerivedTerm): DisplayDecimalType | string => {
         if (term.kind === 'decimalLiteral') return literalType(term.value);
-        if (term.kind === 'duration' || term.kind === 'shift')
+        if (
+          term.kind === 'duration' ||
+          term.kind === 'shift' ||
+          term.kind === 'dayCount'
+        )
           return 'A derived total reads totals and numbers; compute a duration or a moved date as a stored derived value of the record.';
+        // UNIVERSAL-CALCULATIONS-1: the same calculation terms as a value.
+        if (
+          term.kind === 'least' ||
+          term.kind === 'greatest' ||
+          term.kind === 'round' ||
+          term.kind === 'conditional'
+        ) {
+          let failed: string | null = null;
+          const result = calculationType(term, (inner) => {
+            if (failed) return null;
+            const typed = walk(inner);
+            if (typeof typed === 'string') {
+              failed = typed;
+              return null;
+            }
+            return typed;
+          });
+          return failed ?? result ?? 'Invalid derivation.';
+        }
         if (term.kind === 'field') return operandType(term.fieldId, seen);
+        if (term.kind === 'path')
+          return "A derived total reads its own record; a stored value can only read this record's own header.";
         const left = walk(term.left);
         if (typeof left === 'string') return left;
         const right = walk(term.right);
         if (typeof right === 'string') return right;
-        return (
-          displayArithmeticType(term.operator, left, right) ??
-          (term.operator === 'multiply'
-            ? left.currency && right.currency
-              ? 'Money cannot be multiplied by money.'
-              : left.unit && right.unit
-                ? 'A quantity cannot be multiplied by a quantity.'
-                : 'The exact intermediate result is larger than 76 digits or scale 36.'
-            : left.currency !== right.currency
-              ? 'Add or subtract amounts of the same currency, read through the same field.'
-              : left.unit !== right.unit
-                ? 'Add or subtract quantities of the same unit.'
-                : 'The exact intermediate result is larger than 76 digits or scale 36.')
-        );
+        return arithmeticType(term, left, right);
       };
       const result = walk(owner.expression);
-      if (typeof result !== 'string')
+      if (typeof result !== 'string') {
         derivedTotalTypes.set(owner.fieldId, result);
+        totalTypes.set(owner.fieldId, result);
+      }
       return result;
     };
     const resultType = expressionType(declaration, new Set([id]));
     if (typeof resultType === 'string' && resultType !== 'cycle')
       return refuse(path, id, resultType);
+    // UNIVERSAL-CALCULATIONS-1 fix round (L1): a derived total is stored at
+    // its own places; a finer explicit rounding would be rounded twice.
+    if (
+      someTerm(
+        declaration.expression,
+        (term) => term.kind === 'round' && term.scale > declaration.scale,
+      )
+    )
+      return refuse(
+        path,
+        id,
+        `A rounding is applied once: round to no more than the ${String(declaration.scale)} decimal places of the value it fills.`,
+      );
+    if (roundsAQuotientTwice(declaration.expression))
+      return refuse(path, id, ROUNDED_QUOTIENT_SENTENCE);
+    const nestedFine = nestedQuotientTooFine(
+      declaration.expression,
+      declaration.scale,
+    );
+    if (nestedFine !== null)
+      return refuse(
+        path,
+        id,
+        `A division is rounded once: a division inside a larger expression keeps no more than ${String(nestedFine)} decimal places here (the value's places plus the power of ten it is multiplied by).`,
+      );
+    if (
+      declaration.expression.kind === 'arithmetic' &&
+      declaration.expression.operator === 'divide' &&
+      (declaration.expression.scale ?? 0) > declaration.scale
+    )
+      return refuse(
+        path,
+        id,
+        `A division is rounded once: declare its scale no finer than the value it fills (${String(declaration.scale)} decimal places).`,
+      );
+    const totalRoutedTwice = fieldsReadByManyRoutes(declaration.expression);
     let absentAs: Record<string, string> | undefined;
     for (const entry of declaration.absentAs ?? []) {
       if (
@@ -2573,6 +4344,12 @@ export function bindLineTotals(
           path,
           id,
           'An absence default names one operand of this derivation once.',
+        );
+      if (totalRoutedTwice.has(entry.fieldId))
+        return refuse(
+          path,
+          id,
+          'An absence default names an operand read through one route; this field is read through more than one link.',
         );
       // X12 fix round: a total is absent only when a live line has no amount
       // (or it is withheld), never a number; a default would turn that into
@@ -2627,9 +4404,146 @@ export function bindLineTotals(
         ),
       ]),
     );
+  // G16-LINKED-READS-S2 (amendment 1): a line that reads its header locks
+  // it on every write and counts its live lines, as a totalled line does;
+  // the bound is the relation's declared maximum (a total's), else 1,000.
+  const headerDependents = new Map<string, CompiledHeaderDependent[]>();
+  for (const [headerId, byLine] of [...headerReads].sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  )) {
+    const list: CompiledHeaderDependent[] = [];
+    for (const [key, fieldIds] of [...byLine].sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    )) {
+      const [lineEntityId = '', relationId = ''] = key.split(' ');
+      list.push(
+        Object.freeze({
+          lineEntityId,
+          relationId,
+          fieldIds: Object.freeze([...fieldIds].sort()),
+        }),
+      );
+      const relations = totalled.get(lineEntityId) ?? [];
+      if (!relations.some((entry) => entry.relationId === relationId))
+        totalled.set(lineEntityId, [
+          ...relations,
+          Object.freeze({ relationId, maximumLines: DEFAULT_MAXIMUM_LINES }),
+        ]);
+    }
+    headerDependents.set(headerId, list);
+  }
+  // UNIVERSAL-CALCULATIONS-2 ruling 3: each stored formula reading a total
+  // carries the bound total (its SQL plan at runtime), typed as it was read;
+  // a line never reads such a value through its header (the line write that
+  // refreshes it would re-derive the line writing it).
+  for (const [entityId, list] of derived) {
+    let changedList = false;
+    const attached = list.map((field) => {
+      const reads = totalReads.get(field.fieldId);
+      if (!reads) return field;
+      const totals: CompiledRollup[] = [];
+      for (const totalId of reads) {
+        const total = rollups
+          .get(entityId)
+          ?.find((entry) => entry.fieldId === totalId);
+        const bound = rollupTypes.get(totalId);
+        const assumed = provisionalTotals.get(totalId);
+        if (
+          !total ||
+          !bound ||
+          !assumed ||
+          bound.scale !== assumed.scale ||
+          bound.currency !== assumed.currency ||
+          bound.unit !== assumed.unit ||
+          bound.precision > assumed.precision
+        )
+          return null;
+        totals.push(total);
+      }
+      changedList = true;
+      return Object.freeze({ ...field, totals: Object.freeze(totals) });
+    });
+    if (attached.some((field) => field === null))
+      return refuse(
+        '$.derivedDecimals',
+        entityId,
+        'A stored value reads a total of a number its lines store; compute it as a derived total of the record instead.',
+      );
+    if (changedList) derived.set(entityId, attached as CompiledDerivedField[]);
+  }
+  // Fix round 3 (1c): nor a header value derived from such a value through
+  // the header's own chain (the refresh rewrites it with no line re-derive).
+  const fromTotals = new Set(totalReads.keys());
+  for (let grew = fromTotals.size > 0; grew;) {
+    grew = false;
+    for (const declaration of declarations.derived)
+      if (
+        !fromTotals.has(declaration.fieldId) &&
+        [...termFields(declaration.expression)].some((operand) =>
+          fromTotals.has(operand),
+        )
+      ) {
+        fromTotals.add(declaration.fieldId);
+        grew = true;
+      }
+  }
+  // CALCULATIONS-JOINT-1 (orchestrator ruling): nor does a stored value read
+  // a total of the record's lines (itself, or through a value of the record
+  // computed from one) together with a linked record's value. A line write
+  // recalculates it with the linked record as it is now, beside the copies
+  // the record's last save stored. The record's own operands only
+  // (`termOperandKeys`): another record's total read through a link is a
+  // linked value, not a total of these lines.
+  const ownFromTotals = new Set(totalReads.keys());
+  for (let grew = ownFromTotals.size > 0; grew;) {
+    grew = false;
+    for (const declaration of declarations.derived)
+      if (
+        !ownFromTotals.has(declaration.fieldId) &&
+        [...termOperandKeys(declaration.expression)].some((operand) =>
+          ownFromTotals.has(operand),
+        )
+      ) {
+        ownFromTotals.add(declaration.fieldId);
+        grew = true;
+      }
+  }
+  for (const declaration of declarations.derived)
+    if (
+      ownFromTotals.has(declaration.fieldId) &&
+      termHeaderReads(declaration.expression).some((read) =>
+        v6.relations.some(
+          (relation) =>
+            relation.relationId === read.relationId &&
+            relation.ownership === 'reference',
+        ),
+      )
+    )
+      return refuse(
+        '$.derivedDecimals',
+        declaration.fieldId,
+        `${String(fields.get(declaration.fieldId)?.label ?? declaration.fieldId)} cannot be calculated from a total of this record's lines and a linked record's value together: adding or changing a line updates the total, but the linked value is only read again when the record is saved. Read the linked value into its own field first, then use that field.`,
+      );
+  for (const [headerId, byLine] of headerReads)
+    for (const fieldIds of byLine.values())
+      for (const fieldId of fieldIds)
+        if (fromTotals.has(fieldId))
+          return refuse(
+            '$.derivedDecimals',
+            fieldId,
+            `A line cannot read a value of ${String(entities.get(headerId)?.label ?? headerId)} computed from its own lines; show it as a column instead.`,
+          );
   return {
     status: 'bound',
     binding: {
+      ...(headerDependents.size
+        ? {
+            headerDependents: headerDependents as ReadonlyMap<
+              string,
+              readonly CompiledHeaderDependent[]
+            >,
+          }
+        : {}),
       // X12: in evaluation order (field-ID order when nothing chains).
       resolved,
       derived: new Map(
@@ -2674,7 +4588,10 @@ export function bindLineTotals(
         ]),
       ),
       filteredAggregates,
+      ...(nestedAggregates ? { nestedAggregates } : {}),
+      ...(timeAggregates ? { timeAggregates } : {}),
       declared: true,
+      totalTypes,
     },
   };
 }
@@ -2697,6 +4614,8 @@ export function lineTotalsReaderFloors(
   readonly derivedTotals: boolean;
   readonly dateMaths: boolean;
   readonly filteredAggregates: boolean;
+  readonly nestedAggregates: boolean;
+  readonly timeAggregates: boolean;
   readonly aggregateGates: boolean;
 } | null {
   const bound = bindLineTotals(definition);
@@ -2715,6 +4634,8 @@ export function lineTotalsReaderFloors(
     dateMaths,
     derivedTotals: binding.derivedTotals.size > 0,
     filteredAggregates: binding.filteredAggregates,
+    nestedAggregates: binding.nestedAggregates === true,
+    timeAggregates: binding.timeAggregates === true,
     aggregateGates,
     operation:
       binding.resolved.size > 0 ||

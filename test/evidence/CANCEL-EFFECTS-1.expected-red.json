@@ -1,0 +1,367 @@
+{
+  "version": 1,
+  "packet": "CANCEL-EFFECTS-1",
+  "entries": [
+    {
+      "name": "cancel-effects-booking-keeps-capacity",
+      "claim": "A move the owner marked as cancelling the record is refused while the record still has an open booking, so a cancelled record never keeps a resource's capacity (one rule with RESOURCE-ALLOCATION-1's release: one read, one refusal). The mutant lets the writer's check pass whatever the read finds: Drop moves a visit to Dropped while its held booking keeps U-7, and a visit with a confirmed booking is dropped too.",
+      "file": "packages/postgres-provider/src/record-state-move.ts",
+      "original": "  const roles = read.rows[0]?.blocked.open ?? [];\n",
+      "replacement": "  const roles = (read.rows[0]?.blocked.open ?? []).filter(() => false);\n",
+      "test": {
+        "files": ["test/postgres/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "Drop with a held booking is refused by name and changes nothing; after Cancel it goes ahead",
+          "expected": "MODULE_MOVE_BOOKINGS_OPEN"
+        },
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "a confirmed booking is named too; Reopen (unmarked) keeps it as it is",
+          "expected": "MODULE_MOVE_BOOKINGS_OPEN"
+        },
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "ruling 7: a person who may not see the visit's bookings learns only that an open booking blocks Drop",
+          "expected": "MODULE_MOVE_BOOKINGS_OPEN"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-hold-ignored",
+      "claim": "Nothing is half applied: a visit whose booking is only held is not dropped while the hold keeps the unit. The mutant's read (migration 0205) leaves held bookings out: Drop then succeeds while the held booking stays live, a cancelled record holding capacity.",
+      "file": "db/migrations/0205_booking_move_open.sql",
+      "original": "     AND (f.state IN ('confirmed', 'inUse') OR (f.state = 'hold' AND f.deadline > north_star_internal.booking_now()))\n",
+      "replacement": "     AND (f.state IN ('confirmed', 'inUse') OR (f.state = 'hold' AND f.deadline > north_star_internal.booking_now() AND false))\n",
+      "test": {
+        "files": ["test/postgres/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "Drop with a held booking is refused by name and changes nothing; after Cancel it goes ahead",
+          "expected": "MODULE_MOVE_BOOKINGS_OPEN"
+        },
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "ruling 7: a person who may not see the visit's bookings learns only that an open booking blocks Drop",
+          "expected": "MODULE_MOVE_BOOKINGS_OPEN"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-line-booking-ignored",
+      "claim": "Review M1.3 / ruling 6: a line table can own a booking role, and a cancelling move is refused while one of the record's lines has an open booking; the visit is never dropped with its line's unit still held. The mutant's read (migration 0205) reads the record's own bookings only.",
+      "file": "db/migrations/0205_booking_move_open.sql",
+      "original": "      owners := owners || open; END LOOP; END IF;\n",
+      "replacement": "      owners := owners; END LOOP; END IF;\n",
+      "test": {
+        "files": ["test/postgres/cancel-effects-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancel-effects-lines.test.ts",
+          "name": "a line's open booking blocks Drop by its role's name; once cancelled, Drop goes ahead",
+          "expected": "Item unit \\(held\\)"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-unmarked-move-checked",
+      "claim": "An unmarked move never cancels or refuses anything for bookings: only a move the owner marked as cancelling is checked (or a released role's move out of its states). The mutant treats every generic move as cancelling: Reopen of a visit with a confirmed booking is refused, and the writer reads bookings for an unmarked move.",
+      "file": "packages/postgres-provider/src/record-state-move.ts",
+      "original": "    return sameEdge(writer) ? writer : null;\n",
+      "replacement": "    return writer;\n",
+      "test": {
+        "files": [
+          "test/postgres/cancel-effects.test.ts",
+          "test/unit/cancel-effects.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "a confirmed booking is named too; Reopen (unmarked) keeps it as it is",
+          "expected": "'succeeded'"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "an unmarked move is never checked, whatever the record has booked",
+          "expected": "Reopen cannot go ahead"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "ruling 3: a released role and a cancelling move share the one read and the one refusal",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-compiled-fact-dropped",
+      "claim": "The owner's mark reaches the writer: the compiled move carries cancels: true. The mutant compiles no cancels, so the writer reads Drop as an ordinary move and lets it cancel a record with an open booking.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "    ...(transition.meaning === 'cancels' ? { cancels: true } : {}),\n",
+      "replacement": "    ...(transition.meaning === 'cancels' && Date.now() < 0 ? { cancels: true } : {}),\n",
+      "test": {
+        "files": ["test/unit/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "the compiled move carries cancels only when the owner marked it",
+          "expected": "undefined"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "the writer refuses a cancelling move while a booking is open, by role and state, to a person who may see bookings",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "ruling 7: someone who may not see bookings learns only that an open booking blocks the move",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "the writer lets a cancelling move with no open booking through",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "the runtime reads cancelled-only states and the see-bookings permissions from the pinned catalogs",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-reader-rung-missing",
+      "claim": "A release with a cancelling move declares reader rung 139, so a runtime that would ignore the mark refuses the release instead of activating it. The mutant declares no rung for it.",
+      "file": "packages/canonical-model/src/cancel-effects.ts",
+      "original": "      rows(machine, 'transitions').some((t) => t.meaning === 'cancels'),\n",
+      "replacement": "      rows(machine, 'transitions').some((t) => t.meaning === 'cancels' && Date.now() < 0),\n",
+      "test": {
+        "files": ["test/unit/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "a release with a cancelling move declares the reader rung; one without does not",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-cancelled-record-booked",
+      "claim": "Ruling 6: a role without a state limit is not booked on a record in a state that only cancelling moves reach, so a dropped visit never takes a unit's capacity again. The mutant lets the booking executor's refusal through: Hold on the dropped visit succeeds.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "    if (state !== null && only.has(state))\n",
+      "replacement": "    if (state !== null && only.has(state) && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/postgres/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "Drop of a visit with no booking goes ahead; the dropped visit is never booked again and the page offers no Hold",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-role-named-to-non-reader",
+      "claim": "Ruling 7: someone who may not see the record's bookings learns only that an open booking blocks the move, never which role or its state. The mutant names the roles to everyone.",
+      "file": "packages/postgres-provider/src/record-state-move.ts",
+      "original": "        read.rows[0]!.blocked.named === true,\n",
+      "replacement": "        true,\n",
+      "test": {
+        "files": [
+          "test/postgres/cancel-effects.test.ts",
+          "test/unit/cancel-effects.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "ruling 7: a person who may not see the visit's bookings learns only that an open booking blocks Drop",
+          "expected": "Equipment \\(held\\)"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "ruling 7: someone who may not see bookings learns only that an open booking blocks the move",
+          "expected": "Equipment \\(confirmed\\)"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-customer-decision-compiles",
+      "claim": "Review B1 / ruling 4: a customer's decision (the contact writer, which never runs the state writer's check) cannot cancel a record whose type has booking roles, nor take it out of a released role's states: compile refuses the link on its own clause. The mutant drops the clause: the release with a decide link on a cancelling Decline compiles.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "      if (booked) return { subjectId: link.definitionId, message: booked };\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "ruling 4: a decide link on a cancelling move is refused in Customize, and compile refuses it on its own clause",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "ruling 4: a decide link out of a released role's states is refused at apply (the limit) and at compile",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-customer-decision-applies",
+      "claim": "Ruling 4 in Customize: declaring a decide link on a cancelling move of a record type with booking roles is refused at apply with the sentence. The mutant drops the apply clause.",
+      "file": "packages/customization/src/apply/document.ts",
+      "original": "    if (booked) return refusal('CUSTOMIZE_TARGET_NOT_FOUND', booked);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "ruling 4: a decide link on a cancelling move is refused in Customize, and compile refuses it on its own clause",
+          "expected": "'applied'"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-mark-over-limit",
+      "claim": "Ruling 6: marking a move as cancelling is refused (form draft and apply) while a role's state limit names a state only cancelling moves would then reach, so a cancelled record is never left bookable by an old limit. The mutant ignores the limit.",
+      "file": "packages/customization/src/apply/move-meaning.ts",
+      "original": "    if (named !== undefined)\n",
+      "replacement": "    if (named !== undefined && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "ruling 6: marking a move is refused in the form draft and in apply while a role's limit names a state only cancelling would reach",
+          "expected": "undefined"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "BATCH-249 (249A review N2): on a type whose lines take stock, marking a move as cancelling with a stock answer is still refused by the booking limit",
+          "expected": "\\+ 'applied'\\n- 'refused'"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "BATCH-249A I3: marking a move as cancelling with a stock answer in the same change still meets the booking limit",
+          "expected": "Choose lines of Visit that take stock; these lines do not\\."
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "BATCH-249A I4: a new cancelling action into a state a booking limit names is refused at apply",
+          "expected": "\\+ 'applied'\\n- 'refused'"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-draft-keeps-cancelled-state",
+      "claim": "Review M2: the booking-states draft refuses keeping a state only cancelling moves reach that an older limit still names, exactly as apply refuses it (no draft that apply rejects). The mutant lets the draft keep it.",
+      "file": "packages/customization/src/booking-states.ts",
+      "original": "    if (t.cancelledOnly.includes(found.label))\n",
+      "replacement": "    if (t.cancelledOnly.includes(found.label) && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "review M2: an existing limit naming a now cancelled-only state is listed to be taken out, and draft refuses keeping it as apply does",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-page-generic",
+      "claim": "Review B2 / ruling 5: the person pressing the move on the record page (and the press after an approved request) sees the single state writer's sentence, not the generic refusal page. The mutant stops the page admitting the code.",
+      "file": "apps/web/src/validation-refusal.ts",
+      "original": "  MOVE_BOOKINGS_OPEN,\n] as const;\n",
+      "replacement": "] as const;\n",
+      "test": {
+        "files": [
+          "test/unit/cancel-effects.test.ts",
+          "test/postgres/cancel-effects-lines.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "review B2: the page shows the open-booking sentence, escaped, with the code as reference",
+          "expected": "undefined"
+        },
+        {
+          "file": "test/postgres/cancel-effects-lines.test.ts",
+          "name": "pressing Drop on the record page shows the sentence, with the code as reference",
+          "expected": "Operation refused"
+        },
+        {
+          "file": "test/postgres/cancel-effects-lines.test.ts",
+          "name": "the press after an approved request shows the sentence too; the approval survives and moves the visit once the booking is cancelled",
+          "expected": "Operation refused"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-decide-cancels-sql",
+      "claim": "Ruling 4, SQL: the customer decision door's own re-read of the released edge (platform.contact_decision_edge, 0205) makes no move marked as cancelling while the record type owns a booking role, so a release that slipped past compile still cannot cancel a record whose bookings the door never checks. The mutant never reads the mark.",
+      "file": "db/migrations/0205_booking_move_open.sql",
+      "original": "        AND (move->>'meaning'='cancels'\n",
+      "replacement": "        AND (false\n",
+      "test": {
+        "files": ["test/postgres/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "ruling 4: the decision door re-reads no edge for a cancelling move, or for a move out of a released role’s states",
+          "expected": "the decision door would cancel a record whose bookings it never checks"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-decide-released-sql",
+      "claim": "Ruling 4, SQL: the same re-read makes no move out of the states a released booking role may be held in. The mutant drops that branch.",
+      "file": "db/migrations/0205_booking_move_open.sql",
+      "original": "{booking,operation}'='hold' AND h #> '{booking,releaseOutsideStates}'='true'::jsonb\n",
+      "replacement": "{booking,operation}'='hold' AND false\n",
+      "test": {
+        "files": ["test/postgres/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "ruling 4: the decision door re-reads no edge for a cancelling move, or for a move out of a released role’s states",
+          "expected": "the decision door would leave the states a released role is held in"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-mark-ignores-stock-hold",
+      "claim": "Batch 247: marking a move a customer decide link names as cancelling is refused in plain words, in the form and at apply, while the record type holds stock: a cancelling move always releases the hold, and such a move is pressed by staff. The mutant asks only about bookings; the owner would meet a compile error instead.",
+      "file": "packages/customization/src/apply/move-meaning.ts",
+      "original": "          cancelling.includes(m) &&\n",
+      "replacement": "          cancelling.includes(m) &&\n          Date.now() < 0 &&\n",
+      "test": {
+        "files": ["test/unit/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hold-writers.test.ts",
+          "name": "BATCH-247: marking a move a decide link names as cancelling is refused with the stock sentence while a hold would release on it",
+          "expected": "the form let a move a customer decides cancel a record that holds stock"
+        }
+      ]
+    }
+  ]
+}

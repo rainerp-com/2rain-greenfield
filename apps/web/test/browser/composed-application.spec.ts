@@ -2,7 +2,6 @@ import { liveAdmission } from '../../../../test/helpers/posting-admission.js';
 import { reviewTask, returnToRecord } from './complete-task.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 
 import { expect, test } from '@playwright/test';
 import { addTestStyle } from './test-style.js';
@@ -29,6 +28,7 @@ import { TrustedActorEnvelopeIssuer } from '../../../../packages/postgres-provid
 import { SHARED_LIST_QUERY_VERSION } from '../../../../packages/runtime/src/list-behavior/index.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../../../packages/runtime/src/semantic-query-gateway.js';
 import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
+import { readCompiledRelease } from '../../scripts/compiled-release-files.js';
 
 const applicationNamespace = 'northstar.app';
 // Bounded integration-test allowances, not latency assertions. Every journey
@@ -3424,11 +3424,8 @@ async function loadPostingProjection(releaseRoot: string): Promise<{
   readonly contentHash: string;
   readonly storageTarget: StorageTargetPayloadV1;
 }> {
-  const compiled = JSON.parse(
-    await readFile(
-      new URL('../../release/app.compiled.json', import.meta.url),
-      'utf8',
-    ),
+  const compiled = readCompiledRelease(
+    new URL('../../release/app.compiled', import.meta.url).pathname,
   ) as {
     readonly application?: CompiledApplicationRelease;
     readonly applications: readonly CompiledApplicationRelease[];
@@ -3495,11 +3492,8 @@ interface CompiledOnHandLookupProjection {
 }
 
 async function loadOnHandLookupProjection(): Promise<CompiledOnHandLookupProjection> {
-  const compiled = JSON.parse(
-    await readFile(
-      new URL('../../release/app.compiled.json', import.meta.url),
-      'utf8',
-    ),
+  const compiled = readCompiledRelease(
+    new URL('../../release/app.compiled', import.meta.url).pathname,
   ) as {
     readonly application?: CompiledApplicationRelease;
     readonly applications?: readonly CompiledApplicationRelease[];
@@ -3579,11 +3573,8 @@ async function loadOnHandLookupProjection(): Promise<CompiledOnHandLookupProject
 async function loadSurfaceScopeParameterId(
   localSurface: string,
 ): Promise<string> {
-  const compiled = JSON.parse(
-    await readFile(
-      new URL('../../release/app.compiled.json', import.meta.url),
-      'utf8',
-    ),
+  const compiled = readCompiledRelease(
+    new URL('../../release/app.compiled', import.meta.url).pathname,
   ) as {
     readonly application?: CompiledApplicationRelease;
     readonly applications?: readonly CompiledApplicationRelease[];

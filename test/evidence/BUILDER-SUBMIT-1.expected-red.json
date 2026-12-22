@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BUILDER-SUBMIT-1",
+  "entries": [
+    {
+      "name": "builder-submit-signature",
+      "claim": "The review action refuses a well-formed but altered submission token.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "!timingSafeEqual(\n                  Buffer.from(parts[2]!, 'hex'),\n                  signature(patchId),\n                )",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
+          "expected": "review accepted a changed signature"
+        }
+      ]
+    },
+    {
+      "name": "builder-submit-preview",
+      "claim": "A valid token only applies to the reviewed field in its original record and generation.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": ".update(digest)\n          .update(patchId)",
+      "replacement": ".update(patchId)",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
+          "expected": "review accepted a changed field"
+        }
+      ]
+    },
+    {
+      "name": "builder-submit-activation",
+      "claim": "Only the exact submitted patch can consume a staff approval, even when another proposal compiles to the same release.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "AND (prep.staff_review_patch_id IS NULL OR prep.staff_review_patch_id = $8::uuid)",
+      "replacement": "AND $8::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
+          "expected": "a different patch used a signed decision"
+        }
+      ]
+    },
+    {
+      "name": "builder-submit-replay",
+      "claim": "A second proposal for an identical release cannot claim the original activation on replay.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "active.chain.some((applied) => applied.patchId === patchId)",
+      "replacement": "(active.releaseId === record.resultingReleaseId || active.chain.some((applied) => applied.patchId === patchId))",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
+          "expected": "a different patch claimed the live decision"
+        }
+      ]
+    }
+  ]
+}

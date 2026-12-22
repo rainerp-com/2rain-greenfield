@@ -28,6 +28,7 @@ export const AddReportRevisionSchema = ReportRevisionSchema.extend({
     'report-revision/v1',
     'report-revision/v2',
     'report-revision/v3',
+    'report-revision/v4',
   ]),
   label: z.string().trim().min(1).max(240),
   status: z.enum(['active', 'retired']),
@@ -126,6 +127,7 @@ export function draftReport(
   });
 }
 function revisionVersion(body: ReportRevision['body']): ReportPatch['version'] {
+  if (body.version === 'grouped-report/v4') return 'report-revision/v4';
   if (body.version === 'grouped-report/v3') return 'report-revision/v3';
   return body.version === 'grouped-report/v2'
     ? 'report-revision/v2'

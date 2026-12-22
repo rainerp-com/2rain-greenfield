@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "packet": "BUILDER-PRICED-SUPPLY-1",
+  "entries": [
+    {
+      "name": "builder-valued-price",
+      "claim": "Bind the receipt to its own unit cost even with another exact decimal column.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "unitCost: line.replace(':entity.', ':field.') + '_unit_cost',",
+      "replacement": "unitCost: line.replace(':entity.', ':field.') + '_estimate',",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "the receipt did not bind its own Unit cost"
+        }
+      ]
+    },
+    {
+      "name": "builder-valued-currency",
+      "claim": "Bind the receipt currency to the header.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "currency: entity.replace(':entity.', ':field.') + '_currency',",
+      "replacement": "currency: line.replace(':entity.', ':field.') + '_unit',",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "the receipt did not bind its own Currency"
+        }
+      ]
+    },
+    {
+      "name": "builder-valued-pair-0",
+      "claim": "Reject a receipt missing only unitCost.",
+      "file": "packages/customization/src/patch.ts",
+      "original": "(roles.unitCost === undefined) === (roles.currency === undefined)",
+      "replacement": "(roles.unitCost === undefined) || (roles.currency !== undefined)",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "a receipt omitted only unitCost"
+        }
+      ]
+    },
+    {
+      "name": "builder-valued-pair-1",
+      "claim": "Reject a receipt missing only currency.",
+      "file": "packages/customization/src/patch.ts",
+      "original": "(roles.unitCost === undefined) === (roles.currency === undefined)",
+      "replacement": "(roles.unitCost !== undefined) || (roles.currency === undefined)",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "a receipt omitted only currency"
+        }
+      ]
+    },
+    {
+      "name": "builder-valued-approval",
+      "claim": "Explain stock valuation separately from bills and journals.",
+      "file": "packages/customization/src/render.ts",
+      "original": "without creating a supplier bill or journal entry.",
+      "replacement": "without creating a journal entry.",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "review omitted the cost inputs or the limit on supplier bills and journals"
+        }
+      ]
+    },
+    {
+      "name": "builder-valued-choice",
+      "claim": "Offer owners a separate actual cost receipt choice.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "plans.includes('receiveAgainstSupplyWithCost')",
+      "replacement": "false",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps actual cost receipts optional through both signed decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps actual cost receipts optional through both signed decisions",
+          "expected": "missing the separate actual cost receipt choice"
+        }
+      ]
+    },
+    {
+      "name": "builder-valued-terms",
+      "claim": "Tell owners both cost inputs are required.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "Enter Currency on the receipt and Unit cost on each line. Both are required.",
+      "replacement": "Review these quantities.",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps actual cost receipts optional through both signed decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps actual cost receipts optional through both signed decisions",
+          "expected": "the priced receipt omitted its required costs, timing or accounting limits"
+        }
+      ]
+    },
+    {
+      "name": "builder-valued-submit",
+      "claim": "Require the original source line read on submission.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "target.document?.stock === 'receiveAgainstSupplyWithCost' &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
+        "namePattern": "a signed-in owner prices a receipt against open supply and freezes its reviewed value once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
+          "name": "a signed-in owner prices a receipt against open supply and freezes its reviewed value once",
+          "expected": "owner bypassed the source line grant on submit"
+        }
+      ]
+    },
+    {
+      "name": "builder-valued-source",
+      "claim": "Require the original source line read before offering the priced option.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "plan === 'receiveAgainstSupplyWithCost' &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
+        "namePattern": "a signed-in owner prices a receipt against open supply and freezes its reviewed value once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
+          "name": "a signed-in owner prices a receipt against open supply and freezes its reviewed value once",
+          "expected": "owner could bind a receipt without the source line grant"
+        }
+      ]
+    },
+    {
+      "name": "builder-valued-bound-label",
+      "claim": "Name the actual cost input for an alternate declarative binding.",
+      "file": "packages/customization/src/render.ts",
+      "original": "Each line uses its ${quoteProgress(roleLabel('unitCost'))}",
+      "replacement": "Each line uses its “Unit cost”",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "approval hid the configured cost column"
+        }
+      ]
+    },
+    {
+      "name": "builder-valued-delimiters",
+      "claim": "Separate cost and currency labels even when the separator appears in a label.",
+      "file": "packages/customization/src/render.ts",
+      "original": "Each line uses its ${quoteProgress(roleLabel('unitCost'))} and the document ${quoteProgress(roleLabel('currency'))}",
+      "replacement": "Each line uses its ${quoteProgress(roleLabel('unitCost').split(' and the document ')[0]!)} and the document ${quoteProgress(roleLabel('currency').split(' and the document ').at(-1)!)}",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "different valuation bindings produced identical approval terms"
+        }
+      ]
+    },
+    {
+      "name": "builder-valued-money",
+      "claim": "Refuse a price denominated independently of the document currency.",
+      "file": "packages/customization/src/apply/lifecycle-receive.ts",
+      "original": "d.fieldId === unitCost && d.logicalType !== 'decimal'",
+      "replacement": "d.fieldId === unitCost && d.logicalType === 'quantity'",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "a fixed currency amount was treated as a price in the receipt currency"
+        }
+      ]
+    }
+  ]
+}

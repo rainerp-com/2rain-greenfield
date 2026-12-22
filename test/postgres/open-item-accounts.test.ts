@@ -1,4 +1,4 @@
-// postgres-suite: postgres-25 (estimate 255 s)
+// postgres-suite: postgres-78 (estimate 290 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -588,6 +588,15 @@ test(
             'a hidden credit withholds the account without exposing its existence',
             async () => {
               const permission = reportColumnPermission(receipt('balance'));
+              // AGEING-STATEMENTS-1: the dated page adds up the same amounts.
+              const dated = () =>
+                app.runtime.entry.run(manager, (view) =>
+                  app.runtime.openAccounts.read(view, {
+                    direction: 'receivable',
+                    company: northCompany,
+                  }),
+                );
+              assert.equal((await dated()).kind, 'accounts');
               const revoked = await pool.query(
                 'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3',
                 [tenantId, environmentId, permission],
@@ -597,6 +606,11 @@ test(
                 await run(),
                 { kind: 'unavailable' },
                 'a hidden credit must withhold the account',
+              );
+              assert.deepEqual(
+                await dated(),
+                { kind: 'unavailable' },
+                'the dated page showed a total the account list refuses',
               );
               assert.equal(
                 await app.runtime.entry.run(manager, (view) =>

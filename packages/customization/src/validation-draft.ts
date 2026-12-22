@@ -38,6 +38,47 @@ export interface LiteralValidationTarget {
     readonly label: string;
     readonly valueType: FormulaValidationFieldType;
   }[];
+  /**
+   * G16-LINKED-READS-S2: the numbers of the record's own header (through its
+   * parent link) a stored computed value may read, and nothing else.
+   */
+  readonly headerFields?: readonly {
+    readonly relationId: string;
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
+  /**
+   * UNIVERSAL-CALCULATIONS-2 (a): the numbers of each record this record
+   * links to (`link` is the link's label), read by a stored formula.
+   */
+  readonly linkFields?: readonly {
+    readonly relationId: string;
+    readonly link: string;
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
+  /**
+   * UNIVERSAL-CALCULATIONS-2 (b): the numbers of the records a collection of
+   * this record holds (its line tables, the records linking to it), totalled
+   * in a formula; `collection` is the collection's label.
+   */
+  readonly collections?: readonly {
+    readonly relationId: string;
+    readonly collection: string;
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
+  /**
+   * FAB-GAPS-2: what a division can read: the record's numbers, amounts
+   * (also money whose currency is a stored field) and totals, including
+   * derived totals, each typed the way the binder types an operand.
+   */
+  readonly ratioOperands?: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+    readonly valueType: FormulaValidationFieldType;
+    readonly total: boolean;
+  }[];
   /** G13: the record's totals, compared with a field (never anchored). */
   readonly totals?: readonly {
     readonly fieldId: string;

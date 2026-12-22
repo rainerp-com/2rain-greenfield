@@ -2,7 +2,10 @@ import { DocumentPostingBinding } from './document-posting-schema.js';
 import { DOCUMENT_POSTING_ENGINES } from './document-posting-engines.js';
 import type { EngineFactMove } from './engine-facts.js';
 import {
+  isOpenItemCarryIn,
   isOpenItemIssue,
+  isOpenItemIssueApply,
+  isOpenItemTargetIssue,
   OpenItemOperationBinding,
   OPEN_ITEM_BINDING_CAPABILITY,
   type OpenItemTypeBinding,
@@ -54,6 +57,7 @@ export function engineTransitionMoves(
     if (operation.documentPosting) {
       const block = DocumentPostingBinding.parse(operation.documentPosting);
       if (
+        'state' in block &&
         block.engine === capability &&
         DOCUMENT_POSTING_ENGINES.some(
           (engine) =>
@@ -75,6 +79,9 @@ export function engineTransitionMoves(
     const binding = OpenItemOperationBinding.parse(operation.openItem);
     if (OPEN_ITEM_BINDING_CAPABILITY[binding.bindingVersion] !== capability)
       continue;
+    // OO-2a: a carry-in creates its item open, or adopts an open one: it
+    // moves no state across a transition.
+    if (isOpenItemCarryIn(binding)) continue;
     if (isOpenItemIssue(binding))
       moves.push(
         ...itemMoves(operation.operationId, binding.item, [
@@ -84,7 +91,37 @@ export function engineTransitionMoves(
       );
     else if (binding.bindingVersion === 'openItem.void/v1')
       moves.push(
-        ...itemMoves(operation.operationId, binding.item, [['open', 'void']]),
+        ...itemMoves(operation.operationId, binding.item, [
+          ['open', 'void'],
+          // ACCT-DOC-CORE: a zero-total item with nothing applied.
+          ['settled', 'void'],
+        ]),
+      );
+    else if (isOpenItemIssueApply(binding))
+      moves.push(
+        // The source never stays open: one confirmation records the one
+        // move it performs, draft -> settled (netMoves in the executor).
+        ...itemMoves(operation.operationId, binding.apply.source, [
+          ['draft', 'settled'],
+        ]),
+        ...itemMoves(operation.operationId, binding.apply.target, [
+          ['open', 'partiallySettled'],
+          ['open', 'settled'],
+          ['partiallySettled', 'settled'],
+        ]),
+      );
+    else if (isOpenItemTargetIssue(binding))
+      moves.push(
+        // OPEN-ITEM-TARGET-CONTRACT-1: the target never stays open; the
+        // posted source is settled down by the target's whole total.
+        ...itemMoves(operation.operationId, binding.apply.target, [
+          ['draft', 'settled'],
+        ]),
+        ...itemMoves(operation.operationId, binding.apply.source, [
+          ['open', 'partiallySettled'],
+          ['open', 'settled'],
+          ['partiallySettled', 'settled'],
+        ]),
       );
     else {
       const pairs: readonly [State, State][] =

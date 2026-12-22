@@ -1,7 +1,3 @@
-import {
-  UPGRADE_CODES_V1,
-  type UpgradeFinding,
-} from './upgrade-diagnostics.js';
 import { getHeapStatistics } from 'node:v8';
 
 import {
@@ -9,17 +5,8 @@ import {
   type UntrustedDefinitionSandboxAttestation,
 } from '@north-star/compiler';
 
-import { compileCustomizationCandidate } from './candidate.js';
-import {
-  parseSerializedRelease,
-  serializeRelease,
-} from './release-envelope.js';
-import {
-  SANDBOX_PROTOCOL_VERSION,
-  type SandboxRequest,
-  type SandboxResponse,
-  type SandboxStep,
-} from './sandbox.js';
+import { compileChain } from './sandbox-chain.js';
+import { SANDBOX_PROTOCOL_VERSION, type SandboxRequest } from './sandbox.js';
 
 /**
  * The isolated compile worker. It is the ONLY code that declares the
@@ -57,127 +44,6 @@ process.once('message', (message: unknown) => {
   }
   reply({ response: compileChain(envelope.request, observed) });
 });
-
-function compileChain(
-  request: SandboxRequest,
-  sandbox: UntrustedDefinitionSandboxAttestation,
-): SandboxResponse {
-  let parent = parseSerializedRelease(request.tip);
-  const steps: SandboxStep[] = [];
-  for (
-    let length = request.upgradeBaseRoot
-      ? request.chain.length
-      : (request.startAt ?? 0) + 1;
-    length <= request.chain.length;
-    length += 1
-  ) {
-    const result = compileCustomizationCandidate({
-      acknowledgement:
-        request.stepAcknowledgements?.[steps.length] ?? request.acknowledgement,
-      base: request.base,
-      chain: request.chain.slice(0, length),
-      parent,
-      ...(request.historical ? { historical: true } : {}),
-      ...(request.stepProfiles?.[steps.length]
-        ? { compilerSemanticProfileVersion: request.stepProfiles[steps.length] }
-        : {}),
-      ...(request.origins && { origins: request.origins }),
-      upgradeReplay: !!request.upgradeBaseRoot,
-      ...(request.activeRoleKeys && { activeRoleKeys: request.activeRoleKeys }),
-      sandbox,
-    });
-    if (result.status === 'replayConflict') {
-      const { findings, blocked } = result;
-      const code = findings[0]!.code;
-      return {
-        code,
-        message: UPGRADE_CODES_V1[code],
-        status: 'rejected',
-        replayDiagnostics: { findings, blocked },
-        diagnostics: findings.map((finding) => ({
-          ...finding,
-          firstPartyBase: request.upgradeBaseRoot,
-        })),
-      };
-    }
-    if (request.upgradeBaseRoot && result.status === 'rejected') {
-      const findings: UpgradeFinding[] = (
-        result.diagnostics.length ? result.diagnostics : [null]
-      ).map((raw) => {
-        const detail = raw as { subjectId?: string; message?: string } | null;
-        const subject = detail?.subjectId ?? request.upgradeBaseRoot!;
-        const patchIndex = request.chain.findIndex(
-          (p) => p.kind === 'addValidation' && p.rule.ruleId === subject,
-        );
-        const patch = request.chain[patchIndex];
-        if (
-          patch?.kind === 'addValidation' &&
-          /satisfying and violating/u.test(detail?.message ?? '')
-        )
-          return {
-            code: 'UNSATISFIABLE_RULE',
-            subject,
-            expected: patch.rule.ruleId,
-            observed: detail,
-            patchIndex,
-            patchKind: patch.kind,
-            memberIndex: 0,
-            editIndex: 0,
-            ...(request.origins?.[patchIndex] && {
-              patchId: request.origins[patchIndex]!.patchId,
-            }),
-          };
-        return {
-          code: 'WHOLE_PACKAGE_FAILURE',
-          subject,
-          expected: request.upgradeBaseRoot,
-          observed: detail ?? result.message,
-        };
-      });
-      return {
-        status: 'rejected',
-        code: findings[0]!.code,
-        message: result.message,
-        diagnostics: findings.map((finding) => ({
-          ...finding,
-          firstPartyBase: request.upgradeBaseRoot,
-        })),
-        replayDiagnostics: { findings, blocked: [] },
-      };
-    }
-    if (result.status === 'refused') {
-      return {
-        code: result.code,
-        message: result.message,
-        patchIndex: result.patchIndex,
-        status: 'refused',
-      };
-    }
-    if (result.status === 'unsupported') {
-      return {
-        message: result.message,
-        missingCapability: result.missingCapability,
-        patchIndex: result.patchIndex,
-        status: 'unsupported',
-      };
-    }
-    if (result.status === 'rejected') {
-      return {
-        diagnostics: result.diagnostics,
-        message: result.message,
-        patchIndex: length - 1,
-        status: 'rejected',
-      };
-    }
-    steps.push({
-      diff: result.diff,
-      release: serializeRelease(result),
-      rendered: result.rendered,
-    });
-    parent = result;
-  }
-  return { status: 'compiled', steps };
-}
 
 function observeSandbox(): UntrustedDefinitionSandboxAttestation | string {
   if (typeof process.send !== 'function') {

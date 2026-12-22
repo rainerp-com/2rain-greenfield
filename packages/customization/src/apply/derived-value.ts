@@ -4,11 +4,19 @@
  * dispatches the member here).
  */
 import {
+  bindLineTotals,
   DEFAULT_MAXIMUM_LINES,
   MAXIMUM_ROLLUP_PRECISION,
 } from '../../../canonical-model/src/line-totals.js';
+import { DEFAULT_TIME_TOTAL_SCALE } from '../../../canonical-model/src/time-totals.js';
 import { formulaFieldType } from '../../../canonical-model/src/formula-validation-bindings.js';
-import type { DerivedValueTerm } from '../derived-value.js';
+import { normalizeApplicationPackage } from '../../../canonical-model/src/index.js';
+import { declaresHeaderReads } from '../../../canonical-model/src/header-reads.js';
+import {
+  DEFAULT_NESTED_QUOTIENT_SCALE,
+  type DerivedValueCondition,
+  type DerivedValueTerm,
+} from '../derived-value.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   type Json,
@@ -55,36 +63,10 @@ export function addDerivedValue(
     return hit ? String(hit.fieldId) : null;
   };
   let missing: string | null = null;
-  const resolve = (term: DerivedValueTerm): Json => {
-    switch (term.kind) {
-      case 'value': {
-        const fieldId = byLabel(term.label);
-        if (!fieldId) missing ??= term.label;
-        return { kind: 'field', fieldId: fieldId ?? '' };
-      }
-      case 'arithmetic':
-        return {
-          kind: 'arithmetic',
-          operator: term.operator,
-          left: resolve(term.left),
-          right: resolve(term.right),
-        };
-      // X7: a duration or shift is placed as is, its operands resolved.
-      case 'duration':
-        return {
-          ...term,
-          from: resolve(term.from),
-          to: resolve(term.to),
-        };
-      case 'shift':
-        return {
-          ...term,
-          from: resolve(term.from),
-          amount: resolve(term.amount),
-        };
-      default:
-        return { ...term };
-    }
+  const resolve = (term: DerivedValueTerm, ownScale: number): Json => {
+    const placed = placeDerivedTerm(term, ownScale, byLabel);
+    missing ??= placed.missing;
+    return placed.expression;
   };
   const [, entityLocal = 'record'] = patch.entity.split(':entity.');
   const newId = (text: string) =>
@@ -133,20 +115,47 @@ export function addDerivedValue(
         });
         return null;
       }
-      const expression = resolve(value.expression);
+      const target = list(authored, 'fields').find(
+        (entry) => entry.fieldId === value.fieldId,
+      );
+      const expression = resolve(
+        value.expression,
+        Number(
+          (target?.fieldType as Json | undefined)?.scale ??
+            DEFAULT_NESTED_QUOTIENT_SCALE,
+        ),
+      );
       if (missing !== null)
         return refusal(
           'CUSTOMIZE_TARGET_NOT_FOUND',
           `No total or derived total of this record is named ${String(missing)}.`,
         );
+      // G16-LINKED-READS-S2: a header read is refused at save with the
+      // compile's exact sentence, by the compile's own binder, so a value
+      // the compile would refuse is never accepted here first: its own
+      // refusal, or (fix round, finding 6) any the package did not have
+      // before it, such as a total that now shows a header number.
+      const before = readsHeader(value.expression)
+        ? bindStatus(authored)
+        : null;
       append(name, {
         schemaVersion: 'v6',
         fieldId: value.fieldId,
         entityId: patch.entity,
         expression,
-        rounding: 'halfAwayFromZero',
+        // BILLING-RULES-REDO-1: a priced line rounds once, half to even.
+        rounding: value.pricing ? 'halfEven' : 'halfAwayFromZero',
         ...(value.absentAs ? { absentAs: value.absentAs } : {}),
+        ...(value.pricing ? { pricing: value.pricing } : {}),
       });
+      if (before) {
+        const after = bindStatus(authored);
+        if (
+          after.status === 'refused' &&
+          (after.subjectId === value.fieldId || before.status === 'bound')
+        )
+          return refusal('CUSTOMIZE_TARGET_NOT_FOUND', after.message);
+      }
       return null;
     }
     case 'total':
@@ -157,7 +166,46 @@ export function addDerivedValue(
           'CUSTOMIZE_DUPLICATE_LABEL',
           'A field of this record already uses that name.',
         );
+      if (value.kind === 'total' && value.source) {
+        // TIME-TOTALS-1: the time clocked on this record. The compiler
+        // refuses a type with no clock-in, by name.
+        const operator = value.operator ?? 'sum';
+        if (
+          value.relationId !== undefined ||
+          value.aggregandFieldId !== undefined ||
+          value.where ||
+          value.stages ||
+          value.window ||
+          (operator !== 'sum' && operator !== 'count') ||
+          (operator === 'count' && value.scale !== undefined)
+        )
+          return refusal(
+            'CUSTOMIZE_TARGET_NOT_FOUND',
+            'A total of clocked time adds the hours (or counts the entries) clocked on this record: it names no records, field, condition, stage or window.',
+          );
+        append('rollups', {
+          schemaVersion: 'v6',
+          fieldId,
+          entityId: patch.entity,
+          label: value.label,
+          source: { kind: 'timeEntries' },
+          operator,
+          ...(operator === 'sum'
+            ? { scale: value.scale ?? DEFAULT_TIME_TOTAL_SCALE }
+            : {}),
+          maximumLines: value.maximumLines ?? DEFAULT_MAXIMUM_LINES,
+          materialize: 'onRead',
+        });
+        return null;
+      }
       if (value.kind === 'total') {
+        if (value.relationId === undefined || value.scale !== undefined)
+          return refusal(
+            'CUSTOMIZE_TARGET_NOT_FOUND',
+            value.relationId === undefined
+              ? 'Choose the records to total, or the time clocked on this record.'
+              : 'Only a total of clocked time names its decimal places.',
+          );
         const operator = value.operator ?? 'sum';
         if ((operator === 'count') !== (value.aggregandFieldId === undefined))
           return refusal(
@@ -167,11 +215,28 @@ export function addDerivedValue(
               : 'Choose the field of the lines to add up or compare.',
           );
         // G13: the conditions become the filter, in the validation language.
-        const filter = value.where
+        const where = value.where
           ? aggregateFilter(authored, value.where)
           : null;
-        if (typeof filter === 'string')
-          return refusal('CUSTOMIZE_TARGET_NOT_FOUND', filter);
+        if (typeof where === 'string')
+          return refusal('CUSTOMIZE_TARGET_NOT_FOUND', where);
+        // FAB-GAPS-3 F2: the stages become one more term, by state ID.
+        const stages = value.stages
+          ? stageFilter(authored, value.relationId, value.stages)
+          : null;
+        if (typeof stages === 'string')
+          return refusal('CUSTOMIZE_TARGET_NOT_FOUND', stages);
+        const filter =
+          where && stages
+            ? {
+                ...node,
+                kind: 'all',
+                terms: [
+                  ...(where.kind === 'all' ? (where.terms as Json[]) : [where]),
+                  stages,
+                ],
+              }
+            : (where ?? stages);
         append('rollups', {
           schemaVersion: 'v6',
           fieldId,
@@ -201,7 +266,7 @@ export function addDerivedValue(
         });
         return null;
       }
-      const expression = resolve(value.expression);
+      const expression = resolve(value.expression, value.scale);
       if (missing !== null)
         return refusal(
           'CUSTOMIZE_TARGET_NOT_FOUND',
@@ -221,6 +286,40 @@ export function addDerivedValue(
       return null;
     }
   }
+}
+
+function readsHeader(term: DerivedValueTerm): boolean {
+  switch (term.kind) {
+    case 'path':
+      return true;
+    case 'arithmetic':
+      return readsHeader(term.left) || readsHeader(term.right);
+    case 'duration':
+      return readsHeader(term.from) || readsHeader(term.to);
+    case 'shift':
+      return readsHeader(term.from) || readsHeader(term.amount);
+    case 'least':
+    case 'greatest':
+      return readsHeader(term.left) || readsHeader(term.right);
+    case 'round':
+      return readsHeader(term.operand);
+    case 'dayCount':
+      return readsHeader(term.from) || readsHeader(term.to);
+    case 'conditional':
+      return (
+        conditionReadsHeader(term.when) ||
+        readsHeader(term.then) ||
+        readsHeader(term.else)
+      );
+    default:
+      return false;
+  }
+}
+
+function conditionReadsHeader(condition: DerivedValueCondition): boolean {
+  return condition.kind === 'compare'
+    ? readsHeader(condition.left) || readsHeader(condition.right)
+    : condition.terms.some(conditionReadsHeader);
 }
 
 type Condition = NonNullable<
@@ -309,6 +408,61 @@ function aggregateFilter(
   return terms.length === 1 ? terms[0]! : { ...node, kind: 'all', terms };
 }
 
+/**
+ * FAB-GAPS-3 F2: "only the records in these stages" as one filter term over
+ * the counted type's derived state field, compared with STATE IDs (a renamed
+ * stage label changes nothing). The counted type is the source of the total's
+ * relation. Refusals name the stages the owner can choose.
+ */
+function stageFilter(
+  authored: Json,
+  relationId: string,
+  labels: readonly string[],
+): Json | string {
+  const relation = list(authored, 'relations').find(
+    (entry) => entry.relationId === relationId,
+  );
+  const counted = relation
+    ? String((relation.sourceEntity as Json).targetId)
+    : undefined;
+  const entity = list(authored, 'entities').find(
+    (entry) => entry.entityId === counted,
+  );
+  const typeLabel = String(entity?.label ?? counted ?? relationId);
+  const machine = list(authored, 'stateMachines').find(
+    (entry) =>
+      (entry.entity as Json).targetId === counted &&
+      entry.lifecycle !== 'retired',
+  );
+  if (!machine) return `${typeLabel} has no stages to count by.`;
+  const states = machine.states as Json[];
+  const fieldId = String(
+    (machine.stateField as Json | undefined)?.fieldId ??
+      String(machine.machineId).replace(':', ':derived_state_field.'),
+  );
+  const terms: Json[] = [];
+  for (const label of new Set(labels)) {
+    const state = states.find(
+      (entry) =>
+        String(entry.label).toLowerCase() === label.trim().toLowerCase(),
+    );
+    if (!state)
+      return `${typeLabel} has no stage "${label}". Its stages are: ${states.map((entry) => String(entry.label)).join(', ')}.`;
+    terms.push({
+      ...node,
+      kind: 'comparison',
+      operator: 'equal',
+      left: { ...node, kind: 'field', fieldId, select: 'value' },
+      right: {
+        ...node,
+        kind: 'literal',
+        scalar: { kind: 'text', value: String(state.stateId) },
+      },
+    });
+  }
+  return terms.length === 1 ? terms[0]! : { ...node, kind: 'any', terms };
+}
+
 function windowEnd(end: {
   readonly fieldId: string;
   readonly shift?:
@@ -320,4 +474,147 @@ function windowEnd(end: {
     ...(end.shift && end.shift.amount !== 0 ? { shift: { ...end.shift } } : {}),
     inclusive: end.inclusive ?? true,
   };
+}
+
+type BindStatus =
+  | { readonly status: 'bound' | 'unknown' }
+  | {
+      readonly status: 'refused';
+      readonly message: string;
+      readonly subjectId: string;
+    };
+
+/**
+ * G16-LINKED-READS-S2 fix round (finding 6): the compile's binder on a
+ * package; `unknown` when it does not normalize (its own gate refuses it).
+ */
+function bindStatus(authored: Json): BindStatus {
+  let bound: ReturnType<typeof bindLineTotals>;
+  try {
+    bound = bindLineTotals(normalizeApplicationPackage(authored));
+  } catch {
+    return { status: 'unknown' };
+  }
+  return bound.status === 'refused'
+    ? { status: 'refused', message: bound.message, subjectId: bound.subjectId }
+    : { status: 'bound' };
+}
+
+/** The binding of a package's header reads; `unknown` when it has none. */
+export function headerReadsStatus(authored: Json): BindStatus {
+  return declaresHeaderReads(authored)
+    ? bindStatus(authored)
+    : { status: 'unknown' };
+}
+
+/**
+ * The canonical expression Customize places for an authored term filling a
+ * value of `ownScale` places: labels resolved to field IDs (`byLabel`), a
+ * division's default places set (FAB-GAPS-2), every other term placed as is.
+ * UNIVERSAL-CALCULATIONS-1: the formula editor's live sample result
+ * evaluates exactly this expression, so the preview and the stored value
+ * read one placement.
+ */
+export function placeDerivedTerm(
+  term: DerivedValueTerm,
+  ownScale: number,
+  byLabel: (label: string) => string | null = () => null,
+): { readonly expression: Json; readonly missing: string | null } {
+  let missing: string | null = null;
+  // FAB-GAPS-2: the places of the value a division fills when it is the
+  // whole value (rounded once); inside a larger expression, six.
+  // x 100 keeps two more places in a nested quotient, so the value is
+  // rounded once (as ratio-draft.ts does).
+  const multiplierPlaces = (term: DerivedValueTerm): number => {
+    if (term.kind !== 'arithmetic') return 0;
+    const power = (side: DerivedValueTerm): number =>
+      side.kind === 'decimalLiteral' && /^10*$/u.test(side.value)
+        ? side.value.length - 1
+        : 0;
+    return Math.max(
+      term.operator === 'multiply'
+        ? Math.max(power(term.left), power(term.right))
+        : 0,
+      multiplierPlaces(term.left),
+      multiplierPlaces(term.right),
+    );
+  };
+  const nestedScale = ownScale + multiplierPlaces(term);
+  // UNIVERSAL-CALCULATIONS-1 fix round (S1): `rounded` is the places of the
+  // round a term is the rounded position of (its operand, or a branch of an
+  // if/else or min/max there); a quotient there is placed at the round's
+  // places and evaluated straight to them by the round's mode.
+  const resolve = (
+    term: DerivedValueTerm,
+    top = false,
+    rounded: number | null = null,
+  ): Json => {
+    switch (term.kind) {
+      case 'value': {
+        const fieldId = byLabel(term.label);
+        if (!fieldId) missing ??= term.label;
+        return { kind: 'field', fieldId: fieldId ?? '' };
+      }
+      case 'arithmetic':
+        return {
+          kind: 'arithmetic',
+          operator: term.operator,
+          left: resolve(term.left),
+          right: resolve(term.right),
+          ...(term.operator === 'divide'
+            ? {
+                scale: term.scale ?? rounded ?? (top ? ownScale : nestedScale),
+                rounding: 'halfAwayFromZero',
+              }
+            : {}),
+        };
+      // X7: a duration or shift is placed as is, its operands resolved.
+      case 'duration':
+        return {
+          ...term,
+          from: resolve(term.from),
+          to: resolve(term.to),
+        };
+      case 'shift':
+        return {
+          ...term,
+          from: resolve(term.from),
+          amount: resolve(term.amount),
+        };
+      // UNIVERSAL-CALCULATIONS-1: placed as is, operands resolved.
+      case 'least':
+      case 'greatest':
+        return {
+          kind: term.kind,
+          left: resolve(term.left, false, rounded),
+          right: resolve(term.right, false, rounded),
+        };
+      case 'round':
+        return { ...term, operand: resolve(term.operand, false, term.scale) };
+      case 'dayCount':
+        return { ...term, from: resolve(term.from), to: resolve(term.to) };
+      case 'conditional':
+        return {
+          kind: 'conditional',
+          when: resolveCondition(term.when),
+          then: resolve(term.then, false, rounded),
+          else: resolve(term.else, false, rounded),
+        };
+      default:
+        return { ...term };
+    }
+  };
+  const resolveCondition = (condition: DerivedValueCondition): Json =>
+    condition.kind === 'compare'
+      ? {
+          kind: 'compare',
+          operator: condition.operator,
+          left: resolve(condition.left),
+          right: resolve(condition.right),
+        }
+      : {
+          kind: condition.kind,
+          terms: condition.terms.map(resolveCondition),
+        };
+  return { expression: resolve(term, true), missing };
 }

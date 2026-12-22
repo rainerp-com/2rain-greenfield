@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "CCA-1",
+  "entries": [
+    {
+      "name": "cca-lesser-of-cost-and-proceeds",
+      "claim": "A disposal deducts the lesser of its capital cost and its proceeds from the pool; the excess is a capital gain, never recapture (design C12).",
+      "file": "packages/domain/src/bookkeeping/cca.ts",
+      "original": "      disposal.proceedsMinor < disposal.capitalCostMinor\n",
+      "replacement": "      true\n",
+      "test": {
+        "files": ["test/unit/cca-pool.test.ts"],
+        "namePattern": "^CCA-1 oracle D variant: proceeds 60,000\\.00 above cost deduct only the cost; recapture 20,250\\.00 and 10,000\\.00 is a capital gain$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/cca-pool.test.ts",
+          "name": "CCA-1 oracle D variant: proceeds 60,000.00 above cost deduct only the cost; recapture 20,250.00 and 10,000.00 is a capital gain",
+          "expected": "\\+\\s+recapture: 3025000n"
+        }
+      ]
+    },
+    {
+      "name": "cca-net-additions",
+      "claim": "The first-year factor applies to net additions (additions less deducted proceeds), not gross additions: 11,400.00, never 10,800.00 (2020, factor 1.5).",
+      "file": "packages/domain/src/bookkeeping/cca.ts",
+      "original": "const net = group.cost - absorbed;",
+      "replacement": "const net = group.cost;",
+      "test": {
+        "files": ["test/unit/cca-pool.test.ts"],
+        "namePattern": "^CCA-1: the first-year factor applies to net additions, and proceeds reduce the lowest factor first$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/cca-pool.test.ts",
+          "name": "CCA-1: the first-year factor applies to net additions, and proceeds reduce the lowest factor first",
+          "expected": "\\+\\s+maximum: 1080000n"
+        }
+      ]
+    },
+    {
+      "name": "cca-proceeds-lowest-factor-first",
+      "claim": "Deducted proceeds reduce the first-year group with the lowest factor first, so an accelerated group keeps its additions: 11,400.00, never 10,200.00 (2020, factor 1.5).",
+      "file": "packages/domain/src/bookkeeping/cca.ts",
+      "original": "a.factor.n * b.factor.d < b.factor.n * a.factor.d ? -1 : 1",
+      "replacement": "a.factor.n * b.factor.d < b.factor.n * a.factor.d ? 1 : -1",
+      "test": {
+        "files": ["test/unit/cca-pool.test.ts"],
+        "namePattern": "^CCA-1: the first-year factor applies to net additions, and proceeds reduce the lowest factor first$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/cca-pool.test.ts",
+          "name": "CCA-1: the first-year factor applies to net additions, and proceeds reduce the lowest factor first",
+          "expected": "\\+\\s+maximum: 1020000n"
+        }
+      ]
+    },
+    {
+      "name": "cca-short-year-proration",
+      "claim": "A short tax year prorates the maximum CCA by days over 365.",
+      "file": "packages/domain/src/bookkeeping/cca.ts",
+      "original": "row.prorateShortYear && days < CCA_SHORT_YEAR_DENOMINATOR_DAYS",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/cca-pool.test.ts"],
+        "namePattern": "^CCA-1: a short tax year prorates the maximum by days over 365$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/cca-pool.test.ts",
+          "name": "CCA-1: a short tax year prorates the maximum by days over 365",
+          "expected": "\\+\\s+maximum: 2000000n"
+        }
+      ]
+    },
+    {
+      "name": "cca-claim-capped",
+      "claim": "A claimed amount above the maximum is refused by name, never recorded.",
+      "file": "packages/domain/src/bookkeeping/cca.ts",
+      "original": "if (input.claimMinor > maximumMinor)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/cca-pool.test.ts"],
+        "namePattern": "^CCA-1: a claim is optional and never above the maximum$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/cca-pool.test.ts",
+          "name": "CCA-1: a claim is optional and never above the maximum",
+          "expected": "Missing expected exception: a claim above the maximum is refused by name"
+        }
+      ]
+    },
+    {
+      "name": "cca-terminal-loss",
+      "claim": "A class with no property left and a positive balance gives a terminal loss and no CCA, never a continuing pool.",
+      "file": "packages/domain/src/bookkeeping/cca.ts",
+      "original": "!input.propertyRemainsAtYearEnd && undepreciated > 0n ? undepreciated : 0n;",
+      "replacement": "0n;",
+      "test": {
+        "files": ["test/unit/cca-pool.test.ts"],
+        "namePattern": "^CCA-1: a class with no property left and a positive balance gives a terminal loss and no claim$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/cca-pool.test.ts",
+          "name": "CCA-1: a class with no property left and a positive balance gives a terminal loss and no claim",
+          "expected": "-\\s+terminalLoss: 700000n"
+        }
+      ]
+    },
+    {
+      "name": "cca-own-rule-classes-refused",
+      "claim": "A class with its own rules (10.1, 54, 13, 14, ...) is refused by name before any row lookup, so even rows that model it as a pool never compute it (amendment 20).",
+      "file": "packages/domain/src/bookkeeping/cca.ts",
+      "original": "  if (refused)\n",
+      "replacement": "  if (false)\n",
+      "test": {
+        "files": ["test/unit/cca-pool.test.ts"],
+        "namePattern": "^CCA-1 amendment 20: every class with its own rules is refused by name, never computed as a pool$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/cca-pool.test.ts",
+          "name": "CCA-1 amendment 20: every class with its own rules is refused by name, never computed as a pool",
+          "expected": "\\+\\s+'10\\.1: computed'"
+        }
+      ]
+    },
+    {
+      "name": "cca-amount-nonnegative",
+      "claim": "A negative opening UCC, addition, proceeds, capital cost or claim is refused by name, never folded into the pool (an addition of -5,000.00 would lower UCC).",
+      "file": "packages/domain/src/bookkeeping/cca.ts",
+      "original": "if (typeof value !== 'bigint' || value < 0n)",
+      "replacement": "if (typeof value !== 'bigint')",
+      "test": {
+        "files": ["test/unit/cca-pool.test.ts"],
+        "namePattern": "^CCA-1 refusal cca\\.amountInvalid: a negative opening UCC, addition, proceeds, capital cost or claim is refused, never folded into the pool$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/cca-pool.test.ts",
+          "name": "CCA-1 refusal cca.amountInvalid: a negative opening UCC, addition, proceeds, capital cost or claim is refused, never folded into the pool",
+          "expected": "\\+\\s+addition: 'computed'"
+        }
+      ]
+    },
+    {
+      "name": "cca-maximum-capped",
+      "claim": "The maximum never exceeds the undepreciated amount, so closing UCC never goes negative whatever the row's rate and factor.",
+      "file": "packages/domain/src/bookkeeping/cca.ts",
+      "original": "const maximumMinor = allowance < cap ? allowance : cap;",
+      "replacement": "const maximumMinor = allowance;",
+      "test": {
+        "files": ["test/unit/cca-pool.test.ts"],
+        "namePattern": "^CCA-1: the maximum never exceeds the undepreciated amount, whatever the row \\(rate 1 under a 1\\.5 factor\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/cca-pool.test.ts",
+          "name": "CCA-1: the maximum never exceeds the undepreciated amount, whatever the row (rate 1 under a 1.5 factor)",
+          "expected": "\\+\\s+maximum: 1500000n"
+        }
+      ]
+    }
+  ]
+}

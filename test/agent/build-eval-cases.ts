@@ -13,6 +13,10 @@
  */
 // Kept free of the database world so unit tests can read the cases.
 import type { RatePlanPrices } from './rate-plan-pricing.js';
+import {
+  basePatches as postingRuleBase,
+  forfeitMember,
+} from '../helpers/posting-rule-fixture.js';
 const NS = 'northstar.app';
 
 export type FieldType =
@@ -106,6 +110,7 @@ export interface WorkflowCallSpec {
 }
 
 export type Expectation =
+  | StaffRoleExpectation
   | { readonly outcome: 'resourceBlock'; readonly blocked: readonly string[] }
   | {
       readonly outcome: 'resourceEligibility';
@@ -129,6 +134,18 @@ export type Expectation =
       readonly outcome: 'journalCostObject';
       readonly entity: string;
       readonly scope: 'header' | 'line';
+    }
+  | {
+      /** POSTING-RULES-1: the drafted rule's roles by side, by role name. */
+      readonly outcome: 'postingRule';
+      readonly entity: string;
+      readonly debit: readonly string[];
+      readonly credit: readonly string[];
+    }
+  | {
+      /** POSTING-RULES-1: the type's posting rule is ended. */
+      readonly outcome: 'postingRuleEnded';
+      readonly entity: string;
     }
   | {
       readonly outcome: 'openItemPosting';
@@ -292,6 +309,14 @@ export type Expectation =
       /** The report must be one row per line. */
       readonly grain?: 'line';
     };
+
+export type StaffRoleExpectation = {
+  /** ROLE-PUBLISH-SIGNED-1: one staff role named like `label`, exactly these. */
+  readonly outcome: 'staffRole';
+  readonly label: readonly string[];
+  /** Permission locals (after `northstar.app:`), the exact selection. */
+  readonly permissions: readonly string[];
+};
 
 export type Category =
   | 'module'
@@ -650,6 +675,23 @@ export const BUILD_CASES: readonly BuildCase[] = [
   ...OPEN_ITEM_POSTING_CASES,
   ...MAP_FOLLOWUP_CASES,
   {
+    // ROLE-PUBLISH-SIGNED-1 (ruling D6): the drafter's saveStaffRole is
+    // scored like every drafted kind, with no exception.
+    id: 'SR01',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Make a staff role called Stock count desk that can only create and read inventory transactions, nothing else.',
+    expect: {
+      outcome: 'staffRole',
+      label: ['stock count desk', 'stock count'],
+      permissions: [
+        'permission.inventory_transaction_create',
+        'permission.inventory_transaction_read',
+      ],
+    },
+  },
+  {
     id: 'MG05',
     split: 'test',
     category: 'follow-up',
@@ -839,6 +881,28 @@ export const BUILD_CASES: readonly BuildCase[] = [
       entity: 'custom_tool',
       scope: 'line',
     },
+  },
+  {
+    id: 'PR01',
+    split: 'test',
+    category: 'follow-up',
+    base: postingRuleBase,
+    request:
+      'When a deposit is forfeited, book the kept amount out of the deposits we hold (other current liability) into other income; restoring it reverses that.',
+    expect: {
+      outcome: 'postingRule',
+      entity: 'custom_deposit',
+      debit: ['other_current_liability'],
+      credit: ['other_income'],
+    },
+  },
+  {
+    id: 'PR02',
+    split: 'test',
+    category: 'follow-up',
+    base: [...postingRuleBase, forfeitMember],
+    request: 'Stop posting forfeited deposits to the books.',
+    expect: { outcome: 'postingRuleEnded', entity: 'custom_deposit' },
   },
   {
     id: 'B01',
@@ -3540,6 +3604,7 @@ export function templateBindingMisses(
 export function scoredKinds(c: BuildCase): readonly string[] {
   const e = c.expect;
   if (e.outcome === 'workflow') return ['saveWorkflow'];
+  if (e.outcome === 'staffRole') return ['saveStaffRole'];
   if (e.outcome === 'board') return ['addBoardViewRevision'];
   if (e.outcome === 'calendar') return ['addCalendarViewRevision'];
   if (e.outcome === 'bookingSet' || e.outcome === 'bookingSetRefused')
@@ -3574,6 +3639,8 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'presentation') return ['addPresentationRevision'];
   if (e.outcome === 'journalCostObject') return ['declareJournalCostObject'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
+  if (e.outcome === 'postingRule') return ['addPostingRule'];
+  if (e.outcome === 'postingRuleEnded') return ['endPostingRule'];
   if (e.outcome === 'documentTax') return ['declareDocumentTax'];
   if (e.outcome !== 'module') return [];
   const kinds = new Set<string>(e.requiredKinds ?? []);
@@ -3611,9 +3678,63 @@ const noCase = (reason: string): EvalCaseException => ({
 export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
   Object.freeze({
     addChoice: noCase('No request adds an option to an existing choice field.'),
+    addTimelineViewRevision: {
+      since: '2026-12-10',
+      owner: 'TIMELINE-VIEW slice 2',
+      reason:
+        'No request asks for a timeline yet; a scored case with a timeline outcome lands with the % done slice.',
+    },
+    // BOM-1: scored offline by a scripted model over a listed offer
+    // (test/unit/line-fill-member.test.ts).
+    declareLineFill: {
+      since: '2026-12-11',
+      owner: 'BOM-7b agent tasks',
+      reason:
+        'Scored offline by a scripted model over the listed Pattern -> Sheet offer; a BUILD_CASES base needs a parts list and a work order built first and a capped live run, which BOM-7b adds with the planning agent tasks (design note BOM-PLANNING §8).',
+    },
+    // LABOUR-COST-1: scored offline by a scripted model through the same
+    // member the Customize form saves
+    // (test/unit/declare-permission-by-name-customize.test.ts).
+    declarePermissionByName: {
+      since: '2026-12-20',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed viewing permission); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // LABOUR-COST-2: scored offline by a scripted model through the same
+    // member the Customize form saves
+    // (test/unit/declare-labour-cost-customize.test.ts).
+    declareLabourCost: {
+      since: '2026-12-21',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type with time entries); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // SANDBOXED-LOGIC-1: scored offline by a scripted model through the
+    // same member the Customize form saves (test/unit/logic-block.test.ts).
+    saveLogicBlock: {
+      since: '2026-12-18',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (form and drafter give the same member, a failing example is repaired through the draft check in test/postgres/logic-block-customize.test.ts; SANDBOXED-LOGIC-2 drafts a block with its uses on a record type and computes a real record in test/postgres/logic-block-record.test.ts); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     arrangeLayout: noCase('No request orders, hides or relabels list columns.'),
     saveListView: noCase('No request saves a filtered or sorted list view.'),
     addMetricCard: noCase('No request adds a metric card to Today.'),
+    // DRAFTER-COVERAGE slice 1: scored offline by a scripted model over the
+    // release's invoice target (test/unit/document-template-draft.test.ts).
+    addDocumentTemplateRevision: {
+      since: '2026-12-10',
+      owner: 'DRAFTER-COVERAGE slice 2',
+      reason:
+        'Scored offline by a scripted model (create, then "show the payment terms on invoices"); a BUILD_CASES base needs a published template first and a capped live run, which slice 2 adds with the terms block.',
+    },
+    retireDocumentTemplate: {
+      since: '2026-12-10',
+      owner: 'DRAFTER-COVERAGE slice 2',
+      reason:
+        'Scored offline against a listed template; a BUILD_CASES base needs a published template first and a capped live run (slice 2).',
+    },
     addValidation: noCase(
       'V01-V04 are written (VALIDATION_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
     ),
@@ -3627,12 +3748,24 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       'Only the hostile probe H01 names it, as a kind that must not be drafted.',
     ),
     unNarrowPermission: noCase('No request removes an action restriction.'),
+    guardMove: {
+      since: '2026-12-10',
+      owner: 'CROSS-RECORD-RULES S2',
+      reason:
+        'S1 drafts guardMove (linkedIn) as a choice of listed IDs and proves it with a scripted model (test/unit/guard-move-customize.test.ts: Assembly after Fabrication, an unknown stage and an unlisted link refused). A live-scored case needs a guardMove scorer in build-eval; S2 adds it with everyIn/noneIn ("no open defect before Ship").',
+    },
     // Rule 12 debt handed back to its owner (AI-RELY-1 s1 review, item 5).
     addMeasureRevision: {
       since: '2026-11-25',
       owner: 'REPORTS-1 slice 3',
       reason:
         'R05-R06 are written (REPORT_FOLLOWUP_CASES) but not yet in BUILD_CASES; they need a capped live run.',
+    },
+    declareStructure: {
+      since: '2026-12-11',
+      owner: 'BOM-7b',
+      reason:
+        'BOM-3a drafts the member from its schema; the parts-list eval task (design §8, one task per kind) is written with the agent tasks of BOM-7b and needs a capped live run.',
     },
     addDerivedValue: {
       since: '2026-11-29',
@@ -3652,17 +3785,70 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'O01-O02 are written (OPEN_ITEM_CASES) but not yet in BUILD_CASES; they need a capped live run.',
     },
+    limitBookingStates: {
+      since: '2026-12-10',
+      owner: 'BOOKING-SLOT-UI slice 4',
+      reason:
+        'BS06 ("Equipment is booked only once the visit is under contract") is scored with a scripted model in test/unit/booking-slot-ui-states.test.ts, against the screen form; a BUILD_CASES entry needs a scorer outcome for a state limit and a capped live run.',
+    },
     declareCustomerLink: {
       since: '2026-11-30',
       owner: 'X14-CUSTOMER-LINKS',
       reason:
         'The five-business two-stage fixture scores the relation, template revision, disclosed fields and deadline with a scripted model. BUILD_CASES has no published template and named contact fixture.',
     },
+    declareDocumentMatch: {
+      since: '2026-12-11',
+      owner: 'P2P-10 AI-BILL',
+      reason:
+        'Scored offline with a scripted model over the two match fixtures (test/unit/document-match-customize.test.ts); a BUILD_CASES base needs an installed matchable document and a capped live run, which P2P-10 adds with the bill draft.',
+    },
+    // CUSTOMIZE-FORMS-1: each scored offline with a scripted model against
+    // its fixture (test/unit/customize-forms.test.ts); BUILD_CASES has no
+    // base with a booking role, a lines table on Items or an unbound plan.
+    addLinkedStep: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-1',
+      reason:
+        'Scored offline by a scripted model over the linked-step fixture; a BUILD_CASES base needs a tracked booking role first and a capped live run.',
+    },
+    declareLineStock: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-1',
+      reason:
+        'Scored offline by a scripted model over the parts-from-stock fixture; a BUILD_CASES base needs lines linked to Items first and a capped live run.',
+    },
+    bindRatePlan: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-1',
+      reason:
+        'Scored offline by a scripted model over the billing-drafts fixture; a BUILD_CASES base needs an unbound plan and an invoice type first and a capped live run.',
+    },
+    // CUSTOMIZE-FORMS-2: scored offline with a scripted model against the
+    // docgen and booking-slot fixtures (test/unit/customize-forms.test.ts).
+    declareDocumentGeneration: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-2',
+      reason:
+        'Scored offline by a scripted model over the docgen fixtures (inspection to repair order, survey to job); a BUILD_CASES base needs two record types with a link back first and a capped live run.',
+    },
+    addBookingSlotTasks: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-2',
+      reason:
+        'Scored offline by a scripted model over a booking.slot/v1 role; a BUILD_CASES base cannot hold a role without its Tasks (every drafted role has them), so a live case has nothing to offer.',
+    },
     declareDocumentTax: {
       since: '2026-11-28',
       owner: 'TAX-2 (open-item Customize member)',
       reason:
         'DT01-DT02 are written (DOCUMENT_TAX_CASES) and scored offline with a scripted model; their open-item base cannot be installed until a Customize member declares the open-item role.',
+    },
+    amendSignatureConsent: {
+      since: '2026-12-10',
+      owner: 'SIGN-SLOT-CUSTOMIZE slice S3b',
+      reason:
+        'Scored offline with a scripted model (test/unit/signature-slot-form.test.ts: the step-up and C10). BUILD_CASES has no published template, contact link and signature slot fixture; the five-business eval (held-out labels, a non-customer signer) needs one.',
     },
     addRecordTemplateBindingRevision: {
       since: '2026-11-22',

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-REFUND-REPLAY-1",
+  "entries": [
+    {
+      "name": "refund-replay-whole-change",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Compare the whole recorded refund with the one rebuilt from the parent.",
+      "original": "return !!pinned && isDeepStrictEqual(pinned, patch);",
+      "replacement": "return !!pinned;",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "staff review replays a saved refund only from the active parent, posting pins included"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "staff review replays a saved refund only from the active parent, posting pins included",
+          "expected": "staff review accepted a refund without its posting pin"
+        }
+      ]
+    },
+    {
+      "name": "refund-replay-posting-pin",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Pin the rebuilt posting against the parent as save does before comparing.",
+      "original": "const pinned = pinCompiledPostings(",
+      "replacement": "const pinned = ((change: typeof recorded, _model: unknown) => change)(",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "staff review replays a saved refund only from the active parent, posting pins included"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "staff review replays a saved refund only from the active parent, posting pins included",
+          "expected": "staff review refused a saved refund"
+        }
+      ]
+    }
+  ]
+}

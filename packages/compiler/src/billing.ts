@@ -17,6 +17,10 @@ import {
   billingPlanRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
 import { serviceUseProvider } from '../../canonical-model/src/service-evidence.js';
+import {
+  PRICED_LINES_NOT_SUPPLIED,
+  pricedLineEntities,
+} from '../../canonical-model/src/line-pricing.js';
 
 // Quote declarations can be compiled before sources attach. A live binding
 // must resolve every dependency to a scoped, permissioned release member.
@@ -261,10 +265,10 @@ export function billingBindingProblem(
     owners.add(b.quoteQueryId);
     writes.forEach((id) => publishers.add(id));
     if (b.drafts) {
-      if (generators.has(b.drafts.generateOperationId))
-        return 'BILLING_DRAFT_TARGET_INVALID';
       generators.add(b.drafts.generateOperationId);
-      const problem = billingDraftProblem(def, p, boundGenerates);
+      const problem =
+        sharedGenerateProblem(plans, p) ??
+        billingDraftProblem(def, p, boundGenerates);
       if (problem) return problem;
     }
   }
@@ -297,6 +301,39 @@ type V6 = Extract<
 >;
 
 /**
+ * BILLING-MANY-1 fix round 1 (D2): one Generate drafts every plan of one
+ * record type that drafts onto one document type, all or nothing. So plans
+ * share a Generate exactly when they bill the same record type onto the same
+ * document type, and then for the same customer, in the same currency, each
+ * under its own plan ID (coverage is kept per plan ID).
+ */
+function sharedGenerateProblem(
+  plans: readonly AuthoredBillingPlan[],
+  p: AuthoredBillingPlan,
+): string | undefined {
+  const b = p.bindings!;
+  for (const other of plans) {
+    const o = other.bindings;
+    if (other === p || !o?.drafts) continue;
+    const shared =
+      o.drafts.generateOperationId === b.drafts!.generateOperationId;
+    const together =
+      o.evidenceQueryId === b.evidenceQueryId &&
+      o.drafts.documentEntityId === b.drafts!.documentEntityId;
+    if (
+      shared !== together ||
+      (shared &&
+        (other.id === p.id ||
+          other.currency !== p.currency ||
+          o.agreedInterval?.customerFieldId !==
+            b.agreedInterval?.customerFieldId))
+    )
+      return 'BILLING_DRAFT_TARGET_INVALID';
+  }
+  return undefined;
+}
+
+/**
  * BILLING-1 s3b: a plan's drafts bind to a declared receivable document type
  * with lines, resolved through its compiled issue binding (never by name).
  * Billing writes a draft's company, counterparty, currency and state, and a
@@ -304,7 +341,8 @@ type V6 = Extract<
  * link would refuse each draft at insert. The customer must be a required
  * link to the counterparty's record type: a typed code is never a party.
  * Generate is a registered operation of the generate capability that reads
- * back the plan's quote, under a dedicated create grant on the document type
+ * back the plan's quote (or, shared, the quote of one plan it drafts),
+ * under a dedicated create grant on the document type
  * that no other operation holds (a transition's grant is a holder too, R4).
  */
 function billingDraftProblem(
@@ -331,6 +369,10 @@ function billingDraftProblem(
   )
     return invalid;
   const lines = document.lines;
+  // BILLING-RULES-REDO-1 fix lane: a drafted charge's amount is written as
+  // supplied; a priced line type would store it without its rules.
+  if (pricedLineEntities(def).has(lines.entityId))
+    return `${invalid}: ${PRICED_LINES_NOT_SUPPLIED}`;
   const classified = draftLinesProblem(
     def,
     p,
@@ -398,7 +440,11 @@ function billingDraftProblem(
     op.lifecycle !== 'active' ||
     op.effect.kind !== 'registeredCapabilityEffect' ||
     op.effect.capability.targetId !== BILLING_GENERATE_CAPABILITY ||
-    op.readBack.targetId !== b.quoteQueryId ||
+    !(def.billingPlans ?? []).some(
+      (plan) =>
+        plan.bindings?.drafts?.generateOperationId === op.operationId &&
+        plan.bindings.quoteQueryId === op.readBack.targetId,
+    ) ||
     permission?.action !== 'create' ||
     permission.resource.targetId !== document.entityId ||
     def.operations.some(

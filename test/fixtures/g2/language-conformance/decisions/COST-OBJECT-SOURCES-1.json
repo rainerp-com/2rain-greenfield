@@ -1,0 +1,10 @@
+{
+  "packet": "COST-OBJECT-SOURCES-1",
+  "rationale": {
+    "unobserved": "COST-OBJECT-SOURCES-1 adds an optional costObjectLink to a valued stock issue's posting block: the issue's own record link, stored on its cost-of-sales line. No first-party sample declares one; its absence is every shipped issue. The compiler proof (accepted on the issue's own record link, refused on any other link or without cost), the Customize choice and the drafter are exercised on a tenant-built repair order (test/unit/stock-issue-cost-object.test.ts), and the posting, return and panel on PostgreSQL (test/postgres/stock-issue-cost-object.test.ts)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].documentPosting.costObjectLink.$presence",
+    "loweredStorage:$.documentStock.operations[].block.costObjectLink.$presence"
+  ]
+}

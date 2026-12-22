@@ -1,4 +1,4 @@
-// postgres-suite: postgres-4 (estimate 345 s)
+// postgres-suite: postgres-23 (estimate 568 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -229,7 +229,7 @@ test(
             'Sooner',
             'Later',
             'Linked zone', // 12:00 Toronto, 17:00Z
-            'Default zone', // 12:00 Edmonton, 19:00Z
+            'Default zone', // 12:00 Edmonton, 18:00Z (UTC-6, IANA 2026c)
             'Earlier boiler',
           ]);
           const display = listed.records.find(
@@ -265,11 +265,13 @@ test(
               }),
             },
           });
+          // TIME-ZONE-DATA-1: British Columbia stays on UTC-7 from 2026-11-01
+          // (IANA 2026b), so 09:15 is 16:15Z; zone data 2025c gave 17:15Z.
           assert.equal(
             SavedDateTimeSchema.parse(
               moved.readBack!.values[appointment.fieldId],
             ).instant,
-            '2026-11-02T17:15:00.000Z',
+            '2026-11-02T16:15:00.000Z',
           );
 
           // Database checks hold without the runtime: a partial capture and a

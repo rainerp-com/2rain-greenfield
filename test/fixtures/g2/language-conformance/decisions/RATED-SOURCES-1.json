@@ -1,0 +1,32 @@
+{
+  "packet": "RATED-SOURCES-1",
+  "rationale": {
+    "unobserved": "RATED-SOURCES-1 and RATED-SOURCES-2 (recorded at batch 245, where COVERAGE-RECURSION-1's finite walk first reached them): a collected source priced by a calculation (`price.expression`, the derived-value language at each operand position, with its optional rounding and if/else condition) or by a lookup into an owner-built table (`price.lookups`, by match or band) is declared only on owner-built billable record types; no coverage sample declares one. test/unit/rated-sources.test.ts and test/postgres/rated-sources.test.ts declare and invoice them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.$operandOf(arithmetic).left.$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.$operandOf(arithmetic).right.$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.$operandOf(conditional).else.$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.$operandOf(conditional).then.$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.$operandOf(greatest).left.$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.$operandOf(greatest).right.$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.$operandOf(least).left.$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.$operandOf(least).right.$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.$operandOf(round).operand.$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.kind",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.operator",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.rounding",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.rounding.$presence",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.scale.$presence",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.when.$operandOf(all).terms[].$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.when.$operandOf(any).terms[].$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.when.$operandOf(compare).left.$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.when.$operandOf(compare).right.$term",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.when.kind",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.expression.when.operator",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.lookups.$presence",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.lookups[].band.$presence",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.lookups[].band.measureFieldId.$presence",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.lookups[].match.$presence"
+  ]
+}

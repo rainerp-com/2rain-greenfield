@@ -25,7 +25,9 @@ import {
   type DocumentMetadata,
   type DocumentTarget,
   type DocumentUpload,
+  type LinkSetDisclosure,
 } from '../../runtime/src/document-gateway.js';
+import { linkSetOpenLinksSentence } from '../../canonical-model/src/link-set-dependents.js';
 import {
   authorizeCurrentPolicy,
   LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
@@ -60,6 +62,7 @@ import {
 } from './request-context.js';
 import {
   OPERATION_BOUNDARY_PERMISSION_ID,
+  parsePinnedOperationCatalog,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -82,6 +85,10 @@ import {
   type GeneratedDocumentSource,
 } from './document-template-sources.js';
 import { holdBusinessWriteFence } from './write-fence.js';
+import {
+  customerDecisionCandidates,
+  customerDecisionsHeldBySlip,
+} from './line-stock-guard.js';
 import {
   sealVerdicts,
   trustedKeys,
@@ -222,9 +229,95 @@ export class PostgresDocumentGateway implements DocumentGateway {
             ...(link.purpose.kind === 'submitFiles' && { request: true }),
           });
         }
+        // HOLD-EDIT-1 (orchestrator ruling 3b): why a customer's decision
+        // is refused while a slip waits, in plain words for staff.
+        // BATCH-249A (review M2): decided from the release first; only a
+        // record type with a decided move that leaves its take steps reads.
+        const candidates = customerDecisionCandidates(
+          view.projections.operation.payload,
+          links,
+          record.entity.entityId,
+        );
+        const { storage } = candidates.length
+          ? await this.release(view.release.releaseId)
+          : { storage: null };
+        const notices = storage
+          ? await noticeOrNothing(c, () =>
+              // Read as the module runtime role, as this file reads the record.
+              withModuleRuntimeRole(c, () =>
+                customerDecisionsHeldBySlip(
+                  c,
+                  storage,
+                  view.projections.operation.payload,
+                  candidates,
+                  record.entity.entityId,
+                  record.recordId,
+                  record.scope,
+                ),
+              ),
+            )
+          : [];
         return {
           commands,
           events: events.rows.map((e) => ({ ...e, at: e.at.toISOString() })),
+          ...(notices.length && { notices }),
+        };
+      },
+    );
+  }
+
+  /**
+   * LINK-SET-LATER S2 (note §3.5, P5, A1b, C13, C19): what a person reads
+   * before confirming a set -- how many open customer links on this record
+   * stop working if this link is set, changed or cleared. Gated on the set
+   * operation's own permission (whoever may change the link), never on the
+   * customer-link issue permission. The count FUNCTION takes no lock; this
+   * read holds the record under a share lock, like any record read (S2
+   * review P2), so it waits for a decide in flight on the same record.
+   */
+  async linkSetDisclosure(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    operationId: string,
+  ): Promise<LinkSetDisclosure> {
+    const operation = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(
+      (candidate) =>
+        candidate.operationId === operationId &&
+        candidate.lifecycle === 'active',
+    );
+    if (operation?.effect.kind !== 'setRelationEffect') throw notFound();
+    const { effect } = operation;
+    const relationId = effect.relationId ?? '';
+    return this.withRecord(
+      view,
+      target,
+      [OPERATION_BOUNDARY_PERMISSION_ID, operation.permissionId],
+      documentDeadline(),
+      async (c, record) => {
+        if (effect.entity.targetId !== record.entity.entityId) throw notFound();
+        const typed =
+          documentDefinition(view)?.customerLinks?.some(
+            (link) => link.entityId === record.entity.entityId,
+          ) ?? false;
+        const openCustomerLinks =
+          typed && record.scope !== 'shared'
+            ? ((
+                await c.query<{ count: number }>(
+                  'SELECT platform.contact_open_link_count($1,$2,$3,$4) AS count',
+                  [
+                    record.scope,
+                    record.entity.entityId,
+                    record.recordId,
+                    relationId,
+                  ],
+                )
+              ).rows[0]?.count ?? 0)
+            : 0;
+        return {
+          openCustomerLinks,
+          sentence: linkSetOpenLinksSentence(openCustomerLinks),
         };
       },
     );
@@ -281,6 +374,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
         fileName: l.file_name,
         changedSince: l.changed_since,
         canVoid: l.can_void,
+        consentRevision: Number(l.consent_revision),
+        invitationLive: l.invitation_live,
         outcomes: l.checked.map(({ o, seal }) => ({
           outcomeId: o.outcomeId,
           kind: o.kind,
@@ -1216,6 +1311,12 @@ interface SignatureLineRow {
   outcomes: SignatureOutcomeRow[];
   can_download: boolean;
   can_void: boolean;
+  /** SIGN-SLOT-CUSTOMIZE S2 (migration 0138). */
+  consent_digest: string;
+  consent_revision: number;
+  release_id: string;
+  fence: string;
+  invitation_live: boolean;
 }
 function voidOf(
   lines: readonly {
@@ -1361,4 +1462,49 @@ function notFound(): DocumentRequestError {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * BATCH-249A (HOLD-EDIT-1 review M2): a staff notice is never the reason a
+ * record page fails. The read runs under a savepoint; any error rolls back
+ * to it (which also undoes the role switch, a SET LOCAL inside it) and the
+ * page shows without the notice. The customer's refusal itself is the
+ * door's and stays strict. A savepoint that cannot be rolled back to (a
+ * lost connection) still fails the page, with the original error.
+ * BATCH-249 (249A review N1): a cancelled statement (the request deadline)
+ * is not swallowed: it fails the page as the deadline it is; any other
+ * swallowed error is logged.
+ */
+export async function noticeOrNothing(
+  client: Pick<PoolClient, 'query'>,
+  read: () => Promise<readonly string[]>,
+): Promise<readonly string[]> {
+  await client.query('SAVEPOINT contact_notices');
+  try {
+    const notices = await read();
+    await client.query('RELEASE SAVEPOINT contact_notices');
+    return notices;
+  } catch (error) {
+    if (isStatementCancelled(error)) throw error;
+    try {
+      await client.query('ROLLBACK TO SAVEPOINT contact_notices');
+      await client.query('RELEASE SAVEPOINT contact_notices');
+    } catch {
+      throw error;
+    }
+    errorLine({
+      event: 'contact_notice_read_failed',
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return [];
+  }
+}
+
+function isStatementCancelled(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === '57014'
+  );
 }

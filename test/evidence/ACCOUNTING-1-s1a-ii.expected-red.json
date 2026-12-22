@@ -22,7 +22,7 @@
     {
       "name": "ledger-instant-offset",
       "claim": "An instant without Z or a numeric offset is refused, never read in the session time zone (review R2).",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "IF date_basis ? 'instant' AND (jsonb_typeof(date_basis->'instant') IS DISTINCT FROM 'string'",
       "replacement": "IF false AND date_basis ? 'instant' AND (jsonb_typeof(date_basis->'instant') IS DISTINCT FROM 'string'",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "ledger-entry-tripwire",
       "claim": "A second writer call in one transaction refuses by name instead of risking the R4 deadlock.",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "IF current_setting('north_star.ledger_entry_written', true) = 'yes' THEN",
       "replacement": "IF false AND current_setting('north_star.ledger_entry_written', true) = 'yes' THEN",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "ledger-line-read-lock",
       "claim": "The writer's per-line account read holds the account FOR SHARE, so a deactivation cannot commit under it (review R6).",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "\n      FOR SHARE OF a;",
       "replacement": ";",
       "test": {
@@ -163,7 +163,7 @@
     {
       "name": "ledger-op-company-scope",
       "claim": "A company-scoped principal is refused on another company of the same tenant.",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)",
       "replacement": "AND true",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "ledger-grant-receipt",
       "claim": "A consumed grant never commits without a trust receipt that names its facts.",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "    RAISE EXCEPTION 'ledger.receiptUnverified'; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
@@ -316,6 +316,11 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "a consumed chart-setup grant never commits without its trust receipt",
           "expected": "a consumed chart-setup grant committed with no trust receipt: admitted"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "only the matching transaction can spend an attested attempt grant",
+          "expected": "rehearsal missed the deferred writer refusal"
         }
       ]
     },
@@ -485,7 +490,7 @@
     {
       "name": "ledger-receipt-action",
       "claim": "The receipt check at commit refuses a trust receipt of another operation than the grant's (trust read amendment 2).",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "\n        AND i.action_id = NEW.operation_id",
       "replacement": "",
       "test": {
@@ -502,7 +507,7 @@
     {
       "name": "ledger-receipt-channel",
       "claim": "The receipt check at commit refuses a trust receipt of another channel than the grant's (trust read amendment 2).",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "\n        AND i.channel = NEW.channel",
       "replacement": "",
       "test": {
@@ -519,7 +524,7 @@
     {
       "name": "ledger-receipt-human",
       "claim": "The receipt check at commit refuses a trust receipt of another approving human than the grant's (trust read amendment 2).",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "\n        AND NEW.human_id = coalesce(i.approving_human_id,\n              CASE WHEN i.execution_principal_kind = 'HUMAN' THEN i.execution_principal_id END)",
       "replacement": "",
       "test": {
@@ -536,7 +541,7 @@
     {
       "name": "ledger-receipt-record",
       "claim": "The receipt check at commit refuses a trust receipt of another company record than the grant's (trust read amendment 2).",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "\n        AND d.record_id = NEW.input->>'recordId') THEN",
       "replacement": ") THEN",
       "test": {

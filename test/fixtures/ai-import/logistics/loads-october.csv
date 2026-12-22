@@ -1,0 +1,23 @@
+Pro #,Pickup date,Account,Shipper,Consignee,Origin,Dest,Pcs,Weight,Wt unit,Linehaul,FSC,Accessorials,Total,Tractor,Status
+P-24101,2026-10-01,LF-001,Greyloch Building Supply,Cairnfield Grocers DC,Brackenford,Ostley,12,8400,kg,1850.00,296.00,0.00,2146.00,101,Invoiced
+P-24102,2026-10-02,LF-002,Cairnfield Grocers,Rookery Beverage Co.,Ostley,Wexham,22,15200,lb,980.00,156.80,75.00,1211.80,102,Invoiced
+P-24103,2026-10-06,LF-004,Wolds Paper Converting,Amberline Plastics,Wexham,Brackenford,30,18000,kg,2240.00,358.40,120.00,2718.40,103,Delivered
+P-24104,2026-10-09,LF-006,Saltire Steel Distributors,Ketterby Auto Parts,Tarnmouth,Ostley,4,21500,kg,3100.00,496.00,250.00,3846.00,101,Delivered
+P-24105,2026-10-13,LF-003,Amberline Plastics,Greyloch Building Supply,Brackenford,Tarnmouth,18,9800,lb,1420.00,227.20,0.00,1647.20,104,Invoiced
+P-24106,2026-10-16,LF-009,Quenby Lumber,Greyloch Building Supply,Holloway Cross,Brackenford,26,19900,kg,2675.00,428.00,0.00,3103.00,107,Delivered
+P-24107,2026-10-20,LF-005,Rookery Beverage Co.,Cairnfield Grocers DC,Wexham,Ostley,24,14600,lb,1060.00,169.60,0.00,1329.60,105,In transit
+P-24108,2026-10-23,LF-008,Ketterby Auto Parts,Saltire Steel Distributors,Ostley,Tarnmouth,9,3200,kg,1390.00,222.40,60.00,1672.40,109,Delivered
+P-24109,2026-10-27,LF-010,Greyloch Building Supply,Fallowmere Farms,Brackenford,Holloway Cross,40,22000,kg,2980.00,476.80,180.00,3636.80,106,In transit
+P-24110,2026-10-30,LF-007,Fallowmere Farms,Rookery Beverage Co.,Holloway Cross,Wexham,15,11000,lb,1240.00,198.40,0.00,1438.40,108,Cancelled
+P-24111,2026-10-02,LF-011,Harlowe Glassworks,Osterly Tile Supply,Tarnmouth,Brackenford,8,6400,kg,1310.00,209.60,45.00,1564.60,110,Delivered
+P-24112,2026-10-05,LF-012,Bramblecote Foods,Cairnfield Grocers DC,Wexham,Ostley,26,17500,lb,1120.00,179.20,90.00,1389.20,111,Delivered
+P-24113,2026-10-08,LF-013,Osterly Tile Supply,Penhallow Furniture,Brackenford,Wexham,14,11200,kg,1760.00,281.60,0.00,2041.60,112,Delivered
+P-24114,2026-10-12,LF-014,Wickhamford Chemicals,Ravensby Metals,Holloway Cross,Tarnmouth,6,19400,kg,2890.00,462.40,310.00,3662.40,113,Delivered
+P-24115,2026-10-14,LF-015,Penhallow Furniture,Dunmere Packaging,Ostley,Holloway Cross,35,7300,lb,1180.00,188.80,0.00,1368.80,114,Delivered
+P-24116,2026-10-17,LF-016,Larchgrove Seed Co.,Fallowmere Farms,Wexham,Holloway Cross,40,20000,kg,1540.00,246.40,0.00,1786.40,115,Delivered
+P-24117,2026-10-21,LF-017,Ravensby Metals,Saltire Steel Distributors,Tarnmouth,Wexham,3,22800,kg,3240.00,518.40,150.00,3908.40,116,Delivered
+P-24118,2026-10-24,LF-018,Dunmere Packaging,Wolds Paper Converting,Brackenford,Ostley,20,9100,lb,960.00,153.60,0.00,1113.60,117,Delivered
+P-24119,2026-10-28,LF-019,Coldharbour Brewing,Rookery Beverage Co.,Ostley,Wexham,24,16300,lb,1010.00,161.60,65.00,1236.60,118,Delivered
+P-24120,2026-10-29,LF-020,Tansley Building Products,Greyloch Building Supply,Holloway Cross,Brackenford,18,14700,kg,2150.00,344.00,0.00,2494.00,119,Delivered
+P-24121,2026-10-31,LF-008,Ketterby Auto Parts,Quenby Lumber,Ostley,Holloway Cross,11,4100,kg,1450.00,232.00,0.00,1682.00,120,Delivered
+TOTAL,,,,,,,,,,,,,44897.20,,

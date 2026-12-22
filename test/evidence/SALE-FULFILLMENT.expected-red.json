@@ -96,7 +96,7 @@
       "name": "lifecycle-replay-precedes-fresh-revision-check",
       "claim": "An exact committed fulfillment lifecycle request replays after later revisions while a fresh request still requires its exact expected revision.",
       "file": "packages/postgres-provider/src/fulfillment-capability-executor.ts",
-      "original": "      operation.endsWith(':operation.shipment_post') &&\n",
+      "original": "      route.action === 'post' &&\n",
       "replacement": "      true &&\n",
       "test": {
         "files": ["test/postgres/fulfillment.test.ts"],

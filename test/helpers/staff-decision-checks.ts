@@ -20,6 +20,7 @@ import {
 } from '../../apps/api/src/staff-protocol.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import { renderedDiffDigest } from '../../packages/customization/src/render.js';
+import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import type { PostgresCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
 import type { ReleaseDiffBinding } from '../../packages/postgres-provider/src/release-diff-binding.js';
 import { PostgresReleaseApprovalService } from '../../packages/postgres-provider/src/release-approval-service.js';
@@ -40,6 +41,20 @@ interface Fixture {
 }
 type Kind = 'release' | 'customize' | 'retry';
 
+export async function provisionDecisionMembership(admin: pg.Pool, f: Fixture) {
+  const role = randomUUID(),
+    membership = randomUUID();
+  await admin.query(
+    'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)',
+    [f.tenantId, f.environmentId, role, 'decision-' + role],
+  );
+  await admin.query(
+    'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES($1,$2,$3,$4,$5,$6)',
+    [f.tenantId, f.environmentId, membership, f.principal, role, f.company],
+  );
+  return membership;
+}
+
 // Use the actual identity, verifier, runtime and worker logins. The issuer's
 // database boundary is tested separately from Chromium's WebAuthn ceremony.
 export async function withDecisionAccount<T>(
@@ -54,30 +69,22 @@ export async function withDecisionAccount<T>(
     verifier: pg.Pool;
     membership: string;
   }) => Promise<T>,
+  configuredRealm?: StaffRealm,
 ) {
-  const realm = {
+  const realm = configuredRealm ?? {
     tenantId: f.tenantId,
     environmentId: f.environmentId,
     identityOrigin: 'https://localhost:6100',
     erpOrigin: 'https://erp.localhost:6101',
     rpId: 'localhost',
   };
-  const role = randomUUID(),
-    membership = randomUUID(),
-    handle = secret(),
+  const handle = secret(),
     erpHandle = secret();
   await admin.query(
     "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status) VALUES($1,$2,$3,$4,'Approver','attended','active')",
     [f.tenantId, f.environmentId, f.principal, randomBytes(32)],
   );
-  await admin.query(
-    'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)',
-    [f.tenantId, f.environmentId, role, 'decision-' + role],
-  );
-  await admin.query(
-    'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES($1,$2,$3,$4,$5,$6)',
-    [f.tenantId, f.environmentId, membership, f.principal, role, f.company],
-  );
+  const membership = await provisionDecisionMembership(admin, f);
   await admin.query(
     `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,identity_digest,application_digest,handoff_deadline,browser_binding)
     VALUES($1,$2,$3,gen_random_uuid(),'webauthn','user-verified-passkey',now(),now(),now()+interval '12 hours',$4,$5,now(),$6)`,
@@ -113,8 +120,8 @@ export async function withDecisionAccount<T>(
 }
 type Account = Parameters<Parameters<typeof withDecisionAccount>[3]>[0];
 
-async function issueReviewed(
-  a: Account,
+export async function issueReviewed(
+  a: Pick<Account, 'identity' | 'realm' | 'handle'>,
   f: Fixture,
   kind: Kind,
   target: MintedUuid,
@@ -957,8 +964,9 @@ async function checkStaffCustomizationWriter(
         digest: digest(account.erpHandle),
         foreground: false,
       })).enter({});
-      const draft = () =>
-        service.draft(patch, 'visualBuilder', undefined, context);
+      const base = await readVerifiedServing(runtime, context);
+      assert.ok(base);
+      const draft = () => service.draftStaffPreview(patch, context, base);
       await assert.rejects(draft(), /customization author grant required/);
       await admin.query(
         `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
@@ -966,6 +974,30 @@ async function checkStaffCustomizationWriter(
            FROM platform.current_policy_memberships WHERE membership_id=$1`,
         [account.membership],
       );
+      // An old preview may name the same release after a rollback. Each
+      // component is independent and must match before recording or reuse.
+      const stale = async () => {
+        for (const [part, preview] of [
+          ['missing', undefined],
+          ['fence', { ...base, fence: base.fence - 1 }],
+          ['pointer', { ...base, pointerId: randomUUID() }],
+          ['release', { ...base, releaseId: randomUUID() }],
+        ] as const) {
+          const outcome = await service.draftStaffPreview(
+            patch,
+            context,
+            preview,
+          );
+          assert.equal(
+            outcome.status,
+            'refused',
+            'stale staff preview: ' + part,
+          );
+          if (outcome.status === 'refused')
+            assert.equal(outcome.code, 'CUSTOMIZE_DRAFT_STALE');
+        }
+      };
+      await stale();
       const result = await draft();
       assert.equal(result.status, 'drafted');
       if (result.status !== 'drafted') return;
@@ -979,9 +1011,145 @@ async function checkStaffCustomizationWriter(
         authored_by: context.principalId,
         resulting_release_id: result.releaseId,
       });
+      assert.equal(result.reused, false);
+      const unsigned = await new AuthenticatedRequestEntryAdapter(async () => ({
+        tenantId: context.tenantId,
+        environmentId: context.environmentId,
+        principalId: context.principalId,
+      })).enter({});
+      assert.equal(
+        (await service.draftStaffPreview(patch, unsigned, base)).status,
+        'refused',
+        'unsigned preview accepted',
+      );
+      await stale();
       assert.deepEqual(await draft(), { ...result, reused: true });
+      // An exact retry must lose access when the author grant is revoked,
+      // even though the staff session and the original proposal remain live.
+      const revoked = await admin.query(
+        `UPDATE platform.current_policy_permission_grants
+            SET revoked_at = clock_timestamp()
+          WHERE tenant_id = $1 AND environment_id = $2
+            AND role_id = (SELECT role_id FROM platform.current_policy_memberships
+                            WHERE membership_id = $3)
+            AND permission_id = 'northstar.runtime:permission.customize_author'
+            AND resource_id = 'northstar.runtime:customization.application'
+            AND revoked_at IS NULL`,
+        [scope.tenantId, scope.environmentId, account.membership],
+      );
+      assert.equal(revoked.rowCount, 1);
+      await assert.rejects(
+        draft(),
+        /customization author grant required/,
+        'revoked staff author reused a matching proposal',
+      );
     } finally {
       await runtime.end();
     }
   });
+}
+
+// The browser fixture already has its relying party. Issue two different
+// proofs while this same target is pending, then replay the first proof.
+export async function approveSubmittedField(
+  admin: pg.Pool,
+  connection: pg.PoolConfig,
+  realm: StaffRealm,
+  target: MintedUuid,
+  author: string,
+  /** STORAGE-ON-1: a platform upgrade admits another approval, so no second
+   *  proof is played against the first. */
+  options: { readonly upgrade?: true } = {},
+) {
+  const f = {
+    tenantId: realm.tenantId,
+    environmentId: realm.environmentId,
+    principal: randomUUID(),
+    company: null,
+  };
+  await admin.query(
+    'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+    [f.tenantId, f.principal, author, randomUUID()],
+  );
+  return withDecisionAccount(
+    admin,
+    connection,
+    f,
+    async (a) => {
+      const choice = {
+        kind: 'customize' as const,
+        company: null,
+        targets: [target],
+      };
+      assert.ok(
+        (await a.identity.choices(a.handle)).some(
+          (row) => row.kind === 'customize' && row.target === target,
+        ),
+        'pending field missing from reviewer choices',
+      );
+      const review = await a.identity.review(choice, a.handle);
+      const finish = await passkeyCeremony(admin, a, f, choice, review.digest);
+      const confirmed = await finish();
+      assert.ok('proof' in confirmed && confirmed.proof);
+      const proof = confirmed.proof as MintedUuid;
+      if (options.upgrade) {
+        const [attempt] = await applyStaffDecision(a.verifier, a.realm, {
+          decision_kind: 'customize',
+          company_id: null,
+          proof_id: proof,
+        });
+        assert.ok(attempt);
+        return { approver: f.principal, attempt, proof };
+      }
+      const second = await issueReviewed(
+        a,
+        f,
+        'customize',
+        target,
+        review.digest,
+      );
+      const attempt = await applyCustomizationProofs(
+        a.verifier,
+        a.realm,
+        proof,
+        second,
+      );
+      assert.ok(
+        !(await a.identity.choices(a.handle)).some(
+          (row) => row.target === target,
+        ),
+        'approved field remained a pending choice',
+      );
+      return { approver: f.principal, attempt, proof };
+    },
+    realm,
+  );
+}
+
+export async function applyCustomizationProofs(
+  verifier: pg.Pool,
+  realm: StaffRealm,
+  proof: MintedUuid,
+  second: MintedUuid,
+) {
+  assert.notEqual(second, proof);
+  const apply = (id: MintedUuid) =>
+    applyStaffDecision(verifier, realm, {
+      decision_kind: 'customize',
+      company_id: null,
+      proof_id: id,
+    });
+  const attempts = await apply(proof);
+  assert.equal(attempts.length, 1);
+  assert.deepEqual(
+    await apply(proof),
+    attempts,
+    'proof replay returned another attempt',
+  );
+  await assert.rejects(
+    apply(second),
+    /reviewed decision changed|decision scope refused|staff review is no longer pending|reviewed target|decision target/u,
+    'another proof approved the same field',
+  );
+  return attempts[0]!;
 }

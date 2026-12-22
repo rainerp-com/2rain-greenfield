@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { canonicalize } from './canonicalize.js';
+import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { predicateFieldIds } from './line-totals.js';
+import { postedDeliveryPath, receiptOrderFields } from './posted-delivery.js';
 import { postingCounterRole } from './open-item-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import type { AuthoredBillingPlan } from './billing.js';
@@ -46,12 +48,16 @@ export const OPEN_ITEM_VOID_CAPABILITY =
   'northstar.openitem:capability.open_item_void';
 export const OPEN_ITEM_UNAPPLY_CAPABILITY =
   'northstar.openitem:capability.open_item_unapply';
+/** OO-2a: carry an item open at cut-over into the books (note §2). */
+export const OPEN_ITEM_CARRY_IN_CAPABILITY =
+  'northstar.openitem:capability.open_item_carry_in';
 /** Every capability the core executes. */
 export const OPEN_ITEM_CAPABILITIES: readonly string[] = Object.freeze([
   OPEN_ITEM_ISSUE_CAPABILITY,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_VOID_CAPABILITY,
   OPEN_ITEM_UNAPPLY_CAPABILITY,
+  OPEN_ITEM_CARRY_IN_CAPABILITY,
 ]);
 /** The event every core operation emits. */
 export const OPEN_ITEM_EVENT_SCHEMA_VERSION = 'northstar.open-item-event/v1';
@@ -64,6 +70,96 @@ export const CARD_COLLECTION_OPERATION_READER = 38;
 export const OPEN_ITEM_POSTING_READER = 15;
 export const MAPPED_POSTING_OPERATION_READER = 24;
 export const PAYABLE_POSTING_OPERATION_READER = 25;
+/**
+ * ACCT-DOC-CORE: issue-with-application and the declared stock line. A
+ * runtime below this rung would issue without the application or post a
+ * stock line to expense, so a release declaring either is refused below it.
+ */
+export const ISSUE_APPLY_OPERATION_READER = 113;
+export const ISSUE_APPLY_BINDING_VERSION = 'openItem.issueApply/v1' as const;
+/**
+ * OPEN-ITEM-TARGET-CONTRACT-1: issue the target and apply one named, already
+ * posted source to it for the whole total, in one transaction. A runtime
+ * below this rung would issue the target without its application, so a
+ * release declaring it is refused below it. Admit it only in a release whose
+ * provider and migration execute it: this rung is the reader floor alone.
+ */
+export const TARGET_ISSUE_OPERATION_READER = 126;
+export const TARGET_ISSUE_BINDING_VERSION = 'openItem.issueApply/v2' as const;
+/**
+ * JOB-PROFITABILITY-2: a posting rule whose lines name a cost-object record.
+ * A runtime below this rung would post the lines without their record, so a
+ * release declaring it is refused below it.
+ */
+export const LINE_COST_OBJECT_OPERATION_READER = 130;
+
+/** True when any open-item posting rule carries its lines' record link. */
+export function declaresLineCostObject(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItemPostings) &&
+    definition.openItemPostings.some(
+      (rule) =>
+        isRecord(rule) &&
+        isRecord(rule.counterRole) &&
+        rule.counterRole.costObjectLink !== undefined,
+    )
+  );
+}
+
+/** True when the definition declares a target issue on any application. */
+export function declaresTargetIssue(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItemApplications) &&
+    definition.openItemApplications.some(
+      (application) =>
+        isRecord(application) && application.targetIssue !== undefined,
+    )
+  );
+}
+/**
+ * OO-2a: the declared carry-in (OPENING-OPEN-ITEMS note §2). A runtime below
+ * this rung does not know the carry-in binding, so a release declaring one
+ * is refused below it.
+ */
+export const CARRY_IN_OPERATION_READER = 115;
+export const CARRY_IN_BINDING_VERSION = 'openItem.carryIn/v1' as const;
+
+/** True when the definition declares a carry-in on any open-item type. */
+export function declaresCarryIn(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItems) &&
+    definition.openItems.some(
+      (item) => isRecord(item) && item.carryIn !== undefined,
+    )
+  );
+}
+
+/**
+ * True when the definition declares an ACCT-DOC-CORE contract: issue with
+ * application, the stock line flag, or the stock lines member.
+ */
+export function declaresIssueApplyContract(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    ((Array.isArray(definition.openItemApplications) &&
+      definition.openItemApplications.some(
+        (application) =>
+          isRecord(application) &&
+          application.issueWithApplication !== undefined,
+      )) ||
+      (Array.isArray(definition.openItemPostings) &&
+        definition.openItemPostings.some(
+          (rule) =>
+            isRecord(rule) &&
+            isRecord(rule.counterRole) &&
+            (rule.counterRole.stockLineFieldId !== undefined ||
+              rule.counterRole.stockLines !== undefined),
+        )))
+  );
+}
 export const LEDGER_MAP_PUT_CAPABILITY =
   'northstar.ledger:capability.ledger_map_put';
 
@@ -127,6 +223,32 @@ export function openItemPostingReaderFloors(
       Math.max(otherFloor, OPEN_ITEM_POSTING_READER),
     ];
   return otherFloor > 0 ? [otherFloor] : [];
+}
+
+/**
+ * DEPOSIT-HOLD-1: the counter of money held for a record (owed back, never
+ * income). Which account carries it is each company's account map.
+ */
+export const HELD_MONEY_ROLE =
+  'northstar.ledger:role.other_current_liability' as const;
+
+/** The one link that names the record money is held for: the hold type's own
+ * "Held for". Any other link the owner adds to the type says nothing here. */
+export const heldForRelationId = (holdEntityId: string) =>
+  holdEntityId.replace(':entity.', ':relation.') + '_held_for';
+
+/** DEPOSIT-HOLD-1: a target issue whose only counter is held money. */
+export function holdsMoney(
+  binding: Extract<
+    OpenItemOperationBinding,
+    { bindingVersion: 'openItem.issueApply/v2' }
+  >,
+): boolean {
+  const role = binding.issue.item.posting?.counterRole;
+  return (
+    role?.allowedRoleIds.length === 1 &&
+    role.allowedRoleIds[0] === HELD_MONEY_ROLE
+  );
 }
 
 // ADR-0093 §3 core account kinds available to the counter leg. Tax and
@@ -255,19 +377,29 @@ const applicationBinding = z.strictObject({
   amountFieldId: id,
 });
 
+const issueV1 = z.strictObject({
+  bindingVersion: z.literal('openItem.issue/v1'),
+  item: itemBinding,
+  // TAX-2: the document's tax block, read by operation reader 14.
+  tax: DocumentTaxBinding.optional(),
+});
+const issueV2 = z.strictObject({
+  bindingVersion: z.literal('openItem.issue/v2'),
+  item: itemBinding,
+  tax: DocumentTaxBinding.optional(),
+});
+const applyEnds = {
+  application: applicationBinding,
+  source: itemBinding,
+  target: itemBinding,
+  sourceLedger: ledger,
+  targetLedger: ledger,
+};
+
 /** The compiled key an issue, apply, void or unapply operation carries. */
 export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
-  z.strictObject({
-    bindingVersion: z.literal('openItem.issue/v1'),
-    item: itemBinding,
-    // TAX-2: the document's tax block, read by operation reader 14.
-    tax: DocumentTaxBinding.optional(),
-  }),
-  z.strictObject({
-    bindingVersion: z.literal('openItem.issue/v2'),
-    item: itemBinding,
-    tax: DocumentTaxBinding.optional(),
-  }),
+  issueV1,
+  issueV2,
   z.strictObject({
     bindingVersion: z.literal('openItem.apply/v1'),
     cardCollection: z
@@ -278,11 +410,7 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
         invoiceRead: id,
       })
       .optional(),
-    application: applicationBinding,
-    source: itemBinding,
-    target: itemBinding,
-    sourceLedger: ledger,
-    targetLedger: ledger,
+    ...applyEnds,
   }),
   z.strictObject({
     bindingVersion: z.literal('openItem.void/v1'),
@@ -291,11 +419,45 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
   }),
   z.strictObject({
     bindingVersion: z.literal('openItem.unapply/v1'),
-    application: applicationBinding,
-    source: itemBinding,
-    target: itemBinding,
-    sourceLedger: ledger,
-    targetLedger: ledger,
+    ...applyEnds,
+  }),
+  // OO-2a: carry one item into the books at cut-over (create), or adopt an
+  // issued item whose issue never posted. The item binding carries its
+  // posting rule; the ledger is the item's, for adopt's balance check.
+  z.strictObject({
+    bindingVersion: z.literal(CARRY_IN_BINDING_VERSION),
+    item: itemBinding,
+    ledger,
+    documentDateFieldId: id,
+    dueDateFieldId: id.optional(),
+    legacyGrossFieldId: id.optional(),
+  }),
+  // ACCT-DOC-CORE: issue the source and apply its whole total to one target,
+  // one confirmation and one grant per leg. Each leg is the ordinary binding
+  // of its capability, so the poster and the deferred checks read a leg as
+  // they read that capability's own operation (operation reader 113).
+  z.strictObject({
+    bindingVersion: z.literal(ISSUE_APPLY_BINDING_VERSION),
+    issue: z.discriminatedUnion('bindingVersion', [issueV1, issueV2]),
+    apply: z.strictObject({
+      bindingVersion: z.literal('openItem.apply/v1'),
+      ...applyEnds,
+    }),
+  }),
+  // OPEN-ITEM-TARGET-CONTRACT-1: the same two legs, read the other way: the
+  // issue leg is the target's own posted issue (v2 only: it always posts),
+  // and the apply leg applies one named, existing source to the issued
+  // target for its whole total (operation reader 126).
+  z.strictObject({
+    bindingVersion: z.literal(TARGET_ISSUE_BINDING_VERSION),
+    // Preserve the released operation identity for the separate apply
+    // permission check. The nested binding describes the effects alone.
+    applyOperationId: id,
+    issue: issueV2,
+    apply: z.strictObject({
+      bindingVersion: z.literal('openItem.apply/v1'),
+      ...applyEnds,
+    }),
   }),
 ]);
 /** The capability each binding version is executed by. */
@@ -307,8 +469,67 @@ export const OPEN_ITEM_BINDING_CAPABILITY: Readonly<
   'openItem.apply/v1': OPEN_ITEM_APPLY_CAPABILITY,
   'openItem.void/v1': OPEN_ITEM_VOID_CAPABILITY,
   'openItem.unapply/v1': OPEN_ITEM_UNAPPLY_CAPABILITY,
+  [ISSUE_APPLY_BINDING_VERSION]: OPEN_ITEM_ISSUE_CAPABILITY,
+  [TARGET_ISSUE_BINDING_VERSION]: OPEN_ITEM_ISSUE_CAPABILITY,
+  [CARRY_IN_BINDING_VERSION]: OPEN_ITEM_CARRY_IN_CAPABILITY,
 });
 export type OpenItemOperationBinding = z.infer<typeof OpenItemOperationBinding>;
+
+export function isOpenItemIssueApply(
+  binding: OpenItemOperationBinding | undefined,
+): binding is Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: typeof ISSUE_APPLY_BINDING_VERSION }
+> {
+  return binding?.bindingVersion === ISSUE_APPLY_BINDING_VERSION;
+}
+
+/** OPEN-ITEM-TARGET-CONTRACT-1: never true for v1 (`isOpenItemIssueApply`). */
+export function isOpenItemTargetIssue(
+  binding: OpenItemOperationBinding | undefined,
+): binding is Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: typeof TARGET_ISSUE_BINDING_VERSION }
+> {
+  return binding?.bindingVersion === TARGET_ISSUE_BINDING_VERSION;
+}
+
+export interface TargetIssueApplication {
+  readonly source: string;
+  readonly applicationId: string;
+  readonly sourceRevision?: number;
+}
+
+export function targetIssueCreditEntityId(
+  binding: Extract<
+    OpenItemOperationBinding,
+    { bindingVersion: typeof TARGET_ISSUE_BINDING_VERSION }
+  >,
+): string {
+  return binding.apply.source.entityId;
+}
+
+// Project the reviewed application into the terms shared by its credit
+// read and its application policy. The executor checks the complete input.
+export function targetIssueCreditTerms(application: Record<string, unknown>) {
+  const { source, sourceRevision, applicationId } = application;
+  if (
+    typeof source !== 'string' ||
+    typeof sourceRevision !== 'number' ||
+    typeof applicationId !== 'string'
+  )
+    return undefined;
+  return { creditId: source, sourceRevision, applicationId };
+}
+
+export function isOpenItemCarryIn(
+  binding: OpenItemOperationBinding | undefined,
+): binding is Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: typeof CARRY_IN_BINDING_VERSION }
+> {
+  return binding?.bindingVersion === CARRY_IN_BINDING_VERSION;
+}
 
 export function isOpenItemIssue(
   binding: OpenItemOperationBinding | undefined,
@@ -556,6 +777,8 @@ export function bindOpenItems(
   // application type is read: claimed here, bound after both loops.
   const claimed = new Set<string>();
   const voids = new Map<string, string>();
+  // OO-2a: carry-in operation -> its item type, bound with the ledger below.
+  const carryIns = new Map<string, OpenItemDeclaration>();
   // Every item type numbers in the same companies, so one prefix is one series.
   const prefixes = new Map<string, string>();
   const issuers = new Map<string, DocumentTaxIssuer>();
@@ -597,10 +820,7 @@ export function bindOpenItems(
       return reject('One distinct posting rule issues each open item type.');
     seenTypes.add(type);
     seenRules.add(rule.id);
-    if (
-      v6.operations.some((op) => op.documentPosting?.header.entity === type) ||
-      siblings.postingRules?.some((other) => other.sourceTypeId === type)
-    )
+    if (v6.operations.some((op) => op.documentPosting?.header.entity === type))
       return reject(
         'An open item posting owns all posting for its record type.',
       );
@@ -628,6 +848,186 @@ export function bindOpenItems(
       )
         return reject(
           'The line role must be a stored text field of the item’s own lines.',
+        );
+    }
+    if (role.stockLineFieldId) {
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      if (
+        !source ||
+        fieldOf(source, role.stockLineFieldId)?.fieldType.kind !==
+          'booleanFieldType'
+      )
+        return reject(
+          'The stock line flag must be a stored yes/no field of the item’s own lines.',
+        );
+    }
+    if (role.recognition && 'creditsRelationId' in role.recognition) {
+      // DEFERRED-REVENUE-1 (credit notes): a lined receivable credit whose
+      // stored, optional header link targets a lined invoice type whose own
+      // rule recognizes lines over time.
+      const link = relations.get(role.recognition.creditsRelationId);
+      const target = link?.targetEntity.targetId;
+      const invoice = items.find((candidate) => candidate.entityId === target);
+      const invoiceRule = postings.find(
+        (other) => other.openItemEntityId === target,
+      );
+      if (
+        item.direction !== 'receivable' ||
+        item.side !== 'credit' ||
+        !item.lines ||
+        role.stockLineFieldId ||
+        role.stockLines ||
+        !link ||
+        link.lifecycle !== 'active' ||
+        link.sourceEntity.targetId !== type ||
+        link.cardinality !== 'manyToOne' ||
+        !invoice ||
+        invoice.direction !== 'receivable' ||
+        invoice.side !== 'debit' ||
+        !invoiceRule?.counterRole.recognition ||
+        !('startFieldId' in invoiceRule.counterRole.recognition)
+      )
+        return reject(
+          'A credit note reduces recognition through a stored link from a lined receivable credit to an invoice type that recognizes lines over time.',
+        );
+    } else if (role.recognition) {
+      // DEFERRED-REVENUE-1: an invoice (receivable debit) with lines, whose
+      // dates (and count) are stored fields of its own lines. Stock lines and
+      // a line that may choose deferred revenue itself are refused, so the
+      // deferred credit at issue is exactly the scheduled lines.
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      const { startFieldId, endFieldId, periodsFieldId } = role.recognition;
+      const stored = (fieldId: string | undefined, kind: string) =>
+        source !== undefined &&
+        fieldId !== undefined &&
+        fieldOf(source, fieldId)?.fieldType.kind === kind &&
+        !computed.has(fieldId);
+      if (
+        item.direction !== 'receivable' ||
+        item.side !== 'debit' ||
+        !source ||
+        role.stockLineFieldId ||
+        role.stockLines ||
+        role.allowedRoleIds.includes('northstar.ledger:role.deferred_revenue')
+      )
+        return reject(
+          'Recognition over time needs a lined invoice whose lines take income roles.',
+        );
+      if (
+        !stored(startFieldId, 'dateFieldType') ||
+        (endFieldId !== undefined && !stored(endFieldId, 'dateFieldType')) ||
+        (periodsFieldId !== undefined &&
+          !stored(periodsFieldId, 'integerFieldType')) ||
+        new Set([startFieldId, endFieldId ?? periodsFieldId]).size !== 2
+      )
+        return reject(
+          'Recognition reads a stored start date and an end date or a whole number of periods on the invoice’s own lines.',
+        );
+    }
+    if (rule.receiptComparison) {
+      const stock = role.stockLines;
+      const receipt = stock && relations.get(stock.receiptLink);
+      const path =
+        receipt && postedDeliveryPath(revision, receipt.targetEntity.targetId);
+      const party = relations.get(item.counterpartyRelationId);
+      if (
+        !stock ||
+        !receipt?.required ||
+        !path ||
+        !party ||
+        !item.void ||
+        item.direction !== 'payable' ||
+        item.side !== 'debit' ||
+        role.defaultRoleId !== 'northstar.ledger:role.expense' ||
+        role.lineRoleFieldId ||
+        role.allowedRoleIds.length !== 1
+      )
+        return reject(
+          'Choose a payable with a priced receipt for the comparison.',
+        );
+      const { orderAccountRelationId, orderUnitPriceFieldId } =
+        rule.receiptComparison;
+      const { accounts, rates } = receiptOrderFields(revision, path);
+      if (
+        !accounts.some(
+          (r) =>
+            r.relationId === orderAccountRelationId &&
+            r.targetEntity.targetId === party.targetEntity.targetId,
+        ) ||
+        !rates.some((f) => f.fieldId === orderUnitPriceFieldId)
+      )
+        return reject(
+          'Choose the supplier link and stored unit price on the original request.',
+        );
+    }
+    if (role.costObjectLink) {
+      // JOB-PROFITABILITY-2: the lines' own stored to-one reference to a
+      // declared cost-object type; both ends company owned. The writer
+      // checks at posting that the record is live, readable and in the
+      // entry company.
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      const link = relations.get(role.costObjectLink);
+      const owned = (entityId: string | undefined) => {
+        const entity = entityId ? activeEntity(entityId) : undefined;
+        return (
+          !!entity &&
+          'companyOwnership' in entity &&
+          entity.companyOwnership === 'entityOwned'
+        );
+      };
+      if (
+        !source ||
+        postingFloor < MAPPED_POSTING_OPERATION_READER ||
+        !link ||
+        link.lifecycle !== 'active' ||
+        link.cardinality !== 'manyToOne' ||
+        link.ownership !== 'reference' ||
+        link.sourceEntity.targetId !== source ||
+        !owned(source) ||
+        !owned(link.targetEntity.targetId) ||
+        !v6.costObjects?.some(
+          (type) => type.entityId === link.targetEntity.targetId,
+        ) ||
+        role.costObjectLink === role.stockLines?.itemFieldId ||
+        role.costObjectLink === role.stockLines?.receiptLink
+      )
+        return reject(
+          'The record link is a to-one link from the item’s own lines to a declared cost-object type.',
+        );
+    }
+    if (role.stockLines) {
+      // BILL-CLAIM amendment 1: the item and receipt are the lines' own
+      // reference links, the quantity a stored decimal of the lines.
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      const link = (relationId: string) => {
+        const relation = relations.get(relationId);
+        return (
+          relation !== undefined &&
+          relation.lifecycle === 'active' &&
+          relation.ownership !== 'parentScopedChild' &&
+          relation.sourceEntity.targetId === source
+        );
+      };
+      const { itemFieldId, quantityFieldId, receiptLink } = role.stockLines;
+      if (
+        !source ||
+        !link(itemFieldId) ||
+        !link(receiptLink) ||
+        itemFieldId === receiptLink ||
+        fieldOf(source, quantityFieldId)?.fieldType.kind !==
+          'exactDecimalFieldType' ||
+        computed.has(quantityFieldId)
+      )
+        return reject(
+          'Stock lines name the item’s own lines’ item link, receipt link and stored quantity.',
         );
     }
   }
@@ -928,6 +1328,57 @@ export function bindOpenItems(
     const posting = postings.find(
       (rule) => rule.openItemEntityId === item.entityId,
     );
+    // OO-2a: a carry-in posts one opening entry under the type's own rule,
+    // so a later void has a rule identity to cite (note §2).
+    const legacyGrossFieldId = item.carryIn?.legacyGrossFieldId;
+    if (item.carryIn) {
+      const carry = item.carryIn.operationId;
+      if (!posting)
+        return refuse(
+          path,
+          carry,
+          'openItem.carryInWithoutPosting: a carry-in posts under the type’s own posting rule; declare one first.',
+        );
+      if (
+        !capabilityOperation(
+          carry,
+          OPEN_ITEM_CARRY_IN_CAPABILITY,
+          item.entityId,
+        ) ||
+        claimed.has(carry) ||
+        carryIns.has(carry) ||
+        carry === item.issue.operationId ||
+        operationBindings.has(carry)
+      )
+        return refuse(
+          path,
+          carry,
+          'Carry-in is its own active, person-confirmed open-item carry-in operation that reads the item back, for one type.',
+        );
+      if (legacyGrossFieldId !== undefined) {
+        const gross = fieldOf(item.entityId, legacyGrossFieldId);
+        if (
+          !gross ||
+          scaleOf(gross) !== scale ||
+          computed.has(legacyGrossFieldId) ||
+          gross.presence === 'required' ||
+          [
+            ...written,
+            item.currencyFieldId,
+            item.amountFieldId,
+            item.documentDateFieldId,
+            item.dueDateFieldId,
+          ].includes(legacyGrossFieldId)
+        )
+          return refuse(
+            path,
+            legacyGrossFieldId,
+            'The original gross is its own optional exact decimal field of the item, at its scale, written only by the carry-in.',
+          );
+      }
+      claimed.add(carry);
+      carryIns.set(carry, item);
+    }
     const binding: OpenItemTypeBinding = {
       ...(posting && {
         posting: {
@@ -966,7 +1417,11 @@ export function bindOpenItems(
       scale: scale!,
     };
     bound.set(item.entityId, binding);
-    protectedFields.set(item.entityId, new Set(written));
+    // OO-2a: the original gross is written only by the carry-in.
+    const coreWritten = legacyGrossFieldId
+      ? [...written, legacyGrossFieldId]
+      : written;
+    protectedFields.set(item.entityId, new Set(coreWritten));
     issuers.set(item.entityId, {
       entityId: item.entityId,
       direction: item.direction,
@@ -978,6 +1433,7 @@ export function bindOpenItems(
         ...(item.documentDateFieldId ? [item.documentDateFieldId] : []),
         ...(item.dueDateFieldId ? [item.dueDateFieldId] : []),
         ...(item.amountFieldId ? [item.amountFieldId] : []),
+        ...(legacyGrossFieldId === undefined ? [] : [legacyGrossFieldId]),
         stateFieldId,
       ],
       lineEntityId: lines?.entityId,
@@ -1132,6 +1588,80 @@ export function bindOpenItems(
         );
       claimed.add(application.unapplyOperationId);
     }
+    if (application.issueWithApplication !== undefined) {
+      const combined = application.issueWithApplication.operationId;
+      const sourceIssue = items.find(
+        (candidate) => candidate.entityId === source.entityId,
+      )?.issue.operationId;
+      if (
+        !capabilityOperation(
+          combined,
+          OPEN_ITEM_ISSUE_CAPABILITY,
+          source.entityId,
+        ) ||
+        claimed.has(combined) ||
+        combined === sourceIssue ||
+        operationBindings.has(combined)
+      )
+        return refuse(
+          path,
+          combined,
+          'Issue with application is its own active, person-confirmed open-item issue operation that reads the source back.',
+        );
+      claimed.add(combined);
+    }
+    if (application.targetIssue !== undefined) {
+      // OPEN-ITEM-TARGET-CONTRACT-1: the target's own issue becomes the
+      // combined operation; no other route issues or posts the target.
+      const combined = application.targetIssue.operationId;
+      const targetItem = items.find(
+        (candidate) => candidate.entityId === target.entityId,
+      )!;
+      const reject = (message: string) => refuse(path, combined, message);
+      if (application.issueWithApplication !== undefined)
+        return reject(
+          'An application issues either its source or its target with the application, not both.',
+        );
+      if (combined !== targetItem.issue.operationId)
+        return reject(
+          'Target issue is the target type’s own issue operation, which it replaces.',
+        );
+      // The combined posting evaluates its business rules as one operation.
+      // Neither leg has an evaluator for an additional record predicate.
+      for (const id of [combined, application.applyOperationId]) {
+        const operation = operations.get(id);
+        if (
+          !operation ||
+          inspectPredicateForExecution(operation.precondition).outcome !==
+            'accepted'
+        )
+          return reject(
+            'Target issue requires unconditional issue and application operations.',
+          );
+      }
+      if (
+        pending.some(
+          (other) =>
+            other.application.targetIssue !== undefined &&
+            other.target.entityId === target.entityId,
+        )
+      )
+        return reject('One application issues each target type.');
+      if (targetItem.carryIn !== undefined)
+        return reject(
+          'A target issued with its application has no carry-in: it would post alone.',
+        );
+      if (!target.posting || !source.posting)
+        return reject(
+          'Target issue posts the target, and applies a source that posts: declare both posting rules.',
+        );
+      if (postingFloor < MAPPED_POSTING_OPERATION_READER)
+        return reject('This posting version does not support target issue.');
+      if (application.unapplyOperationId === undefined || !targetItem.void)
+        return reject(
+          'Target issue needs the application’s unapply and the target’s void, so a mistaken target can be corrected.',
+        );
+    }
     pending.push({ application, source, target });
   }
   // Each item type's ledger: every application type naming it at one end.
@@ -1185,6 +1715,19 @@ export function bindOpenItems(
       item: bound.get(entityId)!,
       ledger: ledgerOf(entityId),
     });
+  for (const [operationId, item] of carryIns)
+    operationBindings.set(operationId, {
+      bindingVersion: CARRY_IN_BINDING_VERSION,
+      item: bound.get(item.entityId)!,
+      ledger: ledgerOf(item.entityId),
+      documentDateFieldId: item.documentDateFieldId!,
+      ...(item.dueDateFieldId === undefined
+        ? {}
+        : { dueDateFieldId: item.dueDateFieldId }),
+      ...(item.carryIn?.legacyGrossFieldId === undefined
+        ? {}
+        : { legacyGrossFieldId: item.carryIn.legacyGrossFieldId }),
+    });
   // TAX-2: each taxed type's issue carries its tax block; its tax total is
   // core-written, so it leaves every create and update.
   const taxes = bindDocumentTaxes(revision, issuers);
@@ -1197,6 +1740,69 @@ export function bindOpenItems(
       entityId,
       new Set([...(protectedFields.get(entityId) ?? []), tax.taxTotalFieldId]),
     );
+  }
+  // ACCT-DOC-CORE: each leg is its capability's own binding, read after TAX-2
+  // so the issue leg carries the source's tax block.
+  for (const { application, source, target } of pending) {
+    if (application.issueWithApplication === undefined) continue;
+    const sourceIssue = items.find(
+      (candidate) => candidate.entityId === source.entityId,
+    )!.issue.operationId;
+    const issue = operationBindings.get(sourceIssue);
+    if (!isOpenItemIssue(issue))
+      return refuse(
+        '$.openItemApplications',
+        application.issueWithApplication.operationId,
+        'Issue with application needs the source type’s own issue.',
+      );
+    operationBindings.set(application.issueWithApplication.operationId, {
+      bindingVersion: ISSUE_APPLY_BINDING_VERSION,
+      issue,
+      apply: {
+        bindingVersion: 'openItem.apply/v1',
+        application: {
+          entityId: application.entityId,
+          sourceRelationId: application.sourceRelationId,
+          targetRelationId: application.targetRelationId,
+          amountFieldId: application.amountFieldId,
+        },
+        source,
+        target,
+        sourceLedger: ledgerOf(source.entityId),
+        targetLedger: ledgerOf(target.entityId),
+      },
+    });
+  }
+  // OPEN-ITEM-TARGET-CONTRACT-1: replace the target's own issue binding
+  // (read after TAX-2, so it carries the target's tax block).
+  for (const { application, source, target } of pending) {
+    if (application.targetIssue === undefined) continue;
+    const operationId = application.targetIssue.operationId;
+    const issue = operationBindings.get(operationId);
+    if (issue?.bindingVersion !== 'openItem.issue/v2')
+      return refuse(
+        '$.openItemApplications',
+        operationId,
+        'Target issue needs the target type’s own posted issue.',
+      );
+    operationBindings.set(operationId, {
+      bindingVersion: TARGET_ISSUE_BINDING_VERSION,
+      applyOperationId: application.applyOperationId,
+      issue,
+      apply: {
+        bindingVersion: 'openItem.apply/v1',
+        application: {
+          entityId: application.entityId,
+          sourceRelationId: application.sourceRelationId,
+          targetRelationId: application.targetRelationId,
+          amountFieldId: application.amountFieldId,
+        },
+        source,
+        target,
+        sourceLedger: ledgerOf(source.entityId),
+        targetLedger: ledgerOf(target.entityId),
+      },
+    });
   }
   const collectionReceipts = new Set<string>();
   for (const declaration of v6.cardCollections ?? []) {
@@ -1423,17 +2029,20 @@ export function openItemPostingCatalogMatches(
           .filter(isRecord)
           .filter((op) => isRecord(op.openItem))
       : [];
-  if (!hasOpenItemPostings(definition))
+  if (!hasOpenItemPostings(definition)) {
+    if (declaresTargetIssue(definition)) return false;
     return operations.every((op) => {
       const binding = op.openItem as Record<string, unknown>;
       return (
         binding.bindingVersion !== 'openItem.issue/v2' &&
+        binding.bindingVersion !== TARGET_ISSUE_BINDING_VERSION &&
         !('cardCollection' in binding) &&
         [binding.item, binding.source, binding.target].every(
           (item) => !isRecord(item) || !('posting' in item),
         )
       );
     });
+  }
   const expected = bindOpenItems(definition, postingFloor);
   if (
     expected.status !== 'bound' ||

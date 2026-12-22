@@ -1,0 +1,10 @@
+{
+  "packet": "LINKED-MOVE-REDO-1",
+  "rationale": {
+    "unobserved": "LINKED-MOVE-REDO-1 lets a linked step name a lifecycle move of the linked type (operationKind 'move', its only value). No first-party sample declares one; the linked-step-move unit test places it through Customize, compiles it, pins its rung and refuses each admission rule, and the PostgreSQL files test/postgres/linked-step-move.test.ts and test/postgres/linked-step-move-controls.test.ts confirm the move on a tenant-built linked pair through a released step."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].operationKind",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].operationKind.$presence"
+  ]
+}

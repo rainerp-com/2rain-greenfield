@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "BUILDER-ITEM-PLANS-1",
+  "entries": [
+    {
+      "name": "plans-direction",
+      "claim": "Incoming adds supply and outgoing adds demand.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "direction: combined ? 'demand' : document.stock,",
+      "replacement": "direction: 'demand',",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed-in line plans compile together and count only open supply and demand"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed-in line plans compile together and count only open supply and demand",
+          "expected": "supply and demand were swapped"
+        }
+      ]
+    },
+    {
+      "name": "plans-state",
+      "claim": "Only open records contribute to stock planning.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "states: [entity.replace(':entity.', ':state.') + '_open'],",
+      "replacement": "states: [entity.replace(':entity.', ':state.') + '_draft'],",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed-in line plans compile together and count only open supply and demand"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed-in line plans compile together and count only open supply and demand",
+          "expected": "a stock plan counted the wrong state"
+        }
+      ]
+    },
+    {
+      "name": "plans-quantity",
+      "claim": "Read the configured quantity, independently of line order.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "quantity: stock.quantity,",
+      "replacement": "quantity: stock.lines.replace(':relation.', ':field.').replace(/_parent$/u,'_line_number'),",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed-in line plans compile together and count only open supply and demand"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed-in line plans compile together and count only open supply and demand",
+          "expected": "a stock plan did not use the named quantity"
+        }
+      ]
+    },
+    {
+      "name": "plans-form",
+      "claim": "Keep the chosen direction in both decisions.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"previewStock\" value=\"${stock}\"",
+      "replacement": "type=\"hidden\" name=\"previewStock\" value=\"opposite\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder offers stock only on eligible previews and preserves the explicit choice"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder offers stock only on eligible previews and preserves the explicit choice",
+          "expected": "lost the reviewed planning direction"
+        }
+      ]
+    },
+    {
+      "name": "plans-description",
+      "claim": "Show the correct planning measure on the approval screen.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "stock === 'supply' ? 'On order' : 'Committed'",
+      "replacement": "stock === 'supply' ? 'Committed' : 'On order'",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder offers stock only on eligible previews and preserves the explicit choice"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder offers stock only on eligible previews and preserves the explicit choice",
+          "expected": "the direction or total was misrepresented"
+        }
+      ]
+    }
+  ]
+}

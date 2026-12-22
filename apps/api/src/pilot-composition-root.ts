@@ -1,4 +1,33 @@
+import type { StaffDrafting } from './staff-drafting.js';
+import { readFileSync } from 'node:fs';
+import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
+import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
+import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
+import { accountLinkStates } from '../../../packages/postgres-provider/src/account-link-read-model.js';
+import {
+  staffActivationSettings,
+  staffFieldPreview,
+  staffReviewWithdraw,
+} from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
+import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
+import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
+import { staffStarterInvite } from '../../../packages/postgres-provider/src/staff-starter.js';
+import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
+import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
+import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
+import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
+import {
+  bankCompletionTaskInputReview,
+  bankMatchTaskInputReview,
+  composedTaskInputReview,
+} from '../../../packages/postgres-provider/src/bank-completion-review.js';
+import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
+import { goLiveProbe } from '../../../packages/postgres-provider/src/go-live-probe.js';
+import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
+import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
+import { assertZoneDataCurrentAt } from '../../../packages/postgres-provider/src/zone-data-guard.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
 import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
@@ -35,10 +64,61 @@ import {
 } from './staff-protocol.js';
 import { erpTransport, sessionCookie } from './staff-erp-transport.js';
 
+/**
+ * STARTER-INSTALL-1: the ready-made apps, as data shipped beside the
+ * application (`apps/web/scripts/generate-starters.ts` writes the file).
+ */
+const STARTERS = JSON.parse(
+  readFileSync(
+    new URL('../../web/release/starters.json', import.meta.url),
+    'utf8',
+  ),
+) as readonly StarterDefinition[];
+
+/**
+ * HELD-SESSION-2: how long one staff request may wait for a row another
+ * request holds. Work that is not waiting is never cut, however long it runs;
+ * a wait that is cut rolls its transaction back. Every wait with a bound of
+ * its own (a stock posting 15 s, an import 1 s) ends first.
+ */
+export const STAFF_LOCK_WAIT_MILLISECONDS = 60_000;
+export function openStaffRuntimePool(
+  connectionString: string,
+  lockWaitMilliseconds = STAFF_LOCK_WAIT_MILLISECONDS,
+) {
+  // Sent as the connection's own default, so the RESET ALL that returns a
+  // connection to the pool restores it.
+  return meterPoolStatements(
+    survivePoolClientErrors(
+      new pg.Pool({
+        connectionString,
+        max: 6,
+        lock_timeout: lockWaitMilliseconds,
+      }),
+    ),
+  );
+}
+
 export async function createPilotApplication(options: {
   realm: StaffRealm;
+  queryPolicyNarrowing?: NonNullable<
+    Parameters<typeof composeServingGateways>[5]['queryPolicyNarrowing']
+  >;
   runtimeDatabaseUrl: string;
   approvalDatabaseUrl?: string;
+  /** TASKS-SURVIVE-2: `'issue'` (needs the approval login) writes rendered grants as rows. */
+  confirmationGrantRows?: 'accept' | 'issue';
+  /**
+   * STAFF-DRAFTS-1: draft capability only, on this listener's own runtime
+   * login (`openStaffDraftingService`). The ERP listener has no release
+   * administration credentials; submitting asks the staff worker for a review.
+   */
+  drafting?: StaffDrafting;
+  /**
+   * AI-NEW-RECORD-1: the model behind "Describe a new record with lines" on
+   * the signed-in Builder. Absent (the default), the Builder does not offer it.
+   */
+  assistantModel?: Parameters<typeof staffFieldPreview>[3];
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -51,15 +131,22 @@ export async function createPilotApplication(options: {
 }) {
   check(!options.localDemoIdentity);
   validateRealm(options.realm);
+  // TIME-ZONE-DATA-1 (R1): the staff ERP resolves typed times and writes them;
+  // refuse, with one plain sentence, before any pool opens when Node's or the
+  // runtime database's zone data differs from the recorded rules.
+  await assertZoneDataCurrentAt(options.runtimeDatabaseUrl);
   const r = options.realm;
-  const pool = meterPoolStatements(
-    new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 6 }),
-  );
+  const pool = openStaffRuntimePool(options.runtimeDatabaseUrl);
   const evidence = meterPoolStatements(
-    new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 2 }),
+    survivePoolClientErrors(
+      new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 2 }),
+    ),
   );
   const approvalPool = options.approvalDatabaseUrl
-    ? new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 2 })
+    ? // TASKS-SURVIVE-2: one grant row insert per rendered review besides the attestations.
+      survivePoolClientErrors(
+        new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 4 }),
+      )
     : undefined;
   const scanner =
     options.scanner &&
@@ -90,6 +177,9 @@ export async function createPilotApplication(options: {
       documents,
       recordTemplates,
       recordApprovals,
+      viewer,
+      timeClock,
+      openAccounts,
     } = composeServingGateways(
       pool,
       evidence,
@@ -98,6 +188,12 @@ export async function createPilotApplication(options: {
       new ObservabilityMetrics(),
       {
         ...(approvalPool ? { approvalPool } : {}),
+        ...(options.confirmationGrantRows
+          ? { confirmationGrantRows: options.confirmationGrantRows }
+          : {}),
+        ...(options.queryPolicyNarrowing !== undefined
+          ? { queryPolicyNarrowing: options.queryPolicyNarrowing }
+          : {}),
         capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
         providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
         writeInvariants: INVENTORY_WRITE_INVARIANTS,
@@ -135,6 +231,77 @@ export async function createPilotApplication(options: {
       entry,
       {
         companyCivilDays,
+        chargeSources: staffChargeSources(pool, queryGateway),
+        // STAFF-PICKERS-1: "Linked to" beside each contact offered by name.
+        accountLinkStates: (view, entityId, ids) =>
+          accountLinkStates(pool, view, entityId, ids),
+        lineStockPosition: lineStockPositionRead(queryGateway, pool),
+        activationSettings: staffActivationSettings(pool),
+        // RENTAL-FORMS-1: the price form of a record a rate plan bills.
+        ratePrices: ratePrices(pool),
+        // RUNNING-CHARGE-2: what each billed record has been charged so far.
+        chargesSoFar: chargesSoFar(pool, queryGateway),
+        // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
+        ...(options.drafting && {
+          withdrawReview: staffReviewWithdraw(
+            options.drafting.withdrawStaffReview,
+          ),
+        }),
+        // STARTER-INSTALL-1: Today's link, only where a change can be drafted.
+        ...(options.drafting && {
+          starterInvite: staffStarterInvite(pool, STARTERS),
+        }),
+        fieldPreview: staffFieldPreview(
+          pool,
+          queryGateway,
+          options.drafting
+            ? {
+                key: options.rateKey,
+                write: options.drafting.draftStaffPreview,
+                submit: options.drafting.requestStaffReview,
+                // Review r2 R4: shown in place of "Send for review".
+                withheld: options.drafting.staffReviewWithheld,
+                // STAFF-APPROVAL-MERGE-1: the author's request status line.
+                requests: options.drafting.staffReviewRequestLines,
+                // STARTER-INSTALL-1: the ready-made apps, as data.
+                starters: STARTERS,
+              }
+            : undefined,
+          // Offered only where the form it fills in can be saved.
+          options.drafting && options.assistantModel,
+        ),
+        // BUILDER-REFUND-SCREEN-1: the customer credit refund draft, only
+        // where the staff draft writer is composed. Its token label differs.
+        ...(options.drafting && {
+          refundDraft: staffRefundDraft(pool, queryGateway, {
+            key: options.rateKey,
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
+          }),
+        }),
+        // RENTAL-FORMS-1: a record with a booked period and a price rule,
+        // same writer, reviewed and approved as every other design.
+        ...(options.drafting && {
+          designDraft: staffDesignDraft(pool, queryGateway, {
+            key: options.rateKey,
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
+          }),
+        }),
+        // ROLE-PUBLISH-SIGNED-1: the staff role composer, same writer. Review
+        // fix S1: it is composed only with the holder count, so its preview
+        // never says nobody loses anything without having counted.
+        ...(options.drafting && {
+          roleDraft: staffRoleDraft(pool, queryGateway, {
+            key: options.rateKey,
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
+            losses: options.drafting.staffRoleHolderLosses,
+          }),
+        }),
         receiptRootKids: options.receiptRootKids ?? [],
         ...(options.contactEntry
           ? { contactStaffOrigin: r.identityOrigin }
@@ -144,6 +311,25 @@ export async function createPilotApplication(options: {
         operationMediation,
         recordTemplates,
         recordApprovals,
+        // STOCK-ACCOUNT-SETUP-1: the stock setup Task's review step;
+        // ACCOUNTING-WIRING-1: the bank Complete Task's (F2).
+        taskInputReview: composedTaskInputReview(
+          stockSetupTaskInputReview(pool),
+          bankCompletionTaskInputReview(pool),
+          bankMatchTaskInputReview(pool),
+          intercompanyTaskInputReview(pool),
+          // FIXED-ASSETS-WIRING-1: every fixed-asset Task's review.
+          fixedAssetTaskInputReview(pool),
+        ),
+        // TASKS-SURVIVE-3 (B2): a confirmed Task survives a restart for a
+        // signed-in person too; the journal runs on the ERP's own login.
+        taskJournal: createTaskJournal(pool),
+        // The starter's name on an unfinished Task (and the viewer value).
+        viewer: viewer as never,
+        // OWNER-REPAIR-1: the signed-in person's own clock, as in the local
+        // demo: it says who is clocked in, so Clock in and out are offered.
+        timeClock: timeClock as never,
+        openAccounts: openAccounts as never,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(
@@ -169,6 +355,7 @@ export async function createPilotApplication(options: {
         ),
         readSnapshot: (work, opts) => withReadSnapshot(pool, work, opts),
         requestWork: createRequestWorkProbe(),
+        pageFailed: goLiveProbe(pool, service),
       },
     );
     return { server, close };

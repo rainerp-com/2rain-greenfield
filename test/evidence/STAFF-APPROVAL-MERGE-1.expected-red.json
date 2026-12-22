@@ -1,0 +1,271 @@
+{
+  "version": 1,
+  "packet": "STAFF-APPROVAL-MERGE-1",
+  "entries": [
+    {
+      "name": "claim-waits-for-retired-storage",
+      "claim": "A request whose worker was killed after staging storage is not claimed again while that storage is still staged; the sweep retires it first, so the request is recovered instead of refused by its own orphan (STAFF-DRAFTS-1 review B1).",
+      "file": "db/migrations/0207_staff_review_requests.sql",
+      "original": "        AND (q.generation_id IS NULL OR q.generation_released)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-review-recovery.test.ts"],
+        "namePattern": "killed pass"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-recovery.test.ts",
+          "name": "the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again",
+          "expected": "a returned claim was claimed again while its own storage was staged"
+        }
+      ]
+    },
+    {
+      "name": "worker-verifies-forged-admission",
+      "claim": "An admission and verification evidence the runtime login writes are never trusted: the worker verifies every unflagged candidate itself and records its witness first; a worker that trusted an existing admission instead writes no witness, and the inserting function (review L1) refuses every preparation it builds, so a release that was never verified cannot reach reviewers and go live (review B2, scenario A).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "          request.admitted ? ensureReleaseAdmitted : admitReleaseVerifiedHere\n",
+      "replacement": "          ensureReleaseAdmitted\n",
+      "test": {
+        "files": ["test/postgres/staff-review-recovery.test.ts"],
+        "namePattern": "killed pass"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-recovery.test.ts",
+          "name": "the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again",
+          "expected": "the worker did not verify the candidate itself, so the inserting function found no witness for its evidence"
+        }
+      ]
+    },
+    {
+      "name": "stored-evidence-must-reproduce",
+      "claim": "Stored verification evidence is accepted only when it carries the result-set digest the worker recorded, where the runtime login cannot write, before persisting it; so the worker's own evidence from a pass cut before it recorded its admission is accepted (review B2, scenario B).",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "original": "    if (existing.resultSetDigest !== (await witness.read()))\n",
+      "replacement": "    if (existing.resultSetDigest === (await witness.read()))\n",
+      "test": {
+        "files": ["test/postgres/staff-review-recovery.test.ts"],
+        "namePattern": "killed pass"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-recovery.test.ts",
+          "name": "the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again",
+          "expected": "the worker refused its own admission after a cut"
+        }
+      ]
+    },
+    {
+      "name": "inserter-checks-author",
+      "claim": "The worker's pre-check and the inserting function (one shared check, north_star_internal.staff_review_refusal) refuse a request whose person did not author the patch, even when the request row did not come through the request function (review N6).",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "    IF k.authored_by IS DISTINCT FROM author OR k.resulting_release_id IS DISTINCT FROM q.candidate_release_id\n",
+      "replacement": "    IF k.resulting_release_id IS DISTINCT FROM q.candidate_release_id\n",
+      "test": {
+        "files": ["test/postgres/staff-review-recovery.test.ts"],
+        "namePattern": "killed pass"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-recovery.test.ts",
+          "name": "the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again",
+          "expected": "a review was prepared for a person who did not author the change"
+        }
+      ]
+    },
+    {
+      "name": "lapsed-review-leaves-decisions",
+      "claim": "A review whose request lapsed undecided is no longer offered on Decisions, so re-sending it never leaves two offers of one change (review N7).",
+      "file": "db/migrations/0217_by_name_narrows_full_roles.sql",
+      "original": "        AND north_star_internal.staff_review_request_spent(l))\n",
+      "replacement": "        AND false)\n",
+      "test": {
+        "files": ["test/postgres/staff-review-recovery.test.ts"],
+        "namePattern": "killed pass"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-recovery.test.ts",
+          "name": "the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again",
+          "expected": "a lapsed review stayed on Decisions"
+        }
+      ]
+    },
+    {
+      "name": "upgrade-inserter-verifier-only",
+      "claim": "In pilot only the staff worker's verifier login can stage a platform upgrade for reviewers; the runtime login (shared with the ERP) holds neither the table grant nor the inserter (review I1; the revoked grant is not restored).",
+      "file": "db/migrations/0207_staff_review_requests.sql",
+      "original": "  platform.staff_evidence_witness(uuid,uuid,uuid) TO north_star_activation_verifier;\n",
+      "replacement": "  platform.staff_evidence_witness(uuid,uuid,uuid) TO north_star_activation_verifier,north_star_runtime;\n",
+      "test": {
+        "files": ["test/postgres/staff-second-approver.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-second-approver.test.ts",
+          "name": "the owner names a second approver, who approves a platform upgrade the owner and the design reviewer may not; removal and other companies give nothing",
+          "expected": "the runtime login can still put an upgrade in front of reviewers"
+        }
+      ]
+    },
+    {
+      "name": "downgrade-judged-by-version",
+      "claim": "A staff worker whose platform package version is lower than the live base never stages the way back for a decision (OWNER-SEAT-3 review M2).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    return comparePackageVersions(mine, theirs) < 0;\n",
+      "replacement": "    return false;\n",
+      "test": {
+        "files": ["test/postgres/staff-second-approver.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-second-approver.test.ts",
+          "name": "the owner names a second approver, who approves a platform upgrade the owner and the design reviewer may not; removal and other companies give nothing",
+          "expected": "an older release worker staged a downgrade"
+        }
+      ]
+    },
+    {
+      "name": "failed-staging-retires-storage",
+      "claim": "Storage a failed upgrade staging prepared is retired at once, so a refusal or a recurring error never leaves a prepared generation behind (OWNER-SEAT-3 review M3).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "            if (!namedByPreparation)\n              await this.#retireGeneration(generationId).catch(() => undefined);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "a refused staging left its storage prepared"
+        }
+      ]
+    },
+    {
+      "name": "transient-staging-bounded",
+      "claim": "An error that clears by itself is retried on the next passes, but the third in a row is remembered: a recurring database error cannot prepare storage on every pass (OWNER-SEAT-3 review M3).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "const TRANSIENT_STAGING_LIMIT = 3;\n",
+      "replacement": "const TRANSIENT_STAGING_LIMIT = 99;\n",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "a recurring database error prepared storage on every pass"
+        }
+      ]
+    },
+    {
+      "name": "review-precheck-before-staging",
+      "claim": "A requested storage review that the inserting function would refuse for a reason known before staging (here: its author signed out) is refused before any storage is staged, so no column is left behind to refuse every other storage change (STAFF-APPROVAL-MERGE-1 review B1).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        'SELECT platform.staff_preparation_refusal($1,$2,$3,$4,NULL,$5) AS refusal',\n",
+      "replacement": "        'SELECT NULL::text AS refusal FROM (SELECT $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::boolean) skipped',\n",
+      "test": {
+        "files": ["test/postgres/staff-storage-refusal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-storage-refusal.test.ts",
+          "name": "a storage change refused before staging leaves nothing behind; an upgrade never stages beside a waiting field; the post-staging residual is explicit",
+          "expected": "a refusal known before staging was asked only after staging"
+        }
+      ]
+    },
+    {
+      "name": "witness-comparison-required",
+      "claim": "Well-formed verification evidence (header, rows and digest agree) that is not what the staff worker recorded in its witness is refused, so evidence a compromised ERP computed for a candidate never reaches reviewers (review M1).",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "original": "    if (existing.resultSetDigest !== (await witness.read()))\n      throw notReproduced();\n",
+      "replacement": "    if (false)\n      throw notReproduced();\n",
+      "test": {
+        "files": ["test/postgres/staff-review-recovery.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-recovery.test.ts",
+          "name": "the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again",
+          "expected": "the worker accepted well-formed evidence it did not produce"
+        }
+      ]
+    },
+    {
+      "name": "unattended-requests-stop-counting",
+      "claim": "A review request no staff worker picked up within 15 minutes is closed before the limits are counted, so a stopped worker cannot leave an author at a limit they cannot clear (review M2).",
+      "file": "db/migrations/0207_staff_review_requests.sql",
+      "original": "      AND north_star_internal.staff_review_request_unattended(r);\n",
+      "replacement": "      AND false;\n",
+      "test": {
+        "files": ["test/postgres/staff-review-recovery.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-recovery.test.ts",
+          "name": "the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again",
+          "expected": "requests no worker picked up still counted against the limit"
+        }
+      ]
+    },
+    {
+      "name": "unclassified-refusal-spends-attempts",
+      "claim": "A refusal no closed code names spends the request's attempts and ends refused with its own code, instead of waiting until it reads as lapsed (review M3).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    return STAFF_REVIEW_WAITING_REFUSALS.has(error.code);\n",
+      "replacement": "    return staffReviewRefusalFor(error) === null;\n",
+      "test": {
+        "files": ["test/postgres/staff-review-recovery.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-recovery.test.ts",
+          "name": "the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again",
+          "expected": "an unclassified refusal waited instead of spending its attempts"
+        }
+      ]
+    },
+    {
+      "name": "lost-reply-keeps-storage",
+      "claim": "A staged upgrade whose insert committed but whose reply was lost keeps its storage, so the decision on it can still go live (review M4).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "            if (!namedByPreparation)\n",
+      "replacement": "            if (!namedByPreparation || generationId)\n",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "a staged upgrade whose reply was lost had its storage retired"
+        }
+      ]
+    },
+    {
+      "name": "storage-reviews-off-by-default",
+      "claim": "With the ERP's default drafting setting (no-storage) a change that adds storage is neither offered for review nor sent, until packet STORAGE-RETIRE-1 removes the residual of storage refused after staging (orchestrator ruling 4).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      this.options.storageReviewsOff === true &&\n",
+      "replacement": "      false &&\n",
+      "test": {
+        "files": ["test/postgres/staff-storage-refusal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-storage-refusal.test.ts",
+          "name": "a storage change refused before staging leaves nothing behind; an upgrade never stages beside a waiting field; the post-staging residual is explicit",
+          "expected": "a change that adds storage was sent for review with storage reviews off"
+        },
+        {
+          "file": "test/postgres/staff-storage-refusal.test.ts",
+          "name": "with storage reviews off by default, a new field is not offered for review and an old press reads why on the normal page",
+          "expected": "a change that adds storage was offered for review with storage reviews off"
+        }
+      ]
+    }
+  ]
+}

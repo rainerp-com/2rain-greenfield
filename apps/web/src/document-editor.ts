@@ -14,6 +14,7 @@ import {
 } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
   registeredSemanticQueryFromPinnedView,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
@@ -148,6 +149,15 @@ const maximumLookupPages = 10;
 /** A catalog message; the eyebrow names the action it answers, Save by default. */
 const warning = (ref: SurfaceMessageRef, action = 'Save') =>
   `<div role="alert" ${messageAttributes(ref)}>${messageBody(ref, action, 'h2')}</div>`;
+// Reference actions read through the query gateway. A denied read is
+// an access refusal even when it arrives through the editor's form.
+const referenceWarning = (error: unknown, label: string) =>
+  warning(
+    error instanceof SemanticQueryPolicyDeniedError
+      ? { code: 'OPERATION_PERMISSION_DENIED' }
+      : operationMessageRef(error),
+    label,
+  );
 const editable = (
   definition: SurfaceDocumentEditor,
   record: SemanticRecordDto,
@@ -1884,7 +1894,7 @@ async function editorResponse(
       } catch (error) {
         // A failed search shows no earlier results beside its notice.
         dropLookup(key);
-        buffer.notice = warning(operationMessageRef(error), field.label);
+        buffer.notice = referenceWarning(error, field.label);
         statusCode = 422;
       }
       // At the display limit the next useful step is a narrower search, so the
@@ -1919,7 +1929,7 @@ async function editorResponse(
         await applyDerived(draft, field.fieldId, record, new Set(), previous);
         buffer.focus = controlId(rowId, field.fieldId);
       } catch (error) {
-        buffer.notice = warning(operationMessageRef(error), field.label);
+        buffer.notice = referenceWarning(error, field.label);
         statusCode = 422;
       }
       return true;
@@ -2393,6 +2403,9 @@ async function editorResponse(
   ) => {
     const id = controlId(draft.id, field.fieldId);
     if (field.reference) return id + '-field';
+    // Derived prices render as a bare output. Only editable dated prices
+    // wrap their input and override intent in a -value element.
+    if (field.presentation?.kind === 'derived') return id;
     return dated.some((rule) => rule.fieldId === field.fieldId)
       ? id + '-value'
       : id;
@@ -2681,7 +2694,7 @@ async function editorResponse(
       } catch (error) {
         // A failed read drops the lookup; nothing read before is shown again.
         if (buffer.seqs.get(key) === seq) dropLookup(key);
-        failure = warning(operationMessageRef(error), declared.label);
+        failure = referenceWarning(error, declared.label);
       }
       if (buffer.seqs.get(key) !== seq) return answer([], '', 409);
       const context = await referenceContext(
@@ -2728,10 +2741,7 @@ async function editorResponse(
           record = await readSelectable(declared, recordId, draft);
         } catch (error) {
           if (buffer.lookups.get(key) === state) dropLookup(key);
-          return resync(
-            422,
-            warning(operationMessageRef(error), declared.label),
-          );
+          return resync(422, referenceWarning(error, declared.label));
         }
         if (!record) {
           // Refused like a failed read: the offered set is not reused.
@@ -3379,7 +3389,7 @@ async function editorResponse(
             lookup = await readLookup(field, key, draft);
           } catch (error) {
             dropLookup(key);
-            buffer.notice += warning(operationMessageRef(error), field.label);
+            buffer.notice += referenceWarning(error, field.label);
           }
         return renderReferenceControl(
           await referenceContext(base, draft, field, lookup),

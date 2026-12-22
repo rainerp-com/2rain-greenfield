@@ -1,5 +1,6 @@
 import {
   getReachabilityProducer,
+  reachabilityProducers,
   type ReachabilityProducer,
 } from './reachability-producers.js';
 
@@ -7,8 +8,13 @@ import { quickFiles, contractFile } from './quick-files.js';
 
 export function quickSelection() {
   const { files, browserFiles } = quickFiles();
+  // CI-SPEED-4: every unit part (the `unit` matrix) runs on the quick tier.
   const producers: ReachabilityProducer[] = [
-    'unit',
+    ...reachabilityProducers
+      .filter(({ ciJob }) => ciJob === 'unit')
+      .map(({ id }) => id),
+    'unit-walkthroughs',
+    'unit-compile-perf',
     'compiler',
     'architecture',
   ].map(getReachabilityProducer);

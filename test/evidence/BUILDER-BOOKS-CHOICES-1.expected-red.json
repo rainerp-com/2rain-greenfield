@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "BUILDER-BOOKS-CHOICES-1",
+  "entries": [
+    {
+      "name": "books-choices-assigned-fixed",
+      "claim": "A slot the stored mapping fills stays fixed on that account and offers no choice; treat it as open and the mapped account is lost.",
+      "file": "packages/postgres-provider/src/published-stock-books-choices.ts",
+      "original": "    if (r.status !== 'missing')\n",
+      "replacement": "    if (false)\n",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return",
+          "expected": "did not stay fixed on its stored account"
+        }
+      ]
+    },
+    {
+      "name": "books-choices-role-exact",
+      "claim": "Candidates are only active accounts whose stored role is exactly the slot role; widen the role filter and other accounts are refused as malformed, never offered.",
+      "file": "packages/postgres-provider/src/published-stock-books-choices.ts",
+      "original": "   AND a.active AND a.kind_role_id=ANY($2::text[])\n",
+      "replacement": "   AND a.active AND $2::text[] IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return",
+          "expected": "\"reason\":\"malformed\""
+        }
+      ]
+    },
+    {
+      "name": "books-choices-truthful-empty",
+      "claim": "A missing slot with no eligible account says so; always report a choice and an empty slot reads as choosable.",
+      "file": "packages/postgres-provider/src/published-stock-books-choices.ts",
+      "original": "      state: eligible.length ? 'choose' : 'noEligibleAccount',\n",
+      "replacement": "      state: 'choose',\n",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return",
+          "expected": "choices differed from the active accounts"
+        }
+      ]
+    },
+    {
+      "name": "books-choices-enrol-first",
+      "claim": "Cost of sales can be designated only after enrolment, as stock_designate_cost_of_sales requires; drop the order and it is offered as if independent.",
+      "file": "packages/postgres-provider/src/published-stock-books-choices.ts",
+      "original": "        !enrolSlot && enrolment === null\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return",
+          "expected": "cost of sales did not wait for enrolment"
+        }
+      ]
+    },
+    {
+      "name": "books-choices-active-only",
+      "claim": "The preview offers every active matching asset without defaulting and excludes inactive accounts.",
+      "file": "packages/postgres-provider/src/published-stock-books-choices.ts",
+      "original": "   AND a.active AND a.kind_role_id=ANY($2::text[])\n",
+      "replacement": "   AND a.kind_role_id=ANY($2::text[])\n",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return",
+          "expected": "the preview must offer both active assets and exclude the inactive one"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "BUILDER-PROGRESS-UNIT-1",
+  "entries": [
+    {
+      "name": "plan-unit-selection",
+      "claim": "Bind the unit field selected in the progress design.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "...(document.progressBaseUnit && {",
+      "replacement": "...(false && {",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "the linked base unit rule protects both line writes and preserves unselected progress"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "the linked base unit rule protects both line writes and preserves unselected progress",
+          "expected": "the unit rule was omitted"
+        }
+      ]
+    },
+    {
+      "name": "plan-unit-equality",
+      "claim": "Require the same unit as the chosen item.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "operator: 'equal',",
+      "replacement": "operator: 'notEqual',",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "the linked base unit rule protects both line writes and preserves unselected progress"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "the linked base unit rule protects both line writes and preserves unselected progress",
+          "expected": "the unit comparison was reversed"
+        }
+      ]
+    },
+    {
+      "name": "plan-unit-writes",
+      "claim": "Include the create and update operations.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "fieldComparisonValidationDraft(target, {",
+      "replacement": "fieldComparisonValidationDraft({...target,operationIds:target.operationIds.slice(0,1)}, {",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "the linked base unit rule protects both line writes and preserves unselected progress"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "the linked base unit rule protects both line writes and preserves unselected progress",
+          "expected": "the unit rule lost a line write"
+        }
+      ]
+    },
+    {
+      "name": "plan-unit-link",
+      "claim": "Require the item link so every saved line has a base unit to check.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "item.required !== true ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "the linked base unit rule protects both line writes and preserves unselected progress"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "the linked base unit rule protects both line writes and preserves unselected progress",
+          "expected": "a missing item could skip the base unit rule"
+        }
+      ]
+    },
+    {
+      "name": "plan-unit-repeat",
+      "claim": "Updating the same flow must preserve its validation.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "isDeepStrictEqual(rule, check.rule)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "the linked base unit rule protects both line writes and preserves unselected progress"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "the linked base unit rule protects both line writes and preserves unselected progress",
+          "expected": "updating the same flow lost the base unit rule"
+        }
+      ]
+    },
+    {
+      "name": "plan-unit-decision",
+      "claim": "Carry the unit choice through signed decisions.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "progressName && progressBaseUnit",
+      "replacement": "false && progressName && progressBaseUnit",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder carries the optional base unit check through both signed decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder carries the optional base unit check through both signed decisions",
+          "expected": "the decision lost the base unit check"
+        }
+      ]
+    },
+    {
+      "name": "plan-unit-positive",
+      "claim": "Require a positive quantity in the chosen unit.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "operator: 'greaterThan'",
+      "replacement": "operator: 'greaterThanOrEqual'",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "the linked base unit rule protects both line writes and preserves unselected progress"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "the linked base unit rule protects both line writes and preserves unselected progress",
+          "expected": "the plan accepted zero quantity"
+        }
+      ]
+    }
+  ]
+}

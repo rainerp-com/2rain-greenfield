@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "LINKED-STEP-S2",
+  "entries": [
+    {
+      "name": "linked-step-return-no-time",
+      "claim": "S2 (Q8, P5): the Return step sends no time and no quantity, so the engine returns what is out at the confirmation moment and possession (the bill) ends then. The mutant sends a back-dated time inside the bounds with a reason the engine accepts (noon in the world's calendar zone, America/Edmonton, after the hand-over) and dies on the recorded-at-confirmation assertion.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "        bookingRevision: reviewed.bookingRevision,\n      },\n",
+      "replacement": "        bookingRevision: reviewed.bookingRevision,\n        ...(reviewed.expect === 'return'\n          ? { effectiveAt: '2031-03-04T12:00:00-07:00', reason: 'linked-step-control' }\n          : {}),\n      },\n",
+      "test": {
+        "files": ["test/postgres/linked-step-return.test.ts"],
+        "namePattern": "^(?:T19:\\ one\\ confirmation\\ completes\\ the\\ pickup\\ and\\ returns\\ the\\ unit,\\ at\\ the\\ confirmation\\ moment,\\ all\\ of\\ it;\\ both\\ records\\ are\\ audited;\\ the\\ start\\ stays\\ put)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-return.test.ts",
+          "name": "T19: one confirmation completes the pickup and returns the unit, at the confirmation moment, all of it; both records are audited; the start stays put",
+          "expected": "the return was not recorded at the confirmation moment"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-return-permission-already-returned",
+      "claim": "S2 (R4): Return permission on the linked record is required on the already-returned branch too, which writes B's history without calling the engine. Both branches are attempted before the assertion; without the check the already-returned branch completes.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (!state.mayHandOver)\n      throw new LinkedStepRefusalError('permission', step.stepId);\n",
+      "replacement": "    if (!state.mayHandOver && reviewed.expect !== 'alreadyReturned')\n      throw new LinkedStepRefusalError('permission', step.stepId);\n",
+      "test": {
+        "files": ["test/postgres/linked-step-return.test.ts"],
+        "namePattern": "^(?:T19f:\\ Return\\ permission\\ on\\ the\\ visit\\ is\\ required\\ on\\ the\\ return\\ and\\ the\\ already\\-returned\\ branch\\ \\(R4\\);\\ the\\ review\\ says\\ so\\ up\\ front)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-return.test.ts",
+          "name": "T19f: Return permission on the visit is required on the return and the already-returned branch (R4); the review says so up front",
+          "expected": "Return permission was not required: already-returned branch completed"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-return-join-row",
+      "claim": "S2 (R3 for Return): who and when an already-returned step records come from the booking's own return row, never from another history row. The mutant reads the hand-over row for a Return outcome, and the join records the hand-over time as the return.",
+      "file": "db/migrations/0139_linked_step_return.sql",
+      "original": "      AND CASE WHEN returning_step THEN north_star_internal.booking_is_return(h) ELSE north_star_internal.booking_is_handover(h) END\n",
+      "replacement": "      AND CASE WHEN false THEN north_star_internal.booking_is_return(h) ELSE north_star_internal.booking_is_handover(h) END\n",
+      "test": {
+        "files": ["test/postgres/linked-step-return.test.ts"],
+        "namePattern": "^(?:T19b:\\ returned\\ by\\ hand\\ and\\ reviewed\\ so\\ \\->\\ the\\ pickup\\ completes,\\ nothing\\ is\\ returned\\ again,\\ both\\ records\\ say\\ who\\ and\\ when)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-return.test.ts",
+          "name": "T19b: returned by hand and reviewed so -> the pickup completes, nothing is returned again, both records say who and when",
+          "expected": "the join recorded another history row than the return"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-return-latest-by-state",
+      "claim": "S2 fix round 1: when no booking is live in a Return role, the booking read is chosen by state before start, so a cancelled booking never hides a real return (a later cancelled hold after a hand return; a cancelled hold then an earlier rebooking handed over and returned). The mutant orders by start alone and the cancelled later booking is read: the review says 'was cancelled' and gives no token.",
+      "file": "db/migrations/0139_linked_step_return.sql",
+      "original": "      ORDER BY (f.state='returned') DESC,lower(f.agreed_interval::tstzrange) DESC,f.booking_id DESC LIMIT 1;\n",
+      "replacement": "      ORDER BY lower(f.agreed_interval::tstzrange) DESC,f.booking_id DESC LIMIT 1;\n",
+      "test": {
+        "files": ["test/postgres/linked-step-return.test.ts"],
+        "namePattern": "^(?:T19h:\\ a\\ cancelled\\ booking\\ never\\ hides\\ a\\ hand\\ return,\\ whether\\ it\\ starts\\ after\\ it\\ or\\ before\\ the\\ rebooking)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-return.test.ts",
+          "name": "T19h: a cancelled booking never hides a hand return, whether it starts after it or before the rebooking",
+          "expected": "a cancelled booking hid the return"
+        }
+      ]
+    }
+  ]
+}

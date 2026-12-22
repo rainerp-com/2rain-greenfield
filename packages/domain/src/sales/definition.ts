@@ -1,3 +1,5 @@
+import { bindCatalogPricing } from '../catalog/price-source.js';
+
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;
 
@@ -214,116 +216,35 @@ type SalesIds = ReturnType<typeof ids>;
 
 export const SALES_IDS = Object.freeze(ids(SALES_NAMESPACE));
 
-/** One source declaration for both the document preview and the stored resolution. */
 export function salesPriceSources(namespace: string) {
-  const id = (kind: string, local: string) => `${namespace}:${kind}.${local}`;
-  const local = 'sales_order';
-  const priceInCurrency = {
-    headerFieldId: id('field', `${local}_currency`),
-    cases: (['cad', 'usd', 'eur'] as const).map((code) => ({
-      value: code.toUpperCase(),
-      sourceFieldId: id('field', `item_price_${code}`),
-    })),
-  };
-  // Price lists (SALES-EXTRAS): the customer's active lists in the order's
-  // currency, highest priority first; in each, the item's price for the
-  // largest quantity break at or below the line's quantity. With none, the
-  // item's own price in the order's currency applies.
-  const priceLists = (pick?: 'table', constrainStoredCodes = false) => ({
-    tables: {
-      queryId: id('query', 'price_list_list'),
-      assignment: {
-        queryId: id('query', 'price_list_assignment_list'),
-        relationId: id('relation', 'price_list_assignment_price_list'),
-        fieldId: id('field', 'price_list_assignment_party_id'),
-        headerFieldId: id('field', `${local}_customer_party_id`),
-      },
-      match: [
-        {
-          fieldId: id('field', 'price_list_currency'),
-          ...(constrainStoredCodes
-            ? { allowedValues: priceInCurrency.cases.map((c) => c.value) }
-            : {}),
-          headerFieldId: id('field', `${local}_currency`),
-        },
-        {
-          fieldId: id('field', 'price_list_status'),
-          value: id('option', 'price_list_status_active'),
-        },
-      ],
-      rankFieldId: id('field', 'price_list_priority'),
-      // A picked list is named by its code.
-      ...(pick
-        ? {
-            getQueryId: id('query', 'price_list_get'),
-            labelFieldId: id('field', 'price_list_code'),
-          }
-        : {}),
+  const {
+    entityIds,
+    fieldIds: { salesOrder: header, salesOrderLine: line },
+    relationIds,
+  } = ids(namespace);
+  return bindCatalogPricing(namespace, {
+    header: {
+      party: header.customerPartyId,
+      currency: header.currency,
+      date: header.orderDate,
+      frozenDate: header.pricingDate,
     },
-    rows: {
-      queryId: id('query', 'price_list_entry_list'),
-      relationId: id('relation', 'price_list_entry_price_list'),
-      referenceFieldId: id('field', 'price_list_entry_item_id'),
-      minimumFieldId: id('field', 'price_list_entry_minimum_quantity'),
-      quantityFieldId: id('field', `${local}_line_ordered_quantity`),
-      valueFieldId: id('field', 'price_list_entry_unit_price'),
+    line: {
+      ...line,
+      entityId: entityIds.salesOrderLine,
+      parentRelationId: relationIds.salesOrderLineOrder,
+      item: line.itemId,
+      quantity: line.orderedQuantity,
     },
-    ...(pick ? { pick } : {}),
+    overridePermissionId: `${namespace}:permission.price_override`,
   });
-  return { priceInCurrency, priceLists };
 }
 
 export function salesResolvedValues(
   namespace: string,
   company: { entityId: string; restrictFallbackFieldId: string },
 ) {
-  const { priceInCurrency, priceLists } = salesPriceSources(namespace);
-  const {
-    entityIds,
-    fieldIds: { salesOrderLine: line },
-    relationIds,
-  } = ids(namespace);
-  return [
-    {
-      schemaVersion: version,
-      entityId: entityIds.salesOrderLine,
-      fieldId: line.unitPrice,
-      parentRelationId: relationIds.salesOrderLineOrder,
-      referenceFieldId: line.itemId,
-      referenceQueryId: `${namespace}:query.item_get`,
-      sourceByHeader: priceInCurrency,
-      tiers: priceLists(undefined, true),
-      selectionPolicy: {
-        headerDateFieldId: `${namespace}:field.sales_order_order_date`,
-        sourceRevisionFieldId: line.priceSourceRevision,
-        frozenDateFieldId: `${namespace}:field.sales_order_pricing_date`,
-        rowRange: {
-          fromFieldId: `${namespace}:field.price_list_entry_valid_from`,
-          toFieldId: `${namespace}:field.price_list_entry_valid_to`,
-        },
-        assignmentRange: {
-          fromFieldId: `${namespace}:field.price_list_assignment_valid_from`,
-          toFieldId: `${namespace}:field.price_list_assignment_valid_to`,
-        },
-        companyEntityId: company.entityId,
-        restrictFallbackFieldId: company.restrictFallbackFieldId,
-        overridePermissionId: `${namespace}:permission.price_override`,
-        maximumReductionPercent: 0,
-        refusals: {
-          overlap: 'PRICE_ROW_OVERLAP',
-          ambiguous: 'PRICE_ROW_AMBIGUOUS',
-          belowFloor: 'PRICE_BELOW_FLOOR',
-          unresolved: 'PRICE_UNRESOLVED',
-        },
-      },
-      basisFieldId: line.priceBasis,
-      sourceRowFieldId: line.priceSourceRowId,
-      actorFieldId: line.priceOverrideActor,
-      referenceValueFieldId: line.listPrice,
-      tableFieldId: line.priceListId,
-      basis: { ranked: 'list', fallback: 'item', override: 'override' },
-    },
-  ];
+  return [salesPriceSources(namespace).resolvedValue(company)];
 }
 
 /** Sales order entry plus the fulfillment documents and read-model carriers. */
@@ -334,6 +255,13 @@ export function salesModuleDefinition(
   const definitionIds = ids(namespace);
   const { entityIds, fieldIds, moduleId, packageId, stateFieldId } =
     definitionIds;
+  // BUILTIN-LINKS-2 (review S1): a sales order line's quantity is counted in
+  // the line's own unit (free text at save, so it may differ from the item's).
+  const salesLineQuantity = {
+    fieldId: fieldIds.salesOrderLine.orderedQuantity,
+    itemFieldId: fieldIds.salesOrderLine.itemId,
+    unit: { fieldId: fieldIds.salesOrderLine.unitId },
+  };
   const entities = [
     ['sales_order', 'Sales order', entityIds.salesOrder],
     ['sales_order_line', 'Sales order line', entityIds.salesOrderLine],
@@ -737,6 +665,38 @@ export function salesModuleDefinition(
         'sales_order',
         entityIds.salesOrder,
         editableStates(definitionIds),
+      ).map((operation) =>
+        // DOCUMENT-FROM-SOURCE-1: the sales order admits a Customize "Raise"
+        // button as a target of its own create, as the purchase order does
+        // (X5-DOCGEN-3b). The allow-list names what a button may fill; the
+        // number, state, pricing provenance, taxes, fees and ship-to are not
+        // listed, so a mapping into them refuses at apply. The order date is
+        // the press's instant. A raised order lands in Draft through this
+        // create, and its own review, approval and posting apply untouched.
+        operation.operationId === `${namespace}:operation.sales_order_create`
+          ? {
+              ...operation,
+              generationTarget: {
+                fields: [
+                  fieldIds.salesOrder.customerPartyId,
+                  fieldIds.salesOrder.currency,
+                  fieldIds.salesOrder.requestedDate,
+                  fieldIds.salesOrder.notes,
+                ],
+                lines: {
+                  relation: definitionIds.relationIds.salesOrderLineOrder,
+                  fields: [
+                    fieldIds.salesOrderLine.itemId,
+                    fieldIds.salesOrderLine.unitId,
+                    fieldIds.salesOrderLine.orderedQuantity,
+                    fieldIds.salesOrderLine.unitPrice,
+                  ],
+                  quantity: salesLineQuantity,
+                },
+                stamp: [fieldIds.salesOrder.orderDate],
+              },
+            }
+          : operation,
       ),
       ...operations(
         definitionIds,
@@ -887,14 +847,7 @@ export function salesModuleDefinition(
       version: '1.0.0',
     },
     permissions: [
-      {
-        action: 'update',
-        kind: 'permissionDefinition',
-        label: 'Override price',
-        permissionId: `${namespace}:permission.price_override`,
-        resource: reference('entityReference', entityIds.salesOrderLine),
-        schemaVersion: version,
-      },
+      salesPriceSources(namespace).overridePermission,
       ...entities.flatMap(([local, , entityId]) =>
         permissions(definitionIds, local, entityId).filter(
           (permission) =>
@@ -924,15 +877,32 @@ export function salesModuleDefinition(
         schemaVersion: version,
       })),
     ],
-    queries: entities.flatMap(([local, , entityId]) =>
-      queries(
-        definitionIds,
-        local,
-        entityId,
-        selectedFieldsForEntity(definitionIds, local),
-        resolveFieldForEntity(definitionIds, local),
+    queries: entities
+      .flatMap(([local, , entityId]) =>
+        queries(
+          definitionIds,
+          local,
+          entityId,
+          selectedFieldsForEntity(definitionIds, local),
+          resolveFieldForEntity(definitionIds, local),
+        ),
+      )
+      .map((query) =>
+        // BUILTIN-LINKS-2 (review S1): the sales order admits a Customize
+        // "Raise" button as its SOURCE. Its lines' quantity is counted in the
+        // line's own unit, so a button copies the unit with the number.
+        query.queryId === `${namespace}:query.sales_order_get`
+          ? {
+              ...query,
+              generationSource: {
+                lines: {
+                  relation: definitionIds.relationIds.salesOrderLineOrder,
+                  quantity: salesLineQuantity,
+                },
+              },
+            }
+          : query,
       ),
-    ),
     relations: [
       ...(consigneeEntityId
         ? [
@@ -963,6 +933,10 @@ export function salesModuleDefinition(
           20,
         ),
         ownership: 'reference',
+        // CUSTOM-RESERVATION-SOURCE-1: a hold an owner-built record places
+        // names its own line instead (held_for_line); the reserve engine
+        // still refuses a reservation without an order line.
+        required: false,
       },
       {
         ...relation(
@@ -1118,6 +1092,10 @@ function fulfillmentFields(ids: SalesIds): Array<Record<string, unknown>> {
     ['reservation', 'quantity', 'Quantity', decimal()],
     ['reservation', 'unit_id', 'Base unit', text(32)],
     ['reservation', 'reason', 'Release reason', text(1000), true],
+    // CUSTOM-RESERVATION-SOURCE-1: the owner-built record and line a hold
+    // is for. Written only by the hold engine, never with an order line.
+    ['reservation', 'held_for_record', 'Held for record', text(80), true],
+    ['reservation', 'held_for_line', 'Held for line', text(80), true],
     [
       'reservation_balance',
       'remaining_quantity',
@@ -1590,6 +1568,8 @@ function selectedFieldsForEntity(
       'quantity',
       'unit_id',
       'reason',
+      'held_for_record',
+      'held_for_line',
     ],
     reservation_balance: ['remaining_quantity', 'unit_id'],
     shipment: [

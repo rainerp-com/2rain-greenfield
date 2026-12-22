@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "INV-COST-MIRROR-1",
+  "entries": [
+    {
+      "name": "icm-missing",
+      "claim": "New receipt mirrors are refused while an issue still consumes the same moving-average pool.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "  checkReceiptMirrors(book, facts);",
+      "replacement": "  void facts;",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^a consumed moving-average receipt cannot leave one unit carrying four dollars$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "a consumed moving-average receipt cannot leave one unit carrying four dollars",
+          "expected": "a consumed receipt repriced the remaining unit"
+        }
+      ]
+    },
+    {
+      "name": "icm-draft",
+      "claim": "An earlier issue in the same document counts before a receipt reversal.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "    if (fact.kind === 'outflow') addIssue(fact);",
+      "replacement": "    if (false) addIssue(fact);",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^receipt reversal sees earlier issues in the same document in posting order$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "receipt reversal sees earlier issues in the same document in posting order",
+          "expected": "a same-document issue escaped the receipt guard"
+        }
+      ]
+    },
+    {
+      "name": "icm-future",
+      "claim": "A return posted after a receipt mirror cannot justify that earlier mirror.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "if (fact.kind === 'outflow' && !book.mirrored.has(fact.movement))",
+      "replacement": "if (fact.kind === 'outflow' && !book.mirrored.has(fact.movement) && !facts.some(f=>f.mirrorOf===fact.movement))",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^a receipt can reverse only after every later issue against its pool has returned$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "a receipt can reverse only after every later issue against its pool has returned",
+          "expected": "a future return excused an earlier receipt reversal"
+        }
+      ]
+    },
+    {
+      "name": "icm-quantity",
+      "claim": "A later issue draws quantity from a covered pool even if the amount rounds to zero.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "pools.get(key(fact.item, c.currency))?.set(fact.movement, fact.order);",
+      "replacement": "if (c.minorDelta !== 0n) pools.get(key(fact.item, c.currency))?.set(fact.movement, fact.order);",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^an issue drawing a fractional quantity and zero cents still consumes the receipt$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "an issue drawing a fractional quantity and zero cents still consumes the receipt",
+          "expected": "zero cents hid a real issue"
+        }
+      ]
+    },
+    {
+      "name": "icm-currency",
+      "claim": "An issue from a distinct currency pool cannot block an unrelated restored receipt.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "    JSON.stringify([item, currency]);",
+      "replacement": "    JSON.stringify([item]);",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^moving-average mirrors ignore another item, another currency and earlier issues$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "moving-average mirrors ignore another item, another currency and earlier issues",
+          "expected": "refused COST_LAYER_PART_CONSUMED"
+        }
+      ]
+    },
+    {
+      "name": "icm-item",
+      "claim": "An issue from another item cannot block a receipt reversal.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "    JSON.stringify([item, currency]);",
+      "replacement": "    JSON.stringify([currency]);",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^moving-average mirrors ignore another item, another currency and earlier issues$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "moving-average mirrors ignore another item, another currency and earlier issues",
+          "expected": "refused COST_LAYER_PART_CONSUMED"
+        }
+      ]
+    },
+    {
+      "name": "icm-restored",
+      "claim": "A prior issue return inside the same document clears the original issue from the pool.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "        open.delete(original.movement);",
+      "replacement": "        void original;",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^a receipt can reverse only after every later issue against its pool has returned$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "a receipt can reverse only after every later issue against its pool has returned",
+          "expected": "refused COST_LAYER_PART_CONSUMED"
+        }
+      ]
+    },
+    {
+      "name": "icm-prior",
+      "claim": "Issues that predate the receipt remain independent.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "if (compareOrder(order, original.order) > 0)",
+      "replacement": "if (true)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^moving-average mirrors ignore another item, another currency and earlier issues$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "moving-average mirrors ignore another item, another currency and earlier issues",
+          "expected": "refused COST_LAYER_PART_CONSUMED"
+        }
+      ]
+    }
+  ]
+}

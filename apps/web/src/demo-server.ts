@@ -2,6 +2,11 @@ import { resolve } from 'node:path';
 
 import { createSurfaceRuntimeServer } from './app-server.js';
 import { createDemoRequestRuntimeEntry } from './demo-runtime.js';
+import { refuseStaleNodeZoneData } from '../../../packages/runtime/src/zone-data-node.js';
+
+// TIME-ZONE-DATA-1 (R1): this fixture renders pages (wall times); refuse old
+// Node zone data before anything else.
+refuseStaleNodeZoneData();
 
 const repositoryRoot = resolve(import.meta.dirname, '../../..');
 const port = Number.parseInt(process.env.PORT ?? '4173', 10);

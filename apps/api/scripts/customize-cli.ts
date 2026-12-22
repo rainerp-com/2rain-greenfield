@@ -5,8 +5,16 @@ import {
   CustomizationServiceRefusal,
   type DraftOutcome,
 } from '@north-star/postgres-provider/customization-service';
+import {
+  refuseStaleNodeZoneData,
+  refuseStaleZoneDataAt,
+} from '@north-star/postgres-provider/zone-data-guard';
 
 import { openCustomizeService } from '../src/composition-root.js';
+
+/** BATCH-250A fix (review M1-a): where a mark's rollback is made instead. */
+const CLI_ROLLBACK_BY_NAME_SENTENCE =
+  'The command line acts as the server itself, not as a person, so it cannot roll back a change that would give a permission back to every full role. Roll it back from the Customize screen, signed in as someone who holds that permission, such as the owner.';
 
 /**
  * `corepack pnpm customize <command>` -- the command-line channel of tenant
@@ -45,6 +53,9 @@ const commands = [
   'recover',
   'status',
 ];
+// TIME-ZONE-DATA-1 (R1): refuse old Node zone data before anything else.
+refuseStaleNodeZoneData();
+
 const [command, ...rest] = process.argv.slice(2);
 const argument = command === 'ask' ? rest.join(' ').trim() : rest[0];
 if (
@@ -63,6 +74,8 @@ if (
 const databaseUrl =
   process.env.DATABASE_URL ??
   `postgresql://postgres@127.0.0.1:${process.env.NORTH_STAR_DATABASE_PORT ?? '55432'}/postgres`;
+// The database's zone data, once, before the first connection.
+await refuseStaleZoneDataAt(databaseUrl);
 const opened = await openCustomizeService({
   databaseUrl,
   tenantSlug:
@@ -118,7 +131,22 @@ try {
       `Recovered live release ${recovered.releaseRoot.slice(0, 12)}. Its activation is verified and inventory scopes are reconciled.\n`,
     );
   } else if (command === 'rollback') {
-    const rolledBack = await opened.service.rollback();
+    // BATCH-250A fix (review M1-a, ruling: left as built, fails closed): the
+    // command line passes no person, so a rollback that would give a
+    // permission back to every full role is checked against the server's own
+    // identity and refused; it is made from the Customize screen instead.
+    const rolledBack = await opened.service
+      .rollback()
+      .catch((error: unknown) => {
+        if (
+          (error as { code?: unknown } | null)?.code ===
+          'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD'
+        )
+          throw new Error(
+            `${(error as Error).message} ${CLI_ROLLBACK_BY_NAME_SENTENCE}`,
+          );
+        throw error;
+      });
     process.stdout.write(
       `Rolled back to release ${rolledBack.releaseRoot.slice(0, 12)}. The change is hidden; every record entered under it is kept.\n`,
     );
@@ -186,6 +214,8 @@ function report(outcome: DraftOutcome): number {
         `Drafted change ${outcome.patchId}${outcome.reused ? ' (already drafted; nothing new recorded)' : ''}`,
         '',
         outcome.renderedDiff,
+        // PUBLISH-SET-1 review M4: a set's effects first, then each member.
+        ...(outcome.changeSet ? ['', outcome.changeSet.text] : []),
         ...(outcome.workflowReviewDigest
           ? [
               'Approve with: corepack pnpm customize approve ' +
@@ -208,6 +238,12 @@ function report(outcome: DraftOutcome): number {
           ? ` (missing capability: ${outcome.missingCapability})`
           : ''
       }: ${outcome.message}`,
+      // PUBLISH-SET-1 review M4: the refused member of a set, by number and title.
+      ...(outcome.memberIndex === undefined
+        ? []
+        : [
+            `Change ${String(outcome.memberIndex + 1)} of the set${outcome.memberTitle ? ` (${outcome.memberTitle})` : ''} was refused, so none of the set was drafted.`,
+          ]),
       ...(outcome.issues ?? []).map((issue) => `  - ${issue}`),
       'Nothing was recorded.',
       '',

@@ -327,8 +327,8 @@ function assertPeriodLockComposition(
 }
 
 /**
- * The company page (ACCOUNTING-1 1a-ii): Books adds its books-start,
- * account-put and chart-setup Tasks to Inventory's legal-entity record, binding only the
+ * The company page (ACCOUNTING-1 1a-ii, CLOSE-1): Books adds its books-start,
+ * account-put, chart-setup, stock-setup, close and reopen Tasks to Inventory's legal-entity record, binding only the
  * record, its revision and the operations' `arguments`; it adds no rows and only the slots
  * that render it.
  */
@@ -391,8 +391,279 @@ function assertCompanyBooksComposition(
           ],
         ],
       ],
+      [
+        [
+          id('operation', 'bookkeeping_stock_setup'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.operationId', 'input'],
+            ['arguments.inventoryAccount', 'input'],
+            ['arguments.clearingAccount', 'input'],
+            ['arguments.costOfSalesAccount', 'input'],
+            ['arguments.permanent', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_books_close'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.date', 'input'],
+            ['arguments.expectedPrior', 'input'],
+            ['arguments.span', 'literal'],
+            ['arguments.acknowledged', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_books_close'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.date', 'input'],
+            ['arguments.expectedPrior', 'input'],
+            ['arguments.span', 'literal'],
+            ['arguments.acknowledged', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_books_reopen'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.date', 'input'],
+            ['arguments.expectedPrior', 'input'],
+            ['arguments.reason', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_intercompany_designate'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.counterpartyCode', 'input'],
+            ['arguments.dueFromCode', 'input'],
+            ['arguments.dueToCode', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_intercompany_post'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.counterpartyCode', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.amount', 'input'],
+            ['arguments.date', 'input'],
+            ['arguments.fromAccountCode', 'input'],
+            ['arguments.toAccountCode', 'input'],
+            ['arguments.previewDigest', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_intercompany_reverse'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.transactionId', 'input'],
+            ['arguments.date', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_recognition_run'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_recognition_reverse'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_deposit'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.date', 'input'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.receipts', 'input'],
+            ['arguments.expectedTotal', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_deposit_void'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.depositId', 'input'],
+            ['arguments.date', 'input'],
+            ['arguments.reason', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_statement'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.periodStart', 'input'],
+            ['arguments.periodEnd', 'input'],
+            ['arguments.openingBalance', 'input'],
+            ['arguments.closingBalance', 'input'],
+            ['arguments.statementCsv', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_match'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.pairs', 'input'],
+            ['arguments.unmatch', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_line_post'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.statementLine', 'input'],
+            ['arguments.accountId', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_complete'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.outstanding', 'input'],
+            ['arguments.expectedOutstandingCount', 'input'],
+            ['arguments.expectedOutstandingTotal', 'input'],
+            ['arguments.expectedReview', 'input'],
+            ['arguments.reviewPage', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_reopen'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.reason', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_discard'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.reason', 'input'],
+          ],
+        ],
+      ],
+      // FIXED-ASSETS-WIRING-1: the four fixed-asset Tasks.
+      [
+        [
+          id('operation', 'bookkeeping_fixed_asset_accounts'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.accumulatedAccountCode', 'input'],
+            ['arguments.expenseAccountCode', 'input'],
+            ['arguments.disposalAccountCode', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_fixed_asset_register'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.description', 'input'],
+            ['arguments.entryNumber', 'input'],
+            ['arguments.lineNumber', 'input'],
+            ['arguments.inService', 'input'],
+            ['arguments.lifeMonths', 'input'],
+            ['arguments.residual', 'input'],
+            ['arguments.withdrawAssetNumber', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_fixed_asset_run'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.month', 'input'],
+            ['arguments.digest', 'input'],
+            ['arguments.reverseAssetNumber', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_fixed_asset_dispose'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.assetNumber', 'input'],
+            ['arguments.date', 'input'],
+            ['arguments.proceeds', 'input'],
+            ['arguments.proceedsAccountCode', 'input'],
+            ['arguments.expectedGain', 'input'],
+          ],
+        ],
+      ],
     ],
-    "the company page's only commands are Books' books start, account put and chart setup",
+    "the company page's only commands are Books' books start, account put, chart setup, close (period and year), reopen, the three intercompany Tasks, the two recognition Tasks, the eight bank deposit and reconciliation Tasks and the four fixed-asset Tasks",
   );
   const original = source.slots as Value[];
   const slotId = `${String(source.surfaceId).replace(':surface.', ':slot.')}`;

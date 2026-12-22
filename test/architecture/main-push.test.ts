@@ -97,6 +97,7 @@ test('ci.yml wires the reuse through the select job and keeps scans on every pus
     'security',
     'quality',
     'unit',
+    'unit-walkthroughs',
     'node-suites',
     'architecture',
   ]) {
@@ -114,6 +115,7 @@ test('ci.yml wires the reuse through the select job and keeps scans on every pus
 
 test('main-evidence.yml runs the changed controls on every push to main, read-only', () => {
   const wf = readFileSync('.github/workflows/main-evidence.yml', 'utf8');
+  assert.match(wf, /^ {6}fail-fast: false\n {6}max-parallel: 16$/mu);
   assert.match(
     wf,
     /^on:\n {2}push:\n {4}branches:\n {6}- main\n\npermissions:\n {2}contents: read$/mu,

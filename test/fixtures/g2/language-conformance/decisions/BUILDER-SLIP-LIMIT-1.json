@@ -1,0 +1,9 @@
+{
+  "packet": "BUILDER-SLIP-LIMIT-1",
+  "rationale": {
+    "unobserved": "Outside the G2 corpus, test/unit/line-stock-customize.test.ts checks the optional line limit on the Take operation, its required field, decimal precision and reader floor. test/postgres/staff-stock-planning-part-*.test.ts uses a signed-in demand plan with a separate limit on each line, confirms successive slips and checks the return of each slip against stock and journal entries."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].lineStock.host.limitPerSlip.$presence"
+  ]
+}

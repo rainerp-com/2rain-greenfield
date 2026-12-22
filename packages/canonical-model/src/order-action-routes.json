@@ -1,0 +1,66 @@
+{
+  "inbound": {
+    "capability": "northstar.purchasing:capability.receiving",
+    "members": {
+      "post": {
+        "legacyOperation": "goods_receipt_post",
+        "line": "goods_receipt_line",
+        "lineDocument": "goods_receipt_line_receipt",
+        "lineOrigin": "goods_receipt_line_order_line",
+        "entity": "goods_receipt"
+      },
+      "amend": {
+        "legacyOperation": "purchase_order_line_amend",
+        "entity": "purchase_order_line",
+        "field": "purchase_order_line_ordered_quantity",
+        "bound": "lowerToFact"
+      },
+      "quantity": {
+        "legacyOperation": "purchase_order_line_apply_amendment",
+        "entity": "purchase_order_line",
+        "grant": "purchase_order_line_amend",
+        "field": "purchase_order_line_ordered_quantity",
+        "bound": "approvedValue"
+      },
+      "close": {
+        "legacyOperation": "purchase_order_close",
+        "entity": "purchase_order"
+      },
+      "reopen": {
+        "legacyOperation": "purchase_order_reopen",
+        "entity": "purchase_order"
+      },
+      "cancel": {
+        "legacyOperation": "purchase_order_cancel",
+        "entity": "purchase_order"
+      }
+    }
+  },
+  "outbound": {
+    "capability": "northstar.sales:capability.fulfillment",
+    "members": {
+      "post": {
+        "legacyOperation": "shipment_post",
+        "line": "shipment_line",
+        "lineDocument": "shipment_line_shipment",
+        "entity": "shipment"
+      },
+      "reserve": {
+        "legacyOperation": "reservation_reserve",
+        "entity": "reservation"
+      },
+      "release": {
+        "legacyOperation": "reservation_release",
+        "entity": "reservation"
+      },
+      "close": {
+        "legacyOperation": "sales_order_close",
+        "entity": "sales_order"
+      },
+      "cancel": {
+        "legacyOperation": "sales_order_cancel",
+        "entity": "sales_order"
+      }
+    }
+  }
+}

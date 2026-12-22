@@ -1,14 +1,14 @@
 /**
- * Customize patch application, linked step (LINKED-STEP S1, note §2).
+ * Customize patch application, linked step (LINKED-STEP S1 + S2, note §2, §11).
  *
  * `addLinkedStep` puts one step on a lifecycle action: when a person confirms
  * the action on a record of `entity`, the same confirmation also does the
- * linkable `operation` (S1: Hand over on a unit or pool booking role) on the
+ * linkable `operation` (S1 Hand over, S2 Return, on a unit or pool booking role) on the
  * record the single stored link `link` names. Time is the confirmation moment
  * and an empty link stops the action; S1 offers no other choice. `remove:
  * true` takes the step off (as `requireApproval` takes approval off with
  * `required: false`). Every admission rule (single stored link, unit or pool
- * Hand over on the linked type, one company, no shared ownership tree, no
+ * Hand over or Return on the linked type, one company, no shared ownership tree, no
  * mutual steps, no approval on the action, one step) is the compiler's, with
  * its own sentence; this member only places or removes the declaration.
  */
@@ -73,15 +73,30 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       'CUSTOMIZE_TARGET_NOT_FOUND',
       'A linked step names a link and an operation.',
     );
+  // LINKED-STEP-MOVE (note §2): an operation that is a lifecycle move on the
+  // linked type makes a move step; its id is the move's step id plus `.move`,
+  // so adding or removing a hand-over never renames it. Every admission rule
+  // (M1-M11) is the compiler's.
+  const named = list(authored, 'operations').find(
+    (candidate) => candidate.operationId === patch.operation,
+  );
+  const move =
+    (named?.effect as Json | undefined)?.kind === 'transitionStateEffect';
+  const stepId = linkedStepId(
+    namespaceOf(authored),
+    patch.entity,
+    patch.action,
+  );
   transition.linkedSteps = [
     {
       kind: 'linkedStep',
       operationId: patch.operation,
       relationId: patch.link,
       schemaVersion: version,
-      stepId: linkedStepId(namespaceOf(authored), patch.entity, patch.action),
+      stepId: move ? `${stepId}.move` : stepId,
       time: 'confirmation',
       whenLinkEmpty: 'stop',
+      ...(move ? { operationKind: 'move' } : {}),
     },
   ];
   return null;

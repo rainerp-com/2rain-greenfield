@@ -1,3 +1,9 @@
+import type { Pool } from 'pg';
+import {
+  orderReceiptOrigins,
+  orderStockFieldId,
+  orderStockLines,
+} from '../../canonical-model/src/order-action.js';
 import {
   allocateLandedCharges,
   type BilledReceiptSource,
@@ -26,10 +32,13 @@ import {
   zero,
   exact,
   itemCostFigures,
+  landedCoverageSentence,
   replayInventoryValue,
   type CostMovement,
+  type FrozenCostBook,
   type ReceiptCost,
 } from './inventory-valuation.js';
+import { readFrozenCostBook } from './frozen-cost-book.js';
 import {
   deriveShipmentCosts,
   deriveInvoiceCosts,
@@ -42,6 +51,8 @@ import {
 } from './inventory-shipment-cost.js';
 
 type ModelContext = Parameters<SemanticQueryReadModelExecutor>[0];
+const receiptLine = 'goods_receipt_line';
+const receiptOrigin = 'goods_receipt_line_order_line';
 
 /** Every input is an authorized plain dependency, never a table or a cached answer. */
 function valuationReader({
@@ -60,8 +71,16 @@ function valuationReader({
   ];
   if (typeof company !== 'string')
     throw new Error('Valuation company is not exact');
+  const lines = orderStockLines(view.projections.operation.payload);
+  const origin = orderReceiptOrigins(view.projections.operation.payload)?.[
+    ns + ':entity.' + receiptLine
+  ];
+  const relationId = (local: string) =>
+    local === receiptOrigin && origin !== undefined
+      ? origin
+      : `${ns}:relation.${local}`;
   const value = (row: SemanticRecordDto, local: string, key: string) =>
-    row.values[`${ns}:field.${local}_${key}`];
+    row.values[orderStockFieldId(lines, ns, local, key)];
   const text = (row: SemanticRecordDto, local: string, key: string) => {
     const answer = value(row, local, key);
     if (typeof answer !== 'string')
@@ -108,7 +127,7 @@ function valuationReader({
                 if (!queryId)
                   throw new Error('Undeclared valuation relation target');
                 return {
-                  relationId: `${ns}:relation.${relation}`,
+                  relationId: relationId(relation),
                   queryId,
                   fieldId: `${ns}:field.${field}`,
                 };
@@ -129,11 +148,11 @@ function valuationReader({
     return rows;
   };
   const relation = (row: SemanticRecordDto, local: string) => {
-    const answer = row.relationLabels?.[`${ns}:relation.${local}`]?.recordId;
+    const answer = row.relationLabels?.[relationId(local)]?.recordId;
     if (!answer) throw new Error(`Valuation relation is absent: ${local}`);
     return answer;
   };
-  return { ns, value, text, listAll, relation };
+  return { ns, company, value, text, listAll, relation };
 }
 
 async function valuationHistory(reader: ReturnType<typeof valuationReader>) {
@@ -202,6 +221,7 @@ async function valuationHistory(reader: ReturnType<typeof valuationReader>) {
 async function landedReplay(
   reader: ReturnType<typeof valuationReader>,
   input: Awaited<ReturnType<typeof valuationHistory>>,
+  book?: FrozenCostBook,
 ) {
   const { ns, value, text, listAll, relation } = reader;
   const live = (row: SemanticRecordDto) =>
@@ -216,7 +236,9 @@ async function landedReplay(
     ])
   ).filter(live);
   if (!bills.some((row) => exact(text(row, 'vendor_bill', 'charges')).n !== 0n))
-    return input.replay;
+    return book
+      ? replayInventoryValue(input.history, input.costs, new Map(), book)
+      : input.replay;
   const headers = new Map(bills.map((row) => [row.recordId, row]));
   const purchaseLines = new Map(
     (
@@ -268,10 +290,10 @@ async function landedReplay(
   );
   const lines = new Map(
     (
-      await listAll('goods_receipt_line', [
+      await listAll(receiptLine, [
         ['goods_receipt_line_receipt', 'goods_receipt', 'goods_receipt_number'],
         [
-          'goods_receipt_line_order_line',
+          receiptOrigin,
           'purchase_order_line',
           'purchase_order_line_line_number',
         ],
@@ -289,7 +311,7 @@ async function landedReplay(
       relation(line, 'goods_receipt_line_receipt') !== m.sourceId
     )
       throw new Error('Landed receipt parent is incomplete');
-    const orderLine = relation(line, 'goods_receipt_line_order_line');
+    const orderLine = relation(line, receiptOrigin);
     const ordered = purchaseLines.get(orderLine);
     if (
       !ordered ||
@@ -320,6 +342,7 @@ async function landedReplay(
     input.history,
     input.costs,
     allocation.grossCharges,
+    book,
   );
   const items = new Map(replay.items);
   for (const item of new Set([
@@ -338,14 +361,28 @@ async function landedReplay(
       landedCoverage: reason
         ? `Unstated: ${reason}`
         : allocation.chargedItems.has(item)
-          ? 'Allocated by actual receipt value'
+          ? landedCoverageSentence(
+              item,
+              input.history,
+              allocation.grossCharges,
+              book,
+            )
           : 'No billed charges',
     });
   }
   return { ...replay, items };
 }
 
-export const inventoryValuationReadModel: SemanticQueryReadModelExecutor =
+/**
+ * OWNER-DISTRIBUTION-1: with a `pool`, the item page also reads the costs
+ * stored when stock was posted, so a receipt, issue or return of a record type
+ * built on Customize is stated at its posted cost; where the company keeps
+ * stock accounting, that is the figure in the ledger. Without one (or for an
+ * item with a cost the database withholds from this reader) those units stay
+ * stated as unvalued.
+ */
+export const inventoryValuationReadModel =
+  (pool?: Pool): SemanticQueryReadModelExecutor =>
   async (context) => {
     const { definition, result } = context;
     const model = definition.readModel!;
@@ -377,7 +414,16 @@ export const inventoryValuationReadModel: SemanticQueryReadModelExecutor =
     try {
       const input = await valuationHistory(reader);
       const { history } = input;
-      const replay = await landedReplay(reader, input);
+      const book =
+        pool && model.binding === VALUATION_ITEM_BINDING
+          ? await readFrozenCostBook(
+              pool,
+              context.view,
+              reader.company,
+              history,
+            )
+          : undefined;
+      const replay = await landedReplay(reader, input, book);
       if (model.binding === VALUATION_ITEM_BINDING)
         return emit((row) => {
           const figures = itemCostFigures(replay.items.get(row.recordId));
@@ -573,6 +619,6 @@ export const commercialReadModelWithInventoryCost: SemanticQueryReadModelExecuto
   async (context) => {
     const result = await commercialReadModel(context);
     return context.definition.readModel!.resultFields.cost_of_goods
-      ? inventoryValuationReadModel({ ...context, result })
+      ? inventoryValuationReadModel()({ ...context, result })
       : result;
   };

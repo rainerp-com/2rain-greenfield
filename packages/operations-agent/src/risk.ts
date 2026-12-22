@@ -187,3 +187,89 @@ export function operationRisk(
             : 'This change cannot be undone, so it needs your OK.',
   };
 }
+
+/**
+ * AI-EMPLOYEE-S1: the owner's confirmation classes (design note §5.1), riskiest
+ * last. An AI employee's plan is classed by its riskiest step; the owner's
+ * setting for that class decides whether it asks. The host classes from the
+ * compiled operation, never from anything the model says.
+ */
+export const CONFIRMATION_CLASSES = Object.freeze([
+  'read',
+  'reversibleEdit',
+  'createUpdate',
+  'bulk',
+  'deleteRetire',
+  'customize',
+  'permissions',
+  'signForBusiness',
+  'outwardSend',
+  'moneyMoving',
+] as const);
+export type ConfirmationClass = (typeof CONFIRMATION_CLASSES)[number];
+export type ConfirmationChoice = 'ask' | 'run' | 'runWithUndo';
+export type ConfirmationSettings = Readonly<
+  Record<ConfirmationClass, ConfirmationChoice>
+>;
+
+/** A plan writing more records than this is a bulk change. */
+export const BULK_PLAN_STEPS = 10;
+
+/** A capability that sends outside the company (email, SMS, message, portal). */
+const outwardCapability =
+  /(?:^|[:._-])(?:communications?|email|sms|message|messages|notify|notifications?|send|outbound)(?:$|[._-])/u;
+
+export function confirmationClassOf(
+  operation: RegisteredOperationDefinition,
+  risk: OperationRisk,
+): ConfirmationClass {
+  const effect = (
+    operation as unknown as {
+      effect?: { kind?: string; capability?: { targetId?: string } };
+    }
+  ).effect;
+  const capability = effect?.capability?.targetId ?? '';
+  if (outwardCapability.test(capability.split(':capability.')[1] ?? ''))
+    return 'outwardSend';
+  const tier = (operation as { tier?: unknown }).tier;
+  // o1 moves stock or money or settles a document for good; an operation the
+  // host cannot class is treated as the riskiest class.
+  if (tier !== 'o0' && tier !== 'o1') return 'moneyMoving';
+  if (tier === 'o1') return 'moneyMoving';
+  const kind = effectKind(operation);
+  if (kind === 'archiveRecordEffect') return 'deleteRetire';
+  return risk.riskClass === 'reversible' ? 'reversibleEdit' : 'createUpdate';
+}
+
+/** The classes a plan touches: its steps', plus bulk when it is large. */
+export function planConfirmationClasses(
+  classes: readonly ConfirmationClass[],
+): readonly ConfirmationClass[] {
+  return classes.length > BULK_PLAN_STEPS ? [...classes, 'bulk'] : [...classes];
+}
+
+/**
+ * Whether the owner's settings let a plan run without asking: only when no
+ * class the plan touches is set to ask (review fix 2: an "ask" on a lower
+ * class is never skipped because a riskier class runs).
+ */
+export function settingsRunPlan(
+  settings: ConfirmationSettings,
+  classes: readonly ConfirmationClass[],
+): boolean {
+  return planConfirmationClasses(classes).every(
+    (value) => settings[value] !== 'ask',
+  );
+}
+
+/** The riskiest class of a plan, counting a large plan as bulk. */
+export function planConfirmationClass(
+  classes: readonly ConfirmationClass[],
+): ConfirmationClass {
+  const rank = (value: ConfirmationClass) =>
+    CONFIRMATION_CLASSES.indexOf(value);
+  return planConfirmationClasses(classes).reduce<ConfirmationClass>(
+    (riskiest, value) => (rank(value) > rank(riskiest) ? value : riskiest),
+    'read',
+  );
+}

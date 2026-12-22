@@ -309,6 +309,13 @@ export function purchasingModuleDefinition(
     );
   const { entityIds, fieldIds, moduleId, packageId, stateFieldId } =
     definitionIds;
+  // BUILTIN-LINKS-2 (review S1): a purchase order line has no unit field;
+  // its quantity is counted in the item's own (base) unit.
+  const purchaseLineQuantity = {
+    fieldId: fieldIds.purchaseOrderLine.orderedQuantity,
+    itemFieldId: fieldIds.purchaseOrderLine.itemId,
+    unit: { itemBaseUnitFieldId: `${namespace}:field.item_base_unit` },
+  };
   const standardEntities = [
     ['purchase_order', 'Purchase order', entityIds.purchaseOrder],
     ['purchase_order_line', 'Purchase order line', entityIds.purchaseOrderLine],
@@ -645,6 +652,37 @@ export function purchasingModuleDefinition(
         'purchase_order',
         entityIds.purchaseOrder,
         editableStates(definitionIds),
+      ).map((operation) =>
+        // X5-DOCGEN-3b (docs/design-notes/X5-DOCGEN-3-DESIGN.md §3b): the
+        // purchase order admits a Customize "Raise" button as a target of its
+        // own create. The allow-list names what a button may fill; number,
+        // state, unit price (cost: the owner's "who sees cost" ruling),
+        // received and billed quantities, approval and terms are not listed,
+        // so a mapping into them refuses at apply. The order date is the
+        // press's instant. A raised order lands in Draft through this create.
+        operation.operationId === `${namespace}:operation.purchase_order_create`
+          ? {
+              ...operation,
+              generationTarget: {
+                fields: [
+                  fieldIds.purchaseOrder.supplierPartyId,
+                  fieldIds.purchaseOrder.currency,
+                  fieldIds.purchaseOrder.expectedDate,
+                  fieldIds.purchaseOrder.notes,
+                  fieldIds.purchaseOrder.receivingLocationId,
+                ],
+                lines: {
+                  relation: definitionIds.relationIds.purchaseOrderLineOrder,
+                  fields: [
+                    fieldIds.purchaseOrderLine.itemId,
+                    fieldIds.purchaseOrderLine.orderedQuantity,
+                  ],
+                  quantity: purchaseLineQuantity,
+                },
+                stamp: [fieldIds.purchaseOrder.orderDate],
+              },
+            }
+          : operation,
       ),
       ...operations(
         definitionIds,
@@ -729,16 +767,34 @@ export function purchasingModuleDefinition(
         : []),
     ],
     queries: [
-      ...standardEntities.flatMap(([local, , entityId]) =>
-        queries(
-          definitionIds,
-          local,
-          entityId,
-          selectedFieldsForEntity(definitionIds, local, commercialTerms),
-          resolveFieldForEntity(fieldIds, local) ||
-            `${namespace}:field.${local}_${local === 'goods_receipt' ? 'number' : local === 'goods_receipt_line' ? 'item_id' : 'unit_id'}`,
+      ...standardEntities
+        .flatMap(([local, , entityId]) =>
+          queries(
+            definitionIds,
+            local,
+            entityId,
+            selectedFieldsForEntity(definitionIds, local, commercialTerms),
+            resolveFieldForEntity(fieldIds, local) ||
+              `${namespace}:field.${local}_${local === 'goods_receipt' ? 'number' : local === 'goods_receipt_line' ? 'item_id' : 'unit_id'}`,
+          ),
+        )
+        .map((query) =>
+          // BUILTIN-LINKS-2 (review S1): the purchase order admits a
+          // Customize "Raise" button as its SOURCE, its lines counted in
+          // the item's own unit. No field list: a button copies what the
+          // pressing person may read (owner ruling), line cost included.
+          query.queryId === `${namespace}:query.purchase_order_get`
+            ? {
+                ...query,
+                generationSource: {
+                  lines: {
+                    relation: definitionIds.relationIds.purchaseOrderLineOrder,
+                    quantity: purchaseLineQuantity,
+                  },
+                },
+              }
+            : query,
         ),
-      ),
       // A bill line is found by the item it bills; a document by its number.
       ...payablesEntities.flatMap(([local, , entityId]) =>
         queries(

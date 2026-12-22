@@ -1,0 +1,9 @@
+{
+  "packet": "BUILDER-RECEIVE-ORIGIN-1",
+  "rationale": {
+    "unobserved": "The G2 fixtures have no matched progress link. The customization test compiles a receipt with the original header and line references, checks reader 124 and rejects substituted roles. The signed-in receipt cases exercise both absent and present bindings and verify the stored allocations and movement."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.progressLinks[].referenceMatch.$presence"
+  ]
+}

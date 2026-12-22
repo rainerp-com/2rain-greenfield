@@ -3,12 +3,32 @@ import { canonicalize } from './canonicalize.js';
 import { lineFillSchema, type LineFill } from './line-fill-schema.js';
 import { quantityEntries, quantityOutputs } from './quantity-entry.js';
 import { canonicalDecimalText, exactOf } from './line-totals.js';
+import { postingRulesOf } from './posting-rule.js';
 import {
   CanonicalIdSchema,
   type VersionedNormalizedApplicationPackage,
 } from './schemas.js';
 
 export const LINE_FILL_OPERATION_READER = 21;
+/**
+ * BOM-2: a fill declaring `mode`, `round` or `offset`. A runtime below this
+ * rung would ignore them (filling an occupied record, or rounding half-up),
+ * so a release declaring one asks for it. Next above the base's top,
+ * renumbered at merge.
+ */
+export const LINE_FILL_APPEND_OPERATION_READER = 116;
+export function declaresLineFillOptions(def: unknown): boolean {
+  const fills = (def as { lineFills?: unknown } | null)?.lineFills;
+  return (
+    Array.isArray(fills) &&
+    fills.some(
+      (f) =>
+        !!f &&
+        typeof f === 'object' &&
+        ('mode' in f || 'round' in f || 'offset' in f),
+    )
+  );
+}
 export const LINE_FILL_CAPABILITY = 'northstar.runtime:capability.line-fill';
 export const LineFillBinding = lineFillSchema(CanonicalIdSchema).extend({
   sourceEntity: CanonicalIdSchema,
@@ -35,6 +55,7 @@ export function scaledLineValue(
   quantity: unknown,
   batch: unknown,
   scale: number,
+  round: 'halfUp' | 'up' = 'halfUp',
 ) {
   const number = (value: unknown) => {
     const parsed = typeof value === 'string' && exactOf(value);
@@ -46,11 +67,16 @@ export function scaledLineValue(
     b = number(batch);
   if (b.coefficient <= 0n)
     throw new LineFillRefusal('lineFill.nonpositiveBatch');
-  const numerator =
-    s.coefficient * q.coefficient * 10n ** BigInt(b.scale + scale);
+  const numerator = s.coefficient * q.coefficient * 10n ** BigInt(b.scale);
   const denominator = b.coefficient * 10n ** BigInt(s.scale + q.scale);
   const magnitude = numerator < 0n ? -numerator : numerator;
-  const rounded = (2n * magnitude + denominator) / (2n * denominator);
+  const places = 10n ** BigInt(scale);
+  // One division of the exact product: half-up at the field's places, or
+  // `up` to whole units, away from zero (BOM-2 review 1: 1 ÷ 3 bolt is 1).
+  const rounded =
+    round === 'up'
+      ? ((magnitude + denominator - 1n) / denominator) * places
+      : (2n * magnitude * places + denominator) / (2n * denominator);
   if (rounded === 0n && magnitude !== 0n)
     throw new LineFillRefusal('lineFill.roundsToZero');
   return canonicalDecimalText(numerator < 0n ? -rounded : rounded, scale);
@@ -77,6 +103,56 @@ function exact(field: Field | undefined) {
 export function hasLineFills(def: unknown): boolean {
   return !!def && typeof def === 'object' && 'lineFills' in def;
 }
+/**
+ * The fields a fill never writes (money, derived, calculated, totals, roll-ups,
+ * state, tax and open-item fields) and the measured fields it never reads or
+ * writes: the binder's own sets, also read by the Customize offer and apply
+ * (BOM-1) so they say in a sentence what the binder would refuse.
+ */
+export function lineFillGuardedFields(
+  revision: VersionedNormalizedApplicationPackage,
+): {
+  readonly money: ReadonlySet<string>;
+  readonly protectedIds: ReadonlySet<string>;
+  readonly measuredFields: ReadonlySet<string>;
+} {
+  const pkg = revision as Pkg;
+  const money = new Set<string>(
+    pkg.entities.flatMap((e) =>
+      (e.reportSource?.amounts ?? []).map((a) => a.fieldId),
+    ),
+  );
+  const protectedIds = new Set<string>([
+    ...money,
+    ...(pkg.derivedDecimals ?? []).map((d) => d.fieldId),
+    ...(pkg.derivedTotals ?? []).map((d) => d.fieldId),
+    ...(pkg.rollups ?? []).map((d) => d.fieldId),
+    ...(pkg.calculatedDisplayFields ?? []).map((d) => d.fieldId),
+    ...pkg.stateMachines.map((m) => m.stateField.fieldId),
+    ...(pkg.documentTaxes ?? []).flatMap((t) =>
+      Object.values(t).filter((v): v is string => typeof v === 'string'),
+    ),
+    ...(pkg.openItems ?? []).flatMap((i) => [
+      i.subtotalFieldId,
+      i.totalFieldId,
+      i.balanceFieldId,
+      i.appliedFieldId,
+      i.lines?.amountFieldId ?? '',
+    ]),
+  ]);
+  // A stored decimal in a measured entry carries a base unit that is not
+  // encoded by its field type. A numeric copy or scale cannot preserve it.
+  const measuredFields = new Set(
+    quantityEntries(pkg).flatMap((entry) => [
+      entry.fieldId,
+      entry.enteredFieldId,
+      entry.enteredCodeId,
+      ...quantityOutputs(entry),
+    ]),
+  );
+  return { money, protectedIds, measuredFields };
+}
+
 function bind(pkg: Pkg, fill: LineFill) {
   function refuse(reason: string): never {
     throw new LineFillRefusal('lineFill.' + reason);
@@ -155,39 +231,25 @@ function bind(pkg: Pkg, fill: LineFill) {
     )
   )
     refuse('frozenState');
-  const money = new Set<string>(
-    pkg.entities.flatMap((e) =>
-      (e.reportSource?.amounts ?? []).map((a) => a.fieldId),
-    ),
-  );
-  const protectedIds = new Set<string>([
-    ...money,
-    ...(pkg.derivedDecimals ?? []).map((d) => d.fieldId),
-    ...(pkg.derivedTotals ?? []).map((d) => d.fieldId),
-    ...(pkg.rollups ?? []).map((d) => d.fieldId),
-    ...(pkg.calculatedDisplayFields ?? []).map((d) => d.fieldId),
-    ...pkg.stateMachines.map((m) => m.stateField.fieldId),
-    ...(pkg.documentTaxes ?? []).flatMap((t) =>
-      Object.values(t).filter((v): v is string => typeof v === 'string'),
-    ),
-    ...(pkg.openItems ?? []).flatMap((i) => [
-      i.subtotalFieldId,
-      i.totalFieldId,
-      i.balanceFieldId,
-      i.appliedFieldId,
-      i.lines?.amountFieldId ?? '',
-    ]),
-  ]);
-  // A stored decimal in a measured entry carries a base unit that is not
-  // encoded by its field type. A numeric copy or scale cannot preserve it.
-  const measuredFields = new Set(
-    quantityEntries(pkg).flatMap((entry) => [
-      entry.fieldId,
-      entry.enteredFieldId,
-      entry.enteredCodeId,
-      ...quantityOutputs(entry),
-    ]),
-  );
+  // POSTING-RULES-1 (orchestrator ruling, third round): a posted record's
+  // lines are locked while a posting rule reads them, so a fill on a ruled
+  // type never names the rule's posted state (the press refuses it too).
+  if (
+    postingRulesOf(pkg).some(
+      (rule) =>
+        rule.sourceTypeId === fill.targetEntity &&
+        rule.lineRelationId === fill.targetLines &&
+        rule.legs.some(
+          (leg) => leg.scope === 'line' || leg.amount.kind === 'lineSum',
+        ) &&
+        fill.allowedStates.includes(
+          machine.transitions.find((t) => t.transitionId === rule.postStepId)
+            ?.toState.targetId ?? '',
+        ),
+    )
+  )
+    refuse('frozenState');
+  const { money, protectedIds, measuredFields } = lineFillGuardedFields(pkg);
   const scaleUnit = (id: string, owner: string) => {
     if (measuredFields.has(id)) refuse('measuredScaleOperand');
     const operand = field(id, owner);
@@ -259,6 +321,17 @@ function bind(pkg: Pkg, fill: LineFill) {
       canonicalize(a) !== canonicalize(b)
     )
       refuse('incompatibleField');
+  }
+  if (fill.offset !== undefined) {
+    const pair = fill.map.find((p) => p.to === fill.offset);
+    const target = field(fill.offset, targetLineEntity);
+    if (
+      fill.mode !== 'append' ||
+      !pair ||
+      pair.scaled ||
+      target?.fieldType.kind !== 'integerFieldType'
+    )
+      refuse('invalidOffset');
   }
   const writer = (id: string, kind: string) => {
     const ops = pkg.operations.filter(

@@ -5,7 +5,7 @@
     {
       "name": "dispatch-required-slots",
       "claim": "The declared three-slot set refuses an otherwise valid two-member kit.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "IF actual_slots IS DISTINCT FROM declared_slots THEN",
       "replacement": "IF false AND actual_slots IS DISTINCT FROM declared_slots THEN",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "dispatch-common-owner",
       "claim": "Every slot belongs to the reviewed job.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "IF EXISTS (SELECT FROM jsonb_array_elements(prepared) p WHERE\n",
       "replacement": "IF false AND EXISTS (SELECT FROM jsonb_array_elements(prepared) p WHERE\n",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "dispatch-group-rollback",
       "claim": "A conflict on the final truck rolls back the prior member writes.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "        INSERT INTO platform.booking_commitments(tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,\n          group_id,group_kind,fulfilment_mode,binding,calendar,entered_interval,agreed_interval,occupied_interval,quantity,unit,state,deadline,revision)\n        VALUES(t,e,(plan->>'ownerKey')::uuid,slot->>'slotId',d.resource_key,d.kind,CASE WHEN d.kind='unit' THEN d.resource_key END,\n          group_id_arg,'kit',slot->>'fulfilmentMode',slot,calendar,m->'interval',term.agreed,term.occupied,qty,d.unit,'hold',kit_deadline,1)\n          RETURNING * INTO STRICT inserted;",
       "replacement": "        /* retain preceding writes */ BEGIN\n        INSERT INTO platform.booking_commitments(tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,\n          group_id,group_kind,fulfilment_mode,binding,calendar,entered_interval,agreed_interval,occupied_interval,quantity,unit,state,deadline,revision)\n        VALUES(t,e,(plan->>'ownerKey')::uuid,slot->>'slotId',d.resource_key,d.kind,CASE WHEN d.kind='unit' THEN d.resource_key END,\n          group_id_arg,'kit',slot->>'fulfilmentMode',slot,calendar,m->'interval',term.agreed,term.occupied,qty,d.unit,'hold',kit_deadline,1)\n          RETURNING * INTO STRICT inserted;\n        EXCEPTION WHEN exclusion_violation THEN RETURN jsonb_build_object('refused','booking.noLongerAvailable'); END;",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "dispatch-stored-pin",
       "claim": "Confirm and Cancel move only the group whose stored Hold pin names this operation's set and owner, with every member agreeing.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "      IF (exact_set AND (set_pin->>'id',set_pin->>'ownerEntity') IS DISTINCT FROM (binding->>'setId',binding->>'ownerEntity'))\n        OR EXISTS (SELECT FROM platform.booking_commitments c WHERE\n        (c.tenant_id,c.environment_id,c.group_id)=(t,e,group_id_arg)\n        AND c.binding->'exactSet' IS DISTINCT FROM set_pin) THEN RAISE EXCEPTION 'booking.setRevisionChanged'; END IF;",
       "replacement": "      IF false AND ((exact_set AND (set_pin->>'id',set_pin->>'ownerEntity') IS DISTINCT FROM (binding->>'setId',binding->>'ownerEntity'))\n        OR EXISTS (SELECT FROM platform.booking_commitments c WHERE\n        (c.tenant_id,c.environment_id,c.group_id)=(t,e,group_id_arg)\n        AND c.binding->'exactSet' IS DISTINCT FROM set_pin)) THEN RAISE EXCEPTION 'booking.setRevisionChanged'; END IF;",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "dispatch-task-company",
       "claim": "The persisted job must belong to the company that prepared the Task.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "IF group_company IS NULL OR group_company IS DISTINCT FROM (input->>'companyId')::uuid THEN",
       "replacement": "IF group_company IS NULL THEN",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "dispatch-reviewed-hours",
       "claim": "Hold refuses a changed reviewed instant.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "IF (lower(term.agreed),upper(term.agreed)) IS DISTINCT FROM",
       "replacement": "IF false AND (lower(term.agreed),upper(term.agreed)) IS DISTINCT FROM",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "dispatch-calendar-version",
       "claim": "A newer effective company calendar invalidates the reviewed Hold even if the UTC endpoints are unchanged.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "IF (calendar->>'id',calendar->'version') IS DISTINCT FROM",
       "replacement": "IF false AND (calendar->>'id',calendar->'version') IS DISTINCT FROM",
       "test": {

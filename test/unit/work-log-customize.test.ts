@@ -43,6 +43,7 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { customPermissionBindings } from '../../packages/customization/src/index.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { assertPinnedOperationDefinition } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -50,9 +51,7 @@ const at = (local: string) => `${NS}:${local}`;
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Row;
 const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,
@@ -362,9 +361,7 @@ test('the chain compiles; the binding, the log read and the floors reach the rel
   full.package = base.package;
   const release = parseCompiledApplication(
     nextPlatformRelease(
-      JSON.parse(
-        readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-      ) as Row,
+      readCompiledRelease(resolve('apps/web/release/app.compiled')) as Row,
       full,
       customPermissionBindings(full),
     ),
@@ -535,9 +532,7 @@ test('D1: two kinds that would be stored the same way are refused at draft, appl
   assert.throws(
     () =>
       nextPlatformRelease(
-        JSON.parse(
-          readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-        ) as Row,
+        readCompiledRelease(resolve('apps/web/release/app.compiled')) as Row,
         full,
         customPermissionBindings(full),
       ),

@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "BUILDER-AI-REVIEW-1",
+  "entries": [
+    {
+      "name": "ai-review-builder-channel-only",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "An AI draft identifier alone never suffices to submit the proposal for staff review.",
+      "original": "      (record.channel !== 'visualBuilder' && !confirmed)\n",
+      "replacement": "      false\n",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "a saved guided AI refund is refused by the signed-in staff review route"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a saved guided AI refund is refused by the signed-in staff review route, and nothing is prepared or published",
+          "expected": "review: the guided AI refund crossed into staff review"
+        }
+      ]
+    },
+    {
+      "name": "shared-review-confirmation-required",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "A patch saved outside the Builder is admitted to staff review only with a screen's confirmation, never by its ID alone.",
+      "original": "      (record.channel !== 'visualBuilder' && !confirmed)\n",
+      "replacement": "      false\n",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "fresh signed-in Builder confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
+          "expected": "shared: the AI refund was submitted by its ID alone"
+        }
+      ]
+    },
+    {
+      "name": "shared-review-exact-bytes",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "A confirmation admits the saved patch only when re-recording and re-pinning it reproduces the stored bytes.",
+      "original": "    if (confirmed) {\n      // The confirmed change, recorded and pinned",
+      "replacement": "    if (false) {\n      // The confirmed change, recorded and pinned",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "fresh signed-in Builder confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
+          "expected": "shared: a different refund confirmed the AI patch"
+        }
+      ]
+    },
+    {
+      "name": "shared-review-screen-confirms",
+      "file": "packages/postgres-provider/src/staff-refund-draft.ts",
+      "claim": "The refund screen confirms the change it rebuilt once its own review token is verified.",
+      "original": "await submit(patchId, actor, generation, proof);",
+      "replacement": "await submit(patchId, actor, generation);",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "fresh signed-in Builder confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
+          "expected": "the fresh confirmation was refused"
+        }
+      ]
+    },
+    {
+      "name": "shared-review-authentic-confirmation",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "The exact payload without the signed screen confirmation cannot authorize a submission.",
+      "original": "!consumeStaffConfirmation(confirmed, actor, preview)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "fresh signed-in Builder confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
+          "expected": "shared: plain data was accepted as screen confirmation"
+        }
+      ]
+    },
+    {
+      "name": "reopen-saved-refund",
+      "file": "packages/postgres-provider/src/staff-refund-draft.ts",
+      "claim": "A plain Builder visit reopens the author's own saved refund proposal as its choices, rebuilt from the active parent.",
+      "original": "          saved: choice,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "fresh signed-in Builder confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
+          "expected": "reopen: the saved AI refund was not filled in"
+        }
+      ]
+    },
+    {
+      "name": "reopen-fills-form",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "The Builder's refund form is filled from the reopened proposal, so the author does not retype it.",
+      "original": "const request = refund.request ?? refund.saved;",
+      "replacement": "const request = refund.request;",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "fresh signed-in Builder confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
+          "expected": "reopen: the saved refund did not fill previewLabel"
+        }
+      ]
+    }
+  ]
+}

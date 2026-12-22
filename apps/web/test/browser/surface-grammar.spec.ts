@@ -240,7 +240,8 @@ test('compiled groups keep six list surfaces reachable through five primary entr
 
   await page.setViewportSize({ height: 720, width: 1280 });
   await expect(primaryEntries).toHaveCount(5);
-  await more.getByText('More', { exact: true }).click();
+  // UI-POLISH-1: on a wide screen every group, More included, opens unless
+  // this person closed it, so all six destinations show without a click.
   await expect(navigation.getByRole('link')).toHaveCount(6);
 });
 

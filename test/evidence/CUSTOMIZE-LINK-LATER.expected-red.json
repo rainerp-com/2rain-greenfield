@@ -6,8 +6,8 @@
       "name": "link-later-required-refused",
       "claim": "A required link added to a published record type is refused, so existing records are never left without a required value.",
       "file": "packages/customization/src/apply/link.ts",
-      "original": "      if (member.required) return requiredLinkLaterRefusal();",
-      "replacement": "      if (false && member.required) return requiredLinkLaterRefusal();",
+      "original": "      if (member.required) return { ...requiredLinkLaterRefusal(), ...named };",
+      "replacement": "      if (false && member.required)\n        return { ...requiredLinkLaterRefusal(), ...named };",
       "test": {
         "files": ["test/unit/customize-link-later.test.ts"],
         "namePattern": "a required link on a published type is refused with the declared rule"
@@ -24,8 +24,8 @@
       "name": "link-later-first-party-refused",
       "claim": "A later link opens only on tenant record types; a first-party type or a published line table stays refused.",
       "file": "packages/customization/src/apply/link.ts",
-      "original": "      if (!laterTypes.has(member.entity)) return addLinkLaterRefusal();",
-      "replacement": "      if (false && !laterTypes.has(member.entity)) return addLinkLaterRefusal();",
+      "original": "      if (!laterTypes.has(member.entity))\n        return { ...addLinkLaterRefusal(), ...named };",
+      "replacement": "      if (false && !laterTypes.has(member.entity))\n        return { ...addLinkLaterRefusal(), ...named };",
       "test": {
         "files": ["test/unit/customize-link-later.test.ts"],
         "namePattern": "first-party record types stay refused and a tenant type is linkable"

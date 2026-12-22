@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-DEMAND-ISSUE-1",
+  "entries": [
+    {
+      "name": "combined-plan-issue",
+      "claim": "Require separate confirmation for stock with no change to costing.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "          stock,\n          flow,\n        ],\n",
+      "replacement": "          { ...stock, costing: 'withCost' },\n          flow,\n        ],\n",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a demand plan can add a separately confirmed stock action on exactly its own lines"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a demand plan can add a separately confirmed stock action on exactly its own lines",
+          "expected": "the combined option changed stock valuation"
+        }
+      ]
+    },
+    {
+      "name": "combined-plan-close",
+      "claim": "Disclose how to remove any remaining demand.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "Close or cancel the record to remove any remaining demand.",
+      "replacement": "Review your plan.",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder offers stock only on eligible previews and preserves the explicit choice"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder offers stock only on eligible previews and preserves the explicit choice",
+          "expected": "review omitted the manual planning step"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "BUILDER-REFUND-ACTIVE-1",
+  "entries": [
+    {
+      "name": "refund-active-paired-target",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "claim": "Preview a refund only over an active Builder and record surface pair of one get query of a customizable record type.",
+      "original": "if (entity === null) return null;",
+      "replacement": "if (entity === null) return staffRefundDisplay(await staffRefundPreview(queries, view, definition, refund), '');",
+      "test": {
+        "files": ["test/postgres/staff-refund-preview.test.ts"],
+        "namePattern": "staff refund preview reads the active release"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-preview.test.ts",
+          "name": "staff refund preview reads the active release for a live author over a paired target and saves nothing",
+          "expected": "refund preview accepted a mismatched target: swapped surfaces"
+        }
+      ]
+    },
+    {
+      "name": "refund-active-request-snapshot",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "claim": "Read the active release only inside the request's read snapshot, never in a separate transaction.",
+      "original": "if (!snapshot) return null;\n        const { rows }",
+      "replacement": "const { rows }",
+      "test": {
+        "files": ["test/postgres/staff-refund-preview.test.ts"],
+        "namePattern": "staff refund preview reads the active release"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-preview.test.ts",
+          "name": "staff refund preview reads the active release for a live author over a paired target and saves nothing",
+          "expected": "refund preview read outside a request snapshot"
+        }
+      ]
+    },
+    {
+      "name": "refund-active-no-change",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "claim": "Show staff the refund's display fields, never the customization change.",
+      "original": "refund: {\n      label: refund.label,",
+      "replacement": "change: (result as { change?: unknown }).change,\n    refund: {\n      label: refund.label,",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "staff refund display shows the cash refund"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "staff refund display shows the cash refund of the chosen credit without the change",
+          "expected": "staff refund display exposed the change"
+        }
+      ]
+    }
+  ]
+}

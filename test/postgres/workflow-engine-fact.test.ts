@@ -1,4 +1,4 @@
-// postgres-suite: postgres-29 (estimate 280 s)
+// postgres-suite: postgres-139 (estimate 185 s)
 /**
  * WORKFLOW-3 slice 1b (ADR-0073 A1 engineFactChanged). A rental agreement (a
  * sales order that owns Booking commitments) starts a workflow when one of its
@@ -62,6 +62,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const NS = 'northstar.app';
 const local = (name: string) => `${NS}:${name}`;
@@ -151,7 +152,7 @@ function engineFactRelease(): unknown {
     ],
   });
   const prior = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const input = compilerInput(
     bytes,

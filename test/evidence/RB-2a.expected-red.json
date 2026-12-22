@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "packet": "RB-2a",
+  "entries": [
+    {
+      "name": "xlsx-text-never-formula",
+      "claim": "XLSX text is never a formula cell (C1): text from a record cannot run in the reader's spreadsheet.",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "  return `<c r=\"${ref}\"${quoted ? ` s=\"${STYLE_QUOTED}\"` : ''} t=\"inlineStr\"><is><t xml:space=\"preserve\">${escapeText(text)}</t></is></c>`;\n",
+      "replacement": "  if (quoted) return `<c r=\"${ref}\"><f>${escapeText(text.slice(1))}</f></c>`;\n  return `<c r=\"${ref}\"${quoted ? ` s=\"${STYLE_QUOTED}\"` : ''} t=\"inlineStr\"><is><t xml:space=\"preserve\">${escapeText(text)}</t></is></c>`;\n",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^text\\ that\\ a\\ spreadsheet\\ would\\ read\\ as\\ a\\ formula\\ stays\\ text\\ \\(C1\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "text that a spreadsheet would read as a formula stays text (C1)",
+          "expected": "became a formula"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-formula-quote-prefix",
+      "claim": "Text with a formula lead (= + - @ tab CR) carries the quote prefix, so editing the cell keeps it text.",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "const FORMULA_LEAD = /^[=+\\-@\\t\\r]/u;",
+      "replacement": "const FORMULA_LEAD = /^(?!)/u;",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^text\\ that\\ a\\ spreadsheet\\ would\\ read\\ as\\ a\\ formula\\ stays\\ text\\ \\(C1\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "text that a spreadsheet would read as a formula stays text (C1)",
+          "expected": "lacks the quote prefix"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-money-exact",
+      "claim": "A decimal an IEEE double cannot carry exactly (more than 15 significant digits) is written as exact text, never as a drifting number (amendment 2).",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "const MAX_SIGNIFICANT = 15;",
+      "replacement": "const MAX_SIGNIFICANT = 17;",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^a\\ decimal\\ a\\ double\\ cannot\\ carry\\ exactly\\ is\\ text\\ with\\ its\\ exact\\ digits\\ \\(amendment\\ 2\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "a decimal a double cannot carry exactly is text with its exact digits (amendment 2)",
+          "expected": "a 17-digit sum was written as a float number cell"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-date-serial",
+      "claim": "A date is written as its exact Excel serial (no off-by-one day).",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "const EXCEL_EPOCH = Date.UTC(1899, 11, 30);",
+      "replacement": "const EXCEL_EPOCH = Date.UTC(1899, 11, 31);",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^a\\ date\\ is\\ a\\ date\\ serial\\ with\\ a\\ date\\ format\\;\\ before\\ 1900\\-03\\-01\\ it\\ stays\\ ISO\\ text$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "a date is a date serial with a date format; before 1900-03-01 it stays ISO text",
+          "expected": "Excel serial of 2026-12-11 is 46367"
+        }
+      ]
+    },
+    {
+      "name": "receipt-bundle-flat-names",
+      "claim": "The signature receipt bundle reader still refuses a nested entry name; the XLSX rule does not widen it (amendment 1).",
+      "file": "packages/postgres-provider/src/stored-zip.ts",
+      "original": "const NAME = /^[A-Za-z0-9._-]{1,64}$/u;",
+      "replacement": "const NAME = /^[A-Za-z0-9._/-]{1,64}$/u;",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^the\\ receipt\\ bundle\\ keeps\\ its\\ flat\\ entry\\ names\\ \\(amendment\\ 1\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "the receipt bundle keeps its flat entry names (amendment 1)",
+          "expected": "the receipt bundle reader admitted a nested entry name"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-text-roundtrip-escape",
+      "claim": "Text reads back exactly: an underscore before xHHHH is escaped whether or not a closing underscore follows, so a control character's escape cannot complete a literal \"_x0041\" (review finding 1).",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "/(_(?=x[0-9A-Fa-f]{4}))|[&<>]|[^]/gu",
+      "replacement": "/(_(?=x[0-9A-Fa-f]{4}_))|[&<>]|[^]/gu",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^text\\ reads\\ back\\ exactly\\ over\\ adversarial\\ _xHHHH_\\ strings\\ \\(round\\-trip\\ property\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "text reads back exactly over adversarial _xHHHH_ strings (round-trip property)",
+          "expected": "\"_x0041\\\\r\" did not read back exactly"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-money-16-digits",
+      "claim": "A 16-significant-digit decimal (8.000000000000001) is text, not a number cell a double would read as ...002 (review finding 2).",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "const MAX_SIGNIFICANT = 15;",
+      "replacement": "const MAX_SIGNIFICANT = 16;",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^a\\ decimal\\ a\\ double\\ cannot\\ carry\\ exactly\\ is\\ text\\ with\\ its\\ exact\\ digits\\ \\(amendment\\ 2\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "a decimal a double cannot carry exactly is text with its exact digits (amendment 2)",
+          "expected": "a 16-digit decimal \\(8\\.000000000000001\\) was written as a number cell"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-date-early-years",
+      "claim": "A date in years 0001-0099 is a date kept as ISO text, not refused through Date.UTC's 1900 remap (review finding 3).",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "  const back = new Date(0);\n  back.setUTCFullYear(y, m - 1, d);\n",
+      "replacement": "  const back = new Date(Date.UTC(y, m - 1, d));\n",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^a\\ date\\ is\\ a\\ date\\ serial\\ with\\ a\\ date\\ format\\;\\ before\\ 1900\\-03\\-01\\ it\\ stays\\ ISO\\ text$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "a date is a date serial with a date format; before 1900-03-01 it stays ISO text",
+          "expected": "\"0026-12-11\" is not a date"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-entry-names-exact",
+      "claim": "The XLSX entry-name rule admits only the parts this writer makes (review finding 4).",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "xl\\/worksheets\\/sheet(?:[1-9]|[12][0-9]|3[0-2])\\.xml)$/u;",
+      "replacement": "xl\\/worksheets\\/[A-Za-z0-9._-]{1,40})$/u;",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^the\\ XLSX\\ entry\\-name\\ rule\\ admits\\ exactly\\ the\\ parts\\ this\\ writer\\ makes$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "the XLSX entry-name rule admits exactly the parts this writer makes",
+          "expected": "admitted xl/worksheets/anything"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-max-bytes-validated",
+      "claim": "A byte budget that is not a positive safe integer is refused, so the size limit cannot be switched off by NaN (review finding 5).",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0)\n",
+      "replacement": "  if (false)\n",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^the\\ byte\\ budget\\ is\\ refused\\ unless\\ it\\ is\\ a\\ positive\\ safe\\ integer$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "the byte budget is refused unless it is a positive safe integer",
+          "expected": "maxBytes NaN was accepted"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-values-never-js-numbers",
+      "claim": "A JS number in a decimal field is refused at run time, never coerced into a cell (review finding 6).",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "  if (typeof value !== 'string')\n    throw new XlsxRefusal(\n      'number-value',\n",
+      "replacement": "  if (false)\n    throw new XlsxRefusal(\n      'number-value',\n",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^values\\ that\\ are\\ not\\ what\\ the\\ types\\ say\\ are\\ refused\\ at\\ run\\ time\\,\\ never\\ coerced$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "values that are not what the types say are refused at run time, never coerced",
+          "expected": "a JS number amount was accepted"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-unknown-kind-refused",
+      "claim": "A cell of unknown kind is refused, not silently dropped as blank (review finding 6).",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "    default:\n      throw wrong(",
+      "replacement": "    default:\n      return '';\n      throw wrong(",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^values\\ that\\ are\\ not\\ what\\ the\\ types\\ say\\ are\\ refused\\ at\\ run\\ time\\,\\ never\\ coerced$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "values that are not what the types say are refused at run time, never coerced",
+          "expected": "an unknown cell kind was accepted"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-i0-imports",
+      "claim": "I0: the writer imports nothing that could read or write a table (review finding 7).",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "import { type ZipEntry, writeStoredZipEntries } from './stored-zip-core.js';\n",
+      "replacement": "import { type ZipEntry, writeStoredZipEntries } from './stored-zip-core.js';\nimport 'node:fs';\n",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^I0\\:\\ the\\ writer\\ and\\ its\\ zip\\ core\\ import\\ nothing\\ but\\ each\\ other\\ and\\ node\\:zlib$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "I0: the writer and its zip core import nothing but each other and node:zlib",
+          "expected": "xlsx-writer\\.ts imports node:fs"
+        }
+      ]
+    }
+  ]
+}

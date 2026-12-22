@@ -1,0 +1,420 @@
+{
+  "version": 1,
+  "packet": "BILL-CLEARING-HISTORY-1",
+  "entries": [
+    {
+      "name": "claim-history-claim-enable",
+      "claim": "Keep history protected at the table.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "platform.bill_clearing_claims ENABLE ROW LEVEL SECURITY",
+      "replacement": "platform.bill_clearing_claims DISABLE ROW LEVEL SECURITY",
+      "test": {
+        "files": ["test/postgres/bill-clearing-history.test.ts"],
+        "namePattern": "bill claim and settlement history stays private and append only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-history.test.ts",
+          "name": "bill claim and settlement history stays private and append only",
+          "expected": "platform.bill_clearing_claims lost row protection for north_star_runtime"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-claim-force",
+      "claim": "Keep history protected at the table.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "platform.bill_clearing_claims FORCE ROW LEVEL SECURITY",
+      "replacement": "platform.bill_clearing_claims NO FORCE ROW LEVEL SECURITY",
+      "test": {
+        "files": ["test/postgres/bill-clearing-history.test.ts"],
+        "namePattern": "bill claim and settlement history stays private and append only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-history.test.ts",
+          "name": "bill claim and settlement history stays private and append only",
+          "expected": "platform.bill_clearing_claims lost row protection for north_star_runtime"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-claim-access",
+      "claim": "Runtime roles cannot read or change the history directly.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "REVOKE ALL ON platform.bill_clearing_claims FROM PUBLIC,north_star_runtime,north_star_module_runtime",
+      "replacement": "GRANT SELECT ON platform.bill_clearing_claims TO north_star_runtime",
+      "test": {
+        "files": ["test/postgres/bill-clearing-history.test.ts"],
+        "namePattern": "bill claim and settlement history stays private and append only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-history.test.ts",
+          "name": "bill claim and settlement history stays private and append only",
+          "expected": "platform.bill_clearing_claims lost row protection for north_star_runtime"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-claim-update",
+      "claim": "Keep existing rows immutable.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "TRIGGER bill_claim_immutable BEFORE UPDATE OR DELETE OR TRUNCATE",
+      "replacement": "TRIGGER bill_claim_immutable BEFORE DELETE OR TRUNCATE",
+      "test": {
+        "files": ["test/postgres/bill-clearing-history.test.ts"],
+        "namePattern": "bill claim and settlement history stays private and append only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-history.test.ts",
+          "name": "bill claim and settlement history stays private and append only",
+          "expected": "history accepted UPDATE platform.bill_clearing_claims"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-claim-delete",
+      "claim": "Keep existing rows immutable.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "TRIGGER bill_claim_immutable BEFORE UPDATE OR DELETE OR TRUNCATE",
+      "replacement": "TRIGGER bill_claim_immutable BEFORE UPDATE OR TRUNCATE",
+      "test": {
+        "files": ["test/postgres/bill-clearing-history.test.ts"],
+        "namePattern": "bill claim and settlement history stays private and append only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-history.test.ts",
+          "name": "bill claim and settlement history stays private and append only",
+          "expected": "history accepted DELETE FROM platform.bill_clearing_claims"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-settlement-enable",
+      "claim": "Keep history protected at the table.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "platform.bill_clearing_settlements ENABLE ROW LEVEL SECURITY",
+      "replacement": "platform.bill_clearing_settlements DISABLE ROW LEVEL SECURITY",
+      "test": {
+        "files": ["test/postgres/bill-clearing-history.test.ts"],
+        "namePattern": "bill claim and settlement history stays private and append only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-history.test.ts",
+          "name": "bill claim and settlement history stays private and append only",
+          "expected": "platform.bill_clearing_settlements lost row protection for north_star_runtime"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-settlement-force",
+      "claim": "Keep history protected at the table.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "platform.bill_clearing_settlements FORCE ROW LEVEL SECURITY",
+      "replacement": "platform.bill_clearing_settlements NO FORCE ROW LEVEL SECURITY",
+      "test": {
+        "files": ["test/postgres/bill-clearing-history.test.ts"],
+        "namePattern": "bill claim and settlement history stays private and append only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-history.test.ts",
+          "name": "bill claim and settlement history stays private and append only",
+          "expected": "platform.bill_clearing_settlements lost row protection for north_star_runtime"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-settlement-access",
+      "claim": "Runtime roles cannot read or change the history directly.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "REVOKE ALL ON platform.bill_clearing_settlements FROM PUBLIC,north_star_runtime,north_star_module_runtime",
+      "replacement": "GRANT SELECT ON platform.bill_clearing_settlements TO north_star_runtime",
+      "test": {
+        "files": ["test/postgres/bill-clearing-history.test.ts"],
+        "namePattern": "bill claim and settlement history stays private and append only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-history.test.ts",
+          "name": "bill claim and settlement history stays private and append only",
+          "expected": "platform.bill_clearing_settlements lost row protection for north_star_runtime"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-settlement-update",
+      "claim": "Keep existing rows immutable.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "TRIGGER bill_settlement_immutable BEFORE UPDATE OR DELETE OR TRUNCATE",
+      "replacement": "TRIGGER bill_settlement_immutable BEFORE DELETE OR TRUNCATE",
+      "test": {
+        "files": ["test/postgres/bill-clearing-history.test.ts"],
+        "namePattern": "bill claim and settlement history stays private and append only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-history.test.ts",
+          "name": "bill claim and settlement history stays private and append only",
+          "expected": "history accepted UPDATE platform.bill_clearing_settlements"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-settlement-delete",
+      "claim": "Keep existing rows immutable.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "TRIGGER bill_settlement_immutable BEFORE UPDATE OR DELETE OR TRUNCATE",
+      "replacement": "TRIGGER bill_settlement_immutable BEFORE UPDATE OR TRUNCATE",
+      "test": {
+        "files": ["test/postgres/bill-clearing-history.test.ts"],
+        "namePattern": "bill claim and settlement history stays private and append only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-history.test.ts",
+          "name": "bill claim and settlement history stays private and append only",
+          "expected": "history accepted DELETE FROM platform.bill_clearing_settlements"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-settlement-truncate",
+      "claim": "Keep existing rows immutable.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "TRIGGER bill_settlement_immutable BEFORE UPDATE OR DELETE OR TRUNCATE",
+      "replacement": "TRIGGER bill_settlement_immutable BEFORE UPDATE OR DELETE",
+      "test": {
+        "files": ["test/postgres/bill-clearing-history.test.ts"],
+        "namePattern": "bill claim and settlement history stays private and append only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-history.test.ts",
+          "name": "bill claim and settlement history stays private and append only",
+          "expected": "history accepted TRUNCATE platform.bill_clearing_settlements"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-currency",
+      "claim": "Bind the original currency.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "r.movement_id,r.currency_code)=",
+      "replacement": "r.movement_id,NEW.currency_code)=",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "accepted another currency"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-reason",
+      "claim": "Only a void may restore a stored share.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "OR (header.reason_code='openItem.void')<>(NEW.reversal_of IS NOT NULL)",
+      "replacement": "OR false",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "an issue acted as a void"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-company",
+      "claim": "Require a claim in this company.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "h.environment_id,h.company_id,h.claim_id)=",
+      "replacement": "h.environment_id,NEW.company_id,h.claim_id)=",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "used a claim from another company"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-bill",
+      "claim": "Restore only the original bill.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "AND (original.entity_id,original.record_id)=(header.entity_id,header.record_id)",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "reversed a line from another bill"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-line",
+      "claim": "Restore the same bill line.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "AND (s.movement_id,s.bill_line_id,s.currency_code)=",
+      "replacement": "AND (s.movement_id,NEW.bill_line_id,s.currency_code)=",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "reversed a different line"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-value",
+      "claim": "Do not reprice a reversal.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "AND (s.quantity,s.clearing_minor,s.line_cost_minor,s.price_variance_minor,s.tax_variance_minor)=",
+      "replacement": "AND (s.quantity,-NEW.clearing_minor::numeric,-NEW.line_cost_minor::numeric,s.price_variance_minor,s.tax_variance_minor)=",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "repriced a void"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-quantity",
+      "claim": "Restore the exact stored units.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "AND (s.quantity,s.clearing_minor,s.line_cost_minor,s.price_variance_minor,s.tax_variance_minor)=",
+      "replacement": "AND (-NEW.quantity,s.clearing_minor,s.line_cost_minor,s.price_variance_minor,s.tax_variance_minor)=",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "restored different units"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-backing",
+      "claim": "Do not commit an unposted claim.",
+      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "original": "IF NEW.claimed_xact<>pg_current_xact_id() OR NOT EXISTS (",
+      "replacement": "IF NEW.claimed_xact<>pg_current_xact_id() AND NOT EXISTS (",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "an unposted claim could commit"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-spent",
+      "claim": "Subtract already billed quantities.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "row.settled_quantity === null",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "a second charge spent the same receipt units"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-cents",
+      "claim": "Use stored minor units rather than gross credit.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "sum(s.clearing_minor)::text AS settled_minor",
+      "replacement": "(sum(s.clearing_minor)*0)::text AS settled_minor",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "lost the stored receipt cents across earlier splits"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-fraction",
+      "claim": "A zero-credit split still consumes units.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "AND s.reversal_of IS NULL",
+      "replacement": "AND s.reversal_of IS NULL AND s.clearing_minor>0",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "lost the stored receipt cents across earlier splits"
+        }
+      ]
+    },
+    {
+      "name": "claim-history-void",
+      "claim": "A void releases the stored split once.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "AND NOT EXISTS (\n           SELECT FROM platform.bill_clearing_settlements undo\n           WHERE",
+      "replacement": "AND NOT EXISTS (\n           SELECT FROM platform.bill_clearing_settlements undo\n           WHERE false AND",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "voids failed to restore the original credit"
+        }
+      ]
+    }
+  ]
+}

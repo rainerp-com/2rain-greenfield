@@ -1,0 +1,9 @@
+{
+  "packet": "BUILDER-STOCK-REMAINDER-1",
+  "rationale": {
+    "unobserved": "Outside the G2 corpus, test/unit/item-flow-customize.test.ts compiles the optional settledStock operation on both item lists and checks the surface reader floor. test/postgres/staff-stock-planning-part-*.test.ts exercises the published stock list through issue and return."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].list.figures.sums[].settledStock.$presence"
+  ]
+}

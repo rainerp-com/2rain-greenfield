@@ -1,7 +1,6 @@
-// postgres-suite: postgres-19 (estimate 160 s)
+// postgres-suite: postgres-116 (estimate 159 s)
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { identityHandler } from '../../apps/api/src/staff-identity-http.js';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -33,6 +32,7 @@ import {
   demoItem,
   withBookingApplication,
 } from '../helpers/booking-release.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const ids = PARTY_IDS;
 const option = (name: string) => ids.namespace + ':option.' + name;
@@ -419,9 +419,7 @@ test('an owner links one live scoped account and record with durable attribution
 });
 
 test('the preceding server answers an item query and refuses the first released account-link declaration by name', async () => {
-  const release = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ) as {
+  const release = readCompiledRelease('apps/web/release/app.compiled') as {
     applications: { normalizedDefinitionBytesBase64: string }[];
   };
   const first = release.applications.findIndex((application) => {

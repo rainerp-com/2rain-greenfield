@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "OWNER-SEAT-2",
+  "entries": [
+    {
+      "name": "second-approver-replayed-patch-authored",
+      "claim": "A patch an upgrade replays keeps counting as authored: its author (the owner) is never offered the upgrade (release approved that should be refused).",
+      "file": "db/migrations/0217_by_name_narrows_full_roles.sql",
+      "original": "      OR ((k.tenant_id,k.environment_id)=(u.tenant_id,u.environment_id) AND\n        convert_from(u.payload,'UTF8')::jsonb->'patchIds' ? k.patch_id::text)) x",
+      "replacement": "      OR false) x",
+      "test": {
+        "files": ["test/postgres/staff-second-approver.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-second-approver.test.ts",
+          "name": "the owner names a second approver, who approves a platform upgrade the owner and the design reviewer may not; removal and other companies give nothing",
+          "expected": "the upgrade terms do not name the author of the replayed patch"
+        }
+      ]
+    },
+    {
+      "name": "second-approver-authored-patch-refused",
+      "claim": "The appointment never exempts its holder from the maker check: an appointed approver who authored a patch of the chain is refused (release approved that should be refused).",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "    WHERE patch->>'author'=p::text) THEN",
+      "replacement": "    WHERE patch->>'author'=p::text AND NOT EXISTS (SELECT FROM platform.release_approver_eligibility_events ev JOIN platform.staff_decision_proofs pr ON pr.proof_id=ev.authority_event_id WHERE ev.principal_id=p AND pr.decision_kind='approver')) THEN",
+      "test": {
+        "files": ["test/postgres/staff-second-approver.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-second-approver.test.ts",
+          "name": "the owner names a second approver, who approves a platform upgrade the owner and the design reviewer may not; removal and other companies give nothing",
+          "expected": "an appointed approver approved a chain holding their own patch"
+        }
+      ]
+    },
+    {
+      "name": "second-approver-owner-only",
+      "claim": "Only an owner names a second approver; a non-owner, even a full approver, is refused (wider grant).",
+      "file": "db/migrations/0200_staff_second_approver.sql",
+      "original": "  RETURN platform.staff_has_role(t,e,p,'staff-owner'); END",
+      "replacement": "  RETURN true; END",
+      "test": {
+        "files": ["test/postgres/staff-second-approver.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-second-approver.test.ts",
+          "name": "the owner names a second approver, who approves a platform upgrade the owner and the design reviewer may not; removal and other companies give nothing",
+          "expected": "a non-owner reviewed naming an approver"
+        }
+      ]
+    },
+    {
+      "name": "second-approver-company-boundary",
+      "claim": "An appointment reaches only the owner's own company: the owner of another company cannot name this company's person (crossed company boundary).",
+      "file": "db/migrations/0208_staff_approver_raise.sql",
+      "original": "    WHERE (tenant_id,environment_id,principal_id)=(t,e,target) AND (status='active' OR outcome='remove');",
+      "replacement": "    WHERE principal_id=target AND (status='active' OR outcome='remove');",
+      "test": {
+        "files": ["test/postgres/staff-second-approver.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-second-approver.test.ts",
+          "name": "the owner names a second approver, who approves a platform upgrade the owner and the design reviewer may not; removal and other companies give nothing",
+          "expected": "an owner of another company named this company person"
+        }
+      ]
+    },
+    {
+      "name": "second-approver-removal",
+      "claim": "A removed second approver is refused from then on: decision authority reads the latest eligibility event, which the removal wrote (wider grant).",
+      "file": "db/migrations/0156_ai_employee_accounts.sql",
+      "original": "        ORDER BY policy_version DESC LIMIT 1) IS DISTINCT FROM true",
+      "replacement": "        ORDER BY policy_version ASC LIMIT 1) IS DISTINCT FROM true",
+      "test": {
+        "files": ["test/postgres/staff-second-approver.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-second-approver.test.ts",
+          "name": "the owner names a second approver, who approves a platform upgrade the owner and the design reviewer may not; removal and other companies give nothing",
+          "expected": "a removed approver passed customize authority"
+        }
+      ]
+    }
+  ]
+}

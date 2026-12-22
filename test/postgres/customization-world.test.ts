@@ -1,4 +1,4 @@
-// postgres-suite: postgres-10 (estimate 468 s)
+// postgres-suite: postgres-120 (estimate 319 s)
 /**
  * "Nothing else breaks" (CUSTOMIZE slice 2): on the distributor seed `pnpm dev`
  * serves, a tenant customization goes live in a runtime that is never
@@ -49,6 +49,7 @@ import { TASKS } from '../agent/tasks.js';
 import { priceDemoNotebook } from '../helpers/price-demo-notebook.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import type pg from 'pg';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const equipment = JSON.parse(
   readFileSync(resolve('apps/api/scripts/examples/equipment.json'), 'utf8'),
@@ -113,8 +114,8 @@ test(
             RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY,
             PAYABLES_CAPABILITY_EXECUTOR_FACTORY,
           ],
-          compiledApplication: JSON.parse(
-            readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+          compiledApplication: readCompiledRelease(
+            resolve('apps/web/release/app.compiled'),
           ) as unknown,
           databaseUrl,
           firstPartyAuthored: JSON.parse(
@@ -143,6 +144,9 @@ test(
           const approvedAt = performance.now();
           await opened.service.activate(drafted.patchId);
           const activatedAt = performance.now();
+          // No activation worker runs here to repair a missed move, so this
+          // is the publish step's own scope move.
+          await assertScopesNamePointer(pool, runtime);
           assert.equal(
             (await opened.service.status()).activeReleaseRoot,
             drafted.releaseRoot,

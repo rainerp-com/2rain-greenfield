@@ -35,6 +35,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 const axis = { kind: 'iana', zone: 'America/Vancouver' } as const;
 const dates = (record: Record<string, string | null>) =>
   ({
@@ -228,7 +229,7 @@ test('the actual compiled Calendar admits its manifest and refuses an understate
     chain: [patch],
     tip: serializeRelease(
       parseCompiledApplication(
-        JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+        readCompiledRelease('apps/web/release/app.compiled'),
       ).application,
     ),
   });

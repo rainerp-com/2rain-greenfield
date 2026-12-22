@@ -1,4 +1,4 @@
-// postgres-suite: postgres-3 (estimate 7 s)
+// postgres-suite: postgres-84 (estimate 10 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
@@ -10,6 +10,7 @@ import {
 } from '../../packages/postgres-provider/src/migrations.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 
 // ACCOUNTING-1 slice 1a-i (ADR-0093 sections 4, 6, 8 and 9). Two companies
 // share ONE tenant and environment throughout. Storage checks insert directly
@@ -36,6 +37,7 @@ const TENANT_TABLES = [
   'ledger_dimension_sets',
   'ledger_origin_accounts',
   'ledger_approval_grants',
+  'ledger_scheduled_reversals',
 ];
 const TABLES = [...GLOBAL_TABLES, ...TENANT_TABLES];
 const READS = [
@@ -469,7 +471,10 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
                 'TRUNCATE platform.ledger_entries CASCADE',
                 'UPDATE platform.ledger_lines SET amount=amount+1',
                 'DELETE FROM platform.ledger_lines',
-                'TRUNCATE platform.ledger_lines',
+                // CASCADE as for entries: BANK-RECONCILIATION-1's tables reference
+                // ledger lines, so a plain TRUNCATE stops at the foreign key
+                // before the append-only guard is reached (batch 245).
+                'TRUNCATE platform.ledger_lines CASCADE',
               ])
                 await assert.rejects(
                   w3.query(sql),
@@ -562,6 +567,19 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
                 ],
                 receipt,
               );
+              // The role first: a role taken from caller input also moves the digest (INV-BOOKS-RECEIVE).
+              const lines = await admin.query<{
+                role_id: string;
+                amount: string;
+              }>(
+                'SELECT role_id, amount FROM platform.ledger_lines WHERE entry_id=$1 ORDER BY line_number',
+                [id],
+              );
+              assert.deepEqual(
+                lines.rows.map((row) => row.role_id),
+                [role('cash'), role('revenue')],
+                'a manual line took its role from caller input',
+              );
               const {
                 rows: [check],
               } = await admin.query<{ matches: boolean }>(
@@ -578,18 +596,6 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
                 check?.matches,
                 true,
                 'untagged journal digest changed',
-              );
-              const lines = await admin.query<{
-                role_id: string;
-                amount: string;
-              }>(
-                'SELECT role_id, amount FROM platform.ledger_lines WHERE entry_id=$1 ORDER BY line_number',
-                [id],
-              );
-              assert.deepEqual(
-                lines.rows.map((row) => row.role_id),
-                [role('cash'), role('revenue')],
-                'a manual line took its role from caller input',
               );
               const entry = await admin.query<{
                 entry_number: string;
@@ -722,8 +728,9 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
             'closed-through refuses its own date and admits the next day',
             async () => {
               const c = await company();
-              await admin.query(
-                "SELECT north_star_internal.ledger_set_closed_through($1,'2026-03-31')",
+              await setClosedThroughAsOwner(
+                admin,
+                "UPDATE platform.ledger_companies SET closed_through='2026-03-31' WHERE company_id=$1",
                 [c.id],
               );
               await assert.rejects(
@@ -772,8 +779,9 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
             'an instant is dated by the company calendar, not the UTC date',
             async () => {
               const c = await company();
-              await admin.query(
-                "SELECT north_star_internal.ledger_set_closed_through($1,'2026-03-31')",
+              await setClosedThroughAsOwner(
+                admin,
+                "UPDATE platform.ledger_companies SET closed_through='2026-03-31' WHERE company_id=$1",
                 [c.id],
               );
               // 05:30 UTC on April 1 is 22:30 on March 31 in Vancouver: closed books.
@@ -1030,8 +1038,9 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
               const c = await company();
               await w1.query('BEGIN');
               try {
-                await w1.query(
-                  "SELECT north_star_internal.ledger_set_closed_through($1,'2026-03-31')",
+                await setClosedThroughAsOwner(
+                  w1,
+                  "UPDATE platform.ledger_companies SET closed_through='2026-03-31' WHERE company_id=$1",
                   [c.id],
                 );
                 const blocked = await waitUntilBlocked(w2);
@@ -1270,8 +1279,9 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
           await t.test(
             'closing one company never refuses another in the same tenant',
             async () => {
-              await admin.query(
-                "SELECT north_star_internal.ledger_set_closed_through($1,'2026-03-31')",
+              await setClosedThroughAsOwner(
+                admin,
+                "UPDATE platform.ledger_companies SET closed_through='2026-03-31' WHERE company_id=$1",
                 [a2.id],
               );
               await manual(w1, a2, '2026-04-02');

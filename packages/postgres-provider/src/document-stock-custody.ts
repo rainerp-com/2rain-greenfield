@@ -1,0 +1,307 @@
+import { createHash } from 'node:crypto';
+import { canonicalize } from '@north-star/canonical-model';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import type { TrustedRequestContext } from '@north-star/runtime';
+import { escapeIdentifier, type PoolClient } from 'pg';
+import type { StockTransferBinding } from '../../canonical-model/src/document-posting-schema.js';
+import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import { unavailable } from './document-stock.js';
+
+/**
+ * UNIT-STOCK-1 (ruling K1, slice 1): a bookable unit that is also stock. The
+ * booking's confirmed Hand over (`out`) moves one base unit of the unit's item
+ * from its location to its "out" location; the confirmed Return (`back`) is a
+ * fresh opposite transfer. This file resolves the compiled declaration and
+ * reads what moves; the posting kernel writes it and calls the booking engine
+ * in the same transaction (`postUnitTransfer`).
+ */
+type Entity = StorageTargetPayloadV1['entities'][number];
+const q = escapeIdentifier;
+const table = (e: Entity) => 'north_star_module.' + q(e.physicalTableName);
+
+export type CustodyPhase = 'out' | 'back';
+
+export interface CustodyBinding {
+  readonly block: StockTransferBinding;
+  readonly operationId: string;
+  readonly reads: readonly {
+    permissionId: string | null;
+    resourceId: string | null;
+  }[];
+  readonly header: Entity;
+  readonly item: { readonly entity: Entity; readonly column: string };
+  readonly baseUnit: string;
+  readonly location: { readonly entity: Entity; readonly column: string };
+  readonly outLocation: { readonly entity: Entity; readonly column: string };
+  readonly movement: Entity;
+}
+
+export interface CustodyLine {
+  /** The unit's own record: the one source line of its transfer. */
+  readonly id: string;
+  readonly itemId: string;
+  readonly unitId: string;
+  readonly quantity: string;
+  readonly fromLocationId: string;
+  readonly toLocationId: string;
+}
+
+export interface CustodyImage {
+  readonly revision: number;
+  readonly line: CustodyLine;
+  readonly digest: string;
+}
+
+export interface CustodySubject {
+  readonly company: string;
+  /** The unit (the booked resource record). */
+  readonly unitId: string;
+  readonly bookingId: string;
+  readonly phase: CustodyPhase;
+  /** The person's stated instant, or null for the confirmation moment. */
+  readonly effectiveAt: string | null;
+  /** The two derived stock transactions of this booking. */
+  readonly transactions: Readonly<Record<CustodyPhase, string>>;
+}
+
+/** The booking command the kernel applies on its own connection. */
+export interface CustodyBookingCommand {
+  readonly operationId: string;
+  readonly command: Readonly<Record<string, ImmutableJsonValue>>;
+  readonly actor: Readonly<Record<string, unknown>>;
+}
+
+export interface CustodyBookingResult extends Readonly<
+  Record<string, unknown>
+> {
+  readonly bookingId: string;
+  readonly revision: number;
+  readonly state: string;
+  readonly deadline: string;
+  readonly changeDocumentId: string;
+  readonly domainEventId: string;
+  readonly invocationId: string;
+  readonly outboxId: string;
+}
+
+/** The booking engine refused inside the posting: both halves roll back. */
+export class CustodyBookingRefused extends Error {
+  override readonly name = 'CustodyBookingRefused';
+  constructor(readonly reason: string) {
+    super(reason);
+  }
+}
+
+/** The unit moved, or its booking did, between the read and the locks. */
+export class CustodyImageChanged extends Error {
+  override readonly name = 'CustodyImageChanged';
+}
+
+export function custodyBinding(
+  storage: StorageTargetPayloadV1,
+  operationId: string,
+): CustodyBinding {
+  const declared = storage.documentStock?.operations.find(
+    (o) => o.operationId === operationId,
+  );
+  if (
+    !declared ||
+    declared.block.effect !== 'transfer' ||
+    declared.reads.some((r) => !r.permissionId || !r.resourceId)
+  )
+    return unavailable();
+  const block = declared.block;
+  const entity = (id: string) =>
+    storage.entities.find((e) => e.entityId === id) ?? unavailable();
+  const header = entity(block.header.entity);
+  const link = (id: string) => {
+    const relation = storage.relations.find(
+      (r) => r.relationId === id && r.sourceEntityId === header.entityId,
+    );
+    return relation
+      ? {
+          entity: entity(relation.targetEntityId),
+          column: relation.relationColumn.physicalName,
+        }
+      : unavailable();
+  };
+  const item = link(block.roles.item);
+  const movement = storage.entities.filter((e) => e.factStorage);
+  if (!header.legalEntity || movement.length !== 1) return unavailable();
+  return {
+    block,
+    operationId,
+    reads: declared.reads,
+    header,
+    item,
+    baseUnit:
+      item.entity.columns.find((c) =>
+        c.canonicalFieldId?.endsWith(':field.item_base_unit'),
+      )?.physicalName ?? unavailable(),
+    location: link(block.roles.location),
+    outLocation: link(block.roles.outLocation),
+    movement: movement[0]!,
+  };
+}
+
+interface StoredTransfer {
+  readonly revision: number;
+  readonly line: CustodyLine;
+}
+
+/** One posted transfer, from the append-only movements themselves. */
+async function storedTransfer(
+  client: PoolClient,
+  ctx: TrustedRequestContext,
+  b: CustodyBinding,
+  subject: CustodySubject,
+  phase: CustodyPhase,
+): Promise<StoredTransfer | null> {
+  const c = b.movement.factStorage!.fieldColumns;
+  const col = (name: string | undefined) => q(name ?? unavailable());
+  const { rows } = await client.query<{
+    item: string;
+    location: string;
+    unit: string;
+    quantity: string;
+    incoming: boolean;
+    revision: string;
+  }>(
+    `SELECT m.${col(c.itemId)}::text AS item, m.${col(c.locationId)}::text AS location, m.${col(c.unitId)} AS unit,
+            trim_scale(abs(m.${col(c.quantityDelta)}))::text AS quantity, m.${col(c.quantityDelta)}>0 AS incoming,
+            m.${col(c.sourceRevision)}::text AS revision
+       FROM ${table(b.movement)} m
+      WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
+        AND m.${col(c.sourceType)}='documentStock' AND m.${col(c.sourceId)}::text=$4
+      ORDER BY incoming`,
+    [
+      ctx.tenantId,
+      ctx.environmentId,
+      subject.company,
+      subject.transactions[phase],
+    ],
+  );
+  if (!rows.length) return null;
+  const [out, into] = rows;
+  if (rows.length !== 2 || !out || !into || out.incoming || !into.incoming)
+    return unavailable();
+  return {
+    revision: Number(out.revision),
+    line: {
+      id: subject.unitId,
+      itemId: out.item,
+      unitId: out.unit,
+      quantity: out.quantity,
+      fromLocationId: out.location,
+      toLocationId: into.location,
+    },
+  };
+}
+
+/** The unit's own current declaration (its row is not locked here). */
+async function currentUnit(
+  client: PoolClient,
+  ctx: TrustedRequestContext,
+  b: CustodyBinding,
+  subject: CustodySubject,
+): Promise<StoredTransfer> {
+  // A missing, archived or other company's target leaves a null: refused below.
+  // An empty link is told apart from those, because the person can fill it in.
+  const target = (
+    alias: string,
+    link: { readonly entity: Entity; readonly column: string },
+  ) => `LEFT JOIN ${table(link.entity)} ${alias} ON (${alias}.tenant_id,${alias}.environment_id,${alias}.record_id)=
+         (u.tenant_id,u.environment_id,u.${q(link.column)}) AND ${alias}.archived_at IS NULL
+         ${link.entity.legalEntity ? `AND ${alias}.legal_entity_id=u.legal_entity_id` : ''}`;
+  const { rows } = await client.query<{
+    revision: string;
+    item: string | null;
+    unit: string | null;
+    location: string | null;
+    out: string | null;
+    item_empty: boolean;
+    location_empty: boolean;
+    out_empty: boolean;
+  }>(
+    `SELECT u.revision::text, i.record_id::text AS item, i.${q(b.baseUnit)} AS unit,
+            p.record_id::text AS location, o.record_id::text AS out,
+            u.${q(b.item.column)} IS NULL AS item_empty, u.${q(b.location.column)} IS NULL AS location_empty,
+            u.${q(b.outLocation.column)} IS NULL AS out_empty
+       FROM ${table(b.header)} u
+       ${target('i', b.item)}
+       ${target('p', b.location)}
+       ${target('o', b.outLocation)}
+      WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.record_id)=($1,$2,$3,$4) AND u.archived_at IS NULL`,
+    [ctx.tenantId, ctx.environmentId, subject.company, subject.unitId],
+  );
+  const row = rows[0];
+  // UNIT-LINK-LATER-1: never handed over without its stock, silently or not.
+  if (row?.item_empty)
+    throw new CustodyBookingRefused('booking.stockItemEmpty');
+  if (row?.location_empty)
+    throw new CustodyBookingRefused('booking.stockLocationEmpty');
+  if (row?.out_empty)
+    throw new CustodyBookingRefused('booking.stockOutLocationEmpty');
+  if (!row?.item || !row.unit || !row.location || !row.out)
+    return unavailable();
+  if (row.location === row.out)
+    throw new CustodyBookingRefused('booking.stockSameLocation');
+  return {
+    revision: Number(row.revision),
+    line: {
+      id: subject.unitId,
+      itemId: row.item,
+      unitId: row.unit,
+      quantity: '1',
+      fromLocationId: row.location,
+      toLocationId: row.out,
+    },
+  };
+}
+
+/**
+ * What this press moves, read under the module role. A phase that is already
+ * posted reads back its own movements, so a retry signs the same bytes even
+ * after the unit was edited. A Return reads the stored hand-over, never the
+ * unit's current locations. Null: a Return of a unit whose hand-over moved no
+ * stock (it left before its role was linked), so there is none to bring back.
+ */
+export async function readCustodyImage(
+  client: PoolClient,
+  ctx: TrustedRequestContext,
+  b: CustodyBinding,
+  subject: CustodySubject,
+): Promise<CustodyImage | null> {
+  let image = await storedTransfer(client, ctx, b, subject, subject.phase);
+  if (!image && subject.phase === 'out')
+    image = await currentUnit(client, ctx, b, subject);
+  if (!image) {
+    const sent = await storedTransfer(client, ctx, b, subject, 'out');
+    if (!sent) return null;
+    image = {
+      revision: sent.revision,
+      line: {
+        ...sent.line,
+        fromLocationId: sent.line.toLocationId,
+        toLocationId: sent.line.fromLocationId,
+      },
+    };
+  }
+  return {
+    ...image,
+    digest: createHash('sha256')
+      .update(
+        canonicalize({
+          bookingId: subject.bookingId,
+          company: subject.company,
+          effect: 'transfer',
+          effectiveAt: subject.effectiveAt,
+          line: { ...image.line },
+          phase: subject.phase,
+          revision: image.revision,
+          unitEntity: b.header.entityId,
+        }),
+      )
+      .digest('hex'),
+  };
+}

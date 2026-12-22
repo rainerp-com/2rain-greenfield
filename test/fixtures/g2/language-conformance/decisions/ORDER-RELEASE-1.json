@@ -1,0 +1,11 @@
+{
+  "packet": "ORDER-RELEASE-1",
+  "rationale": {
+    "unobserved": "The G2 corpus has no configured order action. In test/unit/sales-definition.test.ts a v6 release compiles all eleven renamed operations, selects them by their declared actions and rejects partial catalogs, unsupported binding versions, grant substitution and lost role exclusions. The PostgreSQL inventory reconciliation test exercises configured receipt, reservation and shipment commands and replays each under the same key."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].orderAction.$presence",
+    "authoredLanguage:$.operations[].orderAction.action",
+    "authoredLanguage:$.operations[].orderAction.bindingVersion"
+  ]
+}

@@ -1,4 +1,5 @@
 import { parseFormulaValidationBindings } from '../../../packages/canonical-model/src/formula-validation-projection.js';
+import { MOVE_BOOKINGS_OPEN } from '../../../packages/canonical-model/src/cancel-effects.js';
 import type { FormulaValidationRule } from '@north-star/canonical-model';
 import type { RequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 
@@ -42,4 +43,36 @@ export function validationRefusalForOperation(
       rule.ruleId === error.subjectId &&
       rule.boundOperationIds.includes(operationId),
   )?.rule;
+}
+
+/**
+ * CROSS-RECORD-RULES S1 (review FIX 1): a move a rule refused carries the
+ * rule's own sentence. The runtime already decided what that sentence may
+ * name (the blocking record only to a reader, note §2.5 A8); the page shows
+ * it as text, escaped where it is rendered, with the code as the reference.
+ *
+ * CANCEL-EFFECTS-1 (review B2): a move an open booking blocks carries the
+ * single state writer's sentence too (it names roles and states only to a
+ * person who may see the record's bookings, and otherwise only that an open
+ * booking blocks the move), so the person learns to cancel or return it.
+ */
+const SENTENCE_CODES = [
+  'MODULE_TRANSITION_GUARD_REFUSED',
+  MOVE_BOOKINGS_OPEN,
+] as const;
+export interface MoveRefusal {
+  readonly code: (typeof SENTENCE_CODES)[number];
+  readonly message: string;
+}
+
+export function moveRefusalOf(error: unknown): MoveRefusal | undefined {
+  if (
+    !(error instanceof Error) ||
+    error.name !== 'ModuleRuntimeInterpreterError' ||
+    !('code' in error) ||
+    error.message.trim().length === 0
+  )
+    return undefined;
+  const code = SENTENCE_CODES.find((candidate) => candidate === error.code);
+  return code ? { code, message: error.message } : undefined;
 }

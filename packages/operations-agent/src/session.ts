@@ -1,4 +1,10 @@
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
+import {
+  isOpenItemIssue,
+  isOpenItemTargetIssue,
+  type OpenItemOperationBinding,
+  type TARGET_ISSUE_BINDING_VERSION,
+} from '../../canonical-model/src/open-item.js';
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
@@ -27,6 +33,7 @@ import type {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   moveDeclaresLinkedStep,
+  parsePinnedOperationCatalog,
   requiresIssueReview,
   type OperationReview,
   evaluateRegisteredOperationPrecondition,
@@ -71,11 +78,47 @@ import {
   roleNoun,
   type BusinessWords,
 } from './business-words.js';
-import { operationRisk, type OperationRisk, type RiskClass } from './risk.js';
+import {
+  confirmationClassOf,
+  operationRisk,
+  planConfirmationClass,
+  settingsRunPlan,
+  type ConfirmationClass,
+  type ConfirmationSettings,
+  type OperationRisk,
+  type RiskClass,
+} from './risk.js';
 import { capabilityChildren } from '../../domain/src/app/capability-children.js';
+import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
 import { asData, type OperationsAgentToolId } from './tools.js';
+
+// Tenant-defined scalar lookups are release-specific. Only the active
+// compiled catalog can extend the exact-identity requirement.
+const pricingTargets = new WeakMap<object, ReadonlyMap<string, string>>();
+function pinnedReferences(view: RequestRuntimeView) {
+  const prior = pricingTargets.get(view.projections);
+  if (prior) return prior;
+  const targets = new Map(referenceTargets);
+  const catalog = pinnedCatalog(view);
+  for (const op of catalog.operations) {
+    if (!('inputContract' in op)) continue;
+    for (const rule of op.inputContract?.resolvedValues ?? []) {
+      const customer = pricedCustomer(rule, view.projections.surface.payload);
+      if (!customer) continue;
+      const get = catalog.query(customer.getQueryId);
+      if (!get || get.queryType !== 'get')
+        throw new ToolInputError(
+          'A catalog reference cannot be read in this release.',
+        );
+      targets.set(customer.fieldId, get.sourceEntityId);
+      targets.set(rule.referenceFieldId, rule.referenceEntityId);
+    }
+  }
+  pricingTargets.set(view.projections, targets);
+  return targets;
+}
 
 export type AgentRuntime = Pick<
   ComposedApplicationRuntime,
@@ -127,6 +170,18 @@ export interface OperationsAgentSessionOptions {
    */
   readonly autoApproveReversible?: boolean;
   /**
+   * AI-EMPLOYEE-S1: the session acts as an AI employee, and the owner's
+   * confirmation settings decide each plan, read live per plan: its riskiest
+   * class (`confirmationClassOf`) runs at once under `run`/`runWithUndo` and
+   * asks the person under `ask`. When set, `autoApproveReversible` is not used.
+   * `approvedArgument` names the host argument that tells the entry the person
+   * said yes (the write then records them as approving human).
+   */
+  readonly aiEmployee?: {
+    readonly confirmation: () => Promise<ConfirmationSettings>;
+    readonly approvedArgument: string;
+  };
+  /**
    * Which fields of the record types each capability owns may change at once
    * (AI-UNDO-1), supplied at product assembly. A field no owner declares asks.
    */
@@ -167,10 +222,13 @@ export interface ApprovalRecord {
   readonly steps: number;
   /**
    * Who approved: the person (their yes, or their Undo click), or the plan's
-   * risk class (a reversible in-app change runs at once). Never both.
+   * risk class (a reversible in-app change runs at once), or the owner's
+   * AI-employee setting for the plan's class. Never two of them.
    */
-  readonly by: 'person' | 'riskClass';
+  readonly by: 'person' | 'riskClass' | 'setting';
   readonly riskClass: RiskClass;
+  /** AI-EMPLOYEE-S1: the plan's confirmation class, when an AI employee planned it. */
+  readonly confirmationClass?: ConfirmationClass;
 }
 
 /** A change the agent made at once, and how Undo takes it back. */
@@ -257,6 +315,8 @@ interface StoredPlan {
   readonly digest: string;
   readonly riskClass: RiskClass;
   readonly approvalSignal?: AbortSignal;
+  /** Whether the person's own yes approved it (not a class or a setting). */
+  readonly approvedByPerson: boolean;
   status: 'approved' | 'declined' | 'executed' | 'failed';
   execution?: {
     readonly key: string;
@@ -268,6 +328,22 @@ interface StoredPlan {
 
 class ToolInputError extends Error {
   override name = 'ToolInputError';
+}
+
+type TargetIssueBinding = Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: typeof TARGET_ISSUE_BINDING_VERSION }
+>;
+
+/** OPEN-ITEM-TARGET-AGENT-1: the operation's target-issue binding, if any. */
+function targetIssueOf(
+  operation: RegisteredOperationDefinition,
+): TargetIssueBinding | undefined {
+  const binding =
+    'openItem' in operation
+      ? (operation.openItem as OpenItemOperationBinding | undefined)
+      : undefined;
+  return isOpenItemTargetIssue(binding) ? binding : undefined;
 }
 
 const uuidPattern =
@@ -372,9 +448,18 @@ export class OperationsAgentSession {
     }
   }
 
-  #run<T>(work: (view: RequestRuntimeView) => Promise<T>): Promise<T> {
+  #run<T>(
+    work: (view: RequestRuntimeView) => Promise<T>,
+    approvedByPerson = false,
+  ): Promise<T> {
+    const ai = this.#options.aiEmployee;
     return this.#options.runtime.entry.run(
-      { headers: { ...this.#options.personHeaders } },
+      {
+        headers: { ...this.#options.personHeaders },
+        ...(ai && approvedByPerson
+          ? { arguments: { [ai.approvedArgument]: true } }
+          : {}),
+      },
       work,
     );
   }
@@ -783,7 +868,7 @@ export class OperationsAgentSession {
         ...step.values,
         ...step.patch,
       })) {
-        const target = referenceTargets.get(key);
+        const target = pinnedReferences(view).get(key);
         if (target || isRecord(value)) refs.push([key, value, target]);
       }
       for (const [name, value, type] of refs) {
@@ -1793,6 +1878,16 @@ export class OperationsAgentSession {
           throw new ToolInputError(
             'This action also hands over on the linked record. A person confirms it on the record’s page: open the record and choose the action there.',
           );
+        const target = targetIssueOf(step.operation);
+        if (target) {
+          steps[index] = await this.#targetIssueStep(
+            view,
+            catalog,
+            step,
+            target,
+          );
+          continue;
+        }
         if (
           typeof step.recordId !== 'string' ||
           step.pinnedRevision === null ||
@@ -1855,7 +1950,7 @@ export class OperationsAgentSession {
               )
               .map(({ fieldId, fieldKind }) => [
                 fieldId,
-                referenceTargets.has(fieldId) ? 'reference' : fieldKind,
+                pinnedReferences(view).has(fieldId) ? 'reference' : fieldKind,
               ]),
           ),
           ...(step.issue
@@ -1892,20 +1987,39 @@ export class OperationsAgentSession {
       };
       // Act-then-undo is a host option: only a host that offers Undo (the
       // panel) turns it on; anywhere else a reversible plan asks too.
+      const ai = this.#options.aiEmployee;
+      const stepClasses = ai
+        ? steps.map((step) => confirmationClassOf(step.operation, step.risk))
+        : [];
+      const confirmationClass = ai
+        ? planConfirmationClass(stepClasses)
+        : undefined;
       const automatic =
         riskClass === 'reversible' &&
         !personsUndo &&
-        this.#options.autoApproveReversible === true;
+        this.#options.autoApproveReversible === true &&
+        !ai;
+      // AI-EMPLOYEE-S1: for an AI employee the owner's setting for the plan's
+      // class decides, read live now; the model never sees or sets it.
+      // OPEN-ITEM-TARGET-AGENT-1: an issue that also applies an existing
+      // credit is always shown to the person with its review; no setting
+      // runs it.
+      const bySetting =
+        ai !== undefined &&
+        !personsUndo &&
+        !steps.some((step) => targetIssueOf(step.operation)) &&
+        settingsRunPlan(await ai.confirmation(), stepClasses);
       const approved =
-        automatic || personsUndo
+        automatic || bySetting || personsUndo
           ? true
           : await this.#options.approve(presentation);
       this.approvals.push({
         planId,
         approved,
         steps: steps.length,
-        by: automatic ? 'riskClass' : 'person',
+        by: bySetting ? 'setting' : automatic ? 'riskClass' : 'person',
         riskClass,
+        ...(confirmationClass ? { confirmationClass } : {}),
       });
       this.#plans.set(planId, {
         planId,
@@ -1914,15 +2028,18 @@ export class OperationsAgentSession {
         digest,
         riskClass,
         ...(signal ? { approvalSignal: signal } : {}),
+        approvedByPerson: approved && !automatic && !bySetting,
         status: approved ? 'approved' : 'declined',
       });
       return {
         planId,
-        approval: automatic
-          ? 'runs at once: a reversible in-app change (risk class reversible); the person can Undo it'
-          : approved
-            ? 'approved by the person'
-            : 'declined by the person',
+        approval: bySetting
+          ? `runs at once: the owner's setting lets the AI employee act on ${confirmationClass!} changes without asking`
+          : automatic
+            ? 'runs at once: a reversible in-app change (risk class reversible); the person can Undo it'
+            : approved
+              ? 'approved by the person'
+              : 'declined by the person',
         steps: presentation.steps.map((step, index) => ({
           ...step,
           precondition: checks[index] ?? null,
@@ -2012,7 +2129,7 @@ export class OperationsAgentSession {
           `${where} ${fieldId}`,
         );
         if (
-          referenceTargets.has(fieldId) &&
+          pinnedReferences(view).has(fieldId) &&
           typeof raw === 'string' &&
           uuidPattern.test(raw)
         )
@@ -2258,6 +2375,109 @@ export class OperationsAgentSession {
     };
   }
 
+  /**
+   * OPEN-ITEM-TARGET-AGENT-1: an issue that also applies one existing credit
+   * to the draft. The model names only the credit (`arguments.source`), a
+   * record it looked up. The host reads the credit's revision under the
+   * person's own read, mints the application id, and asks the server for
+   * the review; the reviewed input must carry exactly that selection.
+   */
+  async #targetIssueStep(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    step: PlanStep,
+    target: TargetIssueBinding,
+  ): Promise<PlanStep> {
+    const sourceEntity = target.apply.source.entityId;
+    const noun = localName(sourceEntity);
+    const choose = `This issue also applies an existing ${noun}. Look up the ${noun} to apply, then plan this step with arguments {"source": "<its record id>"}; the host reads its revision and records the application.`;
+    if (typeof step.recordId !== 'string' || step.pinnedRevision === null)
+      throw new ToolInputError(
+        'Issue needs an existing draft. Its amounts and accounts are read for approval.',
+      );
+    const args = step.arguments;
+    const source =
+      isRecord(args) &&
+      Object.keys(args).length === 1 &&
+      typeof args.source === 'string' &&
+      uuidPattern.test(args.source)
+        ? args.source.toLowerCase()
+        : undefined;
+    if (!source || source === step.recordId.toLowerCase())
+      throw new ToolInputError(choose);
+    // The same source read the server resolves: the one active issue of the
+    // credit's record type, and its read-back get.
+    const issues = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).filter(
+      (operation) =>
+        operation.lifecycle === 'active' &&
+        'openItem' in operation &&
+        isOpenItemIssue(operation.openItem) &&
+        operation.openItem.item.entityId === sourceEntity,
+    );
+    const read =
+      issues.length === 1 ? catalog.query(issues[0]!.readBackQueryId) : null;
+    if (
+      !read ||
+      read.queryType !== 'get' ||
+      read.sourceEntityId !== sourceEntity
+    )
+      throw new ToolInputError(
+        `No single readable ${noun} is declared for this issue; ask the person to apply it on the record's page.`,
+      );
+    if (!(await this.#hasExactIdentity(view, source, sourceEntity)))
+      throw new ToolInputError(
+        `The ${noun} ${source} did not come from a lookup the person can see. ${choose}`,
+      );
+    const record = await readRecord(
+      this.#options.runtime,
+      view,
+      catalog,
+      read.queryId,
+      source,
+      this.#options.companyId,
+    );
+    if (!record)
+      throw new ToolInputError(
+        `No ${noun} ${source} is visible to the person.`,
+      );
+    const application = {
+      source,
+      sourceRevision: record.revision,
+      applicationId: randomUUID(),
+    };
+    const issue =
+      await this.#options.runtime.operationGateway.prepareIssueConfirmation(
+        view,
+        step.operation.operationId,
+        step.recordId,
+        this.#options.companyId,
+        application,
+      );
+    const reviewed = issue.review.input.arguments;
+    if (issue.review.input.expectedRevision !== step.pinnedRevision)
+      throw new ToolInputError(
+        'The draft changed during review. Read it and plan again.',
+      );
+    if (
+      !isRecord(reviewed) ||
+      !isRecord(reviewed.application) ||
+      Object.keys(reviewed.application).length !== 3 ||
+      reviewed.application.source !== application.source ||
+      reviewed.application.sourceRevision !== application.sourceRevision ||
+      reviewed.application.applicationId !== application.applicationId
+    )
+      throw new ToolInputError(
+        `The ${noun} changed during review. Read it and plan again.`,
+      );
+    return {
+      ...step,
+      issue,
+      arguments: { source },
+    };
+  }
+
   // ----------------------------------------------------------------- execute
 
   async #execute(
@@ -2449,7 +2669,7 @@ export class OperationsAgentSession {
                 : undefined,
             ),
           );
-        });
+        }, plan.approvedByPerson);
         if (changedTo || linesChanged || !result) {
           stopped = true;
           releaseChanged = changedTo;
@@ -3023,7 +3243,8 @@ function usesQuery(value: ImmutableJsonValue, queryId: string): boolean {
   );
 }
 
-function compactRecord(
+/** The record as the model sees it: its ID, archived flag and values only (LABOUR-COST-2: never labour or profit panels). */
+export function compactRecord(
   record: SemanticRecordDto,
   selection: readonly string[] | null = null,
 ): ImmutableJsonValue {

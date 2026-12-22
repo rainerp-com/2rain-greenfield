@@ -1,0 +1,104 @@
+/**
+ * ROLE-PUBLISH-SIGNED-1: the private staff web types of the role composer in
+ * the signed-in Builder. The provider rebuilds the role from the active
+ * release and the author's own live grants on every request; the web host
+ * carries only the person's name and selection, the display it returns and
+ * its save token.
+ */
+
+/** The choices a staff member submits. Never a change, grant or actor. */
+export interface StaffRoleChoice {
+  readonly label: string;
+  readonly permissionIds: readonly string[];
+}
+
+/** A declared permission the author holds and may put in a role. */
+export interface StaffRolePermission {
+  readonly permissionId: string;
+  readonly label: string;
+}
+
+/** What the provider shows of a role: its name and exact permissions. */
+export interface StaffRoleTerms {
+  readonly roleKey: string;
+  readonly label: string;
+  readonly permissions: readonly StaffRolePermission[];
+  readonly revises?: {
+    /** The existing role this changes, by its current name. */
+    readonly priorLabel: string;
+    readonly added: readonly StaffRolePermission[];
+    readonly removed: readonly StaffRolePermission[];
+  };
+  /**
+   * Narrowing ruling: who loses what when this version goes live. Present for
+   * a changed role; null when the count could not be read (review fix S1).
+   */
+  readonly losses?: {
+    readonly people: number;
+    readonly lost: readonly (StaffRolePermission & {
+      readonly people: number;
+    })[];
+  } | null;
+}
+
+/** The provider's answer for one signed-in Builder request. */
+export type StaffRoleResult =
+  | {
+      readonly status: 'ready' | 'invalid';
+      readonly entityLabel: string;
+      readonly choices: readonly StaffRolePermission[];
+      /** A saved role (Builder or AI drafter) the form reopens with. */
+      readonly saved?: StaffRoleChoice;
+      readonly unread?: readonly StaffRoleUnread[];
+    }
+  | {
+      readonly status: 'preview';
+      readonly entityLabel: string;
+      readonly choices: readonly StaffRolePermission[];
+      readonly role: StaffRoleTerms;
+      readonly unread?: readonly StaffRoleUnread[];
+      readonly draft?: {
+        readonly token: string;
+        save(token: string): Promise<
+          | 'saved'
+          | 'reused'
+          | 'stale'
+          | 'refused'
+          | {
+              readonly status: 'saved' | 'reused';
+              readonly reviewToken: string;
+            }
+          | { readonly status: 'saved' | 'reused'; readonly withheld: string }
+          | { readonly status: 'notSent'; readonly message: string }
+        >;
+        submit?(
+          token: string,
+        ): Promise<
+          | 'submitted'
+          | 'stale'
+          | 'refused'
+          | { readonly status: 'notSent'; readonly message: string }
+        >;
+      };
+    };
+
+/** What the Builder renders: the offered permissions, and for a role
+ * request the submitted choices, the previewed terms and a save offer. */
+export interface StaffRoleScreen {
+  readonly choices: readonly StaffRolePermission[];
+  readonly request?: StaffRoleChoice;
+  /** The newest saved role the form reopens with, choices only. */
+  readonly saved?: StaffRoleChoice;
+  readonly terms?: StaffRoleTerms;
+  readonly offer?: string;
+  /** BATCH-250A fix: existing roles that may write a record but not view it. */
+  readonly unread?: readonly StaffRoleUnread[];
+}
+
+/** An existing role that may add or change a record it cannot view. */
+export interface StaffRoleUnread {
+  readonly roleLabel: string;
+  readonly writeLabel: string;
+  readonly readLabel: string;
+  readonly readId: string;
+}

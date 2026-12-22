@@ -17,6 +17,7 @@ import {
 import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const businesses = [
   {
@@ -453,8 +454,6 @@ export function exactSetDefinition(business = businesses[0]!) {
 
 export const dispatchRelease = (
   authored: Record<string, unknown>,
-  previous: unknown = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ),
+  previous: unknown = readCompiledRelease('apps/web/release/app.compiled'),
 ) =>
   nextPlatformRelease(previous, authored, customPermissionBindings(authored));

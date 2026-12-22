@@ -1,0 +1,9 @@
+{
+  "packet": "BUILDER-BILL-SOURCES-1",
+  "rationale": {
+    "unobserved": "The G2 fixtures have no posted receipt and payable pair. The customization tests compile bills with and without selected comparison inputs, reject foreign roles and a request without currency, and recheck against the selected rate. The signed-in release test reads the published inputs and compares the saved bill under lock."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.openItemPostings[].receiptComparison.$presence"
+  ]
+}

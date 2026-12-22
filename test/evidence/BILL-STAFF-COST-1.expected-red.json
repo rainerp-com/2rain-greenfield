@@ -1,0 +1,384 @@
+{
+  "version": 1,
+  "packet": "BILL-STAFF-COST-1",
+  "entries": [
+    {
+      "name": "staff-cost-issue",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Require permission to issue the saved bill.",
+      "original": "north_star_internal.bill_cost_authorized(company,op,catalog,source_type,operations,\n      north_star_internal.inventory_stock_plan(t,e,released))",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "a bill reader obtained cost without issue permission"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-generation",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Refuse an outdated active generation.",
+      "original": "platform.hold_business_write_fence(pointer_key,released,generation)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "a different release generation received a cost"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-source",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Require access to the receipt lines.",
+      "original": "AND north_star_internal.ledger_may(company,q->>'permissionId',required_type)",
+      "replacement": "AND (required_type=source_type OR north_star_internal.ledger_may(company,q->>'permissionId',required_type))",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "disclosed receipt cost without northstar.app:permission.custom_arrivals_lines_read"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-lines",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Require access to the saved bill lines.",
+      "original": "AND north_star_internal.ledger_may(company,q->>'permissionId',required_type)",
+      "replacement": "AND (required_type=item#>>'{lines,entityId}' OR north_star_internal.ledger_may(company,q->>'permissionId',required_type))",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "disclosed receipt cost without northstar.app:permission.custom_supplier_bill_lines_read"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-operation",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Require the semantic-operation boundary.",
+      "original": "platform.document_boundary_granted('northstar.runtime:permission.semantic-operation-boundary',\n       'northstar.runtime:gateway.semantic-operation')",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "disclosed receipt cost without northstar.runtime:permission.semantic-operation-boundary"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-query",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Require the semantic-query boundary.",
+      "original": "platform.document_boundary_granted('northstar.runtime:permission.semantic-query-boundary',\n       'northstar.runtime:gateway.semantic-query')",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "disclosed receipt cost without northstar.runtime:permission.semantic-query-boundary"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-scope",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Require company read scope.",
+      "original": "north_star_internal.ledger_may(company,'northstar.runtime:permission.legal-entity-read-scope',\n       'northstar.runtime:scope.legal-entity')",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "disclosed receipt cost without northstar.runtime:permission.legal-entity-read-scope"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-limited",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Only return the total, count and currency information.",
+      "original": "jsonb_build_object('currency',facts->>'currency'",
+      "replacement": "jsonb_build_object('private',facts,'currency',facts->>'currency'",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staff cost exposed more than the checked total and count"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-summary",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "Show checked costs on the refusal.",
+      "original": "escapeHtml(cost.amount)",
+      "replacement": "'0.00'",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the refusal lost the exact saved receipt cost"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-blocked",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "A refusal never presents a confirmation form.",
+      "original": "Bill remains a draft</h1>",
+      "replacement": "Bill remains a draft</h1><form></form>",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "offered confirmation or exposed private data on a refusal"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-epoch",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "A policy writer cannot pass a cost read while its draft and source locks are held.",
+      "original": "PERFORM platform.lock_current_policy_epoch(t,e);",
+      "replacement": "NULL;",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the cost read released its policy lock before the transaction ended"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-excluded",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Respect role exclusions on the released issue action.",
+      "original": "op->'excludedRoleKeys'",
+      "replacement": "NULL::jsonb",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "allowed a role excluded from the issue"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-readback",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Use the issued operation readback.",
+      "original": "AND (required_type<>item->>'entityId' OR q->>'queryId'=op->>'readBackQueryId')",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "accepted a different header readback"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-filter",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "A disabled receipt-line get does not confer read access.",
+      "original": "AND q#>'{filter,value}'='true'::jsonb",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "accepted a disabled receipt line read"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-live",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "claim": "Never read an aggregate through an ingress with live query narrowing.",
+      "original": "unfilteredQueries: options.queryPolicyNarrowing === 'none'",
+      "replacement": "unfilteredQueries: true",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "exposed a cost under live line filtering"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-shared",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Withhold the total when a line read permission is restricted to an operation.",
+      "original": "AND restricted ? 'excludedRoleKeys'",
+      "replacement": "AND false",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "accepted a receipt read restricted to an operation"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-unit-price",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Require visibility of the receipt unit cost.",
+      "original": "jsonb_build_object('fieldId',receipt#>>'{roles,unitCost}'),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "revealed a receipt price hidden by selections"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-amount",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Require visibility of the bill amount.",
+      "original": "jsonb_build_object('fieldId',item#>>'{lines,amountFieldId}'),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "revealed a bill field hidden by selections"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-quantity",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Require visibility of the billed quantity.",
+      "original": ",\n            jsonb_build_object('fieldId',item#>>'{posting,counterRole,stockLines,quantityFieldId}')",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "revealed a bill field hidden by selections"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-origin",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Match the current price role to the consumed receipt grant.",
+      "original": "current_route->'block'=prior->'block'",
+      "replacement": "current_route->>'operationId'=prior->>'operationId'",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "accepted a different receipt price field across releases"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-origin-visible",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Withhold the cost unless every split has a readable origin.",
+      "original": "visible IS NOT TRUE OR lines=0",
+      "replacement": "visible IS TRUE OR lines=0",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staff cost exposed more than the checked total and count"
+        }
+      ]
+    }
+  ]
+}

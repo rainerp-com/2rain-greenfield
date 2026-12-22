@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "OWNER-JOURNEYS-3",
+  "entries": [
+    {
+      "name": "sale-preview-read-from-page",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "The figures a person confirms are read from the confirmation page itself, not from the service: when the page shows a review row other than the one the service prepared, the sale journey fails before anything is received.",
+      "original": "review.rows.map((row) => `<tr>${row.map((cell) =>",
+      "replacement": "review.rows.map((row) => `<tr>${row.slice(1).map((cell) =>",
+      "test": {
+        "files": ["test/postgres/from-blank-sale.test.ts"],
+        "namePattern": "from a blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/from-blank-sale.test.ts",
+          "name": "from a blank company, a signed-in owner sets up and runs a sale",
+          "expected": "the receipt page did not show the value of the actual price"
+        }
+      ]
+    },
+    {
+      "name": "sale-preview-behind-page",
+      "file": "test/postgres/from-blank-sale.test.ts",
+      "claim": "A customer receipt whose preview is taken from the in-process gateway instead of its page (a command prepared behind the page's back) fails the sale journey as a retired shortcut.",
+      "original": "        'page',\n",
+      "replacement": "        'form',\n",
+      "test": {
+        "files": ["test/postgres/from-blank-sale.test.ts"],
+        "namePattern": "from a blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/from-blank-sale.test.ts",
+          "name": "from a blank company, a signed-in owner sets up and runs a sale",
+          "expected": "a retired from-blank shortcut was used: serviceSendsOwnerCommand"
+        }
+      ]
+    },
+    {
+      "name": "purchase-receipt-wrong-cost",
+      "file": "test/helpers/staff-stored-receipt.ts",
+      "claim": "The purchase journey notices a wrong amount on the page-driven receipt: a delivery entered at another unit cost is caught on the Receive stock preview before stock or money moves.",
+      "original": "          unit_cost: '4',",
+      "replacement": "          unit_cost: '5',",
+      "test": {
+        "files": ["test/postgres/from-blank-purchase.test.ts"],
+        "namePattern": "from a blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/from-blank-purchase.test.ts",
+          "name": "from a blank company, a signed-in owner sets up and runs a purchase",
+          "expected": "the receipt page did not show five units at the actual price"
+        }
+      ]
+    },
+    {
+      "name": "sale-shipment-missing-posting",
+      "file": "test/postgres/from-blank-sale.test.ts",
+      "claim": "The sale journey notices a missing posting: when the Take from stock confirmation on the slip page is not sent, no shipment of six exists and the journey fails.",
+      "original": "      await shipment.confirm();",
+      "replacement": "      void shipment.confirm;",
+      "test": {
+        "files": ["test/postgres/from-blank-sale.test.ts"],
+        "namePattern": "from a blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/from-blank-sale.test.ts",
+          "name": "from a blank company, a signed-in owner sets up and runs a sale",
+          "expected": "expected one shipment of 6"
+        }
+      ]
+    }
+  ]
+}

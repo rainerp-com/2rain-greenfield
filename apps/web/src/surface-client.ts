@@ -7,6 +7,166 @@ import { createHash } from 'node:crypto';
  * field's own server-rendered action, and every answer is server HTML.
  */
 export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
+  // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. They
+  // start closed, except the group holding the current page and the first
+  // (top work) group, and remember in this browser, per person, what was
+  // opened or closed since. Without this script, or when storage is refused,
+  // every group stays open.
+  const nav = document.querySelector('nav[data-nav-memory]');
+  if (!nav) return;
+  // Per person: the principal id the server puts on the nav itself.
+  const key = 'northstar-nav:' + (nav.getAttribute('data-principal') || '');
+  const wide = window.matchMedia('(min-width: 901px)');
+  let chosen = {};
+  try { chosen = JSON.parse(localStorage.getItem(key) || '{}'); } catch { chosen = {}; }
+  if (!chosen || typeof chosen !== 'object' || Array.isArray(chosen)) chosen = {};
+  const groups = [...nav.querySelectorAll('details.navigation-group')];
+  const name = (group) => group.querySelector(':scope > summary .nav-group-label')?.textContent || '';
+  const apply = () => {
+    if (!wide.matches) return;
+    groups.forEach((group, index) => {
+      const remembered = chosen[name(group)];
+      const open = group.hasAttribute('data-current') || (typeof remembered === 'boolean' ? remembered : index === 0);
+      group.dataset.navApplied = String(open);
+      group.open = open;
+    });
+  };
+  apply();
+  document.documentElement.setAttribute('data-nav-memory-ready', '');
+  // On a wide screen a pointer on an open group's name does not fold it (the
+  // chevron, the row's edge and the keyboard do), so reaching for a
+  // destination never hides it; on a closed group's name it opens it.
+  for (const group of groups)
+    group.querySelector(':scope > summary')?.addEventListener('click', (event) => {
+      if (wide.matches && event.detail > 0 && group.open && event.target.closest('.nav-text')) event.preventDefault();
+    });
+  for (const group of groups)
+    group.addEventListener('toggle', () => {
+      if (!wide.matches || group.dataset.navApplied === String(group.open)) return;
+      group.dataset.navApplied = String(group.open);
+      chosen[name(group)] = group.open;
+      try { localStorage.setItem(key, JSON.stringify(chosen)); } catch {}
+    });
+  wide.addEventListener('change', apply);
+})();
+(() => {
+  // OWNER-JOURNEYS-5 (ruling 6): while one of the author's review requests
+  // waits for the staff worker (to prepare it, or to make it live), Customize
+  // fetches this same page again every few seconds and replaces only the
+  // list, so the line changes by itself and nobody reloads to wait. It stops
+  // once nothing waits, or after 30 minutes.
+  // BATCH-250B (review R4): a failed answer (an error status, a redirect, a
+  // network failure, another page) is tried again, up to five times in a row
+  // with a growing pause; then the list says that it stopped changing by
+  // itself and to reload. BATCH-250 (review W5): the same page answered
+  // without the list means no request is left (withdrawn in another tab, say):
+  // the list goes, as on that page, and nothing claims the server failed.
+  // Right after a change was sent, before any line shows, it is not listed
+  // yet: the list keeps waiting. (review R8): only the <ul> is replaced;
+  // keyboard focus on a line's control returns to the same control of the
+  // same line; one short sentence per changed line is announced in the
+  // section's own status line; nothing is fetched while the tab is hidden.
+  // BATCH-250B: a line ready on Decisions (waiting for a person, who may
+  // approve in another page) is watched every 15 seconds instead of 4.
+  // GO-LIVE-WAIT-1: a read that failed (no answer, or a page that says it
+  // could not read the requests) keeps the lines last shown and says that the
+  // list could not refresh, until a read succeeds.
+  const selector = '[data-review-requests]';
+  if (!document.querySelector(selector + '[data-review-requests-waiting], ' + selector + '[data-review-requests-watching]')) return;
+  const pace = () => (document.querySelector(selector + '[data-review-requests-waiting]') ? 4000 : 15000);
+  const until = Date.now() + 30 * 60 * 1000;
+  const retries = 5;
+  let failed = 0;
+  let timer = null;
+  const again = (ms) => { clearTimeout(timer); timer = setTimeout(update, ms); };
+  const lineKey = (line) => (line.querySelector('strong')?.textContent || '') + '\u0000' + line.getAttribute('data-review-request');
+  const lineTitle = (line) => line.querySelector('strong')?.textContent || '';
+  const stale = (shown, words) => {
+    let note = shown.querySelector('[data-review-requests-stale]');
+    if (!words) { note?.remove(); return; }
+    if (!note) {
+      note = document.createElement('p');
+      note.setAttribute('data-review-requests-stale', '');
+      note.setAttribute('role', 'status');
+      shown.querySelector('ul').before(note);
+    }
+    if (note.textContent !== words) note.textContent = words;
+  };
+  const stop = (shown) => {
+    stale(shown, '');
+    const said = shown.querySelector('[data-review-requests-stopped]');
+    if (said) { said.textContent = 'This list stopped changing by itself after the server did not answer. Reload the page to see the latest.'; said.hidden = false; }
+    const status = shown.querySelector('[data-review-requests-announce]');
+    if (status) status.textContent = 'The list stopped changing by itself. Reload the page.';
+  };
+  const update = async () => {
+    const shown = document.querySelector(selector);
+    if (!shown || Date.now() > until) return;
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) again(0); }, { once: true });
+      return;
+    }
+    let next = null;
+    let emptied = false;
+    try {
+      const response = await fetch(location.href, { credentials: 'same-origin', headers: { accept: 'text/html' } });
+      if (response.ok && !response.redirected) {
+        const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+        next = page.querySelector(selector);
+        emptied = !next && page.querySelector('h1') !== null && page.querySelector('h1').textContent === document.querySelector('h1')?.textContent;
+      }
+    } catch { next = null; }
+    if (next && next.hasAttribute('data-review-requests-unread')) next = null;
+    if (emptied) {
+      failed = 0;
+      if (!shown.querySelector('[data-review-request]')) { again(pace()); return; }
+      const held = shown.contains(document.activeElement);
+      shown.remove();
+      if (held) { const title = document.querySelector('h1'); title.tabIndex = -1; title.focus(); }
+      return;
+    }
+    if (!next) {
+      failed += 1;
+      if (failed > retries) { stop(shown); return; }
+      stale(shown, shown.querySelector('[data-review-request]')
+        ? 'This list could not be refreshed just now. It shows what was last read and tries again by itself.'
+        : 'Your review requests could not be read just now. This list tries again by itself.');
+      again(Math.max(pace(), 4000 * failed));
+      return;
+    }
+    failed = 0;
+    stale(shown, '');
+    shown.removeAttribute('data-review-requests-unread');
+    const list = shown.querySelector('ul');
+    const fresh = next.querySelector('ul');
+    if (list && fresh && list.innerHTML !== fresh.innerHTML) {
+      // Where the keyboard was: the same control (by its words) of the same
+      // line (by its title), if the new list still has it.
+      const active = document.activeElement;
+      const from = active && list.contains(active) ? active.closest('[data-review-request]') : null;
+      const title = from ? lineTitle(from) : null;
+      const words = active && from ? active.textContent : null;
+      const before = new Set([...list.querySelectorAll('[data-review-request]')].map(lineKey));
+      const imported = document.importNode(fresh, true);
+      list.replaceWith(imported);
+      shown.querySelector('[data-review-waiting]:not(li [data-review-waiting])')?.remove();
+      if (title !== null) {
+        const line = [...imported.querySelectorAll('[data-review-request]')].find((one) => lineTitle(one) === title);
+        const control = line && [...line.querySelectorAll('a, button')].find((one) => one.textContent === words);
+        (control || line?.querySelector('a, button'))?.focus();
+      }
+      const changed = [...imported.querySelectorAll('[data-review-request]')].filter((line) => !before.has(lineKey(line)));
+      const status = shown.querySelector('[data-review-requests-announce]');
+      const spoken = (line) => { const copy = line.cloneNode(true); copy.querySelectorAll('form, button').forEach((one) => one.remove()); return copy.textContent.replace(/\s+/g, ' ').trim(); };
+      if (status && changed.length) status.textContent = changed.map(spoken).join(' ');
+    }
+    for (const mark of ['data-review-requests-waiting', 'data-review-requests-watching'])
+      shown.toggleAttribute(mark, next.hasAttribute(mark));
+    if (next.hasAttribute('data-review-requests-waiting') || next.hasAttribute('data-review-requests-watching')) again(pace());
+  };
+  again(pace());
+})();
+(() => {
   for (const form of document.querySelectorAll('[data-customize-action]')) {
     const progress = form.querySelector('[role="status"]');
     if (!progress) continue;
@@ -99,6 +259,10 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     region.replaceChildren();
     review.hidden = false;
     if (!form.checkValidity()) return;
+    // BOOKING-TIMES-1: a stated time that was refused is not offered again by
+    // itself: its sentence stays until the time changes or Review is pressed.
+    const refusedWhen = form.querySelector('[data-task-when-refused]');
+    if (refusedWhen && [...refusedWhen.querySelectorAll('input')].every(input => input.value === input.defaultValue) && [...refusedWhen.querySelectorAll('option')].every(option => option.selected === option.defaultSelected)) return;
     previewTimer = setTimeout(() => {
       previewRequest = previewRequest.then(async () => {
         if (submitting || generation !== previewGeneration || !form.isConnected) return;

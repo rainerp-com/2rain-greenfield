@@ -22,9 +22,9 @@
     {
       "name": "open-item-s1-number-per-company",
       "claim": "Issued numbers count per company and series.",
-      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "        grant,\n        prepared.company,\n        prepared.recordId,",
-      "replacement": "        grant,\n        request.context.tenantId,\n        prepared.recordId,",
+      "file": "db/migrations/0076_open_items.sql",
+      "original": "    VALUES (tenant, environment, company, sequence, first_value)",
+      "replacement": "    VALUES (tenant, environment, company, sequence, coalesce((SELECT max(o.last_value) + 1\n      FROM platform.open_item_number_counters o\n      WHERE (o.tenant_id, o.environment_id, o.sequence_id) = (tenant, environment, sequence)), first_value))",
       "test": {
         "files": ["test/postgres/open-items.test.ts"]
       },
@@ -67,6 +67,11 @@
           "file": "test/postgres/open-items.test.ts",
           "name": "two receipts over-applying one fee note: exactly one succeeds",
           "expected": "two receipts over-applied one fee note"
+        },
+        {
+          "file": "test/postgres/open-items.test.ts",
+          "name": "a credit note, its own document and series, settles a fee note beside a receipt",
+          "expected": "a credit note over-applied a fee note a receipt part-settled"
         }
       ]
     },
@@ -91,8 +96,8 @@
       "name": "open-item-s1-currency",
       "claim": "An application stays within one currency.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "          return refused('openItem.currencyMismatch');",
-      "replacement": "          void 0;",
+      "original": "        if (currencyOf(target, row) !== currencyOf(source, sourceRow))\n          return refused('openItem.currencyMismatch');",
+      "replacement": "        if (currencyOf(target, row) !== currencyOf(source, sourceRow))\n          void 0;",
       "test": {
         "files": ["test/postgres/open-items.test.ts"]
       },
@@ -108,8 +113,8 @@
       "name": "open-item-s1-counterparty",
       "claim": "An application stays within one counterparty.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "          return refused('openItem.counterpartyMismatch');",
-      "replacement": "          void 0;",
+      "original": "        if (partyOf(target, row) !== counterparty)\n          return refused('openItem.counterpartyMismatch');",
+      "replacement": "        if (partyOf(target, row) !== counterparty)\n          void 0;",
       "test": {
         "files": ["test/postgres/open-items.test.ts"]
       },

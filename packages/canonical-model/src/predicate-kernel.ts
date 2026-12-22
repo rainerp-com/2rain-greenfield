@@ -604,3 +604,53 @@ function hasExactKeys(
     [...expected].sort().every((key, index) => actual[index] === key)
   );
 }
+
+/**
+ * BOOKING-SLOT-UI-3: the shape of a state limit, read where every other
+ * predicate dispatch lives. `null` for the literal `true`; `{fieldId, values}`
+ * for an any-of (one term or more) of `equals` comparisons of one field with
+ * distinct text values; `undefined` for any other shape.
+ */
+export function anyOfTextEqualities(
+  predicate: unknown,
+):
+  | { readonly fieldId: string; readonly values: readonly string[] }
+  | null
+  | undefined {
+  const node = (value: unknown): Record<string, unknown> | undefined =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  const root = node(predicate);
+  if (!root) return undefined;
+  if (root.kind === 'booleanPredicate')
+    return root.value === true ? null : undefined;
+  if (
+    root.kind !== 'anyPredicate' ||
+    !Array.isArray(root.terms) ||
+    root.terms.length === 0
+  )
+    return undefined;
+  let fieldId: string | undefined;
+  const values: string[] = [];
+  for (const raw of root.terms as unknown[]) {
+    const term = node(raw);
+    const field = node(term?.field);
+    const value = node(term?.value);
+    if (
+      term?.kind !== 'fieldComparisonPredicate' ||
+      term.operator !== 'equals' ||
+      field?.kind !== 'fieldReference' ||
+      typeof field.targetId !== 'string' ||
+      value?.kind !== 'textValue' ||
+      typeof value.value !== 'string' ||
+      (fieldId !== undefined && fieldId !== field.targetId)
+    )
+      return undefined;
+    fieldId = field.targetId;
+    values.push(value.value);
+  }
+  if (fieldId === undefined || new Set(values).size !== values.length)
+    return undefined;
+  return { fieldId, values };
+}

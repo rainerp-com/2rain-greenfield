@@ -78,6 +78,8 @@ import {
   DATE_MATHS_OPERATION_READER,
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
+  NESTED_AGGREGATE_QUERY_READER,
+  TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -115,7 +117,15 @@ import {
   hasLedgerCostObjects,
   COST_OBJECT_QUERY_READER,
 } from '../../canonical-model/src/ledger-cost-object.js';
-import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import {
+  hasLedgerDimensions,
+  LEDGER_DIMENSION_QUERY_READER,
+} from '../../canonical-model/src/ledger-dimension.js';
+import {
+  hasPostingRules,
+  POSTING_RULE_QUERY_READER,
+} from '../../canonical-model/src/posting-rule.js';
+import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
@@ -123,6 +133,7 @@ import {
   REPORT_LINK_GROUP_SURFACE_READER,
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
+import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
 import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   LINE_LOGICAL_FIELD_READER,
@@ -144,7 +155,11 @@ import {
   RECORD_TEMPLATE_OPERATION_READER,
 } from '@north-star/canonical-model';
 import { recordTemplateDeclarationProblem } from './record-template-admission.js';
-import { billingReleaseMismatch } from '../../canonical-model/src/billing.js';
+import {
+  billingReleaseMismatch,
+  RUNNING_CHARGE_SURFACE_READER,
+} from '../../canonical-model/src/billing.js';
+import { listNeedsRunningChargeReader } from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   popupDeclarationProblem,
@@ -854,6 +869,23 @@ function verifyCompiledRelease(
       'LIST_FILTER_READER_MISMATCH',
       'The list-filter declaration and surface reader floor disagree.',
     );
+  // RUNNING-CHARGE: a running charge column needs the reader that reads it.
+  const hasRunningCharge =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.surfaces) &&
+    layoutDefinition.surfaces.some(
+      (surface: unknown) =>
+        isRecord(surface) && listNeedsRunningChargeReader(surface.list),
+    );
+  if (
+    hasRunningCharge
+      ? surfaceFloor < RUNNING_CHARGE_SURFACE_READER
+      : surfaceFloor === RUNNING_CHARGE_SURFACE_READER
+  )
+    throw integrity(
+      'RUNNING_CHARGE_READER_MISMATCH',
+      'The running charge declaration and surface reader floor disagree.',
+    );
   if (
     hasOpenItemAccounts(layoutDefinition)
       ? surfaceFloor < OPEN_ITEM_ACCOUNT_SURFACE_READER
@@ -963,6 +995,22 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Link-grouped reports and the surface reader floor disagree.',
+    );
+  const hasPivot = declaredSurfaces.some(
+    (s) =>
+      isRecord(s) &&
+      isRecord(s.report) &&
+      isRecord(s.report.body) &&
+      s.report.body.version === 'grouped-report/v4',
+  );
+  if (
+    hasPivot
+      ? surfaceFloor < REPORT_PIVOT_SURFACE_READER
+      : surfaceFloor === REPORT_PIVOT_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Pivot reports and the surface reader floor disagree.',
     );
   const hasMeasure = declaredSurfaces.some((s) => isRecord(s) && s.measure);
   if (
@@ -1894,6 +1942,8 @@ function verifyFormulaProjectionReference(
           derivedTotals: false,
           dateMaths: false,
           filteredAggregates: false,
+          nestedAggregates: false,
+          timeAggregates: false,
           aggregateGates: false,
         };
   const catalogQueryFloor = Math.max(
@@ -1902,7 +1952,11 @@ function verifyFormulaProjectionReference(
     imports ? RECORD_IMPORT_QUERY_READER : 0,
     hasRecordInquiries(normalized) ? RECORD_INQUIRY_QUERY_READER : 0,
     hasLedgerCostObjects(normalized) ? COST_OBJECT_QUERY_READER : 0,
+    hasLedgerDimensions(normalized) ? LEDGER_DIMENSION_QUERY_READER : 0,
+    hasPostingRules(normalized) ? POSTING_RULE_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
+    lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
+    lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingWindow(normalized) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(normalized)
@@ -1961,13 +2015,15 @@ function verifyFormulaProjectionReference(
                                         : lineTotals.chained
                                           ? DERIVED_CHAIN_OPERATION_READER
                                           : 0;
-  const highFloors = postingOperationReaderFloors(normalized, concurrentFloor);
+  const postingMatch = postingReaderMatches(
+    normalized,
+    concurrentFloor,
+    operationFloor,
+  );
   if (
     references.length !== Number(Boolean(declaring)) ||
-    (highFloors.length > 0
-      ? concurrentFloor === QUANTITY_ENTRY_OPERATION_READER
-        ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
-        : !highFloors.includes(operationFloor)
+    (postingMatch !== undefined
+      ? !postingMatch
       : hasDocumentTaxes(normalized)
         ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
         : lineTransitionGuards(
@@ -2602,6 +2658,8 @@ function lineTotalsFloors(
   readonly derivedTotals: boolean;
   readonly dateMaths: boolean;
   readonly filteredAggregates: boolean;
+  readonly nestedAggregates: boolean;
+  readonly timeAggregates: boolean;
   readonly aggregateGates: boolean;
 } {
   const floors = lineTotalsReaderFloors(definition);
@@ -2665,12 +2723,29 @@ export function derivedPinsMismatch(
     )
       return operation.operationId;
     if (differs(expected, actual)) return operation.operationId;
+    // G16-LINKED-READS-S2: the lines a header write re-derives are exactly
+    // the binder's, so catalog bytes cannot drop a dependent and leave the
+    // lines stale.
+    const dependentEntity =
+      effect.kind === 'updateRecordEffect' && effect.entity
+        ? effect.entity.targetId
+        : args?.entityId;
+    if (
+      differs(
+        dependentEntity
+          ? binding?.headerDependents?.get(dependentEntity)
+          : undefined,
+        isRecord(contract) ? contract.headerDependents : undefined,
+      )
+    )
+      return operation.operationId;
   }
   for (const [operationId, operation] of operations)
     if (
       !declaredOperations.has(operationId) &&
       isRecord(operation.inputContract) &&
       (Object.hasOwn(operation.inputContract, 'derivedFields') ||
+        Object.hasOwn(operation.inputContract, 'headerDependents') ||
         Object.hasOwn(operation.inputContract, 'resolvedValues'))
     )
       return operationId;

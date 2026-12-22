@@ -27,6 +27,7 @@ import {
   governedProjection,
   governedStorageTarget,
 } from '../helpers/governed-storage-target.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const authored = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -66,7 +67,7 @@ test('a civil pricing date stays literal and a captured instant uses the company
 test('a fresh release binds every price source and exposes no bootstrap line writer', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'g15-release-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const output = join(directory, 'app.compiled.json');
+  const output = join(directory, 'app.compiled');
   execFileSync(
     process.execPath,
     ['--import', 'tsx', 'apps/web/scripts/compile-app-release.ts'],
@@ -75,7 +76,7 @@ test('a fresh release binds every price source and exposes no bootstrap line wri
     },
   );
   const { bootstrap, application } = parseCompiledApplication(
-    JSON.parse(readFileSync(output, 'utf8')),
+    readCompiledRelease(output),
   );
   const empty = parseNormalizedApplicationPackageJson(
     bootstrap.normalizedDefinitionBytes,
@@ -143,7 +144,7 @@ test('G15 binds editor sources to storage IDs and pins them only on the declarin
     );
   }
   const { application } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   assert.equal(
     application.compiled.bundle.releaseManifest.projections.find(

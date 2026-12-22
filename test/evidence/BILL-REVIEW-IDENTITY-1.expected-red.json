@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "BILL-REVIEW-IDENTITY-1",
+  "entries": [
+    {
+      "name": "receipt-identity-release",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Include the exact active release.",
+      "original": "        ...scope,",
+      "replacement": "        ...scope,releaseId:\"fixed\",",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "a locked receipt comparison identifies the draft, release, source records and original credits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "a locked receipt comparison identifies the draft, release, source records and original credits",
+          "expected": "ignored releaseId"
+        }
+      ]
+    },
+    {
+      "name": "receipt-identity-account",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Include the actual bill supplier.",
+      "original": "        ...scope,",
+      "replacement": "        ...scope,charge:null,",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "a locked receipt comparison identifies the draft, release, source records and original credits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "a locked receipt comparison identifies the draft, release, source records and original credits",
+          "expected": "ignored the supplier"
+        }
+      ]
+    },
+    {
+      "name": "receipt-identity-decision",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Keep the held decision distinct.",
+      "original": "        ...scope,",
+      "replacement": "        ...scope,outcome:\"within\",",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "a locked receipt comparison identifies the draft, release, source records and original credits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "a locked receipt comparison identifies the draft, release, source records and original credits",
+          "expected": "ignored a hold"
+        }
+      ]
+    },
+    {
+      "name": "receipt-identity-lines",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Include the original order lines.",
+      "original": "        ...scope,",
+      "replacement": "        ...scope,orderLines:[],",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "a locked receipt comparison identifies the draft, release, source records and original credits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "a locked receipt comparison identifies the draft, release, source records and original credits",
+          "expected": "ignored orderLines"
+        }
+      ]
+    },
+    {
+      "name": "receipt-identity-balance",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Bind the remaining cents independently of the price comparison.",
+      "original": "credits: [...credits].sort",
+      "replacement": "credits: credits.map(c=>({...c,cents:\"0\"})).sort",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "a locked receipt comparison identifies the draft, release, source records and original credits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "a locked receipt comparison identifies the draft, release, source records and original credits",
+          "expected": "ignored balance cents"
+        }
+      ]
+    },
+    {
+      "name": "receipt-identity-origin",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Keep the exact journal line for each share.",
+      "original": "          s.lineNumber,",
+      "replacement": "          0,",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "a locked receipt comparison identifies the draft, release, source records and original credits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "a locked receipt comparison identifies the draft, release, source records and original credits",
+          "expected": "ignored share lineNumber"
+        }
+      ]
+    },
+    {
+      "name": "receipt-identity-allocation",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Keep original cents on each bill line.",
+      "original": "          String(s.clearingMinor),",
+      "replacement": "          \"0\",",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "a locked receipt comparison identifies the draft, release, source records and original credits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "a locked receipt comparison identifies the draft, release, source records and original credits",
+          "expected": "ignored share clearingMinor"
+        }
+      ]
+    },
+    {
+      "name": "receipt-identity-order",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Keep the comparison independent of receipt lock order.",
+      "original": "a.movement_id < b.movement_id",
+      "replacement": "false && a.movement_id < b.movement_id",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "a locked receipt comparison identifies the draft, release, source records and original credits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "a locked receipt comparison identifies the draft, release, source records and original credits",
+          "expected": "lock order changed the comparison"
+        }
+      ]
+    },
+    {
+      "name": "receipt-identity-stale",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Refuse an earlier result when a partial settlement left prices unchanged.",
+      "original": "target.expectedComparisonDigest !== result.comparisonDigest",
+      "replacement": "target.expectedComparisonDigest === \"\"",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "reused a review after the open balance changed"
+        }
+      ]
+    },
+    {
+      "name": "receipt-identity-locked",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Read the current balances from the locked check.",
+      "original": "    credits: lockedCredits,",
+      "replacement": "    credits: [],",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "ignored a changed receipt balance at the same price"
+        }
+      ]
+    }
+  ]
+}

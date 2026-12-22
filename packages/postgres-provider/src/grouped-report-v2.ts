@@ -1,5 +1,19 @@
 import type { PoolClient } from 'pg';
-import type { LinkedReportBody } from '../../canonical-model/src/schemas.js';
+import type {
+  LinkedReportBody,
+  ReportColumnAxis,
+  ReportDimension,
+} from '../../canonical-model/src/schemas.js';
+import {
+  REPORT_COLUMN_CEILING,
+  columnMembers,
+  finishPivot,
+  pivotGridRows,
+  pivotLevels,
+  rangeMonths,
+  reportPivotOf,
+  type PivotLevelRows,
+} from '../../canonical-model/src/report-pivot.js';
 import { linkGroupKeySql } from './link-group.js';
 import type { StorageEntityTarget } from '../../compiler/src/storage.js';
 import type { GroupedExecution } from '../../runtime/src/semantic-query-gateway.js';
@@ -163,6 +177,38 @@ export async function readGroupedSnapshotV2(
       `${raw(f)} >= ${endpoint(v.from)} AND ${raw(f)} < ${endpoint(v.until)}`,
     );
   }
+  // RB-1: a pivot's column members are fixed before any row is read; month
+  // columns need the report's date range, at most 24 months of it.
+  const pivot = reportPivotOf(body);
+  const axis = pivot?.columns;
+  let months: string[] | undefined;
+  if (axis?.kind === 'calendar') {
+    const range = input.parameters[filterParameterId(axis)];
+    if (!range || typeof range !== 'object' || !('from' in range))
+      return { kind: 'narrow' };
+    months = rangeMonths(range.from, range.until);
+  }
+  const columnOperand = axis && columnOf(axis);
+  const columnSpec: ReportDimensionSpec | undefined = axis && {
+    operand: axis.fieldId,
+    kind: axis.kind,
+    type: columnOperand!.type,
+    ...(columnOperand!.basis && { basis: columnOperand!.basis }),
+    ...(axis.kind === 'calendar' && { unit: axis.unit }),
+    ...(axis.kind === 'age' && { bands: axis.bands }),
+    ...(axis.kind === 'direct' &&
+      columnOperand!.type === 'choice' &&
+      columnOperand!.options && {
+        options: columnOperand!.options.map((o) => o.id),
+      }),
+  };
+  const declaredColumns = columnSpec ? columnMembers(columnSpec, months) : [];
+  if (declaredColumns.filter((k) => k !== null).length > REPORT_COLUMN_CEILING)
+    return { kind: 'narrow' };
+  const groupDims: (ReportDimension | ReportColumnAxis)[] = [
+    ...body.dimensions,
+    ...(axis ? [axis] : []),
+  ];
   const budget = async () => {
     const ms = Math.min(limits.statementMs, request.remaining());
     await client.query(
@@ -218,7 +264,7 @@ export async function readGroupedSnapshotV2(
   // date only for a report that ages something.
   let asOfParameter: string | undefined;
   const asOf = () => (asOfParameter ??= param(horizon.businessDate));
-  const dims = body.dimensions.map((d, i) => {
+  const dims = groupDims.map((d, i) => {
     let value: string;
     if (d.kind === 'link') {
       const link = links.find((l) => pathKey(l.via) === pathKey(d.via))!;
@@ -255,7 +301,7 @@ export async function readGroupedSnapshotV2(
           .join('') +
         ' END';
     }
-    return guard(d.via, value) + ' AS d' + i;
+    return guard('via' in d ? d.via : undefined, value) + ' AS d' + i;
   });
   const names = dims.map((_, i) => 'd' + i);
   const titles = body.dimensions.flatMap((d, i) =>
@@ -320,12 +366,42 @@ export async function readGroupedSnapshotV2(
         return `count(DISTINCT m${i})::text AS v${i}, ${missing}, 0 AS n${i}`;
     }
   });
-  const grouping = names.length
-    ? `GROUP BY GROUPING SETS ((part,${names.join(',')}),(part))`
-    : 'GROUP BY part';
-  const totalFlag = names.length ? `grouping(d0)::int` : '1';
   const partitions =
     currency?.kind === 'stored' ? currency.codes.length + 1 : 1;
+  const rowCount = body.dimensions.length;
+  const levels = pivot
+    ? pivotLevels({
+        rows: rowCount,
+        column: !!axis,
+        subtotals: pivot.subtotals,
+      })
+    : undefined;
+  // Every legitimate result fits this many rows: grid rows (at most
+  // `groups`, across partitions) times columns (declared members, absence
+  // and Restricted), plus one row per level above them (amendment 6).
+  const columnBound = axis ? declaredColumns.length + 2 : 0;
+  const rowBound = limits.groups;
+  const pivotBound = levels
+    ? rowBound * Math.max(columnBound, 1) +
+      (axis ? rowBound + columnBound * partitions : 0) +
+      (pivot!.subtotals ? rowBound * (columnBound + 1) : 0) +
+      partitions
+    : 0;
+  const grouping = levels
+    ? `GROUP BY GROUPING SETS (${levels
+        .map(
+          (l) =>
+            '(' + ['part', ...l.positions.map((p) => 'd' + p)].join(',') + ')',
+        )
+        .join(',')})`
+    : names.length
+      ? `GROUP BY GROUPING SETS ((part,${names.join(',')}),(part))`
+      : 'GROUP BY part';
+  const totalFlag = levels
+    ? `grouping(${names.join(',')})::int`
+    : names.length
+      ? `grouping(d0)::int`
+      : '1';
   await budget();
   const result = await client.query(
     `WITH candidates AS MATERIALIZED (SELECT g.* ${range}), admitted AS (
@@ -335,11 +411,20 @@ export async function readGroupedSnapshotV2(
     SELECT part${names.length ? ',' + names.join(',') : ''},${totalFlag} AS total,count(*)::int AS facts,${aggregates.join(',')}${titles.map((t) => ',min(' + t.alias + ') AS ' + t.alias).join('')}
     FROM admitted ${grouping}
     ORDER BY total DESC
-    LIMIT ${param(limits.groups + 1 + partitions)}`,
+    LIMIT ${param(levels ? pivotBound + 1 : limits.groups + 1 + partitions)}`,
     args,
   );
+  if (levels && result.rows.length > pivotBound) return { kind: 'narrow' };
   const key = (v: unknown): GroupKey =>
     v == null ? null : v === 'r' ? RESTRICTED_KEY : String(v).slice(1);
+  const keyAt = (position: number, value: unknown): GroupKey =>
+    groupDims[position]?.kind === 'link'
+      ? value == null
+        ? null
+        : value === RESTRICTED_LINK_GROUP
+          ? RESTRICTED_KEY
+          : String(value)
+      : key(value);
   const specs: ReportMeasureSpec[] = measures.map((m, i) => ({
     id: m.measureId,
     operator: m.operator.kind,
@@ -354,6 +439,14 @@ export async function readGroupedSnapshotV2(
   }));
   const groups: GroupedRow[] = [];
   const totals: GroupedRow[] = [];
+  const levelRows: PivotLevelRows = {
+    cells: groups,
+    rowTotals: [],
+    columnTotals: [],
+    subtotals: [],
+    subtotalCells: [],
+    totals,
+  };
   let facts = 0;
   for (const r of result.rows) {
     const part: CurrencyPartition = !currency
@@ -361,24 +454,23 @@ export async function readGroupedSnapshotV2(
       : r.part === null
         ? { kind: 'noCurrency' }
         : { kind: 'currency', code: String(r.part) };
+    const level = levels
+      ? levels.find((l) => l.mask === Number(r.total))
+      : {
+          level: r.total ? 'totals' : 'cells',
+          positions: names.map((_, i) => i),
+        };
+    if (!level) throw new Error('Unknown report grouping set');
+    const positions = level.level === 'totals' ? [] : level.positions;
     const row: GroupedRow = {
       partition: part,
-      keys: r.total
-        ? []
-        : names.map((n, i) => {
-            const value = r[n];
-            return body.dimensions[i]?.kind === 'link'
-              ? value == null
-                ? null
-                : value === RESTRICTED_LINK_GROUP
-                  ? RESTRICTED_KEY
-                  : String(value)
-              : key(value);
-          }),
-      ...(!r.total &&
+      keys: positions.map((p) => keyAt(p, r['d' + p])),
+      ...(positions.length > 0 &&
         titles.length > 0 && {
-          keyLabels: names.map(
-            (_, i) => (r['title' + i] as string | null | undefined) ?? null,
+          keyLabels: positions.map((p) =>
+            p < rowCount
+              ? ((r['title' + p] as string | null | undefined) ?? null)
+              : null,
           ),
         }),
       cells: specs.map((m, i) => {
@@ -402,12 +494,10 @@ export async function readGroupedSnapshotV2(
         };
       }),
     };
-    if (r.total) {
-      totals.push(row);
-      facts += Number(r.facts);
-    } else groups.push(row);
+    levelRows[level.level as keyof PivotLevelRows].push(row);
+    if (level.level === 'totals') facts += Number(r.facts);
   }
-  if (groups.length > limits.groups) return { kind: 'narrow' };
+  if (!levels && groups.length > limits.groups) return { kind: 'narrow' };
   if (!totals.length && currency?.kind !== 'stored')
     totals.push({
       keys: [],
@@ -430,6 +520,18 @@ export async function readGroupedSnapshotV2(
         c.options && { options: c.options.map((o) => o.id) }),
     };
   });
+  if (levels) {
+    const finished = finishPivot(
+      dimSpecs,
+      columnSpec,
+      specs,
+      levelRows,
+      declaredColumns,
+    );
+    if (pivotGridRows(finished).length > limits.groups)
+      return { kind: 'narrow' };
+    return { ...finished, facts, horizon };
+  }
   const filled = finishGroups(
     dimSpecs,
     specs,

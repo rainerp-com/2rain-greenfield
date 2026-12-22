@@ -4,6 +4,11 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
+import {
+  billedCustomer,
+  priceProposalFields,
+  priceProposalWords,
+} from '../../../packages/customization/src/rate-price-words.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { displayInstant, recordZoneText } from './date-time-field.js';
 import { moneyText } from './list-declaration.js';
@@ -34,6 +39,32 @@ export function presentedField(
     presentedFields.set(view, fields);
   }
   return fields.get(fieldId);
+}
+
+const dateOnlyFields = new WeakMap<RequestRuntimeView, ReadonlySet<string>>();
+/**
+ * UI-POLISH-1: a date-time field some document editor declares `dateOnly`
+ * (an order date: a calendar day stored as an instant) reads as that day
+ * alone, with no clock and no zone, wherever its value is shown. Only the
+ * field's declared type says so, never a List's display format: a counted-at
+ * or effective-at instant keeps its clock.
+ */
+export function isDateOnlyField(
+  view: RequestRuntimeView,
+  fieldId: string,
+): boolean {
+  let fields = dateOnlyFields.get(view);
+  if (!fields) {
+    fields = new Set(
+      readCompiledSurfaceManifest(view).surfaces.flatMap((surface) => [
+        ...(surface.documentEditor?.headerFields ?? []).flatMap((field) =>
+          field.dateOnly ? [field.fieldId] : [],
+        ),
+      ]),
+    );
+    dateOnlyFields.set(view, fields);
+  }
+  return fields.has(fieldId);
 }
 
 /**
@@ -80,6 +111,16 @@ export function displayFieldValue(
   // A logical dateTime prints its capture in record zone (ADR-0087).
   const recorded = recordZoneText(value);
   if (recorded !== null) return recorded;
+  // PRICE-FORMS-2: a price rule's stored proposal reads as a price.
+  const rule = priceProposalFields(view.projections.surface.payload).get(
+    fieldId,
+  );
+  if (rule && typeof value === 'string' && value)
+    return priceProposalWords(
+      rule,
+      value,
+      billedCustomer(view.projections.surface.payload, rule, record),
+    );
   const field = presentedField(view, fieldId);
   if (field?.kind === 'addressFieldType')
     return SavedAddressSchema.safeParse(value).data?.text ?? '';
@@ -129,6 +170,11 @@ export function displayFieldValue(
     field?.kind === 'dateTimeFieldType' &&
     Number.isFinite(Date.parse(result))
   )
-    return displayInstant(result, 'UTC') + ' UTC';
+    return isDateOnlyField(view, fieldId)
+      ? new Intl.DateTimeFormat('en', {
+          dateStyle: 'medium',
+          timeZone: 'UTC',
+        }).format(new Date(result))
+      : displayInstant(result, 'UTC') + ' UTC';
   return result;
 }

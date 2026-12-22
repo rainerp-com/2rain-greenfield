@@ -119,8 +119,8 @@
       "name": "bb1a-generate-confirmation-none",
       "claim": "A14 (money action without a person): Generate charges runs only with a person's confirmation grant, also from the assistant.",
       "file": "packages/customization/src/apply/billing-binding.ts",
-      "original": "      operationId: ids.generateOperationId!,\n      label: 'Generate charges',\n      tier: 'o1',\n      confirmation: 'humanRequired',",
-      "replacement": "      operationId: ids.generateOperationId!,\n      label: 'Generate charges',\n      tier: 'o1',\n      confirmation: 'none',",
+      "original": "      operationId: ids.generateOperationId!,\n      label: generateLabel,\n      tier: 'o1',\n      confirmation: 'humanRequired',",
+      "replacement": "      operationId: ids.generateOperationId!,\n      label: generateLabel,\n      tier: 'o1',\n      confirmation: 'none',",
       "test": {
         "files": ["test/postgres/billing-binding-interval.test.ts"]
       },

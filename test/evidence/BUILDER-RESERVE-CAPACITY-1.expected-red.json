@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "BUILDER-RESERVE-CAPACITY-1",
+  "entries": [
+    {
+      "name": "capacity-place-held",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Free stock is on hand less what every live reservation holds at the place.",
+      "original": "onHand - heldAtPlace : 0n",
+      "replacement": "onHand : 0n",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "reservations of another line compete for the place, not the line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "reservations of another line compete for the place, not the line",
+          "expected": "another line holds: wrong figures"
+        }
+      ]
+    },
+    {
+      "name": "capacity-usable",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Nothing is free at a place whose stock is not usable.",
+      "original": "place!.usable ? onHand",
+      "replacement": "true ? onHand",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "reservations of another line compete for the place, not the line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "reservations of another line compete for the place, not the line",
+          "expected": "unusable place: wrong figures"
+        }
+      ]
+    },
+    {
+      "name": "capacity-line-held",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "The line's own live holds reduce what is open on it.",
+      "original": "ordered - shipped - heldOnLine;",
+      "replacement": "ordered - shipped;",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "partial fulfillment, the line’s own holds and released holds"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "partial fulfillment, the line’s own holds and released holds",
+          "expected": "partly shipped and held: wrong figures"
+        }
+      ]
+    },
+    {
+      "name": "capacity-shipped",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Confirmed shipments reduce what is open on the line.",
+      "original": "const open = ordered - shipped -",
+      "replacement": "const open = ordered -",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "partial fulfillment, the line’s own holds and released holds"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "partial fulfillment, the line’s own holds and released holds",
+          "expected": "partly shipped and held: wrong figures"
+        }
+      ]
+    },
+    {
+      "name": "capacity-min",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "The reservable quantity is bounded by free stock as well as the open line.",
+      "original": "free < open ? free : open",
+      "replacement": "open",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "an untouched line is bounded by the smaller of free stock and its open quantity"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "an untouched line is bounded by the smaller of free stock and its open quantity",
+          "expected": "stock short: wrong figures"
+        }
+      ]
+    },
+    {
+      "name": "capacity-floor",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Nothing is reservable when holds exceed on hand.",
+      "original": "smaller > 0n ? smaller : 0n",
+      "replacement": "smaller",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "reservations of another line compete for the place, not the line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "reservations of another line compete for the place, not the line",
+          "expected": "held beyond on hand: wrong figures"
+        }
+      ]
+    },
+    {
+      "name": "capacity-absent-figure",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "An absent quantity is refused as missing, never read as zero or malformed.",
+      "original": "if (value === undefined || value === null)\n    refuse('missing', `The ${what} is not known.`);",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "absent figures are never zero"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "absent figures are never zero",
+          "expected": "no on hand: refused for quantity"
+        }
+      ]
+    },
+    {
+      "name": "capacity-absent-place",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Absent place figures refuse.",
+      "original": "if (!place) refuse('missing', 'The stock at the place is not known.');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "absent figures are never zero"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "absent figures are never zero",
+          "expected": "no place figures: TypeError"
+        }
+      ]
+    },
+    {
+      "name": "capacity-overshipped",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Shipped beyond ordered needs reconciliation.",
+      "original": "shipped > ordered ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "inconsistent figures need reconciliation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "inconsistent figures need reconciliation",
+          "expected": "shipped beyond ordered: calculated what it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "capacity-negative-hold",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "A negative hold at the place needs reconciliation.",
+      "original": "heldAtPlace < 0n",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "inconsistent figures need reconciliation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "inconsistent figures need reconciliation",
+          "expected": "negative place hold: calculated what it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "capacity-release",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Figures of another release are stale.",
+      "original": "lineFigures!.releaseId !== line.releaseId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "figures must be for this release, company, revision, line, item, place and unit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "figures must be for this release, company, revision, line, item, place and unit",
+          "expected": "line figures of another release: calculated what it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "capacity-revision",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Figures read before the line changed are stale.",
+      "original": "lineFigures!.lineRevision !== line.lineRevision",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "figures must be for this release, company, revision, line, item, place and unit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "figures must be for this release, company, revision, line, item, place and unit",
+          "expected": "stale line revision: calculated what it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "capacity-company",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Figures of another company are refused.",
+      "original": "place!.legalEntityId !== line.legalEntityId ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "figures must be for this release, company, revision, line, item, place and unit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "figures must be for this release, company, revision, line, item, place and unit",
+          "expected": "place in another company: calculated what it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "capacity-place",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Figures of another place are refused.",
+      "original": "place!.locationId !== line.locationId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "figures must be for this release, company, revision, line, item, place and unit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "figures must be for this release, company, revision, line, item, place and unit",
+          "expected": "another place: calculated what it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "capacity-unit",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Units compare exactly.",
+      "original": "place!.unit !== line.unit ||",
+      "replacement": "place!.unit.trim() !== line.unit.trim() ||",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "figures must be for this release, company, revision, line, item, place and unit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "figures must be for this release, company, revision, line, item, place and unit",
+          "expected": "place unit with trailing space: calculated what it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "capacity-shortage-boundary",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Exactly the free quantity can be requested, as reserve admits it.",
+      "original": "if (free < requested!)",
+      "replacement": "if (free <= requested!)",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "a requested quantity is refused as the reserve transition refuses it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "a requested quantity is refused as the reserve transition refuses it",
+          "expected": "not fully available at this location"
+        }
+      ]
+    },
+    {
+      "name": "capacity-open-boundary",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Exactly the open quantity can be requested, as reserve admits it.",
+      "original": "if (open < requested!)",
+      "replacement": "if (open <= requested!)",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "a requested quantity is refused as the reserve transition refuses it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "a requested quantity is refused as the reserve transition refuses it",
+          "expected": "exceeds the order line open-to-ship quantity"
+        }
+      ]
+    },
+    {
+      "name": "capacity-exact-decimal",
+      "file": "packages/postgres-provider/src/reservation-capacity.ts",
+      "claim": "Quantities are exact decimals as fulfillment parses them, never floats.",
+      "original": "return fulfillmentQuantity(value as string);",
+      "replacement": "return BigInt(Math.round(Number(value) * 1e18));",
+      "test": {
+        "files": ["test/unit/reservation-capacity.test.ts"],
+        "namePattern": "exact decimals at the edge of the engine’s precision"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-capacity.test.ts",
+          "name": "exact decimals at the edge of the engine’s precision",
+          "expected": "largest exact: wrong figures"
+        }
+      ]
+    }
+  ]
+}

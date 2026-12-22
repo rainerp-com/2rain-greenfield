@@ -1,11 +1,17 @@
 export * from './board.js';
+export * from './logic-block.js';
+export * from './logic-block-use.js';
+export * from './capability-inserts.js';
 export * from './capability-moves.js';
+export * from './cancel-effects.js';
+export * from './time-totals.js';
 export * from './calendar-view.js';
 export * from './resource-timeline.js';
 export * from './unique-scope.js';
 export * from './record-template.js';
 export * from './layout.js';
 export * from './read-model-dependencies.js';
+export * from './document-tolerance.js';
 export {
   ADOPTED_LANGUAGE_VERSION,
   ADOPTED_NORMALIZATION_PROFILE_VERSION,
@@ -116,10 +122,13 @@ export {
   type VersionedPredicateExpression,
   FormulaValidationRuleDefinitionSchema,
   OperationRoleKeySchema,
+  TRANSITION_MEANINGS,
+  type TransitionMeaning,
   isNarrowableOperationId,
 } from './schemas.js';
 export {
   canonicalAuthoredProjection,
+  canonicalizeNormalized,
   normalizeApplicationPackage,
   parseAuthoredApplicationPackageJson,
   parseNormalizedApplicationPackageJson,
@@ -173,7 +182,11 @@ export {
 } from './legal-entity-scope-kernel.js';
 export {
   canonicalize,
+  copyPlainData,
   canonicalizeAndHash,
+  canonicalTextAndHash,
+  COMPILE_REFERENCE_PATH,
+  COMPILE_WORK,
   type CanonicalizedContent,
 } from './canonicalize.js';
 export {
@@ -197,6 +210,7 @@ export * from './address.js';
 export * from './booking.js';
 export * from './engine-facts.js';
 export * from './workflow-schedule.js';
+export * from './calendar-recurrence.js';
 export * from './workflow-condition.js';
 export {
   ReportBodySchema,
@@ -205,6 +219,8 @@ export {
   ReportBodyV1Schema,
   ReportBodyV2Schema,
   ReportBodyV3Schema,
+  ReportBodyV4Schema,
+  ReportColumnAxisSchema,
   ReportFilterV2Schema,
   MeasureRevisionSchema,
   ReportDimensionSchema,
@@ -214,6 +230,8 @@ export {
   type ReportBodyV1,
   type ReportBodyV2,
   type ReportBodyV3,
+  type ReportBodyV4,
+  type ReportColumnAxis,
   type LinkedReportBody,
   type ReportDimension,
   type ReportOperator,
@@ -227,6 +245,7 @@ export {
 } from './schemas.js';
 export * from './grouped-aggregate.js';
 export * from './grouped-aggregate-v2.js';
+export * from './report-pivot.js';
 export * from './date-time-field.js';
 export * from './logical-field.js';
 export * from './logical-field-bindings.js';
@@ -241,9 +260,15 @@ export {
   type DocumentTemplateRevision,
 } from './document-template-schema.js';
 export * from './surface-presentation-schema.js';
-export { listNeedsListFilterReader } from './surface-list.js';
+export {
+  listNeedsListFilterReader,
+  listNeedsRunningChargeReader,
+  RUNNING_CHARGE_PAGE_LIMIT,
+} from './surface-list.js';
 export * from './surface-presentation.js';
 export {
+  ApprovalApproverSchema,
+  type ApprovalApprover,
   SurfacePresentationRevisionSchema,
   CompiledPresentationSchema,
   type CompiledPresentation,
@@ -254,18 +279,39 @@ export type {
   ValidationScalar,
 } from './formula-validation.js';
 export * from './line-totals.js';
+export type {
+  CalculationRounding,
+  CalculationTerm,
+  CollectPriceTerm,
+  DayCountKind,
+  DerivedCondition,
+} from './line-totals-schema.js';
 export * from './quantity-entry.js';
 export * from './open-item.js';
 export * from './open-item-detail.js';
+export * from './open-item-history.js';
+export * from './recognition.js';
 export * from './progress.js';
 export * from './progress-reader.js';
 export * from './document-tax.js';
+export * from './document-match.js';
+export * from './posting-rule.js';
+export * from './match-variance.js';
 export * from './document-posting.js';
 export * from './line-stock.js';
+export * from './permission-by-name.js';
+export * from './structure.js';
+export * from './item-flow.js';
+export * from './posted-delivery.js';
+export * from './posted-charge.js';
+export * from './posted-charge-values.js';
 export * from './time-clock.js';
 export * from './work-log.js';
 export * from './linked-step.js';
 export * from './link-set.js';
+export * from './link-set-dependents.js';
 export * from './document-posting-engines.js';
 export * from './ledger-document-posting.js';
 export * from './document-generation.js';
+export * from './header-reads.js';
+export * from './line-pricing.js';

@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "packet": "OWNER-SEAT-1",
+  "entries": [
+    {
+      "name": "owner-self-assign-refusal",
+      "claim": "A seated, licensed owner can never assign a company role to themself (wider grant).",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "  IF p=ids[1] THEN RETURN false; END IF;\n  IF (kind='grant'",
+      "replacement": "  IF false THEN RETURN false; END IF;\n  IF (kind='grant'",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-boundaries.test.ts"],
+        "namePattern": "the install step seats one owner per tenant"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-boundaries.test.ts",
+          "name": "the install step seats one owner per tenant; self-assignment, self-review, member grants and cross-tenant reach are refused",
+          "expected": "the owner may assign a role to themself"
+        }
+      ]
+    },
+    {
+      "name": "owner-seat-tenant-predicate",
+      "claim": "Re-syncing one tenant's owner seat never writes a grant into another tenant (crossed tenant boundary).",
+      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "original": "     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.role_key='staff-owner' AND r.revoked_at IS NULL\n    ON CONFLICT DO NOTHING;",
+      "replacement": "     WHERE r.role_key='staff-owner' AND r.revoked_at IS NULL\n    ON CONFLICT DO NOTHING;",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-journey.test.ts",
+          "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
+          "expected": "the other tenant seat"
+        }
+      ]
+    },
+    {
+      "name": "owner-seat-sync-at-install",
+      "claim": "The attended install step seats the owner with the verified design. An \"it works\" control, not a harm control: without the sync the owner holds less, not more.",
+      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "original": "  RETURN north_star_internal.staff_owner_seat_sync(t,e); END",
+      "replacement": "  RETURN 0; END",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-journey.test.ts",
+          "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
+          "expected": "the install step did not seat the owner"
+        }
+      ]
+    },
+    {
+      "name": "owner-seat-trigger-resync",
+      "claim": "The seat follows each newly verified design (the trigger on SWAPPED_VERIFIED receipts is the only re-sync). An \"it works\" control: without it the owner holds less, not more.",
+      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "original": "  PERFORM north_star_internal.staff_owner_seat_sync(NEW.tenant_id,NEW.environment_id);\n  RETURN NULL;",
+      "replacement": "  RETURN NULL;",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-journey.test.ts",
+          "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
+          "expected": "the re-synced seat"
+        }
+      ]
+    },
+    {
+      "name": "owner-self-reviewer-refusal",
+      "claim": "The owner can never open a decision naming themself reviewer. A naming control: the terms reader and the consume step refuse it again.",
+      "file": "db/migrations/0200_staff_second_approver.sql",
+      "original": "OR cardinality(ids)<>1 OR p=ids[1]\n",
+      "replacement": "OR cardinality(ids)<>1\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-boundaries.test.ts"],
+        "namePattern": "the install step seats one owner per tenant"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-boundaries.test.ts",
+          "name": "the install step seats one owner per tenant; self-assignment, self-review, member grants and cross-tenant reach are refused",
+          "expected": "the owner may name themself reviewer"
+        }
+      ]
+    },
+    {
+      "name": "owner-reviewer-consume-subject",
+      "claim": "A reviewer decision never changes its own decider's eligibility: the consume step is the last line. A self-targeted 'remove' proof would change the decider's eligibility, so without the subject check the rolled-back call stores a new eligibility event for the decider.",
+      "file": "db/migrations/0200_staff_second_approver.sql",
+      "original": "  IF proof.outcome NOT IN ('appoint','remove') OR subject=proof.principal_id\n",
+      "replacement": "  IF proof.outcome NOT IN ('appoint','remove')\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-boundaries.test.ts"],
+        "namePattern": "the install step seats one owner per tenant"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-boundaries.test.ts",
+          "name": "the install step seats one owner per tenant; self-assignment, self-review, member grants and cross-tenant reach are refused",
+          "expected": "a reviewer decision recorded its own decider"
+        }
+      ]
+    },
+    {
+      "name": "reviewer-design-review-only",
+      "claim": "Owner ruling 2026-12-18 (4): a named reviewer may decide a design but never a platform release or a workflow retry (wider grant); without the bar the reviewer flag passes both.",
+      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "original": "  RETURN NOT north_star_internal.staff_design_review_only(t,p);",
+      "replacement": "  RETURN true;",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-journey.test.ts",
+          "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
+          "expected": "a design reviewer passed release authority"
+        }
+      ]
+    },
+    {
+      "name": "reviewer-upgrade-insert",
+      "claim": "Orchestrator ruling 2026-12-18 (1): a design reviewer can never approve an upgrade to a new platform release of any company, customized or not (release activated that should be refused). Without the upgrade-wins rule the trigger stores the reviewer's approval of an upgrade preparation.",
+      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "original": "              WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(prep.tenant_id,prep.environment_id,prep.target_release_id))\n       AND NOT north_star_internal.staff_upgrade_preparation(prep))\n",
+      "replacement": "              WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(prep.tenant_id,prep.environment_id,prep.target_release_id))\n       OR north_star_internal.staff_upgrade_preparation(prep))\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-journey.test.ts",
+          "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
+          "expected": "a design reviewer approved a platform upgrade"
+        }
+      ]
+    },
+    {
+      "name": "reviewer-upgrade-decision",
+      "claim": "A design reviewer is refused a customize decision on an upgrade preparation before it is offered (wider grant); without the bar the decision authority passes it.",
+      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "original": "  RETURN NOT (north_star_internal.staff_design_review_only(t,p) AND EXISTS (\n",
+      "replacement": "  RETURN NOT (false AND EXISTS (\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-journey.test.ts",
+          "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
+          "expected": "a design reviewer was offered a platform upgrade decision"
+        }
+      ]
+    },
+    {
+      "name": "reviewer-release-approval-trigger",
+      "claim": "A design reviewer's release approval of a preparation without customization patches is never stored (release activated that should be refused); without the trigger's refusal the row is stored.",
+      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "original": "    THEN RAISE EXCEPTION 'decision authority refused'; END IF;\n  RETURN NEW; END",
+      "replacement": "    THEN NULL; END IF;\n  RETURN NEW; END",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-journey.test.ts",
+          "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
+          "expected": "a design reviewer approved a platform release"
+        }
+      ]
+    },
+    {
+      "name": "reviewer-remedy-bar",
+      "claim": "A design reviewer can never retry or cancel a suspended workflow run through workflow_apply_remedy (wider grant); without the bar the reviewer's call cancels the run.",
+      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "original": "  ), false) OR north_star_internal.staff_design_review_only(tenant, principal) OR EXISTS (\n",
+      "replacement": "  ), false) OR EXISTS (\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-journey.test.ts",
+          "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
+          "expected": "a design reviewer cancelled a suspended workflow run"
+        }
+      ]
+    }
+  ]
+}

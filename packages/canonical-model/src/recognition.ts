@@ -1,0 +1,192 @@
+/**
+ * DEFERRED-REVENUE-1: recognize an invoice line over time.
+ *
+ * A line of an owner-built receivable invoice whose posting rule declares
+ * `counterRole.recognition` and whose "recognize from" date is set posts its
+ * amount to the company's deferred revenue account instead of the line's own
+ * income role. A schedule of calendar-month periods is frozen in the issue
+ * transaction, and a period run (a separate, confirmed ledger operation)
+ * moves each period's share from deferred revenue to the line's income role
+ * exactly once.
+ *
+ * This module is the one statement of the arithmetic. The SQL in the ledger
+ * migration computes the same rows; the PostgreSQL test compares both.
+ *
+ * By days, exactly as ADR-0093 §4 states it: over the range [start, end)
+ * (end exclusive: the day after "recognize until", or `periods` whole months
+ * after the start), the amount earned through day D is
+ * floor(amount x (D - start) / (end - start)) in BigInt. Period k is the k-th
+ * calendar month the range touches; its share is the earned amount at the
+ * month's end (or at the range's end) less the earned amount at its start,
+ * so every share is non-negative and the last period takes the remainder:
+ * the shares sum exactly to the line amount.
+ */
+
+/** A runtime below this rung would post a declared deferral as revenue. */
+export const RECOGNITION_OPERATION_READER = 133;
+
+/** The most calendar months one line may be recognized over (ten years). */
+export const RECOGNITION_MAXIMUM_PERIODS = 120;
+
+export interface RecognitionPeriod {
+  /** 1-based period number. */
+  readonly index: number;
+  /** The first day of the period's calendar month, YYYY-MM-DD. */
+  readonly month: string;
+  /** The day the period's share is booked: the month's last day, or the
+   * issue day when that is later. */
+  readonly date: string;
+  /** Minor units recognized in this period. */
+  readonly amount: bigint;
+}
+
+const CIVIL = /^(\d{4})-(\d{2})-(\d{2})$/u;
+
+function civil(value: string): { y: number; m: number; d: number } {
+  const match = CIVIL.exec(value);
+  if (!match) throw new RangeError(`not a calendar date: ${value}`);
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  )
+    throw new RangeError(`not a calendar date: ${value}`);
+  return { y, m, d };
+}
+
+const pad = (n: number, width = 2) => String(n).padStart(width, '0');
+const DAY = 86_400_000;
+const dayNumber = (value: string) => {
+  const { y, m, d } = civil(value);
+  return Date.UTC(y, m - 1, d) / DAY;
+};
+const civilOf = (day: number) => {
+  const date = new Date(day * DAY);
+  return `${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+};
+
+function lastDay(y: number, m: number): number {
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+/** `periods` whole months after `start`, the day clamped to the month's end. */
+export function addMonths(start: string, periods: number): string {
+  const { y, m, d } = civil(start);
+  const index = y * 12 + (m - 1) + periods;
+  const [ny, nm] = [Math.floor(index / 12), (index % 12) + 1];
+  return `${pad(ny, 4)}-${pad(nm)}-${pad(Math.min(d, lastDay(ny, nm)))}`;
+}
+
+/**
+ * The exclusive end of a line's range: the day after `until`, or `periods`
+ * whole months after `start`.
+ */
+export function recognitionEnd(
+  start: string,
+  through: { readonly until: string } | { readonly periods: number },
+): string {
+  if ('until' in through) {
+    if (through.until < start)
+      throw new RangeError('the end precedes the start');
+    return civilOf(dayNumber(through.until) + 1);
+  }
+  if (
+    !Number.isInteger(through.periods) ||
+    through.periods < 1 ||
+    through.periods > RECOGNITION_MAXIMUM_PERIODS
+  )
+    throw new RangeError('periods must be 1 to 120');
+  return addMonths(start, through.periods);
+}
+
+/** The calendar months the range [start, end) touches. */
+export function recognitionMonths(start: string, end: string): number {
+  const a = civil(start);
+  if (end <= start) throw new RangeError('the end does not follow the start');
+  const b = civil(civilOf(dayNumber(end) - 1));
+  return (b.y - a.y) * 12 + (b.m - a.m) + 1;
+}
+
+/**
+ * The frozen schedule of one line: `amount` minor units earned by days over
+ * [start, end), one period per calendar month, booked no earlier than
+ * `issueDay`.
+ */
+export function recognitionSchedule(
+  amount: bigint,
+  start: string,
+  end: string,
+  issueDay: string,
+): readonly RecognitionPeriod[] {
+  if (amount < 0n) throw new RangeError('a recognized amount is not negative');
+  const months = recognitionMonths(start, end);
+  if (months > RECOGNITION_MAXIMUM_PERIODS)
+    throw new RangeError('a line spans at most 120 calendar months');
+  civil(issueDay);
+  const first = dayNumber(start);
+  const total = BigInt(dayNumber(end) - first);
+  const earned = (day: number) =>
+    (amount *
+      BigInt(Math.max(0, Math.min(day, first + Number(total)) - first))) /
+    total;
+  const { y, m } = civil(start);
+  const rows: RecognitionPeriod[] = [];
+  for (let k = 1; k <= months; k += 1) {
+    const index = y * 12 + (m - 1) + (k - 1);
+    const [py, pm] = [Math.floor(index / 12), (index % 12) + 1];
+    const monthStart = Date.UTC(py, pm - 1, 1) / DAY;
+    const nextStart = Date.UTC(py, pm, 1) / DAY;
+    const close = `${pad(py, 4)}-${pad(pm)}-${pad(lastDay(py, pm))}`;
+    rows.push({
+      index: k,
+      month: `${pad(py, 4)}-${pad(pm)}-01`,
+      date: close < issueDay ? issueDay : close,
+      amount: earned(nextStart) - earned(Math.max(monthStart, first)),
+    });
+  }
+  return rows;
+}
+
+type Json = Record<string, unknown>;
+const isRecord = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** True when any open-item posting rule declares recognition over time. */
+export function declaresRecognition(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItemPostings) &&
+    definition.openItemPostings.some(
+      (rule) =>
+        isRecord(rule) &&
+        isRecord(rule.counterRole) &&
+        rule.counterRole.recognition !== undefined,
+    )
+  );
+}
+
+/** The ledger's recognition run and its reversal (DEFERRED-REVENUE-1). */
+export const LEDGER_RECOGNITION_RUN_CAPABILITY_ID =
+  'northstar.ledger:capability.ledger_recognition_run' as const;
+export const LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID =
+  'northstar.ledger:capability.ledger_recognition_reverse' as const;
+
+/**
+ * True for an operation the ledger reviews before a person confirms it: the
+ * run (the due moves and their digest) and the reversal (the latest run).
+ */
+export function reviewsRecognition(definition: {
+  readonly effect: { readonly kind: string };
+}): boolean {
+  const effect = definition.effect as {
+    readonly kind: string;
+    readonly capability?: { readonly targetId?: unknown };
+  };
+  return (
+    effect.kind === 'registeredCapabilityEffect' &&
+    (effect.capability?.targetId === LEDGER_RECOGNITION_RUN_CAPABILITY_ID ||
+      effect.capability?.targetId === LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID)
+  );
+}

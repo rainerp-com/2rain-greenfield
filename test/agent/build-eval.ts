@@ -1483,6 +1483,25 @@ export async function runBuildCase(
         result.reasons.push(...score.reasons);
       }
     }
+    if (expect.outcome === 'staffRole') {
+      // ROLE-PUBLISH-SIGNED-1: the accepted change is one saveStaffRole with
+      // the requested name and exactly the requested permissions, activated.
+      const parsed = parseCustomizationPatch(accepted);
+      const role =
+        parsed.status === 'parsed' && parsed.patch.kind === 'saveStaffRole'
+          ? parsed.patch.role
+          : undefined;
+      const wanted = expect.permissions.map((local) => NS + ':' + local).sort();
+      const ok =
+        result.activated &&
+        !!role &&
+        nameMatches(expect.label, slug(role.label)) &&
+        JSON.stringify([...role.applicationPermissions].sort()) ===
+          JSON.stringify(wanted);
+      result.e2e = result.activated;
+      result.behaviour = ok;
+      if (!ok) result.reasons.push('the staff role is not the requested one');
+    }
     if (expect.outcome === 'journalCostObject' && result.activated) {
       const parsed = parseCustomizationPatch(accepted);
       const requested =
@@ -1506,6 +1525,43 @@ export async function runBuildCase(
       if (!result.behaviour)
         result.reasons.push(
           'The active journal does not bind the requested cost-object type and source.',
+        );
+    }
+    // POSTING-RULES-1: the active release carries the drafted rule; its
+    // legs name exactly the expected roles on each side.
+    if (expect.outcome === 'postingRule' && result.activated) {
+      const parsed = parseCustomizationPatch(accepted);
+      const rule =
+        parsed.status === 'parsed' && parsed.patch.kind === 'addPostingRule'
+          ? parsed.patch
+          : undefined;
+      const roles = (side: string) =>
+        (rule?.legs ?? [])
+          .filter((leg) => leg.side === side)
+          .map((leg) => leg.roleId.split('.').at(-1))
+          .sort();
+      result.e2e = result.behaviour =
+        !!rule &&
+        rule.entity === NS + ':entity.' + expect.entity &&
+        canonicalize(roles('debit')) ===
+          canonicalize([...expect.debit].sort()) &&
+        canonicalize(roles('credit')) ===
+          canonicalize([...expect.credit].sort());
+      if (!result.behaviour)
+        result.reasons.push(
+          'The drafted rule does not post the requested roles on the deposit.',
+        );
+    }
+    // POSTING-RULES-1: the drafted change ends the type's rule.
+    if (expect.outcome === 'postingRuleEnded' && result.activated) {
+      const parsed = parseCustomizationPatch(accepted);
+      result.e2e = result.behaviour =
+        parsed.status === 'parsed' &&
+        parsed.patch.kind === 'endPostingRule' &&
+        parsed.patch.entity === NS + ':entity.' + expect.entity;
+      if (!result.behaviour)
+        result.reasons.push(
+          'The drafted change does not end the deposit rule.',
         );
     }
     if (expect.outcome === 'openItemPosting' && result.activated) {

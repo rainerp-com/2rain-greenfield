@@ -3,6 +3,26 @@ import type {
   RequestRuntimeView,
 } from './request-runtime-view.js';
 
+/** OWNER-APPROVER-1 (R3): one person who lost the Approve right, from the audit row. */
+export interface ApprovalDeparture {
+  readonly person: string;
+  readonly name: string;
+  readonly how: string;
+  readonly by: string | null;
+  readonly byName: string | null;
+  readonly at: string;
+}
+
+/**
+ * OWNER-APPROVER-1 (B2): why nobody can decide a request under a named
+ * approver. `earlier`: these people hold the role from before it could
+ * approve. `asker`: only the person who asked holds it. `empty`: no one does.
+ */
+export interface ApprovalBlocked {
+  readonly because: 'earlier' | 'asker' | 'empty' | 'other';
+  readonly names?: readonly string[];
+}
+
 export interface RecordApprovalRequest {
   readonly approvalId: string;
   readonly kind: 'move' | 'change';
@@ -12,6 +32,8 @@ export interface RecordApprovalRequest {
   readonly companyName?: string | null;
   readonly operationId: string;
   readonly requestedBy: string;
+  /** OWNER-APPROVER-1: the asker's staff name, where they have an account. */
+  readonly requestedByName?: string;
   readonly input: Readonly<Record<string, ImmutableJsonValue>> | null;
   readonly targetRecordId?: string;
   readonly reviewedLine?: {
@@ -26,6 +48,159 @@ export interface RecordApprovalRequest {
   readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
   readonly decidedBy: string | null;
   readonly decisionReason: string | null;
+  /**
+   * LABOUR-COST-1 (owner ruling 5): true when the person reading the list
+   * may not read the record itself. The gateway's worklist and history then
+   * carry no staged values, no reviewed line and no resolved times; only a
+   * decision made through the gateway reads the stored values, server side.
+   */
+  readonly valuesHidden?: true;
+  /**
+   * BATCH-250A fix (review M2-c): why the values are hidden. `policy` (current
+   * policy refused the read) is "may not read"; `unavailable` is any other
+   * failure to read it, said apart and never as "may not read".
+   */
+  readonly readRefused?: 'policy' | 'unavailable';
+  /** OWNER-APPROVER-1: the database would take a decision from this viewer now. */
+  readonly viewerMayDecide?: true;
+  /**
+   * OWNER-APPROVER-1 (R2, R3): decided by the owner because nobody else held
+   * the Approve right, with who lost it in the 30 days before.
+   */
+  readonly soleOwnerDecision?: {
+    readonly departures: readonly ApprovalDeparture[];
+  };
+  /**
+   * OWNER-APPROVER-1 (D5, B2): for a waiting or lapsed request whose approver
+   * the owner named: the role, the staff who can decide it now and, when
+   * nobody at all can, why.
+   */
+  readonly approver?: {
+    readonly label: string | null;
+    readonly deciders: readonly string[];
+    readonly nobody: ApprovalBlocked | null;
+  };
+  /** OWNER-APPROVER-1: the decider's staff name, where they have an account. */
+  readonly decidedByName?: string;
+  /**
+   * OWNER-APPROVER-1 (B1): an approved move whose approval no longer counts
+   * under the named approver. `release`: the design changed since, so it can
+   * only be asked for again. `another`: the owner decided alone and someone
+   * else holds the right now. `decider`: its decider may no longer approve.
+   */
+  readonly lapsed?: 'release' | 'another' | 'decider';
+}
+
+/**
+ * OWNER-APPROVER-1 (D5, D6): what a request's place in the record's history
+ * says about who decides or decided it, or null when there is nothing to add.
+ */
+export function approvalDeciderSentence(
+  request: Pick<
+    RecordApprovalRequest,
+    | 'approver'
+    | 'companyName'
+    | 'decidedBy'
+    | 'decidedByName'
+    | 'lapsed'
+    | 'requestedBy'
+    | 'soleOwnerDecision'
+    | 'status'
+    | 'viewerMayDecide'
+  >,
+): string | null {
+  const given = soleOwnerSentence(request);
+  if (request.lapsed) {
+    const why = {
+      release:
+        'the application changed after it was given, so it must be asked for again.',
+      another:
+        'someone else holds the right to approve now, so the owner alone is not enough.',
+      decider: `${request.decidedByName ?? 'the person who approved it'} may no longer approve it.`,
+    }[request.lapsed];
+    const next = whoDecides(request, 'replace it');
+    return `${given ? `${given} ` : ''}This approval no longer counts: ${why}${next ? ` ${next}` : ''}`;
+  }
+  if (given) return given;
+  return request.status === 'PENDING' ? whoDecides(request, 'decide') : null;
+}
+
+/** How the owner decided alone, and who lost the right before that. */
+function soleOwnerSentence(
+  request: Pick<
+    RecordApprovalRequest,
+    'decidedBy' | 'requestedBy' | 'soleOwnerDecision' | 'status'
+  >,
+): string | null {
+  if (!request.soleOwnerDecision) return null;
+  const gone = request.soleOwnerDecision.departures;
+  const left = gone.length
+    ? ` Lost the right to approve in the last 30 days: ${gone
+        .map(
+          (one) =>
+            `${one.name} (${one.how}${one.byName ? ` by ${one.byName}` : ''}, ${one.at.slice(0, 10)})`,
+        )
+        .join('; ')}.`
+    : '';
+  const verb = request.status === 'DECLINED' ? 'Declined' : 'Approved';
+  return `${
+    request.decidedBy === request.requestedBy
+      ? `${verb} by the person who asked; nobody else checked it.`
+      : `${verb} by the owner; nobody else could decide it.`
+  }${left}`;
+}
+
+/** Who can decide a request now, or what to change when nobody can. */
+function whoDecides(
+  request: Pick<
+    RecordApprovalRequest,
+    'approver' | 'companyName' | 'viewerMayDecide'
+  >,
+  what: string,
+): string | null {
+  if (!request.approver) return null;
+  const { label, deciders, nobody } = request.approver;
+  const role = label ? `“${label}”` : 'the named role';
+  const company = request.companyName ?? 'this company';
+  if (nobody) {
+    const names = nobody.names ?? [];
+    const cause = {
+      earlier: `: ${names.join(' and ')} ${names.length > 1 ? 'hold' : 'holds'} ${role} from before it could approve this. Give it to them again.`,
+      asker: `: the only person in ${company} who holds ${role} is the one who asked. Give ${role} to someone else.`,
+      empty: `: no one in ${company} holds ${role}. Give it to someone other than the person who asked.`,
+      other: '.',
+    }[nobody.because];
+    return `Nobody can approve this now${cause}`;
+  }
+  if (request.viewerMayDecide || deciders.length === 0) return null;
+  return `Waiting for ${deciders.join(' or ')} to ${what}.`;
+}
+
+/**
+ * OWNER-APPROVER-1 (B1): whether the record page offers this viewer the
+ * decision form: a waiting request, or an approval that no longer counts and
+ * can be replaced. Never an approval that stands.
+ */
+export function approvalFormOffered(
+  request: Pick<RecordApprovalRequest, 'lapsed' | 'status' | 'viewerMayDecide'>,
+): boolean {
+  return (
+    request.viewerMayDecide === true &&
+    (request.status === 'PENDING' ||
+      request.lapsed === 'another' ||
+      request.lapsed === 'decider')
+  );
+}
+
+/** What a list shown to a person carries for a record they may not read. */
+export function withoutHiddenValues(
+  request: RecordApprovalRequest,
+): RecordApprovalRequest {
+  if (!request.valuesHidden) return request;
+  const { reviewedLine, resolvedDateTimes, ...rest } = request;
+  void reviewedLine;
+  void resolvedDateTimes;
+  return { ...rest, input: null };
 }
 
 export interface RecordApprovalGateway {
@@ -50,6 +225,52 @@ export interface RecordApprovalGateway {
     decision: 'APPROVED' | 'DECLINED',
     reason: string,
   ): Promise<
-    'decided' | 'notDecidable' | 'selfRefused' | 'alreadyDecided' | 'stale'
+    | 'decided'
+    | 'notDecidable'
+    | 'selfRefused'
+    | 'alreadyDecided'
+    | 'stale'
+    | 'readRequired'
+    | 'readUnavailable'
   >;
+}
+
+/**
+ * BATCH-250A (LABOUR-COST-1 review M2, ruling): whoever may not read a record
+ * cannot approve a change to it, staged change or move alike. They may still
+ * decline it. The owner, who may read every record, can approve it only when
+ * the request lets its requester decide too or the owner did not ask for it;
+ * the page names the owner only where that is true for this request (review
+ * fix M2-a). This sentence is that case for a waiting request.
+ */
+export const APPROVAL_READ_REQUIRED_SENTENCE =
+  'You may not read this record, so you cannot approve this request. You can decline it; someone who may read the record approves it, and the owner always can.';
+
+/** BATCH-250A fix (review M2-c): any read failure but a policy denial. */
+export const APPROVAL_READ_UNAVAILABLE_SENTENCE =
+  'This record could not be read just now, so this request cannot be approved. Try again in a moment.';
+
+/**
+ * BATCH-250A fix (review M2-a, M2-c): the one sentence a person who cannot
+ * approve a request for want of its read is shown, true for this request.
+ * - `requesterMayDecide`: the request's own approval lets its requester
+ *   decide (then the owner, who may read every record, always can).
+ * - A request already approved offers no Decline, so none is mentioned.
+ */
+export function approvalReadSentence(
+  request: Pick<RecordApprovalRequest, 'readRefused' | 'status'>,
+  requesterMayDecide: boolean,
+): string {
+  const waiting = request.status === 'PENDING';
+  if (request.readRefused !== 'policy')
+    return waiting
+      ? `${APPROVAL_READ_UNAVAILABLE_SENTENCE} You can decline it.`
+      : 'This record could not be read just now, so this approval cannot be replaced. Try again in a moment.';
+  if (waiting)
+    return requesterMayDecide
+      ? APPROVAL_READ_REQUIRED_SENTENCE
+      : 'You may not read this record, so you cannot approve this request. You can decline it; another person who may read the record, and did not ask for it, must approve it. If there is nobody, decline it and have someone who may read the record ask again.';
+  return requesterMayDecide
+    ? 'You may not read this record, so you cannot replace this approval. Someone who may read the record can, and the owner always can.'
+    : 'You may not read this record, so you cannot replace this approval. Another person who may read the record, and did not ask for it, can.';
 }

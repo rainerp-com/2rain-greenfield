@@ -13,13 +13,16 @@ export {
   type HistoricalApplicationReproductionExpectation,
 } from './compiler.js';
 export { COMPILER_DIAGNOSTIC_COPY } from './diagnostics.js';
-export { diffCompiledReleases } from './diff.js';
+export { diffCompiledReleases, diffSemanticModels } from './diff.js';
 export {
   PREDICATE_LOWERING_TABLE,
   lowerQueryPredicate,
   type PredicateLoweringTableRow,
 } from './predicate-lowering.js';
-export { requiredProjectionFamily } from './projections.js';
+export {
+  AGENT_WITHHELD_NOT_YET_EXECUTABLE,
+  requiredProjectionFamily,
+} from './projections.js';
 export {
   executeVerificationPlan,
   validateExecutedVerificationPlan,
@@ -118,6 +121,7 @@ export {
   type UntrustedDefinitionSandboxAttestation,
 } from './protocol.js';
 export {
+  DATE_TIME_COMPONENT_POSTGRESQL_TYPES,
   MODULE_RLS_GRANT_TEMPLATE,
   POSTGRESQL_FIELD_TYPE_TABLE,
   STORAGE_COMPATIBILITY_MATRIX,
@@ -142,3 +146,10 @@ export {
   workflowSdkBindingDigest,
   workflowTransitionTargets,
 } from './workflows.js';
+
+export {
+  orderStockLinksMatch,
+  resolveStockLineColumns,
+  orderStockLinesMatch,
+  type StockLineFields,
+} from './order-stock-lines.js';

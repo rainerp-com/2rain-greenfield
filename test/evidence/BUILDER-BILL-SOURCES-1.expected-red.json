@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "BUILDER-BILL-SOURCES-1",
+  "entries": [
+    {
+      "name": "bill-sources-record",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Keep both selected inputs in the posting declaration.",
+      "original": "return [{ ...member, stockLines, receiptComparison: comparison }];",
+      "replacement": "return [{ ...member, stockLines }];",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "missing the approved order inputs"
+        }
+      ]
+    },
+    {
+      "name": "bill-sources-account",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "claim": "Reject a supplier link from a different record.",
+      "original": "r.relationId === orderAccountRelationId &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "bound inputs from another record"
+        }
+      ]
+    },
+    {
+      "name": "bill-sources-rate",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "claim": "Reject a price on the bill in place of the original request price.",
+      "original": "!rates.some((f) => f.fieldId === orderUnitPriceFieldId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "bound inputs from another record"
+        }
+      ]
+    },
+    {
+      "name": "bill-sources-approval",
+      "file": "packages/customization/src/render.ts",
+      "claim": "Name the two selected roles in approval.",
+      "original": "if (rule.receiptComparison) {",
+      "replacement": "if (false && rule.receiptComparison) {",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "approval omitted the selected request roles"
+        }
+      ]
+    },
+    {
+      "name": "bill-sources-confirm",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "Carry the selected roles through save and review.",
+      "original": "type=\"hidden\" name=\"chargeComparison\"",
+      "replacement": "type=\"hidden\" name=\"omittedComparison\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "charge drafts disclose and retain the priced receipt and account through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "charge drafts disclose and retain the priced receipt and account through both decisions",
+          "expected": "missing source confirmation"
+        }
+      ]
+    },
+    {
+      "name": "bill-sources-override",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "claim": "Do not override an installed rate with another valid price.",
+      "original": "rule.order.unitPriceFieldId !== selected.orderUnitPriceFieldId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "overrode the released request rate"
+        }
+      ]
+    },
+    {
+      "name": "bill-sources-display",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Use the selected rate even if the order has other rates.",
+      "original": "if (!selected) {",
+      "replacement": "if (true) {",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "the saved selection was lost on display"
+        }
+      ]
+    },
+    {
+      "name": "bill-sources-recheck",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Recheck a draft against its installed inputs under the release fence.",
+      "original": "? receiptPayableTerms(definition, target.payable)",
+      "replacement": "? null",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "MATCH_RULE_INVALID"
+        }
+      ]
+    },
+    {
+      "name": "bill-sources-currency",
+      "file": "packages/canonical-model/src/posted-delivery.ts",
+      "claim": "Offer a request rate only with a stored request currency.",
+      "original": "!receiptOrderCurrency(model, path.orderEntityId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "offered a rate without a request currency"
+        }
+      ]
+    },
+    {
+      "name": "bill-sources-supplier-set",
+      "file": "packages/canonical-model/src/link-set-dependents.ts",
+      "claim": "Prevent the generic change-link operation from redirecting the supplier named by a receipt payable.",
+      "original": "  'openItemPostings[].receiptComparison.orderAccountRelationId': {\n    class: 'never',",
+      "replacement": "  'openItemPostings[].receiptComparison.orderAccountRelationId': {\n    class: 'emit',",
+      "test": {
+        "files": ["test/unit/link-set-dependents.test.ts"],
+        "namePattern": "each never entry alone keeps its link from being offered"
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-set-dependents.test.ts",
+          "name": "each never entry alone keeps its link from being offered (S2 review G5, R3, W5)",
+          "expected": "receiptComparison[.]orderAccountRelationId may be set"
+        }
+      ]
+    }
+  ]
+}

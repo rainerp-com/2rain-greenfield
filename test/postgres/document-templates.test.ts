@@ -1,4 +1,4 @@
-// postgres-suite: postgres-16 (estimate 349 s)
+// postgres-suite: postgres-61 (estimate 340 s)
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -332,9 +332,19 @@ test(
           await t.test(
             'the compiled application serves real template PDFs through the production launcher',
             {
-              skip: !existsSync('dist/apps/api/src/main.js'),
+              // BATCH-248 (review L2): skips only on a local run without
+              // `pnpm build`; under CI a missing build fails the test.
+              skip:
+                process.env.CI === undefined &&
+                !existsSync('dist/apps/api/src/main.js')
+                  ? 'needs `pnpm build` (local runs only; CI builds on this shard)'
+                  : false,
             },
             async () => {
+              assert.ok(
+                existsSync('dist/apps/api/src/main.js'),
+                'CI did not build dist/apps/api/src/main.js before the production smoke (ci.yml build step)',
+              );
               const child = spawn(
                 process.execPath,
                 ['scripts/start-production.mjs'],

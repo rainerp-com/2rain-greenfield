@@ -389,3 +389,124 @@ refusal as the actual application roles.
 3. Staff administration through delegated roles and company grants.
 4. Durable drafts and task recovery across restart and two serving instances.
 5. Contact enrollment and scoped upload, view and signing links after DOCS-1.
+
+## Amendment 2026-12-18 — the install step seats the owner (accepted)
+
+**Status: accepted. The owner approved the ruling on 2026-12-18 (packet OWNER-SEAT-1, which
+also carries STOCK-ACCOUNT-SETUP-1).**
+
+The attended installation step that provisions the first owner (above, "Provision the first
+tenant owner") also seats them, in the same transaction. "No operator" begins after it.
+
+- **Working permissions come from the seat, never from a self-assignment.** The owner holds every
+  active permission the company's currently verified published design declares, each named one
+  by one (so explicit-only permissions are included), the three runtime boundaries, the engine
+  grants those permissions' operations and read models need, the Customize author grant and
+  books configuration. The seat is re-synced, **add-only**, whenever a newer design finishes
+  verification: a revoked seat row stays revoked, and a permission a later design retires stays
+  on the seat. The refusal of self-assignment (0118 `staff_membership_authority`) and of
+  self-elevation (Staff administration, above) are unchanged.
+- **The licence to assign roles** (release approver eligibility, which a staff owner needs to
+  grant a company role) is recorded by the same install step, once. A second bootstrap, raced
+  or not, is still refused. The owner therefore also passes the eligibility half of platform
+  release approval, design approval, workflow retry and cancel, and (outside pilot mode) workflow
+  approval steps (the owner holds every installed permission, price-list override permissions included).
+- **The owner names a design reviewer** with a fresh passkey decision of kind `reviewer`
+  (`appoint` or `remove`). The consume step writes the subject's eligibility, marked by the
+  decision's proof as **design review only**: such a reviewer may approve a customization another
+  person drafted, and is refused: any platform release (`release` decisions and any release
+  approval of a preparation without customization patches); any upgrade to a new platform
+  release, of any company, customized or not (a `customize` decision or release approval of a
+  preparation that has a `customization_upgrades` row, patches or not; the runtime, not the owner,
+  is its maker, but the owner is refused it too when they authored a patch it replays: a second
+  full approver the owner names approves it, amendment 2026-12-19); and workflow retry and
+  cancel (`retry` decisions and `workflow_apply_remedy`). The decision's terms say so in plain
+  words. The owner can never name themself, an automation principal or an AI employee. Approving
+  one's own design stays impossible (0092 maker check, release approval maker-checker). The maker
+  of an AI-drafted design is the person who asked for the draft; there is no AI exception, so
+  that person is never its independent approver (orchestrator ruling 2026-12-18).
+- **Workflow approval steps.** No staff decision kind decides a workflow approval step today, and
+  pilot mode revokes `platform.workflow_decide_approval` from the runtime role (0055), so nobody,
+  design reviewer included, decides one through the pilot. Any future decision kind for workflow
+  approval steps must apply the design-review-only bar: `workflow_approval_worklist` (0070) reads
+  raw eligibility.
+- **Published roles carry their engine grants.** The staff role catalog adds, for each selected
+  permission, the registered capability's engine grants (the SQL mirror of
+  `capabilityEngineGrants`), so an assigned bookkeeping role can start the books.
+- **Explicit-only permissions.** A capability may be explicit-only (today: setting up stock
+  accounting, a permanent choice). No role receives it implicitly: a role's `"all"` (the
+  published Admin, either local-demo role, any owner-published role) skips the app permission of
+  every operation whose effect is that capability, and so its engine grant. Only a role whose
+  permission list names it, or the owner seat, holds it.
+
+Rejected: dropping the self-assign refusal; a reviewer flag on published roles (it would change
+the canonical language); granting at company creation. Everything stays inside one tenant and
+environment; an owner of one tenant holds no row or eligibility in another (eligibility itself is
+per tenant: the owner of a second environment of the same tenant is a tenant-wide approver).
+
+## Amendment 2026-12-19 — the owner names a second full approver (accepted)
+
+**Status: accepted. Owner ruling delegated to the orchestrator, 2026-12-19 (packet OWNER-SEAT-2).**
+
+Correction to the amendment above: the owner is not an upgrade's maker (the runtime prepares it),
+but the decision's terms list the author of every customization patch the upgrade replays onto
+the new platform release (0163/0195 `staff_release_terms`), and the maker check (0092
+`staff_release_target`, also 0055 `staff_decision_terms`) refuses any author. An owner who drafted
+the company's designs is therefore refused the next platform upgrade, and a design reviewer is
+barred from upgrades. Only the authority layer and the release-approval insert trigger pass the
+owner; the decision path does not.
+
+- **The owner names a second full approver** with a fresh passkey decision of kind `approver`
+  (`appoint` or `remove`): a signed-in (active) person of the same tenant and environment, never
+  the owner themself, an automation principal or an AI employee. Only a staff owner may decide it.
+  It reuses the `reviewer` authority, terms reader and consume step (migration 0200). The consume
+  writes a release approver eligibility event whose id is the decision's proof; event and proof
+  are the audit rows of appoint and remove. `staff_design_review_only` marks only `reviewer`
+  proofs, so this eligibility is full: platform releases, upgrades, designs, workflow retry and
+  cancel. A design reviewer may be raised to a full approver; `remove` ends either.
+- **The maker check is unchanged.** Nobody approves a change they made or a replayed patch they
+  authored, the second approver included; the maker of an AI draft is its requester.
+- **Company.** Release approval and eligibility are per tenant (the company install): one
+  appointment covers that tenant's environments' releases and reaches no other tenant.
+- **Staging an upgrade for a staff decision.** `prepareUpgradeReview` writes the upgrade's
+  preparation with every check `approve` runs and no approval; the activation worker makes an
+  approved upgrade live under the owner's go-live setting. Nothing in production calls it yet.
+
+Rejected: loosening the maker check for the owner or for upgrades; letting replayed patches stop
+counting as authored; an operator-created second approver at each platform release.
+
+## Amendment 2026-12-20 — the raise takes effect; the worker stages upgrades (accepted)
+
+**Status: accepted. Orchestrator charter, 2026-12-20 (packet OWNER-SEAT-3).**
+
+Correction to the amendment above: "a design reviewer may be raised to a full approver" never
+took effect. Its consume wrote an eligibility event equal to the current one, the approver policy
+trigger (0005) refused it, the decision rolled back and the owner saw "Confirmed". And "nothing
+in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held only in a test.
+
+- **The raise is its own event.** The trigger admits exactly one unchanged event: eligible=true
+  over a design-review-only eligibility whose authority is this tenant's `approver appoint`
+  proof naming that person (migration 0205). It bumps the approver policy version like every
+  event. Every other unchanged event is still refused. Lowering a full approver to design
+  reviewer is refused before signing: remove first, then name them design reviewer.
+- **A refused owner-seat decision says so.** A `reviewer`/`approver` decision the verifier
+  refuses is a terminal receipt (`not-applied`, with its reason), never retried; the decisions
+  screen reads "Not applied, because …".
+- **The worker stages upgrades.** Each staff worker pass stages every drafted upgrade of the live
+  release onto the worker's own first-party release through `prepareUpgradeReview`, which returns
+  the existing preparation for the same upgrade, pointer and fence. No new login or grant.
+- **Terms.** The appointment counts in every company and environment of the account; it unlocks
+  releases, upgrades, designs, workflow approval steps and workflow retry or cancel, each only
+  for another person's work; naming or removing any approver voids approvals stored but not yet
+  live. Corrected in review: releases, upgrades and designs need a staff role for all companies;
+  with a role for one company only, a full approver still retries or cancels that company's
+  workflows and decides its workflow approval steps (owner ruling: keep the behaviour, state it).
+  A removal takes effect when the staff worker next applies decisions (every 30 seconds by
+  default), not at the moment of confirming; until then the person can still approve.
+- **Review fixes.** The people list shows each person's Staff ID (names are not unique), lists
+  people after every pending decision, says when more than 50 match, pages and searches by name.
+  An upgrade the worker cannot stage is remembered for that upgrade and live pointer, fence and
+  release (no storage prepared again each pass) and shown on the owner's Customize page; the
+  storage login is fully checked before staging; a worker whose release was recorded before the
+  live base never stages the downgrade. Staging also runs under `STAFF_WORKER_UPGRADES=hold`
+  (owner ruling: hold means "do not go live", not "do not prepare"; it prepares inert storage).

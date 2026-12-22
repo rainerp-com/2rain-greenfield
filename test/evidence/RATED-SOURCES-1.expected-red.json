@@ -1,0 +1,248 @@
+{
+  "version": 1,
+  "packet": "RATED-SOURCES-1",
+  "entries": [
+    {
+      "name": "rated-band-edge-once",
+      "claim": "Wrong amount at a band edge: a value exactly on an edge is in the band that starts there and in no other. Skipping a row whose start equals the value bills the edge in the band below (100 kg at 1.20 instead of 0.90).",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    if (compareDecimal(row.from!, measure)! > 0) continue;\n",
+      "replacement": "    if (compareDecimal(row.from!, measure)! >= 0) continue;\n",
+      "test": {
+        "files": [
+          "test/unit/rated-sources.test.ts",
+          "test/postgres/rated-sources.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rated-sources.test.ts",
+          "name": "a value on a band edge is in the band that starts there, and only there",
+          "expected": "price"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R1: each line is exact: an edge weight takes the band starting there, sheet B prices its own rows, formulas give the quantity and price, half-even once; issue posts exactly the lines",
+          "expected": "120\\.00"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
+          "expected": "96749"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
+          "expected": "120\\.00"
+        }
+      ]
+    },
+    {
+      "name": "rated-table-in-company",
+      "claim": "Crossed company: a press reads only the rate rows of the invoice's company when the rate table is company-owned. Without the filter, another company's rows join this company's sheet (here two bands start at 100 and the press is refused; with different starts it would silently bill the other company's rate).",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "                    ? ` AND t.${identifier(table.legalEntity.column)} = $3`\n",
+      "replacement": "                    ? ` AND $3::text IS NOT NULL`\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R3: another company's rate rows are never read",
+          "expected": "120 x 0.90 from this company|Two rates of"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
+          "expected": "Two rates of"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
+          "expected": "Two rates of"
+        }
+      ]
+    },
+    {
+      "name": "rated-sheet-keys",
+      "claim": "Wrong amount from another rate sheet or zone: only the rows whose match keys equal the record's are its sheet. Ignoring the keys mixes every sheet and zone into one band list.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    recordKeys.every((key, k) =>\n",
+      "replacement": "    [].every((key, k) =>\n",
+      "test": {
+        "files": [
+          "test/unit/rated-sources.test.ts",
+          "test/postgres/rated-sources.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rated-sources.test.ts",
+          "name": "a value on a band edge is in the band that starts there, and only there",
+          "expected": "twice"
+        },
+        {
+          "file": "test/unit/rated-sources.test.ts",
+          "name": "the rows of the record’s own keys are its sheet: another zone or sheet is never read",
+          "expected": "twice"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R1: each line is exact: an edge weight takes the band starting there, sheet B prices its own rows, formulas give the quantity and price, half-even once; issue posts exactly the lines",
+          "expected": "Two rates of"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R2: a re-press and a second invoice for the same period bill nothing again",
+          "expected": "Two rates of"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R3: another company's rate rows are never read",
+          "expected": "Two rates of"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R4: a value no band covers is refused by name and nothing is drafted",
+          "expected": "Two rates of"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
+          "expected": "96749"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
+          "expected": "Two rates of"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R7: two record types priced from one rate table read their own price column and keys in one press",
+          "expected": "Two rates of"
+        }
+      ]
+    },
+    {
+      "name": "rated-half-even-once",
+      "claim": "Wrong amount by rounding: quantity x band price is rounded once, half to even, to the cent (250.45 x 0.90 = 225.405 bills 225.40). Rounding a tie up bills 225.41.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (twice > denominator || (twice === denominator && whole % 2n === 1n))\n",
+      "replacement": "  if (twice > denominator || twice === denominator)\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R1: each line is exact: an edge weight takes the band starting there, sheet B prices its own rows, formulas give the quantity and price, half-even once; issue posts exactly the lines",
+          "expected": "225\\.41"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
+          "expected": "96749"
+        }
+      ]
+    },
+    {
+      "name": "rated-read-shape-cache",
+      "claim": "Wrong amount, no message: two record types priced from one rate table read their own price column and match keys. Rows read once per press are cached by the table AND what is read from each row; cached by the table alone, the second type is priced from the first type's column and keys.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "        readKey: lookupReadKey(decl),\n",
+      "replacement": "        readKey: decl.tableEntityId,\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R7: two record types priced from one rate table read their own price column and keys in one press",
+          "expected": "each type is priced from its own column and keys of the one table|has no rate in the rate table"
+        }
+      ]
+    },
+    {
+      "name": "rated-draft-reprices",
+      "claim": "Price frozen at issue, not at the press (orchestrator ruling 1): a line still on a draft is drafted under its amount; a re-press whose evaluated amount differs (a changed rate row) withdraws and re-drafts it. Without the amount in the comparison the draft keeps the rate read at the first press and issues at a price the table no longer holds.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "          row.declaration_digest !== lineDigest(candidate) ||\n",
+      "replacement": "          row.declaration_digest !== row.declaration_digest ||\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
+          "expected": "a re-press reprices the draft from the current table|Nothing new to collect"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R9: the customer's discount is read from the customer at each press: a draft follows it until it is issued, and an issued invoice never reprices",
+          "expected": "reprices the draft from the customer's current discount|Nothing new to collect"
+        }
+      ]
+    },
+    {
+      "name": "rated-issued-never-reprices",
+      "claim": "A changed table never reprices an issued invoice, and its records are never billed again: a row on an issued invoice covers its record and is never reviewed, withdrawn or re-drafted. (RATED-SOURCES-2: the old mutation, reviewing issued rows of other invoices, now survives because a row the press cannot look up stays covered; this mutation removes the cover itself.) Without it the record is drafted again onto the next invoice; the open-item core's consume-once index refuses the second live row (openItem.supplyDuplicate).",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "        if (row.issued) {\n          // On an issued invoice: never billed again until it is voided.\n          covered.add(key);\n",
+      "replacement": "        if (row.issued) {\n          // On an issued invoice: never billed again until it is voided.\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R2: a re-press and a second invoice for the same period bill nothing again",
+          "expected": "openItem\\.supplyDuplicate"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
+          "expected": "openItem\\.supplyDuplicate"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R9: the customer's discount is read from the customer at each press: a draft follows it until it is issued, and an issued invoice never reprices",
+          "expected": "openItem\\.supplyDuplicate"
+        }
+      ]
+    },
+    {
+      "name": "rated-collect-once",
+      "claim": "Repeated billing of a rated record: each collected record is supplied consume-once, so a second invoice for the same period after the first is issued bills it never again until that invoice is voided. Supplied without consume_once, the press does not see the issued row and drafts the record a second time.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "              consumeOnce: true,\n",
+      "replacement": "              consumeOnce: false,\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R2: a re-press and a second invoice for the same period bill nothing again",
+          "expected": "pressed"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
+          "expected": "the issued record keeps its one live row"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
+          "expected": "openItem\\.supplyDuplicate"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R9: the customer's discount is read from the customer at each press: a draft follows it until it is issued, and an issued invoice never reprices",
+          "expected": "openItem\\.supplyDuplicate|pressed"
+        }
+      ]
+    }
+  ]
+}

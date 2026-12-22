@@ -90,6 +90,9 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_POSTING_CONFLICT: true,
   CUSTOMIZE_DUPLICATE_LABEL: true,
   CUSTOMIZE_RECORD_TYPE_EXISTS: true,
+  // SHARED-RECORD-TYPE-1: the owner's choice; a refusal is final (the
+  // drafter may propose a reuse entry, never repair one away).
+  CUSTOMIZE_REUSE_CHOICE_NEEDED: false,
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: true,
   CUSTOMIZE_TARGET_NOT_CHOICE: true,
   CUSTOMIZE_TARGET_NOT_FOUND: true,
@@ -98,6 +101,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_BOARD_CONFLICT: true,
   CUSTOMIZE_CALENDAR_CONFLICT: true,
   CUSTOMIZE_RESOURCE_ROWS_CONFLICT: true,
+  CUSTOMIZE_TIMELINE_VIEW_CONFLICT: true,
   CUSTOMIZE_BOOKING_SET_CONFLICT: true,
   CUSTOMIZE_LAYOUT_CONFLICT: true,
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: true,
@@ -107,6 +111,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_BOOKING_CLASS_CONFLICT: true,
   CUSTOMIZE_BOOKABLE_RESOURCE_CONFLICT: true,
   CUSTOMIZE_BOOKING_SLOT_CONFLICT: true,
+  CUSTOMIZE_BOOKING_STATES_CONFLICT: true,
   // A button bound to a Task the person may not run: final (filed).
   CUSTOMIZE_POPUP_CONFLICT: false,
   // REPORTS (merged 2026-11-22): final on main, not in the allowlist (filed).
@@ -116,16 +121,30 @@ const EXPECTED_REPAIRABLE: Readonly<
   // SIGN-SLOT-CUSTOMIZE S1: a stale or unchanged consent edit is final; the
   // person reopens the form (C6, C7, C8, C17, C19).
   CUSTOMIZE_SIGNATURE_CONFLICT: false,
-  // BILLING-BINDINGS 1a: the drafter does not emit bindRatePlan yet (slice 2).
+  // BILLING-BINDINGS: the drafter offers only listed choices (CUSTOMIZE-FORMS-1); a refusal is final.
   CUSTOMIZE_BILLING_BINDING_INVALID: false,
-  // PARTS-FROM-STOCK slice 1: the drafter does not emit declareLineStock yet (slice 5).
+  // PARTS-FROM-STOCK: the drafter offers only listed choices (CUSTOMIZE-FORMS-1); a refusal is final.
   CUSTOMIZE_LINE_STOCK_INVALID: false,
+  // BOM-1: the drafter emits declareLineFill as a choice over listed offers.
+  CUSTOMIZE_LINE_FILL_INVALID: true,
+  // SANDBOXED-LOGIC-2: the drafter rebinds a use to a field it can meet.
+  CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED: true,
+  // BOM-3a: the drafter emits declareStructure directly (design §8).
+  CUSTOMIZE_STRUCTURE_INVALID: true,
+  // BOM-5: the drafter does not emit declareItemFlow yet (BOM-6b).
+  CUSTOMIZE_ITEM_FLOW_INVALID: false,
   // X5-DOCGEN slice 1: the drafter does not emit declareDocumentGeneration yet (slice 4).
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: false,
   // TIME-CLOCK slice 1: the drafter does not emit addTimeEntries yet (slice 3).
   CUSTOMIZE_TIME_CLOCK_INVALID: false,
   // WORK-LOG slice 1: the drafter does not emit addWorkLog yet (slice 4).
   CUSTOMIZE_WORK_LOG_INVALID: false,
+  // CROSS-RECORD-RULES S1: the drafter emits guardMove from listed choices.
+  CUSTOMIZE_GUARD_MOVE_INVALID: true,
+  // LABOUR-COST-1: not repairable; the drafter chooses a listed permission
+  // and a mark, and a refusal means the choice itself is wrong.
+  CUSTOMIZE_PERMISSION_BY_NAME_INVALID: false,
+  CUSTOMIZE_LABOUR_COST_INVALID: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

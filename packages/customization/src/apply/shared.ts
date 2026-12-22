@@ -1,7 +1,5 @@
-/**
- * Customize patch application, shared (APPLY-SPLIT: moved verbatim from
- * apply.ts; apply.ts dispatches each member here).
- */
+import { slug } from '../../../canonical-model/src/record-field.js';
+export { slug };
 import { CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS } from '@north-star/canonical-model';
 import type { UnsupportedCustomization } from '../patch.js';
 
@@ -15,13 +13,16 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_BOOKING_CLASS_CONFLICT'
   | 'CUSTOMIZE_BOOKABLE_RESOURCE_CONFLICT'
   | 'CUSTOMIZE_BOOKING_SLOT_CONFLICT'
+  | 'CUSTOMIZE_BOOKING_STATES_CONFLICT'
   | 'CUSTOMIZE_CHOICE_PLATFORM_OWNED'
   | 'CUSTOMIZE_DUPLICATE_LABEL'
   | 'CUSTOMIZE_RECORD_TYPE_EXISTS'
+  | 'CUSTOMIZE_REUSE_CHOICE_NEEDED'
   | 'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET'
   | 'CUSTOMIZE_TARGET_NOT_CHOICE'
   | 'CUSTOMIZE_POSTING_CONFLICT'
   | 'CUSTOMIZE_TARGET_NOT_FOUND'
+  | 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'
   | 'CUSTOMIZE_LIST_VIEW_INVALID'
   | 'CUSTOMIZE_FIELD_NOT_ON_LIST'
   | 'CUSTOMIZE_RECORD_TEMPLATE_CONFLICT'
@@ -29,6 +30,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_BOARD_CONFLICT'
   | 'CUSTOMIZE_CALENDAR_CONFLICT'
   | 'CUSTOMIZE_RESOURCE_ROWS_CONFLICT'
+  | 'CUSTOMIZE_TIMELINE_VIEW_CONFLICT'
   | 'CUSTOMIZE_BOOKING_SET_CONFLICT'
   | 'CUSTOMIZE_REPORT_CONFLICT'
   | 'CUSTOMIZE_LAYOUT_CONFLICT'
@@ -38,14 +40,23 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_SIGNATURE_CONFLICT'
   | 'CUSTOMIZE_BILLING_BINDING_INVALID'
   | 'CUSTOMIZE_LINE_STOCK_INVALID'
+  | 'CUSTOMIZE_LINE_FILL_INVALID'
+  | 'CUSTOMIZE_STRUCTURE_INVALID'
+  | 'CUSTOMIZE_ITEM_FLOW_INVALID'
   | 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID'
   | 'CUSTOMIZE_TIME_CLOCK_INVALID'
-  | 'CUSTOMIZE_WORK_LOG_INVALID';
+  | 'CUSTOMIZE_WORK_LOG_INVALID'
+  | 'CUSTOMIZE_GUARD_MOVE_INVALID'
+  | 'CUSTOMIZE_LABOUR_COST_INVALID'
+  | 'CUSTOMIZE_PERMISSION_BY_NAME_INVALID';
 
 export interface CustomizationRefusal {
   readonly code: CustomizationRefusalCode;
   readonly message: string;
   readonly patchIndex: number;
+  /** PUBLISH-SET-1: inside a change set, the refused member and its title. */
+  readonly memberIndex?: number;
+  readonly memberTitle?: string;
   readonly status: 'refused';
 }
 
@@ -58,7 +69,8 @@ export function isTenantId(id: string): boolean {
 }
 
 export type Outcome =
-  Omit<CustomizationRefusal, 'patchIndex'> | UnsupportedCustomization;
+  | Omit<CustomizationRefusal, 'patchIndex' | 'memberIndex' | 'memberTitle'>
+  | UnsupportedCustomization;
 
 /**
  * Display limits (X10). These bound what a list or record page shows by
@@ -75,8 +87,12 @@ export const RECORD_RELATED_DISPLAY_LIMIT = 4;
 /** SurfaceCompositionSchema.children bounds the datasets on one record page. */
 export const LINE_TABLE_LIMIT = 12;
 
-export function recordTypeEntityId(namespace: string, label: string): string {
-  return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${slug(label)}`;
+export function recordTypeEntityId(
+  namespace: string,
+  label: string,
+  key?: string,
+): string {
+  return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${key ?? slug(label)}`;
 }
 
 /** The record type `addLineTable` creates for a header's lines. */
@@ -104,20 +120,6 @@ export function tierBoundary(entityId: string): Outcome | null {
     'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
     `${entityId} is read or written as a whole by a platform capability (plan §10.6), so it cannot be customized.`,
   );
-}
-
-/** A label's canonical-id local: lower case words joined by underscores. */
-export function slug(label: string): string {
-  const words = label
-    .normalize('NFKD')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, ' ')
-    .trim()
-    .split(/\s+/u)
-    .filter(Boolean);
-  const joined = words.join('_').slice(0, 40).replace(/_+$/u, '');
-  if (joined === '') return 'field';
-  return /^[a-z]/u.test(joined) ? joined : `n${joined}`;
 }
 
 export function firstDuplicate(values: readonly string[]): string | null {

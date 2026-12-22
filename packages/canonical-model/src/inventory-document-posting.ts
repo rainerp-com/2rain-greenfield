@@ -2,6 +2,9 @@ import {
   STOCK_ISSUE_BINDING_VERSION,
   STOCK_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
+  STOCK_RECEIVE_BINDING_VERSION,
+  STOCK_PRICED_RECEIVE_BINDING_VERSION,
+  STOCK_TRANSFER_BINDING_VERSION,
 } from './document-posting-schema.js';
 import type {
   DocumentPostingEngine,
@@ -57,11 +60,34 @@ export function stockDocumentMembers(namespace: string) {
     };
   }
 }
+// Keep the members projected by earlier bindings byte-for-byte unchanged.
+export function stockReceiveMembers(namespace: string) {
+  const prior = stockDocumentMembers(namespace);
+  const option = namespace + ':option.';
+  return {
+    ...prior,
+    movement: {
+      ...prior.movement,
+      receive: option + roster.documentMembers.movement.receive,
+    },
+    transaction: {
+      ...prior.transaction,
+      receive: option + roster.documentMembers.transaction.receive,
+    },
+  };
+}
 export const STOCK_ISSUE_OPERATION_READER = 26;
 
 export const STOCK_RETURN_OPERATION_READER = 27;
 
 export const STOCK_VALUED_OPERATION_READER = 28;
+
+export const STOCK_RECEIVE_OPERATION_READER = 123;
+export const STOCK_PRICED_RECEIVE_OPERATION_READER = 125;
+
+/** UNIT-STOCK-1: a runtime below this rung would hand a unit over without
+ * moving its stock. */
+export const STOCK_TRANSFER_OPERATION_READER = 143;
 
 export function declaresDocumentStock(operation: object): boolean {
   if (!('documentPosting' in operation)) return false;
@@ -72,7 +98,10 @@ export function declaresDocumentStock(operation: object): boolean {
     'bindingVersion' in block &&
     (block.bindingVersion === STOCK_ISSUE_BINDING_VERSION ||
       block.bindingVersion === STOCK_RETURN_BINDING_VERSION ||
-      block.bindingVersion === STOCK_VALUED_BINDING_VERSION)
+      block.bindingVersion === STOCK_VALUED_BINDING_VERSION ||
+      block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION ||
+      block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION ||
+      block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION)
   );
 }
 
@@ -160,6 +189,38 @@ export const INVENTORY_DOCUMENT_V2_ENGINE: DocumentPostingEngine = {
       valueClass: 'link',
       companyOwnedTarget: true,
       required: true,
+    },
+  },
+};
+
+/**
+ * UNIT-STOCK-1: the unit's three links; nothing is on a line. UNIT-LINK-LATER-1:
+ * each must be bound, and may be one a record can leave empty (a type already in
+ * use). The hand-over then refuses the empty one before anything is booked
+ * (`currentUnit`); no other stock engine accepts such a link.
+ */
+export const INVENTORY_STOCK_TRANSFER_ENGINE: DocumentPostingEngine = {
+  bindingVersion: STOCK_TRANSFER_BINDING_VERSION,
+  capabilityId: roster.capabilityId,
+  legacyRoute: legacyInventoryRoute,
+  roles: {
+    item: {
+      scope: 'header',
+      valueClass: 'link',
+      targetFamily: 'item',
+      required: false,
+    },
+    location: {
+      scope: 'header',
+      valueClass: 'link',
+      targetFamily: 'location',
+      required: false,
+    },
+    outLocation: {
+      scope: 'header',
+      valueClass: 'link',
+      targetFamily: 'location',
+      required: false,
     },
   },
 };

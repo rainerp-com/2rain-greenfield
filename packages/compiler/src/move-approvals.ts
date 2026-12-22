@@ -26,12 +26,17 @@ import { bindLineTotals } from '../../canonical-model/src/line-totals.js';
 import { quantityEntriesFor } from '../../canonical-model/src/quantity-entry.js';
 import { bindOpenItems } from '../../canonical-model/src/open-item.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
+import {
+  byNameOnlyPermissions,
+  selectionHolds,
+} from '../../canonical-model/src/permission-by-name.js';
 import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
 import {
   blockMovedMachines,
   isBlockMoved,
   type MachineSource,
 } from './workflows.js';
+import { resolveLegalEntityFamily } from './conformance.js';
 
 type Machine = Omit<
   NonNullable<MachineSource['stateMachines']>[number],
@@ -51,11 +56,91 @@ type Revision = Parameters<typeof compiledApprovalBindings>[0] &
     readonly languageVersion: string;
   };
 
+/**
+ * OWNER-APPROVER-1 (D5): an approver nobody could ever be is refused, on every
+ * release, so a later role change is caught too. The named role must hold the
+ * Approve right, the record type's view (whoever may not read a record cannot
+ * approve it, BATCH-250A) and, for a proposed change, the right to make that
+ * change (it is applied as its approver); a role with all permissions does not
+ * hold one given by name only. And staff roles are given per company (0118),
+ * so a record type shared between companies can never have a named approver.
+ */
+function namedApproverProblem(
+  revision: Revision & VersionedNormalizedApplicationPackage,
+  bound: ReturnType<typeof compiledApprovalBindings>,
+): ApprovalBindingProblem {
+  const byName = byNameOnlyPermissions(revision);
+  for (const [subject, approval] of [...bound.moves, ...bound.changes]) {
+    if (!approval.approver) continue;
+    const { roleKey } = approval.approver;
+    const role = revision.staffRoles?.find((one) => one.roleKey === roleKey) as
+      | {
+          readonly label: string;
+          readonly applicationPermissions: 'all' | readonly string[];
+        }
+      | undefined;
+    const entity = revision.entities.find(
+      (one) => one.entityId === approval.deciderResourceId,
+    );
+    if (!role || !entity) continue; // The binding above already refused it.
+    const family = resolveLegalEntityFamily(revision.package.packageId, entity);
+    if (
+      family.status !== 'classified' ||
+      family.classification !== 'entityOwned'
+    )
+      return {
+        subject,
+        rule: `“${entity.label}” is shared between companies, and a staff role is given to a person in one company, so nobody could ever approve as “${role.label}”. Leave the approver unnamed there.`,
+      };
+    const operation = revision.operations.find(
+      (one) => one.operationId === subject,
+    );
+    const gets = (revision.queries ?? []).filter(
+      (query) =>
+        query.lifecycle !== 'retired' &&
+        'queryType' in query &&
+        query.queryType === 'get' &&
+        query.sourceEntity.targetId === entity.entityId,
+    );
+    const view =
+      gets.find((query) => query.queryId === operation?.readBack?.targetId) ??
+      gets[0];
+    const needed = [
+      approval.deciderPermissionId,
+      (view as { permission?: { targetId: string } } | undefined)?.permission
+        ?.targetId,
+      ...('stateIds' in approval ? [operation?.permission?.targetId] : []),
+    ].filter((id) => id !== undefined);
+    const missing = needed.filter(
+      (id) => !selectionHolds(role.applicationPermissions, id, byName),
+    );
+    if (missing.length)
+      return {
+        subject,
+        rule: `The staff role “${role.label}” is named as the approver of “${entity.label}” but may not ${missing
+          .map((id) => {
+            const label = (
+              revision.permissions.find(
+                (permission) => permission.permissionId === id,
+              ) as { readonly label?: string } | undefined
+            )?.label;
+            return `“${label ?? id}” (${id})`;
+          })
+          .join(
+            ' and ',
+          )}, so nobody could approve. Add it to the role first, or name another role.`,
+      };
+  }
+  return null;
+}
+
 export function moveApprovalProblem(
   revision: Revision & VersionedNormalizedApplicationPackage,
 ): ApprovalBindingProblem {
   const bound = compiledApprovalBindings(revision);
   if (bound.problem) return bound.problem;
+  const unreachable = namedApproverProblem(revision, bound);
+  if (unreachable) return unreachable;
   const declared = compiledCapabilityDeclarations(revision);
   if (declared.problem) return declared.problem;
   if (declared.operations.size > 0 && revision.languageVersion !== 'v6')
@@ -149,6 +234,11 @@ export function moveApprovalProblem(
         (field) => field.entity.targetId === entity,
       );
       const protectedFields = new Set([
+        // Only header pricing can capture the civil day. Transition
+        // arguments survive removal of an approval and bypass that writer.
+        ...(revision.resolvedValues ?? []).flatMap(({ selectionPolicy }) =>
+          selectionPolicy ? [selectionPolicy.frozenDateFieldId] : [],
+        ),
         // Only the measured-entry writer validates the unit and records conversion evidence.
         ...quantityEntriesFor(revision, entity)
           .filter((binding) => binding.entityId === entity)

@@ -1,12 +1,16 @@
-// postgres-suite: postgres-34 (estimate 102 s)
+// postgres-suite: postgres-56 (estimate 261 s)
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 
+import {
+  normalizeSearchText,
+  parseSearchText,
+} from '../../packages/canonical-model/src/search-key.js';
 import {
   fulfillmentColumn,
   fulfillmentTable,
@@ -15,6 +19,7 @@ import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/seman
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const execFileAsync = promisify(execFile);
 const ns = 'northstar.app';
@@ -86,22 +91,49 @@ async function storedOrders(fixture: Fixture) {
   const { rows } = await fixture.pool.query<{
     state: string;
     currency: string;
+    number: string | null;
     customer: string | null;
   }>(
     `SELECT o.${fulfillmentColumn(order, `derived_state_field.machine.sales_order_lifecycle`)} AS state,
+            o.${fulfillmentColumn(order, 'sales_order_number')} AS number,
             o.${fulfillmentColumn(order, 'sales_order_currency')} AS currency,
             p.${fulfillmentColumn(party, 'party_name')} AS customer
        FROM ${fulfillmentTable(order)} AS o
        LEFT JOIN ${fulfillmentTable(party)} AS p
          ON p.tenant_id = o.tenant_id AND p.environment_id = o.environment_id
         AND p.record_id::text = o.${fulfillmentColumn(order, 'sales_order_customer_party_id')}
-      WHERE o.tenant_id = $1 AND o.environment_id = $2 AND o.archived_at IS NULL`,
+      WHERE o.tenant_id = $1 AND o.environment_id = $2 AND o.archived_at IS NULL
+      ORDER BY o.${fulfillmentColumn(order, 'sales_order_number')}`,
     [
       fixture.app.runtime.identity.tenantId,
       fixture.app.runtime.identity.environmentId,
     ],
   );
   return rows;
+}
+
+/**
+ * LIST-SEARCH-1's matching rule over the stored order number and customer
+ * name (the oracle of `list-search-key.test.ts`): separators are removed, so
+ * "Red" finds "Chestermere Dental" as well as "Red Deer".
+ */
+function searchOracle(
+  rows: ReadonlyArray<{ number: string | null; customer: string | null }>,
+  text: string,
+): number {
+  const { compact, tokens } = parseSearchText(text);
+  return rows.filter((row) => {
+    const segments = [row.number, row.customer].map((value) =>
+      normalizeSearchText(value ?? ''),
+    );
+    return (
+      segments.some((segment) => segment.includes(compact)) ||
+      (tokens.length > 1 &&
+        tokens.every((token) =>
+          segments.some((segment) => segment.includes(token)),
+        ))
+    );
+  }).length;
 }
 
 /** Stored active sales order lines of the fixture's company. */
@@ -175,11 +207,21 @@ test(
         const searched = await page(
           listUrl(fixture, 'sales_order', { q: term }),
         );
-        const expected = stored.filter((row) =>
-          row.customer?.toLowerCase().includes(term.toLowerCase()),
-        ).length;
-        assert.ok(expected > 0);
+        const expected = searchOracle(stored, term);
+        assert.ok(expected > 0 && expected < ORDERS);
         assert.equal(searched.total, expected);
+        // Control: a term where LIST-SEARCH-1's rule and a plain substring of
+        // the spaced name differ ("red" is in "Red Deer", and in
+        // "chestermeREDental" only once the space is removed). The List must
+        // count the key's rule, not the narrower one.
+        const crossing = await page(
+          listUrl(fixture, 'sales_order', { q: 'Red' }),
+        );
+        const spacedSubstring = stored.filter((row) =>
+          row.customer?.toLowerCase().includes('red'),
+        ).length;
+        assert.ok(searchOracle(stored, 'Red') > spacedSubstring);
+        assert.equal(crossing.total, searchOracle(stored, 'Red'));
         // Each tab under the same search counts its share of the same set.
         assert.equal(
           searched.counts[salesView('draft')]! +
@@ -410,11 +452,13 @@ test(
         JSON.stringify(authored),
       );
       for (const file of [
-        'app.compiled.json',
+        'app.compiled',
         'current-policy-bindings.json',
         'unbound-permission-acknowledgement.json',
       ])
-        await copyFile(resolve(release, file), resolve(directory, file));
+        await cp(resolve(release, file), resolve(directory, file), {
+          recursive: true,
+        });
       await execFileAsync(
         process.execPath,
         ['--import', 'tsx', resolve('apps/web/scripts/compile-app-release.ts')],
@@ -426,18 +470,13 @@ test(
               directory,
               'app.authored.json',
             ),
-            NORTH_STAR_APP_COMPILED_PATH: resolve(
-              directory,
-              'app.compiled.json',
-            ),
+            NORTH_STAR_APP_COMPILED_PATH: resolve(directory, 'app.compiled'),
           },
           maxBuffer: 4 * 1024 * 1024,
           timeout: 120_000,
         },
       );
-      compiled = JSON.parse(
-        await readFile(resolve(directory, 'app.compiled.json'), 'utf8'),
-      );
+      compiled = readCompiledRelease(resolve(directory, 'app.compiled'));
     } finally {
       await rm(directory, { force: true, recursive: true });
     }

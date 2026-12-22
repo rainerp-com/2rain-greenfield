@@ -1,4 +1,4 @@
-// postgres-suite: postgres-21 (estimate 55 s)
+// postgres-suite: postgres-128 (estimate 11 s)
 import assert from 'node:assert/strict';
 import { changeRecordLink } from '../helpers/staff-link-ceremony.js';
 import { randomBytes, randomUUID } from 'node:crypto';

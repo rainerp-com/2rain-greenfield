@@ -128,6 +128,29 @@ function changesWatchedField(
   );
 }
 
+/**
+ * BUILTIN-LINKS-2: whether one synthesized record passes every rule bound to
+ * the operation (unknown admits, as the runtime does), read with its own
+ * linked records; a prior record of an update example must.
+ */
+export function satisfiesValidations(
+  invocation: ValidationInvocation,
+  bindings: readonly BoundFormulaValidation[],
+  input: SynthesizedInput,
+): boolean {
+  const witness = { ...input, invocation };
+  return bindings
+    .filter((binding) =>
+      binding.rule.boundOperationIds.includes(invocation.operationId),
+    )
+    .every((binding) => {
+      const result = inspectValidation(binding.rule.predicate, (operand) =>
+        readWitnessOperand(witness, operand, binding),
+      );
+      return result.status === 'evaluated' && result.value !== 'false';
+    });
+}
+
 /** Select exact witnesses from compiler-synthesized, base-valid inputs. */
 export function proveJointValidationWitnesses(
   invocation: ValidationInvocation,

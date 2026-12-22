@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -44,6 +44,10 @@ import {
   UNBOUND_PERMISSION_ACKNOWLEDGEMENT_FILE,
   UNBOUND_PERMISSION_ACKNOWLEDGEMENT_VERSION,
 } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  readCompiledRelease,
+  writeCompiledRelease,
+} from '../../apps/web/scripts/compiled-release-files.js';
 
 // Release roots recorded on `main` at 66c8d96, BEFORE v1 was cut. Frozen
 // rather than compared against a second fresh compile: comparing two fresh
@@ -385,7 +389,7 @@ test('--truncate-invalid-lineage retains a v0 prefix once adoption has moved off
   const workspace = mkdtempSync(join(tmpdir(), 'northstar-truncate-'));
   try {
     const authoredPath = join(workspace, 'app.authored.json');
-    const compiledPath = join(workspace, 'app.compiled.json');
+    const compiledPath = join(workspace, 'app.compiled');
     const fixture = buildV0LineageWithInvalidSuffix(authoredPath, compiledPath);
 
     const run = spawnSync(
@@ -416,7 +420,7 @@ test('--truncate-invalid-lineage retains a v0 prefix once adoption has moved off
       /TRUNCATED_INVALID_LINEAGE kept=1 dropped=1 firstInvalid=1/u,
     );
 
-    const rewritten = JSON.parse(readFileSync(compiledPath, 'utf8')) as {
+    const rewritten = readCompiledRelease(compiledPath) as {
       applications: RecordedRelease[];
       bootstrap: RecordedRelease;
     };
@@ -495,7 +499,7 @@ test('--truncate-invalid-lineage governs recorded revisions: it narrows to each 
   const workspace = mkdtempSync(join(tmpdir(), 'northstar-truncate-governed-'));
   try {
     const authoredPath = join(workspace, 'app.authored.json');
-    const compiledPath = join(workspace, 'app.compiled.json');
+    const compiledPath = join(workspace, 'app.compiled');
 
     const retainedAuthored = authoredFixture('vertical-v1');
     const listedExtra = permissionOn(
@@ -580,25 +584,22 @@ test('--truncate-invalid-lineage governs recorded revisions: it narrows to each 
       }),
     );
     writeEmptyCurrentPolicyBindings(workspace, headCensus.package.packageId);
-    writeFileSync(
-      compiledPath,
-      JSON.stringify({
-        applications: [
-          serializeRelease(retainedBytes, retained),
-          {
-            attestation: {
-              compilerSemanticProfileVersion: COMPILER_SEMANTIC_PROFILE_VERSION,
-            },
-            normalizedDefinitionBytesBase64:
-              Buffer.from(droppedBytes).toString('base64'),
-            outputProtocolVersion: 'northstar.compiler-output/v0-experimental',
-            releaseRoot: '0'.repeat(64),
+    writeCompiledRelease(compiledPath, {
+      applications: [
+        serializeRelease(retainedBytes, retained),
+        {
+          attestation: {
+            compilerSemanticProfileVersion: COMPILER_SEMANTIC_PROFILE_VERSION,
           },
-        ],
-        bootstrap: serializeRelease(bootstrapBytes, bootstrap),
-        schemaVersion: 'northstar.web:compiled-application-release/v2',
-      }),
-    );
+          normalizedDefinitionBytesBase64:
+            Buffer.from(droppedBytes).toString('base64'),
+          outputProtocolVersion: 'northstar.compiler-output/v0-experimental',
+          releaseRoot: '0'.repeat(64),
+        },
+      ],
+      bootstrap: serializeRelease(bootstrapBytes, bootstrap),
+      schemaVersion: 'northstar.web:compiled-application-release/v2',
+    });
 
     const run = spawnSync(
       process.execPath,
@@ -632,7 +633,7 @@ test('--truncate-invalid-lineage governs recorded revisions: it narrows to each 
     // the rewritten lineage is [retained, head] -- two entries, and the
     // unacknowledged revision is not one of them. Its root is known because
     // the pre-check above compiled it WITH a full acknowledgement.
-    const rewritten = JSON.parse(readFileSync(compiledPath, 'utf8')) as {
+    const rewritten = readCompiledRelease(compiledPath) as {
       applications: { releaseRoot: string }[];
     };
     const roots = rewritten.applications.map((entry) => entry.releaseRoot);
@@ -751,25 +752,22 @@ function buildV0LineageWithInvalidSuffix(
     dirname(authoredPath),
     census.package.packageId,
   );
-  writeFileSync(
-    compiledPath,
-    JSON.stringify({
-      applications: [
-        serializeRelease(applicationBytes, application),
-        {
-          attestation: {
-            compilerSemanticProfileVersion: COMPILER_SEMANTIC_PROFILE_VERSION,
-          },
-          normalizedDefinitionBytesBase64:
-            Buffer.from(invalidBytes).toString('base64'),
-          outputProtocolVersion: 'northstar.compiler-output/v0-experimental',
-          releaseRoot: '0'.repeat(64),
+  writeCompiledRelease(compiledPath, {
+    applications: [
+      serializeRelease(applicationBytes, application),
+      {
+        attestation: {
+          compilerSemanticProfileVersion: COMPILER_SEMANTIC_PROFILE_VERSION,
         },
-      ],
-      bootstrap: serializeRelease(bootstrapBytes, bootstrap),
-      schemaVersion: 'northstar.web:compiled-application-release/v2',
-    }),
-  );
+        normalizedDefinitionBytesBase64:
+          Buffer.from(invalidBytes).toString('base64'),
+        outputProtocolVersion: 'northstar.compiler-output/v0-experimental',
+        releaseRoot: '0'.repeat(64),
+      },
+    ],
+    bootstrap: serializeRelease(bootstrapBytes, bootstrap),
+    schemaVersion: 'northstar.web:compiled-application-release/v2',
+  });
   return {
     bootstrapRoot: bootstrap.releaseRoot,
     validRoot: application.releaseRoot,

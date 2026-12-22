@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "packet": "COVERAGE-RECURSION-1",
+  "entries": [
+    {
+      "name": "recursive-position-without-decision",
+      "claim": "A recursive calculation position no reviewed decision names (the round operand of a derived value) reds the coverage gate; it is never credited silently.",
+      "file": "test/fixtures/g2/language-conformance/decisions/UNIVERSAL-CALCULATIONS-1.json",
+      "original": "    \"authoredLanguage:$.derivedDecimals[].expression.$operandOf(round).operand.$term\",\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/language-coverage-recursion.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/language-coverage-recursion.test.ts",
+          "name": "every obligation kind the language derives is named by a reviewed decision",
+          "expected": "obligation kinds no decision names: authoredLanguage:\\$\\.derivedDecimals\\[\\]\\.expression\\.\\$operandOf\\(round\\)\\.operand\\.\\$term"
+        }
+      ]
+    },
+    {
+      "name": "new-term-kind-without-decision",
+      "claim": "A new term kind added to a recursive language owes its own obligations at every position (and its own operand positions) before the gate passes.",
+      "file": "test/fixtures/language-coverage-recursion/packages/canonical-model/src/schemas.ts",
+      "original": "  | { readonly kind: 'add'; readonly left: Term; readonly right: Term }\n",
+      "replacement": "  | { readonly kind: 'add'; readonly left: Term; readonly right: Term }\n  | { readonly kind: 'subtract'; readonly left: Term; readonly right: Term }\n",
+      "test": {
+        "files": ["test/unit/language-coverage-recursion.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/language-coverage-recursion.test.ts",
+          "name": "a recursive language owes each term kind once per position, and every position is decided",
+          "expected": "operandOf\\(subtract\\)"
+        }
+      ]
+    },
+    {
+      "name": "new-operand-slot-without-decision",
+      "claim": "A new operand slot on a recursive term kind owes its own position obligation before the gate passes.",
+      "file": "test/fixtures/language-coverage-recursion/packages/canonical-model/src/schemas.ts",
+      "original": "      readonly rounding: 'halfEven' | 'floor';\n",
+      "replacement": "      readonly rounding: 'halfEven' | 'floor';\n      readonly minimum: Term;\n",
+      "test": {
+        "files": ["test/unit/language-coverage-recursion.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/language-coverage-recursion.test.ts",
+          "name": "a recursive language owes each term kind once per position, and every position is decided",
+          "expected": "operandOf\\(round\\)\\.minimum"
+        }
+      ]
+    },
+    {
+      "name": "reentry-recorded-not-dropped",
+      "claim": "Where a recursive definition re-enters, the walk records the term kinds at that position; it does not stop silently as the old walk's ancestry check did.",
+      "file": "test/helpers/language-coverage-walk.ts",
+      "original": "          add(positionAxis, kind);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/language-coverage-recursion.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/language-coverage-recursion.test.ts",
+          "name": "a recursive language owes each term kind once per position, and every position is decided",
+          "expected": "vanished"
+        },
+        {
+          "file": "test/unit/language-coverage-recursion.test.ts",
+          "name": "observation reads a recursive term at every depth through its positions",
+          "expected": "not observed"
+        }
+      ]
+    },
+    {
+      "name": "sibling-member-not-recursion",
+      "claim": "A union member whose slot holds a sibling member of the same union is walked as before, not credited as recursion, so a non-recursive member's obligations never shrink; a region credited as recursive without a real cycle is refused by an independent reachability test.",
+      "file": "test/helpers/language-coverage-walk.ts",
+      "original": "      if ([...ancestor.members].every((entry) => slotMembers.has(entry))) {\n",
+      "replacement": "      if ([...ancestor.members].some((entry) => slotMembers.has(entry))) {\n",
+      "test": {
+        "files": ["test/unit/language-coverage-recursion.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/language-coverage-recursion.test.ts",
+          "name": "outside every recursive definition the walk derives exactly the reference walk",
+          "expected": "credited as recursive without a cycle"
+        },
+        {
+          "file": "test/unit/language-coverage-recursion.test.ts",
+          "name": "a recursive language owes each term kind once per position, and every position is decided",
+          "expected": "shapes\\[\\]\\.\\$operandOf\\(box\\)\\.inner"
+        },
+        {
+          "file": "test/unit/language-coverage-recursion.test.ts",
+          "name": "a union whose member holds a sibling member is not recursion: walked as before",
+          "expected": "authoredLanguage"
+        },
+        {
+          "file": "test/unit/language-coverage-recursion.test.ts",
+          "name": "every obligation kind the language derives is named by a reviewed decision",
+          "expected": "obligation kinds no decision names"
+        }
+      ]
+    }
+  ]
+}

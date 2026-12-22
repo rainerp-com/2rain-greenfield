@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
@@ -18,9 +18,15 @@ import {
   type CompilerSemanticProfileVersion,
   type CompileSuccess,
 } from '@north-star/compiler';
-import { format } from 'prettier';
 
+import {
+  compiledReleaseDirectoryFrom,
+  readCompiledRelease,
+  removeUnlistedReleaseFiles,
+  writeCompiledRelease,
+} from './compiled-release-files.js';
 import { emptyApplicationDefinition } from './empty-application-definition.js';
+import { releaseFilesOnMain } from './release-lineage-base.js';
 import {
   narrowAcknowledgementToDeclared,
   readRetainableAcknowledgementFor,
@@ -34,8 +40,8 @@ const authoredPath = resolve(
     resolve(root, 'apps/web/release/app.authored.json'),
 );
 const outputPath = resolve(
-  process.env.NORTH_STAR_APP_COMPILED_PATH ??
-    resolve(root, 'apps/web/release/app.compiled.json'),
+  compiledReleaseDirectoryFrom('NORTH_STAR_APP_COMPILED_PATH') ??
+    resolve(root, 'apps/web/release/app.compiled'),
 );
 const envelopeV1 = 'northstar.web:compiled-application-release/v1' as const;
 const envelopeV2 = 'northstar.web:compiled-application-release/v2' as const;
@@ -107,9 +113,18 @@ function recordedAcknowledgement(
     new Set(recorded.permissions.map((permission) => permission.permissionId)),
   );
 }
+// A re-baseline ignores the recorded lineage; its write drops every old file.
+if (!checkOnly && !preTenantRebaseline && existsSync(outputPath)) {
+  for (const file of removeUnlistedReleaseFiles(
+    outputPath,
+    releaseFilesOnMain,
+  )) {
+    console.log(`REMOVED_UNLISTED_RELEASE_FILE ${file}`);
+  }
+}
 const existing =
   !preTenantRebaseline && existsSync(outputPath)
-    ? (JSON.parse(readFileSync(outputPath, 'utf8')) as unknown)
+    ? (readCompiledRelease(outputPath) as unknown)
     : null;
 const verified = existing
   ? truncateInvalidLineage
@@ -147,7 +162,6 @@ if (!authoredIsCurrent && !checkOnly) {
     schemaVersion: envelopeV2,
   };
 }
-const serialized = await format(JSON.stringify(payload), { parser: 'json' });
 
 if (checkOnly) {
   if (!authoredIsCurrent) {
@@ -156,7 +170,7 @@ if (checkOnly) {
     );
   }
 } else {
-  writeFileSync(outputPath, serialized);
+  writeCompiledRelease(outputPath, payload);
 }
 
 function longestValidExperimentalLineagePrefix(

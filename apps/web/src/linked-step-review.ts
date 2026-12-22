@@ -1,11 +1,12 @@
 import type {
+  LinkedMoveReviewLine,
   LinkedStepPreview,
   LinkedStepReviewLine,
   LinkedStepRunLine,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 
 /**
- * LINKED-STEP S1 (note §4, §5, §7): the plain lines a person reads about a
+ * LINKED-STEP S1 + S2 (note §4, §5, §7, §11): the plain lines a person reads about a
  * linked step -- on the move page of record A before confirming, and on the
  * linked record B afterwards. Generic: any record type whose move declares a
  * linked step, and any record type such a step lands on. Read-only; the engine
@@ -43,7 +44,14 @@ export function linkedStepLine(
   line: LinkedStepReviewLine,
   names: LinkedStepNames,
 ): string {
+  const returning = line.operation === 'return';
   switch (line.outcome) {
+    case 'return':
+      return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)} (all of it that is out), recorded as ${line.viewerName ?? 'you'} when you confirm.`;
+    case 'alreadyReturned':
+      return `${cap(unitRef(names))} was already returned on ${targetRef(names)} by ${line.returnedByName ?? 'someone'} at ${minute(line.returnedAt)}. Confirming records that, as ${line.viewerName ?? 'you'}; nothing is returned again.`;
+    case 'notOut':
+      return `${cap(unitRef(names))} isn't out on ${targetRef(names)} yet, so there is nothing to return.`;
     case 'handOver':
       return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)}, recorded as ${line.viewerName ?? 'you'} when you confirm.`;
     case 'alreadyOut':
@@ -55,6 +63,8 @@ export function linkedStepLine(
     case 'linkEmpty':
       return `This record isn't linked to a ${names.target.toLowerCase()}.`;
     case 'noBooking':
+      if (returning && line.latestState === 'returned')
+        return `The booking on ${targetRef(names)} was returned, and no return was recorded.`;
       return line.latestState === 'cancelled'
         ? `The booking on ${targetRef(names)} was cancelled.`
         : line.latestState === 'noShow'
@@ -69,7 +79,7 @@ export function linkedStepLine(
     case 'ended':
       return `The booked hours on ${targetRef(names)} ended at ${minute(line.agreed?.end)}; change the booking's hours on the ${names.target.toLowerCase()} before handing over.`;
     case 'permission':
-      return `You can't hand over on ${names.target.toLowerCase()}s.`;
+      return `You can't ${returning ? 'return' : 'hand over'} on ${names.target.toLowerCase()}s.`;
     case 'tryAgain':
       return 'Something changed while you confirmed; try again.';
     case 'stale':
@@ -77,7 +87,80 @@ export function linkedStepLine(
     case 'unavailable':
       return `The linked ${names.target.toLowerCase()} can't be found.`;
     case 'refused':
-      return `${cap(targetRef(names))} could not be handed over.`;
+    case 'wrongState':
+    case 'rule':
+    case 'needsApproval':
+      return `${cap(targetRef(names))} could not be ${returning ? 'returned' : 'handed over'}.`;
+  }
+}
+
+/** LINKED-STEP-MOVE: the names a move step's line needs. */
+export interface LinkedMoveNames {
+  /** B's move label ("Send out"). */
+  readonly step: string;
+  /** B's record type label ("Rental order"). */
+  readonly target: string;
+  /** B's display name, or null when the viewer cannot read it. */
+  readonly targetName: string | null;
+  /** A state's label by id (falls back to a readable form of the id). */
+  readonly state: (stateId: string | null | undefined) => string;
+}
+
+/**
+ * A state's readable name from its id: the Customize lifecycle member mints
+ * `<ns>:state.<entity local>_<state slug>`, so
+ * (`…:state.custom_visit_reserved`, `…:entity.custom_visit`) -> "Reserved".
+ */
+export function stateLabelFromId(
+  stateId: string | null | undefined,
+  entityId?: string,
+): string {
+  if (!stateId) return 'unknown';
+  let tail = stateId.slice(stateId.lastIndexOf(':') + 1);
+  tail = tail.startsWith('state.') ? tail.slice('state.'.length) : tail;
+  const entity = entityId?.slice(entityId.lastIndexOf('.') + 1);
+  if (entity && tail.startsWith(`${entity}_`))
+    tail = tail.slice(entity.length + 1);
+  return cap(tail.replace(/[._-]+/gu, ' '));
+}
+
+/**
+ * LINKED-STEP-MOVE (note §2 preview, §4 refusals): the plain line a person
+ * reads above the button for a move step, or instead of it.
+ */
+export function linkedMoveLine(
+  line: LinkedMoveReviewLine,
+  names: LinkedMoveNames,
+): string {
+  const b = names.targetName
+    ? `${names.target} ${names.targetName}`
+    : `a ${names.target.toLowerCase()} you cannot see`;
+  const from = names.state(line.fromStateId);
+  const to = names.state(line.toStateId);
+  const step = names.step;
+  switch (line.outcome) {
+    case 'move':
+      return `This will also move ${b} from ${from} to ${to} (${step}), with the same checks as pressing ${step}. ${step}'s own checks run when you confirm.`;
+    case 'alreadyMoved':
+      return `${cap(b)} was already ${to}. Confirming records that; it is not moved again.`;
+    case 'wrongState':
+      return `${cap(b)} is ${names.state(line.currentStateId)}, so it can't be moved to ${to} (${step}). Move it back to ${from} first, or ask whoever manages Customize to change this step.`;
+    case 'linkEmpty':
+      return `This record isn't linked to a ${names.target.toLowerCase()}.`;
+    case 'permission':
+      return `You can't ${step.toLowerCase()} ${names.target.toLowerCase()}s.`;
+    case 'tryAgain':
+      return 'Something changed while you confirmed; try again.';
+    case 'stale':
+      return `${cap(b)} changed; check and confirm again.`;
+    case 'unavailable':
+      return `The linked ${names.target.toLowerCase()} can't be found.`;
+    case 'needsApproval':
+      return `${cap(b)} needs an approval before ${step}, and none covers it as it is now. Ask for approval of ${step} on the ${names.target.toLowerCase()}, then come back and confirm.`;
+    case 'rule':
+      return `${cap(b)} can't be moved to ${to} (${step}).`;
+    default:
+      return `${cap(b)} can't be moved to ${to} right now; ${step.toLowerCase()} it on the ${names.target.toLowerCase()} to see why.`;
   }
 }
 
@@ -85,11 +168,17 @@ export function linkedStepLine(
 export function linkedStepSummary(
   review: LinkedStepPreview,
   label: (line: LinkedStepReviewLine) => LinkedStepNames,
+  moveLabel?: (line: LinkedMoveReviewLine) => LinkedMoveNames,
 ): { readonly text: string; readonly confirmable: boolean } {
   return {
-    text: review.lines
-      .map((line) => linkedStepLine(line, label(line)))
-      .join(' '),
+    text: [
+      ...review.lines.map((line) => linkedStepLine(line, label(line))),
+      ...(moveLabel
+        ? (review.moveLines ?? []).map((line) =>
+            linkedMoveLine(line, moveLabel(line)),
+          )
+        : []),
+    ].join(' '),
     confirmable: review.linkedSteps !== undefined,
   };
 }
@@ -105,9 +194,27 @@ export function linkedStepRunLine(
   move: string,
 ): string {
   const by = ` by ${run.handedOverByName ?? 'someone'}`;
-  return run.outcome === 'handedOver'
-    ? `Handed over${by} at ${minute(run.handedOverAt)}, from ${source}.`
-    : `${source} (${move}) on ${minute(run.createdAt)}; already handed over${by} at ${minute(run.handedOverAt)}.`;
+  switch (run.outcome) {
+    case 'handedOver':
+      return `Handed over${by} at ${minute(run.handedOverAt)}, from ${source}.`;
+    case 'returned':
+      return `Returned${by} at ${minute(run.handedOverAt)}, from ${source}.`;
+    case 'alreadyReturned':
+      return `${source} (${move}) on ${minute(run.createdAt)}; already returned${by} at ${minute(run.handedOverAt)}.`;
+    default:
+      return `${source} (${move}) on ${minute(run.createdAt)}; already handed over${by} at ${minute(run.handedOverAt)}.`;
+  }
+}
+
+/**
+ * LINKED-STEP-MOVE (amendment 11): a rule's own sentence raised at confirm,
+ * when B's move was refused by a rule bound to it.
+ */
+export function linkedStepRefusalMessage(error: unknown): string | null {
+  if (linkedStepRefusalReason(error) !== 'rule') return null;
+  const message = (error as { details?: { message?: unknown } }).details
+    ?.message;
+  return typeof message === 'string' ? message : null;
 }
 
 /** A refusal raised at confirm, by its reason (the transaction rolled back). */

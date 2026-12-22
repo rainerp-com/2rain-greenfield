@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "SANDBOXED-LOGIC-1",
+  "entries": [
+    {
+      "name": "logic-block-undeclared-input",
+      "file": "packages/postgres-provider/src/logic-block-runtime.ts",
+      "claim": "A logic block receives only its declared inputs; a field the caller holds but the block did not declare never reaches it. SANDBOXED-LOGIC-2: the mutation removes both the projection and the input type check, so the red shows the block reading the field, not a refusal.",
+      "original": "  const input = projectLogicBlockInput(block.inputs, readable);\n  const inputProblem = logicBlockValuesProblem(block.inputs, input);\n",
+      "replacement": "  const input = { ...readable };\n  const inputProblem = null as string | null;\n",
+      "test": {
+        "files": ["test/unit/logic-block.test.ts"],
+        "namePattern": "a block reads only its declared inputs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block.test.ts",
+          "name": "a block reads only its declared inputs: an undeclared field the caller holds never reaches it",
+          "expected": "the block read a field it did not declare"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-nondeterminism",
+      "file": "packages/postgres-provider/src/logic-block-runtime.ts",
+      "claim": "A calculation whose second run differs from its first is refused, never used.",
+      "original": "    first.output !== second.output\n",
+      "replacement": "    false\n",
+      "test": {
+        "files": ["test/unit/logic-block.test.ts"],
+        "namePattern": "the same inputs must give the same outputs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block.test.ts",
+          "name": "the same inputs must give the same outputs: a differing second run is refused",
+          "expected": "a non-deterministic result was accepted"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-endless-loop",
+      "file": "packages/postgres-provider/src/logic-block-isolate-worker.ts",
+      "claim": "The isolate's own instruction budget stops an endless loop (SANDBOXED-LOGIC-2: a count of guest work, not a clock).",
+      "original": "    interrupted = ticks > data.instructionBudget;\n",
+      "replacement": "    interrupted = false;\n",
+      "test": {
+        "files": ["test/unit/logic-block.test.ts"],
+        "namePattern": "the isolate deadline stops an endless loop"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block.test.ts",
+          "name": "the isolate deadline stops an endless loop",
+          "expected": "the endless loop was not stopped by the isolate deadline"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-approval-example",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "A change that adds or changes a calculation is approved only when every example returns exactly its expected output again at approval.",
+      "original": "      if (logicIssues.length)\n",
+      "replacement": "      if (false)\n",
+      "test": {
+        "files": ["test/postgres/logic-block-customize.test.ts"],
+        "namePattern": "a calculation is drafted by the form or the assistant"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-customize.test.ts",
+          "name": "a calculation is drafted by the form or the assistant only when its examples pass, and approved only when they pass again",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-no-authority",
+      "file": "packages/postgres-provider/src/logic-block.ts",
+      "claim": "The code that runs a logic block reaches nothing that reads, writes, posts or approves (an import-graph check). SANDBOXED-LOGIC-2: the brief's control 'a block's output used to post without the platform's normal checks' is logic-block-host-revalidation in SANDBOXED-LOGIC-2.expected-red.json, now that a consumer exists.",
+      "original": "import {\n  compileLogicBlock,\n",
+      "replacement": "import './request-context.js';\nimport {\n  compileLogicBlock,\n",
+      "test": {
+        "files": ["test/architecture/logic-block-authority.test.ts"],
+        "namePattern": "the code that runs a logic block reaches nothing"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/logic-block-authority.test.ts",
+          "name": "the code that runs a logic block reaches nothing that reads, writes, posts or approves",
+          "expected": "logic block code imports platform code beyond the block engine"
+        }
+      ]
+    }
+  ]
+}

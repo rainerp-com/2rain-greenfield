@@ -679,3 +679,123 @@ function replaceVersion(value: unknown, from: string, to: string): unknown {
   }
   return value;
 }
+
+test('COMPILE-PERF-1: canonicalize prints and refuses exactly as the one-pass builder did', () => {
+  const code = (value: unknown) => {
+    try {
+      canonicalize(value);
+      return 'printed';
+    } catch (error) {
+      assert.ok(error instanceof CanonicalModelError);
+      return error.diagnostics.map((d) => `${d.code} ${d.path}`).join();
+    }
+  };
+  // Key order is code-unit order, not the integer-first order an ordinary
+  // object enumerates in, and `__proto__` is a plain key.
+  const indexKeys = JSON.parse('{"b":1,"10":2,"9":3,"a":[true,null,"x"]}');
+  assert.equal(
+    canonicalize(indexKeys),
+    '{"10":2,"9":3,"a":[true,null,"x"],"b":1}',
+  );
+  const proto = JSON.parse('{"z":0,"__proto__":{"y":"\\u00e9"},"A":-5}');
+  assert.equal(canonicalize(proto), '{"A":-5,"__proto__":{"y":"é"},"z":0}');
+  assert.equal(
+    canonicalize({ q: 'a"b\\c\n\u0001 ', '\u{1f600}': '\u{1f600}' }),
+    '{"q":"a\\"b\\\\c\\n\\u0001 ","\u{1f600}":"\u{1f600}"}',
+  );
+  assert.equal(canonicalize(Object.create(null)), '{}');
+  // Every refusal is the builder's, first in printing order.
+  assert.equal(code({ a: '\ud800' }), 'CANON_UNICODE_LONE_SURROGATE $');
+  assert.equal(code([1, -0]), 'CANON_NUMBER_NOT_SAFE_INTEGER $');
+  assert.equal(code({ a: 1.5 }), 'CANON_NUMBER_NOT_SAFE_INTEGER $');
+  assert.equal(code({ a: undefined }), 'CANON_VALUE_UNSUPPORTED $');
+  assert.equal(code([1, undefined, 2]), 'CANON_VALUE_UNSUPPORTED $');
+  // A hole was printed as nothing (the builder's `map` skipped it); kept.
+  // eslint-disable-next-line no-sparse-arrays
+  assert.equal(canonicalize([1, , [, 'x']]), '[1,,[,"x"]]');
+  assert.equal(code({ a: new Uint8Array(1) }), 'CANON_VALUE_UNSUPPORTED $');
+  assert.equal(code({ a: new Date(0) }), 'CANON_VALUE_UNSUPPORTED $');
+  assert.equal(
+    code({ b: '\udc00', a: 2 ** 53 }),
+    'CANON_NUMBER_NOT_SAFE_INTEGER $',
+  );
+});
+
+test('COMPILE-PERF-2: the lazy canonical copy prints what a full sorted copy prints', () => {
+  // A full sorted copy printed by `JSON.stringify`: the composition before
+  // COMPILE-PERF-2 for every value the fast path takes.
+  const sortedCopy = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(sortedCopy)
+      : value !== null && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((key) => [
+                key,
+                sortedCopy((value as Record<string, unknown>)[key]),
+              ]),
+          )
+        : value;
+  const reference = (value: unknown) => JSON.stringify(sortedCopy(value));
+  // Already ordered, so returned as is; ordered with an unordered child; an
+  // unordered parent of an ordered child; frozen and null-prototype objects.
+  const nested = {
+    a: { c: 1, b: [{ z: 1, y: 2 }] },
+    b: Object.freeze({ a: 1 }),
+  };
+  assert.equal(
+    canonicalize(nested),
+    '{"a":{"b":[{"y":2,"z":1}],"c":1},"b":{"a":1}}',
+  );
+  const bare = Object.assign(Object.create(null) as object, {
+    b: 1,
+    a: { d: 1, c: 2 },
+  });
+  assert.equal(canonicalize(bare), '{"a":{"c":2,"d":1},"b":1}');
+  assert.equal(
+    canonicalize(Object.freeze([{ b: 1, a: 2 }, 'x'])),
+    '[{"a":2,"b":1},"x"]',
+  );
+  // An array of another kind prints as its copy, never through its own toJSON.
+  class Listing extends Array<unknown> {
+    toJSON() {
+      return 'not canonical';
+    }
+  }
+  const listing = Listing.from([1, { b: 2, a: 1 }]);
+  assert.equal(canonicalize(listing), '[1,{"a":1,"b":2}]');
+  assert.equal(canonicalize(Listing.from([1, 2])), '[1,2]');
+  // A deterministic differential over shapes whose keys arrive sorted,
+  // reversed and shuffled, with shared subtrees.
+  let seed = 7;
+  const next = () => {
+    seed = (seed * 1103515245 + 12345) % 2 ** 31;
+    return seed;
+  };
+  const keys = ['a', 'b', 'c', 'kind', 'schemaVersion', 'Z', 'é', '_x'];
+  const make = (depth: number): unknown => {
+    const pick = next() % (depth > 3 ? 4 : 7);
+    if (pick === 0) return next() % 1000;
+    if (pick === 1) return `s${String(next() % 50)}`;
+    if (pick === 2) return next() % 2 === 0;
+    if (pick === 3) return null;
+    if (pick === 4)
+      return Array.from({ length: next() % 4 }, () => make(depth + 1));
+    const chosen = keys.filter(() => next() % 2 === 0);
+    const order = next() % 3;
+    const ordered =
+      order === 0
+        ? [...chosen].sort()
+        : order === 1
+          ? [...chosen].sort().reverse()
+          : chosen;
+    const object: Record<string, unknown> = {};
+    for (const key of ordered) object[key] = make(depth + 1);
+    return object;
+  };
+  for (let index = 0; index < 20_000; index += 1) {
+    const value = make(0);
+    assert.equal(canonicalize(value), reference(value), JSON.stringify(value));
+  }
+});

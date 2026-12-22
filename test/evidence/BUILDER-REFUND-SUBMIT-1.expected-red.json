@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "BUILDER-REFUND-SUBMIT-1",
+  "entries": [
+    {
+      "name": "refund-submit-own-signature",
+      "file": "packages/postgres-provider/src/staff-refund-draft.ts",
+      "claim": "Only the review token signed for this saved refund and this rebuilt preview submits it; a save token does not.",
+      "original": "Buffer.from(parts[2]!, 'hex'),\n                reviewSignature(patchId),",
+      "replacement": "reviewSignature(patchId),\n                reviewSignature(patchId),",
+      "test": {
+        "files": ["test/postgres/staff-refund-draft.test.ts"],
+        "namePattern": "a signed-in author saves a refund draft"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-draft.test.ts",
+          "name": "a signed-in author saves a refund draft of a live customer credit only through an unchanged preview",
+          "expected": "a refund save token submitted the refund"
+        }
+      ]
+    },
+    {
+      "name": "refund-submit-separate-decision",
+      "file": "apps/web/src/app-server.ts",
+      "claim": "A form carrying both save and submit must be refused. Discarding the save choice would wrongly turn the mixed request into a submission.",
+      "original": "staffForms.set(request, clean);",
+      "replacement": "if (clean.previewRefundReview !== undefined) delete clean.previewSave;\n            staffForms.set(request, clean);",
+      "test": {
+        "files": ["test/postgres/staff-refund-draft.test.ts"],
+        "namePattern": "a signed-in author saves a refund draft"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-draft.test.ts",
+          "name": "a signed-in author saves a refund draft of a live customer credit only through an unchanged preview",
+          "expected": "the Builder accepted a refund save and submission together"
+        }
+      ]
+    },
+    {
+      "name": "refund-submit-not-field-path",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "A refund's review token never reaches the field preview's submit path.",
+      "original": "const review = own ? undefined : reads.preview?.review;",
+      "replacement": "const review = reads.preview?.review;",
+      "test": {
+        "files": ["test/postgres/staff-refund-draft.test.ts"],
+        "namePattern": "a signed-in author saves a refund draft"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-draft.test.ts",
+          "name": "a signed-in author saves a refund draft of a live customer credit only through an unchanged preview",
+          "expected": "a refund save token submitted the refund"
+        }
+      ]
+    }
+  ]
+}

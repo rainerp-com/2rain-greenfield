@@ -1,4 +1,10 @@
-import { CanonicalIdSchema } from '@north-star/canonical-model';
+import { costReads } from '../../compiler/src/document-stock-dependencies.js';
+import {
+  normalizeApplicationPackage,
+  type VersionedNormalizedApplicationPackage,
+  CanonicalIdSchema,
+  CanonicalModelError,
+} from '@north-star/canonical-model';
 import { z } from 'zod';
 
 /**
@@ -12,14 +18,45 @@ import { z } from 'zod';
  * X9 A7).
  *
  * The shape is the design's whole shape (door D1), so later slices add no
- * key. Slice 1 builds the button take, quantity only; apply refuses the
- * other choices in a sentence until their slice lands.
+ * key. The button uses either quantity alone or moving average cost.
  *
  * The member names no slip, operation, permission or rule ID: those are
  * derived from the line table and recorded once, before the change is saved
  * (`ids`, door D5), as `bindRatePlan` does.
  */
 const id = CanonicalIdSchema;
+
+/** Use the compiler's operand and scope checks before offering valuation.
+ * The posting review still checks the operator's live read grants. */
+export function hasStockCostInputs(authored: unknown): boolean {
+  let revision: VersionedNormalizedApplicationPackage;
+  try {
+    revision = normalizeApplicationPackage(
+      authored,
+    ) as VersionedNormalizedApplicationPackage;
+  } catch (error) {
+    // A partial change set can still have unresolved dependencies. Do not
+    // offer valuation until a complete cost model can be checked.
+    if (error instanceof CanonicalModelError) return false;
+    throw error;
+  }
+  const reads = costReads(revision);
+  return (
+    reads.length > 0 &&
+    reads.every(
+      (r) =>
+        r.queryId &&
+        r.permissionId &&
+        revision.permissions.some(
+          (p) =>
+            p.permissionId === r.permissionId &&
+            p.lifecycle === 'active' &&
+            p.action === 'read' &&
+            p.resource.targetId === r.entityId,
+        ),
+    )
+  );
+}
 
 export const RecordedLineStockIdsSchema = z.strictObject({
   /** `<line table local without custom_>_stock`, plus `_<n>` for a later block on the same line table. */
@@ -54,8 +91,13 @@ export const DeclareLineStockSchema = z.strictObject({
   item: id,
   /** Line number field: the quantity, in the item's base unit. */
   quantity: id,
+  /** Maximum to prepare from each individual line on one slip. */
+  limitPerSlip: id.optional(),
   /** Optional line field naming the unit; a unit that is not the item's base unit refuses. */
   unit: id.optional(),
+  /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity and unit here;
+   * quantity and unit above become the stock figures the conversion writes. */
+  enteredUnits: z.strictObject({ quantity: id, unit: id }).optional(),
   /** Where stock comes from: a link to a Location on the line or on the record. */
   location: z.discriminatedUnion('on', [
     z.strictObject({ on: z.literal('line'), link: id }),
@@ -65,14 +107,53 @@ export const DeclareLineStockSchema = z.strictObject({
   take: z.discriminatedUnion('when', [
     z.strictObject({ when: z.literal('move'), moves: z.array(id).min(1) }),
     z.strictObject({ when: z.literal('line') }),
-    z.strictObject({ when: z.literal('button') }),
+    z.strictObject({
+      when: z.literal('button'),
+      /**
+       * APPROVAL-COMPOSES-1: the record's lifecycle states in which the
+       * button prepares a slip (state IDs). While a slip waits, no move may
+       * take the record out of them. With an approval on the move into one
+       * of them, an unapproved record cannot take stock.
+       */
+      inStates: z.array(id).min(1).max(12).optional(),
+    }),
   ]),
+  /**
+   * CUSTOM-RESERVATION-SOURCE-1: hold stock for the open lines. Each business
+   * chooses the moves that hold (`on`) and release (`releaseOn`); a move back
+   * to the start always releases, and preparing a slip relieves the hold.
+   */
+  hold: z
+    .strictObject({
+      on: z.array(id).min(1).max(64),
+      releaseOn: z.array(id).max(64).optional(),
+    })
+    .optional(),
+  /**
+   * APPROVAL-COMPOSES-1 (review fix): when the record's lifecycle has an
+   * approval, Take, Put back and the hold run only after it by default. The
+   * owner names here, explicitly, the take steps (`take`, state IDs) and the
+   * hold moves (`hold`, move IDs) that may run before the approval; each
+   * must be one that really can, and the preview says so in plain words.
+   */
+  beforeApproval: z
+    .strictObject({
+      take: z.array(id).max(12).optional(),
+      hold: z.array(id).max(64).optional(),
+    })
+    .optional(),
+  /** Show full return preparation and history on the issue slip. */
+  returnPanel: z.literal(true).optional(),
   /** Moves that need every line settled first (slice 2). */
   settledOn: z.array(id).optional(),
   /** Moves that need everything back first (slice 4). */
   putBackOn: z.array(id).default([]),
   /** withCost = movingAverage (slice 3); quantityOnly = no money. */
   costing: z.enum(['withCost', 'quantityOnly']),
+  /** COST-OBJECT-SOURCES-1: record each take's cost of sales against the
+   * record it is taken for (`record`). Needs withCost and the record type
+   * marked as a cost object. */
+  costObjectLink: z.literal('record').optional(),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedLineStockIdsSchema.optional(),
 });

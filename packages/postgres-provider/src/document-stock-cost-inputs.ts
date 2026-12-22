@@ -1,3 +1,4 @@
+import { orderStockFieldId } from '../../canonical-model/src/order-action.js';
 import type { RecordFactReader } from './module-runtime-interpreter.js';
 import type { SemanticRecordDto } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash } from 'node:crypto';
@@ -21,18 +22,47 @@ import {
   type Fraction,
 } from './inventory-valuation.js';
 import {
+  freezeReceiptCosts,
   freezeStockCosts,
   costDigest,
   type FrozenCost,
 } from './document-stock-cost.js';
-import { unavailable, type DocumentStockBinding } from './document-stock.js';
+import {
+  InventoryPostingError,
+  STOCK_ACTION_NOT_ENABLED_SENTENCE,
+} from './inventory-posting-error.js';
+import {
+  unavailable,
+  type DocumentStockBinding,
+  type DocumentStockLine,
+} from './document-stock.js';
 
 type Row = { id: string; revision: string } & Record<string, string | null>;
 type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
   minorUnits: Record<string, number>;
   facts: Record<string, FrozenCost | null>;
+  stockJournal?: boolean;
 };
 const required = (v: string | undefined | null) => v ?? unavailable();
+
+// Resolve the exact columns selected by the cost reader before composing SQL.
+export function stockCostColumns(
+  storage: StorageTargetPayloadV1,
+  entity: StorageTargetPayloadV1['entities'][number],
+  source: (typeof inputs.sources)[keyof typeof inputs.sources],
+) {
+  const namespace = entity.entityId.split(':')[0]!;
+  return Object.entries(source.fields).map(([role, field]) => {
+    const id = orderStockFieldId(
+      storage.orderStockLines,
+      namespace,
+      source.family,
+      field,
+    );
+    const col = entity.columns.find((c) => c.canonicalFieldId === id);
+    return [role, col?.physicalName ?? unavailable()] as const;
+  });
+}
 
 /** Project the pinned dependency columns as text (including numeric and bigint).
  * Both the permission decision and all operands belong to this one snapshot. */
@@ -44,6 +74,7 @@ export async function readStockCosts(
   company: string,
   proposed: CostMovement[],
   releaseId: string,
+  lines: readonly DocumentStockLine[],
 ) {
   const ns = b.header.entityId.split(':')[0] + ':';
   const parts = Object.entries(inputs.sources).map(([name, source]) => {
@@ -59,20 +90,20 @@ export async function readStockCosts(
     const project = (role: string, column: string) =>
       quote(column) + '::text AS ' + quote(role);
     const columns = ['record_id::text AS id', 'revision::text'];
-    for (const [role, field] of Object.entries(source.fields)) {
-      const col = entity.columns.find(
-        (c) =>
-          c.canonicalFieldId === ns + 'field.' + source.family + '_' + field,
-      );
-      columns.push(project(role, col?.physicalName ?? unavailable()));
+    for (const [role, column] of stockCostColumns(storage, entity, source)) {
+      columns.push(project(role, column));
     }
     for (const [role, link] of Object.entries(
       'links' in source ? source.links : {},
     )) {
+      const origin =
+        name === 'costs' && role === 'orderLine'
+          ? storage.orderReceiptOrigins?.[entityId]
+          : undefined;
+      const relationId =
+        origin ?? ns + 'relation.' + source.family + '_' + link;
       const rel = storage.relations.find(
-        (r) =>
-          r.sourceEntityId === entityId &&
-          r.relationId === ns + 'relation.' + source.family + '_' + link,
+        (r) => r.sourceEntityId === entityId && r.relationId === relationId,
       );
       columns.push(
         project(role, rel?.relationColumn.physicalName ?? unavailable()),
@@ -85,7 +116,7 @@ export async function readStockCosts(
   const {
     rows: [snapshot],
   } = await client.query<Snapshot>(
-    `SELECT book->'facts' AS facts,book->'minorUnits' AS "minorUnits",${parts.join(',')} FROM north_star_internal.inventory_book_history($4,$3,$5) book WHERE book IS NOT NULL`,
+    `SELECT (book->>'stockJournal')::boolean AS "stockJournal",book->'facts' AS facts,book->'minorUnits' AS "minorUnits",${parts.join(',')} FROM north_star_internal.inventory_book_history($4,$3,$5) book WHERE book IS NOT NULL`,
     [
       ctx.tenantId,
       ctx.environmentId,
@@ -94,7 +125,21 @@ export async function readStockCosts(
       releaseId,
     ],
   );
-  if (!snapshot) return unavailable();
+  if (!snapshot) {
+    // No answer means an action nobody enabled, or a person who lacks a read its
+    // cost needs. The database says which, and only to a person who holds them all.
+    const {
+      rows: [off],
+    } = await client.query<{ off: boolean }>(
+      'SELECT north_star_internal.stock_action_not_enabled($1,$2,$3) AS off',
+      [b.dependencies.operationId, company, releaseId],
+    );
+    if (off?.off !== true) return unavailable();
+    throw new InventoryPostingError(
+      'INVENTORY_STOCK_ACTION_NOT_ENABLED',
+      STOCK_ACTION_NOT_ENABLED_SENTENCE,
+    );
+  }
   const option = (s: string) => ns + 'option.' + s;
   const history = snapshot.movements.map((m): CostMovement => ({
     id: m.id,
@@ -216,19 +261,38 @@ export async function readStockCosts(
       (entry): entry is [string, FrozenCost] => entry[1] !== null,
     ),
   );
-  const costs = freezeStockCosts(
-    {
-      history,
-      receipts,
-      charges,
-      invalidItems,
-      facts,
-      minorUnits: snapshot.minorUnits,
-    },
-    proposed,
-  );
+  const inputsForBook = {
+    history,
+    receipts,
+    charges,
+    invalidItems,
+    facts,
+    minorUnits: snapshot.minorUnits,
+  };
+  // An incoming price is supplied by the receipt's own reviewed columns.
+  // Never derive it from a previous average or a purchase order estimate.
+  // The book snapshot is absent unless an enrolled company explicitly
+  // enabled this operation on this release. Keep its flag in the digest.
+  const costs = b.price
+    ? freezeReceiptCosts(
+        inputsForBook,
+        proposed,
+        new Map(
+          lines.map((line) => [
+            line.id,
+            {
+              unitCost: required(line.unitCost),
+              currency: required(line.currency),
+            },
+          ]),
+        ),
+      )
+    : freezeStockCosts(inputsForBook, proposed);
+  // Preserve the original approval bytes outside enrolled books.
+  const { stockJournal, ...valuation } = snapshot;
   return {
-    digest: costDigest(snapshot, costs),
+    stockJournal: stockJournal === true,
+    digest: costDigest(stockJournal ? snapshot : valuation, costs),
     figuresDigest: createHash('sha256')
       .update(canonicalize(costs))
       .digest('hex'),

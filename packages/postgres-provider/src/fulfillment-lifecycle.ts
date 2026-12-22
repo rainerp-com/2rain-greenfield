@@ -33,6 +33,14 @@ import {
 } from './module-runtime-interpreter.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
+/** The tenancy scope the stock reads and the coverage writer need. */
+interface ScopedRequest {
+  readonly context: {
+    readonly tenantId: string;
+    readonly environmentId: string;
+  };
+}
+
 export interface PreparedFulfillmentTarget {
   readonly legalEntityId: string;
   readonly currentRevision: number;
@@ -235,15 +243,22 @@ async function reserve(
     prepared.legalEntityId,
     prepared.recordId,
   );
-  const lineId = String(
+  const candidateLineId =
     candidateReservation[
       fulfillmentRelation(
         binding,
         binding.reservation,
         'reservation_order_line',
       )
-    ],
-  );
+    ];
+  // CUSTOM-RESERVATION-SOURCE-1: a reservation with no order line is a hold
+  // its owner-built record places and releases; this route never reserves it.
+  if (typeof candidateLineId !== 'string')
+    throw fulfillmentError(
+      'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+      'Only a reservation for an order line can be reserved here',
+    );
+  const lineId = candidateLineId;
   const candidateLine = await fulfillmentRow(
     client,
     binding.orderLine,
@@ -465,6 +480,21 @@ async function release(
     true,
   );
   assertCurrent(reservation, prepared);
+  // CUSTOM-RESERVATION-SOURCE-1: a hold (no order line) is released only by
+  // its own record's moves, so the record never holds less than it shows.
+  if (
+    typeof reservation[
+      fulfillmentRelation(
+        binding,
+        binding.reservation,
+        'reservation_order_line',
+      )
+    ] !== 'string'
+  )
+    throw fulfillmentError(
+      'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+      'A hold is released by its own record, not here',
+    );
   const before = String(
     reservation[fulfillmentColumn(binding.reservation, 'reservation_state')],
   );
@@ -880,7 +910,7 @@ async function onHandQuantity(
 async function writeReservationBalance(
   client: PoolClient,
   binding: FulfillmentBinding,
-  request: RegisteredCapabilityOperationExecutionRequest,
+  request: ScopedRequest,
   legalEntityId: string,
   reservationId: string,
   remainingQuantity: string,
@@ -944,7 +974,7 @@ async function writeReservationBalance(
 export async function reservationRemaining(
   client: PoolClient,
   binding: FulfillmentBinding,
-  request: RegisteredCapabilityOperationExecutionRequest,
+  request: ScopedRequest,
   legalEntityId: string,
   reservation: FulfillmentRow,
 ): Promise<bigint> {
@@ -977,10 +1007,49 @@ export async function reservationRemaining(
   return original - fulfillmentQuantity(result.rows[0]!.consumed);
 }
 
+/**
+ * CUSTOM-RESERVATION-SOURCE-1: what every live reservation at one stock
+ * identity still holds (holds of owner-built records included).
+ */
+export function reservedAtIdentity(
+  client: PoolClient,
+  binding: FulfillmentBinding,
+  scope: ScopedRequest['context'],
+  legalEntityId: string,
+  itemId: string,
+  locationId: string,
+): Promise<bigint> {
+  return reservedQuantity(client, binding, { context: scope }, legalEntityId, {
+    itemId,
+    locationId,
+  });
+}
+
+/** CUSTOM-RESERVATION-SOURCE-1: the one coverage writer, for a hold too. */
+export function writeReservationCoverage(
+  client: PoolClient,
+  binding: FulfillmentBinding,
+  scope: ScopedRequest['context'],
+  legalEntityId: string,
+  reservationId: string,
+  remainingQuantity: string,
+  unitId: string,
+): Promise<void> {
+  return writeReservationBalance(
+    client,
+    binding,
+    { context: scope },
+    legalEntityId,
+    reservationId,
+    remainingQuantity,
+    unitId,
+  );
+}
+
 async function reservedQuantity(
   client: PoolClient,
   binding: FulfillmentBinding,
-  request: RegisteredCapabilityOperationExecutionRequest,
+  request: ScopedRequest,
   legalEntityId: string,
   filter: { itemId: string; locationId: string } | { orderLineId: string },
 ): Promise<bigint> {

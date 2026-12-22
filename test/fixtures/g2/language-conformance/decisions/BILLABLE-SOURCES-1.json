@@ -1,0 +1,13 @@
+{
+  "packet": "BILLABLE-SOURCES-1",
+  "rationale": {
+    "unobserved": "BILLABLE-SOURCES-1 adds the collect target to documentGenerations: a button on a draft invoice that collects open billable records of up to 8 tenant-built record types (quantity as a number or measured duration, price from the record or a linked record, optional role, tax code and copied cells). No first-party sample declares one; the Customize member and the shared binder (test/unit/billable-sources-customize.test.ts) and the PostgreSQL file (test/postgres/billable-sources.test.ts) exercise it on tenant-built time entries, part uses and deliveries."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.sources[].copy.$presence",
+    "authoredLanguage:$.documentGenerations[].target.sources[].price.kind",
+    "authoredLanguage:$.documentGenerations[].target.sources[].quantity.kind",
+    "authoredLanguage:$.documentGenerations[].target.sources[].role.$presence",
+    "authoredLanguage:$.documentGenerations[].target.sources[].taxCode.$presence"
+  ]
+}

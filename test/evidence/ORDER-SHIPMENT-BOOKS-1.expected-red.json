@@ -1,0 +1,210 @@
+{
+  "version": 1,
+  "packet": "ORDER-SHIPMENT-BOOKS-1",
+  "entries": [
+    {
+      "name": "ship-books-line-order",
+      "claim": "Split the single residual cent by stable line identity when remainders tie.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "ORDER BY eligible DESC,remainder_n DESC,source_line_id)",
+      "replacement": "ORDER BY eligible DESC,remainder_n DESC,source_line_id DESC)",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "shipment split did not assign the single residual cent in line order"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-half-up",
+      "claim": "Round a half-cent shipment up once.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "div(2*sum(remainder_n) OVER (PARTITION BY bucket)+divisor,2*divisor)",
+      "replacement": "div(2*sum(remainder_n) OVER (PARTITION BY bucket),2*divisor)",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "shipment half cent did not round up"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-final-cent",
+      "claim": "The final shipment relieves all remaining cents across its lines.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "-base_minor-CASE WHEN rank<=residual THEN 1 ELSE 0 END",
+      "replacement": "-base_minor-CASE WHEN bucket IS NULL AND rank<=residual THEN 1 ELSE 0 END",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "last shipment did not take exactly the remaining cents"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-quantity",
+      "claim": "Refuse even the smallest extra unit beyond funded stock.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "b.capacity>=0 AND d.needed<=b.available",
+      "replacement": "b.capacity>=0",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "shipment consumed beyond the funded quantity"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-movement-role",
+      "claim": "Require the designated expense role on the booked shipment pair.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "AND x.role_id='northstar.ledger:role.cost_of_sales'",
+      "replacement": "AND x.role_id='northstar.ledger:role.expense'",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "shipment changed receipt clearing or left stock and books out of balance"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-release-day",
+      "claim": "Do not draw stock ahead of the business day of a held receipt release.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "AND north_star_internal.ledger_business_day(c,rel.accounting_instant)>",
+      "replacement": "AND false AND north_star_internal.ledger_business_day(c,rel.accounting_instant)>",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "shipment posted before receipt release day"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-zeroed",
+      "claim": "Detect erased cost on both shipment and mirror despite a balanced net asset.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "JOIN document_totals z ON z.transaction_id=f.transaction_id",
+      "replacement": "JOIN document_totals z ON false AND z.transaction_id=f.transaction_id",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "offsetting zeroed components hid both posted journals"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-mirror",
+      "claim": "Record the positive cost of the reversed shipment and link it to the original.",
+      "file": "db/migrations/0164_stock_books_ship.sql",
+      "original": "m.movement_id,k.currency,k.minor_scale,-k.minor_delta,",
+      "replacement": "m.movement_id,k.currency,k.minor_scale,CASE WHEN shipping THEN k.minor_delta ELSE -k.minor_delta END,",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "missing shipment cost mirror"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-pool",
+      "claim": "Refuse removing a receipt while a later shipment remains outstanding.",
+      "file": "db/migrations/0165_document_stock_books.sql",
+      "original": "OR (m.effect IN ('shipment','issue') AND m.reversal_of_movement_id IS NULL",
+      "replacement": "OR (false AND m.effect IN ('shipment','issue') AND m.reversal_of_movement_id IS NULL",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "outstanding shipment permitted removing a consumed receipt"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-held",
+      "claim": "Require booked funding even after a shipment reversal restores quantity.",
+      "file": "db/migrations/0165_document_stock_books.sql",
+      "original": "AND ((o.disposition='held' AND NOT EXISTS",
+      "replacement": "AND ((false AND o.disposition='held' AND NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "unreleased shipment restoration funded a receipt reversal"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-tied",
+      "claim": "Use the source order when both valued timestamps tie.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "AND m.basis_digest IS NOT NULL AND m.transaction_id<>tx",
+      "replacement": "AND m.basis_digest IS NOT NULL AND m.transaction_id<>tx AND (m.effective_at,m.recorded_at)<>(x.effective_at,x.recorded_at)",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "accepted receipt behind shipment with identical timestamps"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-specific",
+      "claim": "Reconciliation names the specific broken pair before considering the whole transaction.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "WHERE related.transaction_id=f.transaction_id",
+      "replacement": "WHERE false AND related.transaction_id=f.transaction_id",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "reconciliation blamed the intact line before a specific broken pair"
+        }
+      ]
+    }
+  ]
+}

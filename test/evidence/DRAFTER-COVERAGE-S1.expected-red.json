@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "DRAFTER-COVERAGE-S1",
+  "entries": [
+    {
+      "name": "drafter-template-listed-field",
+      "claim": "A drafted template shows only fields the target lists (no unlisted field reaches a customer document).",
+      "file": "packages/customization/src/document-template-draft.ts",
+      "original": "    if (!field) throw new Error('Choose a field from the selected source.');\n    return { fieldId: field.fieldId, label: field.label };",
+      "replacement": "    return { fieldId: fieldId!, label: field?.label ?? fieldId! };",
+      "test": {
+        "files": ["test/unit/document-template-draft.test.ts"],
+        "namePattern": "^a\\ field\\ the\\ target\\ does\\ not\\ list\\ is\\ refused\\,\\ in\\ the\\ header\\ and\\ in\\ the\\ table\\ \\(C1\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-template-draft.test.ts",
+          "name": "a field the target does not list is refused, in the header and in the table (C1)",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "drafter-template-previous-revision",
+      "claim": "A drafted revision names the current active revision it replaces.",
+      "file": "packages/customization/src/document-template-draft.ts",
+      "original": "    previousRevisionId: previous?.revisionId ?? null,",
+      "replacement": "    previousRevisionId: null,",
+      "test": {
+        "files": ["test/unit/document-template-draft.test.ts"],
+        "namePattern": "^\\\"customer\\ PO\\ on\\ invoices\\\"\\ revises\\ the\\ listed\\ template\\ and\\ keeps\\ everything\\ else\\ \\(C2\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-template-draft.test.ts",
+          "name": "\"customer PO on invoices\" revises the listed template and keeps everything else (C2)",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "drafter-template-customer-link",
+      "claim": "The drafter never changes or retires a template a customer link publishes.",
+      "file": "packages/customization/src/document-template-draft.ts",
+      "original": "  if (links.length)\n    throw new Error(",
+      "replacement": "  if (links.length < 0)\n    throw new Error(",
+      "test": {
+        "files": ["test/unit/document-template-draft.test.ts"],
+        "namePattern": "^a\\ template\\ customer\\ links\\ publish\\ is\\ not\\ drafted\\;\\ the\\ form\\ is\\ named\\ \\(C3\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-template-draft.test.ts",
+          "name": "a template customer links publish is not drafted; the form is named (C3)",
+          "expected": "Missing expected exception"
+        }
+      ]
+    }
+  ]
+}

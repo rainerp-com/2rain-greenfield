@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "SHIP-ROLES-1",
+  "entries": [
+    {
+      "name": "ship-roles-header",
+      "claim": "The exact linked header wins even with a supplied order still present.",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "original": "order: resolve(header.targetEntityId),",
+      "replacement": "order: resolve(entityId('sales_order')),",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "SHIPPING: the pinned order links choose both new tables beside the supplied order"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "SHIPPING: the pinned order links choose both new tables beside the supplied order",
+          "expected": "the supplied header shadowed the bound header"
+        }
+      ]
+    },
+    {
+      "name": "ship-roles-line",
+      "claim": "The exact linked line wins even beside a supplied line table.",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "original": "orderLine: resolve(line.targetEntityId),",
+      "replacement": "orderLine: resolve(entityId('sales_order_line')),",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "SHIPPING: the pinned order links choose both new tables beside the supplied order"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "SHIPPING: the pinned order links choose both new tables beside the supplied order",
+          "expected": "the supplied line shadowed the bound line"
+        }
+      ]
+    },
+    {
+      "name": "ship-roles-reservation",
+      "claim": "A reservation cannot count against another order line.",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "original": "reserved.targetEntityId !== line.targetEntityId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "SHIPPING: a crossed reservation, line parent or shipped quantity is refused"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "SHIPPING: a crossed reservation, line parent or shipped quantity is refused",
+          "expected": "reservation from another order line was admitted"
+        }
+      ]
+    },
+    {
+      "name": "ship-roles-parent",
+      "claim": "The order line must belong to the linked order.",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "original": "owns.targetEntityId !== header.targetEntityId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "SHIPPING: a crossed reservation, line parent or shipped quantity is refused"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "SHIPPING: a crossed reservation, line parent or shipped quantity is refused",
+          "expected": "line parent from another header was admitted"
+        }
+      ]
+    },
+    {
+      "name": "ship-roles-projection",
+      "claim": "Shipped quantity must use the same line as the source document.",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "original": "counted.targetEntityId !== line.targetEntityId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "SHIPPING: a crossed reservation, line parent or shipped quantity is refused"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "SHIPPING: a crossed reservation, line parent or shipped quantity is refused",
+          "expected": "shipped quantity from another order line was admitted"
+        }
+      ]
+    },
+    {
+      "name": "ship-roles-company",
+      "claim": "An order line must be company-owned.",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "original": "Boolean(entity.legalEntity) !== company ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "SHIPPING: roles require unique exact references, scope and independent storage"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "SHIPPING: roles require unique exact references, scope and independent storage",
+          "expected": "a shared line was admitted"
+        }
+      ]
+    },
+    {
+      "name": "ship-roles-table",
+      "claim": "An unrelated entity cannot provide storage for the selected line.",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "original": "other !== entity &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "SHIPPING: roles require unique exact references, scope and independent storage"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "SHIPPING: roles require unique exact references, scope and independent storage",
+          "expected": "a different entity owns the requested physical table"
+        }
+      ]
+    },
+    {
+      "name": "ship-roles-link",
+      "claim": "A foreign link with a matching local name must not select the physical column.",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "original": "const relation = exactRelation(\n    binding.target,\n    `${namespace}:relation.${suffix}`,\n  );",
+      "replacement": "const relation = binding.target.relations.find((r) => r.relationId.endsWith(`:relation.${suffix}`))!;",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "SHIPPING: the pinned order links choose both new tables beside the supplied order"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "SHIPPING: the pinned order links choose both new tables beside the supplied order",
+          "expected": "a lookalike relation supplied the physical column"
+        }
+      ]
+    },
+    {
+      "name": "ship-roles-duplicate",
+      "claim": "A second copy of a registered link cannot silently become authoritative.",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "original": "if (matches.length !== 1)\n    invalidBinding(`Expected one relation",
+      "replacement": "if (matches.length === 0)\n    invalidBinding(`Expected one relation",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "SHIPPING: roles require unique exact references, scope and independent storage"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "SHIPPING: roles require unique exact references, scope and independent storage",
+          "expected": "a second exact relation was admitted"
+        }
+      ]
+    },
+    {
+      "name": "ship-roles-namespace",
+      "claim": "Reconciliation cannot silently skip a shipment family under an unsupported namespace.",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "original": "if (!documents.length && !namespaces.length) return null;",
+      "replacement": "if (!namespaces.length) return null;",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "SHIPPING: only an absent shipment family can skip reconciliation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "SHIPPING: only an absent shipment family can skip reconciliation",
+          "expected": "an unsupported shipment family was mistaken for an absent one"
+        }
+      ]
+    }
+  ]
+}

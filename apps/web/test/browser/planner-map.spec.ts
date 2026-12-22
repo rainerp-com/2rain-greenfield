@@ -1,3 +1,4 @@
+import { measureAlignment } from './measure-alignment.js';
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import {
@@ -11,33 +12,50 @@ import {
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 
-test('dispatchers pan just the map, return with Back and can open each stop with the keyboard at 390 px', async ({
-  browser,
-  page,
-}) => {
-  test.setTimeout(900000);
-  const child = spawn(
-    process.execPath,
-    ['--import', 'tsx', 'test/helpers/planner-map-fixture.ts', '--serve'],
-    {
-      cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
-      stdio: ['pipe', 'pipe', 'inherit'],
+// Both journeys read the same two stops. Install the release once per
+// worker and let Playwright give each check a separate page and context.
+// A fixture startup failure must fail the tests, including a run of either
+// test on its own. No live server is needed by the isolated loader test.
+const mapTest = test.extend<Record<never, never>, { mapUrl: string }>({
+  mapUrl: [
+    async ({ browserName }, use) => {
+      const child = spawn(
+        process.execPath,
+        ['--import', 'tsx', 'test/helpers/planner-map-fixture.ts', '--serve'],
+        {
+          cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
+          stdio: ['pipe', 'pipe', 'inherit'],
+        },
+      );
+      const exit = once(child, 'close');
+      const ready = new Promise<string>((resolve, reject) => {
+        let output = '';
+        child.stdout.on('data', (bytes) => {
+          output += String(bytes);
+          const match = /PLANNER_MAP_URL=([^\n]+)\n/u.exec(output);
+          if (match) resolve(match[1]!);
+        });
+        child.once('error', reject);
+        child.once('exit', (code) =>
+          reject(new Error('Map fixture exited ' + code)),
+        );
+      });
+      try {
+        await use(await ready);
+      } finally {
+        child.stdin.end();
+        const [code] = await exit;
+        expect(code, browserName + ' map fixture exit code').toBe(0);
+      }
     },
-  );
-  const exit = once(child, 'exit');
-  const ready = new Promise<string>((resolve, reject) => {
-    let output = '';
-    child.stdout.on('data', (bytes) => {
-      output += String(bytes);
-      const match = /PLANNER_MAP_URL=([^\n]+)\n/u.exec(output);
-      if (match) resolve(match[1]!);
-    });
-    child.once('exit', (code) =>
-      reject(new Error('Map fixture exited ' + code)),
-    );
-  });
-  try {
-    const url = await ready;
+    { scope: 'worker', timeout: 900_000 },
+  ],
+});
+
+mapTest(
+  'dispatchers pan just the map, return with Back and can open each stop with the keyboard at 390 px',
+  async ({ browser, mapUrl: url, page }) => {
+    test.setTimeout(900000);
     const response = await page.goto(url);
     const region = page.locator('[data-surface-archetype="map"]'),
       svg = region.locator('[data-map-drag]');
@@ -224,11 +242,44 @@ test('dispatchers pan just the map, return with Back and can open each stop with
         await context.close();
       }
     }
-  } finally {
-    child.stdin.end();
-    await exit;
-  }
-});
+  },
+);
+
+mapTest(
+  'the map filter row keeps one height and 44px controls on a tablet',
+  async ({ page, mapUrl }) => {
+    test.setTimeout(300_000);
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await page.goto(mapUrl);
+    const controls = page.locator(
+      '.map-filters :is(input:not([type=hidden]), select, button)',
+    );
+    expect(await controls.count()).toBeGreaterThan(1);
+    const boxes = await controls.evaluateAll((all) =>
+      all.map((element) => {
+        const box = element.getBoundingClientRect();
+        return [box.top, box.bottom];
+      }),
+    );
+    for (const [top, bottom] of boxes) {
+      expect(bottom! - top!).toBeGreaterThanOrEqual(43.5);
+      expect(Math.abs(top! - boxes[0]![0]!)).toBeLessThanOrEqual(1);
+      expect(Math.abs(bottom! - boxes[0]![1]!)).toBeLessThanOrEqual(1);
+    }
+    const found = await page.evaluate(measureAlignment);
+    expect(found.filter((line) => line.startsWith('filter row'))).toEqual([]);
+    // Expected red: a shifted button is named by the same measurement.
+    await page.evaluate(() => {
+      for (const button of document.querySelectorAll<HTMLElement>(
+        '.map-filters button',
+      ))
+        button.style.transform = 'translateY(5px)';
+    });
+    expect((await page.evaluate(measureAlignment)).join('\n')).toMatch(
+      /filter row/u,
+    );
+  },
+);
 
 test('the isolated Google loader uses the public camera and an origin referrer', async ({
   page,

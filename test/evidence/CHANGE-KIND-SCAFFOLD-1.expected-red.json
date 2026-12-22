@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "packet": "CHANGE-KIND-SCAFFOLD-1",
+  "entries": [
+    {
+      "name": "described-apply-dispatch",
+      "claim": "Each descriptor kind is applied by its own apply; no member is applied under another kind's rules.",
+      "file": "packages/customization/src/change-kinds/index.ts",
+      "original": "  const descriptor = BY_KIND.get(patch.kind) as ChangeKindDescriptor<",
+      "replacement": "  const descriptor = BY_KIND.get(CHANGE_KINDS[0].kind) as ChangeKindDescriptor<",
+      "test": {
+        "files": ["test/unit/change-kind-descriptors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addCalendarViewRevision: apply dispatches to the descriptor's own apply",
+          "expected": "\\{\"kind\":\"addCalendarViewRevision\""
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addCalendarResourceRowsRevision: apply dispatches to the descriptor's own apply",
+          "expected": "\\{\"kind\":\"addCalendarResourceRowsRevision\""
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addTimelineViewRevision: apply dispatches to the descriptor's own apply",
+          "expected": "\\{\"kind\":\"addTimelineViewRevision\""
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declareBookingSet: apply dispatches to the descriptor's own apply",
+          "expected": "\\{\"kind\":\"declareBookingSet\""
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declarePermissionByName: apply dispatches to the descriptor's own apply",
+          "expected": "\\{\"kind\":\"declarePermissionByName\""
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declareLabourCost: apply dispatches to the descriptor's own apply",
+          "expected": "\\{\"kind\":\"declareLabourCost\""
+        }
+      ]
+    },
+    {
+      "name": "described-repairable-authority",
+      "claim": "The AI drafter may repair exactly the refusals a descriptor declares repairable, never more.",
+      "file": "packages/customization/src/change-kinds/descriptor.ts",
+      "original": "    .filter((d) => d.refusal.repairable)",
+      "replacement": "    .filter((d) => !d.refusal.repairable)",
+      "test": {
+        "files": ["test/unit/change-kind-descriptors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addBoardViewRevision: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addCalendarViewRevision: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addCalendarResourceRowsRevision: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addTimelineViewRevision: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declareBookingSet: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declarePermissionByName: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declareLabourCost: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        }
+      ]
+    },
+    {
+      "name": "scaffold-writes-no-eval-waiver",
+      "claim": "The change-kind generator never writes an eval-case exception (or any gate entry) for a new kind; a person decides it, so gate (a) stays red until then.",
+      "file": "scripts/new-change-kind.mjs",
+      "original": "export function insertions(n, packet) {\n  return [\n",
+      "replacement": "export function insertions(n, packet) {\n  return [\n    {\n      file: 'test/agent/build-eval-cases.ts',\n      anchor:\n        'export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =\\n  Object.freeze({\\n',\n      text: `    ${n.kind}: { since: '2026-12-18', owner: '${packet}', reason: 'scaffolded' },\\n`,\n    },\n",
+      "test": {
+        "files": ["test/unit/new-change-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/new-change-kind.test.ts",
+          "name": "a dry run finds every insertion anchor and writes nothing",
+          "expected": "edit {3}test/agent/build-eval-cases\\.ts"
+        },
+        {
+          "file": "test/unit/new-change-kind.test.ts",
+          "name": "the generator writes no gate waiver: no eval-case exception, no repairable expectation",
+          "expected": "the generator edits a gate"
+        }
+      ]
+    },
+    {
+      "name": "scaffold-repair-default-no",
+      "claim": "A scaffolded change kind does not let the AI drafter repair its refusals by default; a person sets repairable and adds EXPECTED_REPAIRABLE by hand.",
+      "file": "scripts/new-change-kind.mjs",
+      "original": "    repairable: false,\n",
+      "replacement": "    repairable: true,\n",
+      "test": {
+        "files": ["test/unit/new-change-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/new-change-kind.test.ts",
+          "name": "the scaffold does not let the AI drafter repair by default",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "unfinished-apply-fails-gate",
+      "claim": "A descriptor whose apply is still the scaffold's do-nothing stub fails the descriptor gate, so an unfinished kind cannot merge.",
+      "file": "packages/customization/src/change-kinds/descriptor.ts",
+      "original": "  if (UNFINISHED_APPLIES.has(descriptor.apply))",
+      "replacement": "  if (false && UNFINISHED_APPLIES.has(descriptor.apply))",
+      "test": {
+        "files": ["test/unit/change-kind-descriptors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "an unfinished descriptor fails the gate: the scaffold stub apply, or TODO in what the drafter reads",
+          "expected": "apply is the scaffolded stub that changes nothing"
+        }
+      ]
+    },
+    {
+      "name": "todo-drafter-text-fails-gate",
+      "claim": "Placeholder TODO text in a descriptor's drafter guidance or authoring rules (the AI drafter's prompt) fails the descriptor gate.",
+      "file": "packages/customization/src/change-kinds/descriptor.ts",
+      "original": "    if (TO_DO.test(text)) reasons",
+      "replacement": "    if (false && TO_DO.test(text)) reasons",
+      "test": {
+        "files": ["test/unit/change-kind-descriptors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "an unfinished descriptor fails the gate: the scaffold stub apply, or TODO in what the drafter reads",
+          "expected": "contains a to-do marker"
+        }
+      ]
+    },
+    {
+      "name": "gate-reads-every-registered-kind",
+      "claim": "The finished-descriptor gate runs over every CHANGE_KINDS entry: TODO text in a registered kind's guidance fails that kind's row and the source scan.",
+      "file": "packages/customization/src/change-kinds/board-view.ts",
+      "original": "\"A board view of a list grouped by lifecycle stage. ",
+      "replacement": "\"TODO: A board view of a list grouped by lifecycle stage. ",
+      "test": {
+        "files": ["test/unit/change-kind-descriptors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addBoardViewRevision: the descriptor is finished (no scaffold stub apply, no TODO in the drafter's text)",
+          "expected": "drafter guidance contains a to-do marker"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "no change-kind descriptor or apply source carries a TODO",
+          "expected": "change-kinds/board-view\\.ts"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "an unfinished descriptor fails the gate: the scaffold stub apply, or TODO in what the drafter reads",
+          "expected": "drafter guidance contains a to-do marker"
+        }
+      ]
+    },
+    {
+      "name": "coverage-row-is-read",
+      "claim": "A descriptor kind's AI-COVERAGE row is checked against the registries, not trusted: a wrong change-set cell fails.",
+      "file": "docs/execution/audits/AI-COVERAGE.md",
+      "original": "| declareBookingSet | yes (schema) | yes | - |",
+      "replacement": "| declareBookingSet | yes (schema) | no | - |",
+      "test": {
+        "files": ["test/unit/change-kind-descriptors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declareBookingSet: its AI-COVERAGE row states what the registries say",
+          "expected": "'no'"
+        }
+      ]
+    }
+  ]
+}

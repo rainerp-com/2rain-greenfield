@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-SUPPLIER-REOPEN-FORM-1",
+  "entries": [
+    {
+      "name": "supplier-saved-actor",
+      "claim": "Never reuse a saved-design read across principals.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "JSON.stringify(['staff-saved-changes/v1', ...scope])",
+      "replacement": "JSON.stringify(['staff-saved-changes/v1', ...scope.slice(0,3)])",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "the two Builder panels"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "the two Builder panels share one saved-design read only for the same snapshot, author and release",
+          "expected": "saved designs reused across owners or environments"
+        }
+      ]
+    },
+    {
+      "name": "supplier-saved-digest",
+      "claim": "Discard a saved payload that disagrees with its digest.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "createHash('sha256').update(row.payload).digest('hex') !==",
+      "replacement": "false && createHash('sha256').update(row.payload).digest('hex') !==",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "the two Builder panels"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "the two Builder panels share one saved-design read only for the same snapshot, author and release",
+          "expected": "saved changes included a damaged payload"
+        }
+      ]
+    }
+  ]
+}

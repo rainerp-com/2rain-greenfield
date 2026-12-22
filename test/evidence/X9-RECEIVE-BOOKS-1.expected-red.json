@@ -1,0 +1,312 @@
+{
+  "version": 1,
+  "packet": "X9-RECEIVE-BOOKS-1",
+  "entries": [
+    {
+      "name": "receipt-books-builder",
+      "claim": "Show when stock accounting changes receipt confirmation.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "Confirmation debits inventory and credits the accrued liability for unbilled goods.",
+      "replacement": "Confirmation debits cost of sales.",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps actual cost receipts optional through both signed decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps actual cost receipts optional through both signed decisions",
+          "expected": "the priced receipt omitted its stock accounting setup or journal effect"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-approval",
+      "claim": "Disclose the journal decision separately from creating the document.",
+      "file": "packages/customization/src/render.ts",
+      "original": "Confirmation debits inventory and credits the accrued liability for unbilled goods in one supported currency.",
+      "replacement": "Confirmation debits cost of sales.",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "approval omitted the separate receipt accounting decision"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-route",
+      "claim": "Require setup for this incoming action on this release.",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "original": "IF enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes",
+      "replacement": "IF false AND enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "receipt review bypassed route setup"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-terms",
+      "claim": "Disclose both sides of the journal to the operator.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": "Debit inventory and credit the accrued liability for goods received but not yet billed.",
+      "replacement": "Debit inventory.",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "receipt review omitted the inventory debit and clearing credit"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-free",
+      "claim": "Disclose the rounded zero outcome.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": "The rounded value is zero.",
+      "replacement": "Journal posted.",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "a free receipt promised a journal"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-reconcile",
+      "claim": "Trace receipt lines independently of matching total balances.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "WHEN m.effect='receive' THEN 'receipt' ELSE m.effect END AS effect",
+      "replacement": "ELSE m.effect END AS effect",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "reconciliation missed a displaced receipt clearing line"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-expense",
+      "claim": "Keep outbound actions closed until cost of sales is configured.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "AND EXISTS (SELECT FROM platform.stock_cost_of_sales_accounts\n            WHERE (tenant_id,environment_id,company_id)=(t,e,c))",
+      "replacement": "AND (true OR EXISTS (SELECT FROM platform.stock_cost_of_sales_accounts\n            WHERE (tenant_id,environment_id,company_id)=(t,e,c)))",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "issue enabled without cost of sales"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-hold",
+      "claim": "Separate closed ledger days from open days.",
+      "file": "db/migrations/0224_unit_stock_books.sql",
+      "original": "THEN held:='ledgerClosed';",
+      "replacement": "THEN held:='missingMap';",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "a closed ledger must hold the confirmed receipt amount"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-asset",
+      "claim": "Post a receipt journal for nonzero lines only.",
+      "file": "db/migrations/0224_unit_stock_books.sql",
+      "original": "IF total=0 THEN",
+      "replacement": "IF total>=0 THEN",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "each confirmation must book exactly one balanced journal from its own frozen value"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-price",
+      "claim": "Compare held unit costs to the consumed grant even with unchanged amounts.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "WHERE f.changed_cost OR (f.effect='shipment'",
+      "replacement": "WHERE false OR (f.effect='shipment'",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "reconciliation missed a changed held price with unchanged cents"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-decision",
+      "claim": "Compare held receipt totals with the original accounting decision.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "OR f.actual_receipt GROUP BY",
+      "replacement": "OR false GROUP BY",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "reconciliation missed a changed held outcome"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-release",
+      "claim": "Prevent posting a held receipt with a damaged component.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "a.transaction_id)=(t,e,c,tx) AND a.reviewed->>'effect'='receive')",
+      "replacement": "a.transaction_id)=(t,e,c,tx) AND false)",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "release accepted a changed held receipt component"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-rights-quantity",
+      "claim": "Reconcile the original receipt quantity on each clearing entitlement.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "r.quantity=f.quantity_delta",
+      "replacement": "r.quantity=r.quantity",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "reconciliation missed a changed receipt entitlement quantity"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-held-mirror",
+      "claim": "Flag a receipt outcome that refers to an earlier journal as a mirror.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "o.mirror_of IS NOT NULL OR m.movement_id<>ALL",
+      "replacement": "m.movement_id<>ALL",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "reconciliation missed a held receipt marked as a mirror"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-release-mirror",
+      "claim": "Refuse to release a receipt as the reversal of a different entry.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "SELECT o.mirror_of IS NULL AND count(k.movement_id)",
+      "replacement": "SELECT count(k.movement_id)",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "release accepted a held receipt marked as a mirror"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-held-quantity",
+      "claim": "Verify held movement quantity against the confirmed line.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "AND north_star_internal.stock_receipt_line_matches(a,m)\n            AND north_star_internal.inventory_cost_matches(a,m)",
+      "replacement": "AND north_star_internal.inventory_cost_matches(a,m)",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "reconciliation missed a changed held movement quantity"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-release-quantity",
+      "claim": "Check quantity before creating an entitlement from a held receipt.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "AND north_star_internal.stock_receipt_line_matches(a,m) IS TRUE",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "release accepted a changed held movement quantity"
+        }
+      ]
+    }
+  ]
+}

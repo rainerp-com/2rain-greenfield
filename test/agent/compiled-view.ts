@@ -3,7 +3,6 @@
  * for unit tests that read the pinned projections without a database. Only
  * the projections and release identity are real; there is no principal.
  */
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
@@ -23,6 +22,7 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 interface CompiledArtifact {
   readonly contentHash: string;
@@ -49,8 +49,8 @@ export function compiledAppView(
   principalId = 'test-principal',
 ): RequestRuntimeView {
   if (!loaded) {
-    const file = JSON.parse(
-      readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+    const file = readCompiledRelease(
+      resolve('apps/web/release/app.compiled'),
     ) as {
       application?: CompiledApplication;
       applications?: CompiledApplication[];
@@ -111,8 +111,8 @@ export function compileHeadAt(
   normalizedDefinitionBytes: Uint8Array;
   result: CompileSuccess;
 } {
-  const file = JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+  const file = readCompiledRelease(
+    resolve('apps/web/release/app.compiled'),
   ) as unknown;
   const parsed = parseCompiledApplication(file);
   const head = parsed.applications.at(-1)!;

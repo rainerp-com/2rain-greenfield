@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "BILL-CLAIM-ISSUE-EXACT-1",
+  "entries": [
+    {
+      "name": "exact-full-quantity",
+      "file": "db/migrations/0181_bill_issue_exact.sql",
+      "claim": "A bill clears a receipt only when it takes all of its open quantity.",
+      "original": "    IF grp.billed<>grp.open_quantity THEN",
+      "replacement": "    IF false THEN",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the full-quantity guard did not refuse a partial quantity"
+        }
+      ]
+    },
+    {
+      "name": "exact-line-share",
+      "file": "db/migrations/0181_bill_issue_exact.sql",
+      "claim": "Each line clears exactly its own share of the receipt cost.",
+      "original": "      IF share.clearing_minor IS DISTINCT FROM (SELECT",
+      "replacement": "      IF false AND share.clearing_minor IS DISTINCT FROM (SELECT",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the share guard did not refuse swapped lines"
+        }
+      ]
+    },
+    {
+      "name": "exact-supplier",
+      "file": "db/migrations/0181_bill_issue_exact.sql",
+      "claim": "A bill clears only receipts ordered from its own supplier.",
+      "original": "    IF supplier IS NULL OR hit->>'orderSupplier' IS DISTINCT FROM supplier THEN",
+      "replacement": "    IF false THEN",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "issued a bill against another supplier's receipt"
+        }
+      ]
+    },
+    {
+      "name": "exact-claims-confirmed",
+      "file": "db/migrations/0181_bill_issue_exact.sql",
+      "claim": "The approver's posting digest binds the receipts, splits, balances and comparison.",
+      "original": "convert_to((plan || jsonb_build_object('claims',claims))::text,'UTF8')",
+      "replacement": "convert_to(plan::text,'UTF8')",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the posting digest does not bind the claims"
+        }
+      ]
+    },
+    {
+      "name": "exact-claims-hidden",
+      "file": "db/migrations/0181_bill_issue_exact.sql",
+      "claim": "The runtime review shows ledger legs, never the receipt claims behind them.",
+      "original": "  plan:=(plan-'postingDigest') || jsonb_build_object('legs',clearing || jsonb_build_array(control));",
+      "replacement": "  plan:=(plan-'postingDigest') || jsonb_build_object('legs',clearing || jsonb_build_array(control),'claims',claims);",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the runtime review exposed the receipt claims"
+        }
+      ]
+    },
+    {
+      "name": "exact-saved-amount",
+      "file": "db/migrations/0181_bill_issue_exact.sql",
+      "claim": "A line's saved amount is its quantity times unit price, rounded once at the currency scale.",
+      "original": "\n       OR round((saved_line->>'quantity')::numeric*(hit->>'billPrice')::numeric*power(10::numeric,scale)) IS DISTINCT FROM (saved_line->>'cents')::numeric THEN",
+      "replacement": " THEN",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the amount guard did not refuse an amount that is not quantity x price"
+        }
+      ]
+    },
+    {
+      "name": "exact-unit-price",
+      "file": "db/migrations/0181_bill_issue_exact.sql",
+      "claim": "A line's unit price is the receipt's unit cost, so nothing can be held.",
+      "original": "    IF (hit->>'billPrice')::numeric<>(posted->0->>'unit_cost')::numeric THEN",
+      "replacement": "    IF false THEN",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the price guard did not refuse a price off the receipt's unit cost"
+        }
+      ]
+    },
+    {
+      "name": "exact-order-currency",
+      "file": "db/migrations/0181_bill_issue_exact.sql",
+      "claim": "The order is in the bill's currency.",
+      "original": "    IF cur IS NULL OR hit->>'orderCurrency' IS DISTINCT FROM cur THEN",
+      "replacement": "    IF false THEN",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the currency guard did not refuse a USD order"
+        }
+      ]
+    }
+  ]
+}

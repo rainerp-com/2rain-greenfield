@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "packet": "X9-RECEIVE-COST-1",
+  "entries": [
+    {
+      "name": "actual-inflow-floor",
+      "claim": "Require the actual cost reader.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "[STOCK_PRICED_RECEIVE_OPERATION_READER]",
+      "replacement": "[124]",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "an actual receipt binds its price, currency and authorized cost reads to the released columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "an actual receipt binds its price, currency and authorized cost reads to the released columns",
+          "expected": "actual receipt did not require the priced reader"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-currency",
+      "claim": "Only a stored currency code can denote the price currency.",
+      "file": "packages/canonical-model/src/document-posting.ts",
+      "original": "role.valueClass === 'currencyCode' &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "an actual receipt binds its price, currency and authorized cost reads to the released columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "an actual receipt binds its price, currency and authorized cost reads to the released columns",
+          "expected": "ordinary text supplied the receipt currency"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-compiled",
+      "claim": "Require the compiled read to expose the actual price.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "actual &&\n          declaredGet.selections.some(",
+      "replacement": "false &&\n          declaredGet.selections.some(",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "an actual receipt binds its price, currency and authorized cost reads to the released columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "an actual receipt binds its price, currency and authorized cost reads to the released columns",
+          "expected": "compiled receipt get omitted unitCost"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-declared",
+      "claim": "The declared source read must include the actual price.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "!query.selections.some((s) => s.field.targetId === id)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "an actual receipt binds its price, currency and authorized cost reads to the released columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "an actual receipt binds its price, currency and authorized cost reads to the released columns",
+          "expected": "declared receipt get omitted unitCost"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-column",
+      "claim": "Verify the price column against physical storage.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "column?.physicalName !== physicalNameFor('column', field.fieldId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "an actual receipt binds its price, currency and authorized cost reads to the released columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "an actual receipt binds its price, currency and authorized cost reads to the released columns",
+          "expected": "physical receipt column changed for unitCost"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-amount",
+      "claim": "Use the actual quantity multiplied by the actual unit price.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "const value = multiply(quantity, unitCost);",
+      "replacement": "const value = unitCost;",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "actual receipt cost covers the next stock issue without an order estimate"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "actual receipt cost covers the next stock issue without an order estimate",
+          "expected": "the receipt lost its actual cost or quantity"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-round",
+      "claim": "Allocate the residual cent to the deterministic winner.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "costs.get(line)!.components[0]!.minorDelta = String(minor);",
+      "replacement": "costs.get(line)!.components[0]!.minorDelta = '0';",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "fresh receipt costs round once per currency with a stable line tie and known zero"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "fresh receipt costs round once per currency with a stable line tie and known zero",
+          "expected": "the receipt allocated the wrong residual cent"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-order",
+      "claim": "Only append a valued receipt after existing frozen facts.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "checkCostOrder(inputs, proposed);",
+      "replacement": "void proposed;",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "valued stock cannot sort before a booked movement of the item"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "valued stock cannot sort before a booked movement of the item",
+          "expected": "a priced receipt moved before a frozen issue"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-extra",
+      "claim": "Each price must have a line.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "prices.size !== proposed.length",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "actual receipt quantities and prices must match one fresh document exactly"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "actual receipt quantities and prices must match one fresh document exactly",
+          "expected": "receipt accepted extra prices"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-line",
+      "claim": "Count each source line once.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "costs.has(line) ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "actual receipt quantities and prices must match one fresh document exactly"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "actual receipt quantities and prices must match one fresh document exactly",
+          "expected": "receipt accepted duplicate source line"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-reversal",
+      "claim": "A fresh receipt cannot reverse an issue.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "movement.reversal !== null",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "actual receipt quantities and prices must match one fresh document exactly"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "actual receipt quantities and prices must match one fresh document exactly",
+          "expected": "receipt accepted reversal"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-positive",
+      "claim": "A receipt requires positive quantity.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "quantity.n <= 0n || unitCost.n < 0n",
+      "replacement": "quantity.n < 0n || unitCost.n < 0n",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "actual receipt quantities and prices must match one fresh document exactly"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "actual receipt quantities and prices must match one fresh document exactly",
+          "expected": "receipt accepted zero quantity"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-negative",
+      "claim": "An explicit free unit is valid but negative cost is refused.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "quantity.n <= 0n || unitCost.n < 0n",
+      "replacement": "quantity.n <= 0n",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "actual receipt quantities and prices must match one fresh document exactly"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "actual receipt quantities and prices must match one fresh document exactly",
+          "expected": "receipt accepted an invalid unit cost"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-review",
+      "claim": "Disclose the actual price on confirmation.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": "l.currency + ' ' + l.unitCost",
+      "replacement": "'hidden'",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "a fresh priced receipt freezes its reviewed cost and funds the next moving average issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "a fresh priced receipt freezes its reviewed cost and funds the next moving average issue",
+          "expected": "receipt review omitted the actual price or frozen value"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-stored",
+      "claim": "Compare reviewed price to the stored line.",
+      "file": "db/migrations/0168_document_stock_actual.sql",
+      "original": "price=(line->>'unitCost')::numeric",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "a fresh priced receipt freezes its reviewed cost and funds the next moving average issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "a fresh priced receipt freezes its reviewed cost and funds the next moving average issue",
+          "expected": "the grant accepted another unit cost"
+        }
+      ]
+    },
+    {
+      "name": "actual-inflow-code",
+      "claim": "Compare reviewed currency to the stored header.",
+      "file": "db/migrations/0168_document_stock_actual.sql",
+      "original": "currency=line->>'currency'",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "a fresh priced receipt freezes its reviewed cost and funds the next moving average issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "a fresh priced receipt freezes its reviewed cost and funds the next moving average issue",
+          "expected": "the grant accepted another currency"
+        }
+      ]
+    }
+  ]
+}

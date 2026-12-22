@@ -535,6 +535,15 @@ export function dateTimeConsumerRefusal(
       if (!ids.has(value)) return;
       const path = keys.join('.');
       if (ADMITTED.has(path) || path.startsWith('surfaces.layouts.')) return;
+      // Fresh receipts read the stored UTC instant of the confirmed
+      // header. No other stock role or older operation gains a consumer.
+      if (
+        path === 'operations.documentPosting.roles.effectiveAt' &&
+        (ancestors.at(-2)?.bindingVersion === 'documentStock/v4' ||
+          ancestors.at(-2)?.bindingVersion === 'documentStock/v5') &&
+        ancestors.at(-2)?.effect === 'receive'
+      )
+        return;
       if (
         path === 'surfaces.calendar.body.sources.fieldId' &&
         ancestors.at(-1)?.kind === 'typedPoint'
@@ -600,6 +609,9 @@ export function dateTimeConsumerRefusal(
     }
     if (value && typeof value === 'object') {
       const node = value as Json;
+      // One key and ancestor stack, pushed and popped around each child,
+      // rather than two fresh copies per node visited.
+      ancestors.push(node);
       for (const [key, child] of Object.entries(node)) {
         if (
           key === 'calendar' &&
@@ -608,8 +620,11 @@ export function dateTimeConsumerRefusal(
           node.lifecycle === 'retired'
         )
           continue;
-        walk(child, [...keys, key], [...ancestors, node]);
+        keys.push(key);
+        walk(child, keys, ancestors);
+        keys.pop();
       }
+      ancestors.pop();
     }
   };
   walk(def, [], []);

@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "BUILDER-REFUND-SCREEN-1",
+  "entries": [
+    {
+      "name": "refund-screen-no-review",
+      "file": "apps/web/src/app-server.ts",
+      "claim": "The Builder refuses a refund request that carries a review token; a refund is saved as a draft only.",
+      "original": "(refund && review !== undefined) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-refund-draft.test.ts"],
+        "namePattern": "a signed-in author saves a refund draft"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-draft.test.ts",
+          "name": "a signed-in author saves a refund draft of a live customer credit only through an unchanged preview",
+          "expected": "the Builder accepted a refund with a review token"
+        }
+      ]
+    },
+    {
+      "name": "refund-screen-own-token",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "A refund save goes only to the refund provider's draft, never to the field preview's draft path.",
+      "original": "const save = own ? undefined : reads.preview?.save;",
+      "replacement": "const save = reads.preview?.save;",
+      "test": {
+        "files": ["test/postgres/staff-refund-draft.test.ts"],
+        "namePattern": "a signed-in author saves a refund draft"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-draft.test.ts",
+          "name": "a signed-in author saves a refund draft of a live customer credit only through an unchanged preview",
+          "expected": "the Builder denied the refund token before checking changed choices"
+        }
+      ]
+    },
+    {
+      "name": "refund-screen-escaped-name",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "The Builder escapes the refund names it echoes back into the form.",
+      "original": "value=\"${escapeHtml(request?.label ?? '')}\"",
+      "replacement": "value=\"${request?.label ?? ''}\"",
+      "test": {
+        "files": ["test/postgres/staff-refund-draft.test.ts"],
+        "namePattern": "a signed-in author saves a refund draft"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-draft.test.ts",
+          "name": "a signed-in author saves a refund draft of a live customer credit only through an unchanged preview",
+          "expected": "the Builder rendered an unescaped refund name"
+        }
+      ]
+    }
+  ]
+}

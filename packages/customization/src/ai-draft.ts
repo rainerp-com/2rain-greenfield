@@ -1,14 +1,42 @@
-import { draftCustomerLink } from './customer-link.js';
+import { draftCustomerLinkFromInput } from './customer-link.js';
+import { changeKindDescriptor } from './change-kinds/index.js';
 import { draftTemplateBinding } from './record-template-binding.js';
+import {
+  CONSENT_REVISION_UNREAD,
+  consentAmendMembers,
+  consentRevisionPlan,
+} from './signature-consent.js';
+import {
+  consentWords,
+  draftSignatureSlot,
+  findSignatureSlot,
+  resolveSignatureSlot,
+} from './signature-slot-draft.js';
 import {
   draftResourceBlock,
   draftResourceEligibility,
 } from './booking-rules.js';
 import { draftBookingClass } from './booking-class.js';
-import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
-import { draftResourceRowsRevision } from './resource-rows-revision.js';
-import { draftBookingSet } from './booking-set.js';
+import {
+  BookingSlotTasksDraft,
+  draftBookableResource,
+  draftBookingSlot,
+} from './booking-slot.js';
+import { draftBookingStates } from './booking-states.js';
+import { draftLinkedStep, draftLinkedStepRemoval } from './linked-step.js';
+import { draftLineStock } from './line-stock-draft.js';
+import { draftRatePlanBinding } from './billing-binding-draft.js';
+import {
+  draftDocumentGenerationFromInput,
+  lineBillingKey,
+} from './document-generation-draft.js';
+import { draftSlotStock } from './booking-slot-stock.js';
+import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
 import { draftReport } from './report-revision.js';
+import {
+  draftDocumentTemplate,
+  draftDocumentTemplateRetirement,
+} from './document-template-draft.js';
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
 
@@ -24,16 +52,47 @@ import {
   DRAFTER_CATALOG_KINDS,
   DRAFTER_KIND_NAMES,
   DRAFTER_SELECTION_SCHEMAS,
+  CHANGE_SET_SELECTION_KINDS,
+  CHANGE_SET_SELECTIONS,
   MAX_CHOSEN_DRAFTER_KINDS,
   NEED_KINDS,
+  changeSetSelectionLines,
   drafterCatalogLines,
   drafterKindLines,
   drafterKindsOf,
   drafterToolSchema,
   isDrafterKind,
+  linkedDocumentProposal,
+  type LinkedDocumentProposal,
+  offeredChangeSetSelections,
   offeredDrafterKinds,
+  type ChangeSetSelectionKind,
   type DrafterKindName,
 } from './ai-draft-kinds.js';
+import { canonicalAuthoredProjection } from '@north-star/canonical-model';
+import { catalogDefinition } from './document-generation-draft.js';
+import {
+  customerCreditRefundPreview,
+  heldRecordTargets,
+} from './customer-credit-refund.js';
+import {
+  draftRecordAdditions,
+  readableAdditionOffers,
+  recordAdditionOffers,
+  type RecordAdditionOffers,
+  type RecordAdditions,
+} from './record-additions.js';
+import {
+  draftLinkedDocument,
+  draftCustomerReceipt,
+  draftSupplierSettlement,
+  staffLineReferenceTargets,
+  staffReceiptTargets,
+} from './linked-document-draft.js';
+import {
+  distinctStaffReferences,
+  type StaffLineReference,
+} from '../../canonical-model/src/record-members.js';
 import {
   ADD_LINK_LATER_CAPABILITY,
   REQUIRED_LINK_LATER_CAPABILITY,
@@ -44,11 +103,6 @@ import {
   isTenantId,
 } from './apply.js';
 import { authoringRuleLines } from './authoring-rules.js';
-import {
-  CalendarChoicesSchema,
-  draftCalendarRevision,
-} from './calendar-revision.js';
-import { defaultBoardChoices, draftBoardRevision } from './board-revision.js';
 import { calculatedDisplayDraft } from './calculated-display-draft.js';
 import {
   addressFieldMember,
@@ -133,7 +187,18 @@ export function draftingToolInputSchema(): Readonly<Record<string, unknown>> {
 }
 
 export type DraftedRequest =
-  | { readonly patch: CustomizationPatch; readonly status: 'parsed' }
+  | {
+      readonly patch: CustomizationPatch;
+      readonly status: 'parsed';
+      /**
+       * BUILDER-REFUND-CHOICE-LIVE-1: set only when the drafter rebuilt the
+       * patch from a listed change-set selection, so the caller can save it
+       * against the generation those choices were offered from.
+       */
+      readonly guided?: ChangeSetSelectionKind;
+      /** AI-NEW-RECORD-1: the form choices behind a `linkedDocument` patch. */
+      readonly proposal?: LinkedDocumentProposal;
+    }
   | { readonly draft: WorkflowDraft; readonly status: 'workflowDraft' }
   | UnsupportedCustomization
   | { readonly issues: readonly string[]; readonly status: 'invalid' };
@@ -149,7 +214,9 @@ const WORKFLOW_ID_PATTERN = String(
 function draftingTool(
   kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
   askable: readonly DrafterKindName[] = [],
+  selections: ReturnType<typeof offeredChangeSetSelections> = {},
 ) {
+  const offered = kinds.includes('changeSet') ? selections : {};
   return Object.freeze({
     description: [
       'Draft one change as a single patch or as an ordered changeSet. Include only the keys of the chosen kind. Use kind "unsupported" with missingCapability if any part of the request cannot be drafted.',
@@ -160,17 +227,19 @@ function draftingTool(
         : []),
       'Kinds, with their exact keys (key? is optional):',
       ...drafterKindLines(kinds),
+      ...changeSetSelectionLines(offered),
       'Platform rules. A draft that breaks one is refused:',
       ...authoringRuleLines().map((rule) => `- ${rule}`),
       '- A calculated display needs its own draft. If a request combines it with another patch, report missingCapability "calculated displays in a grouped draft".',
       '- Validation needs its own draft. If a request combines validation with another patch, report missingCapability "validation in a grouped draft".',
+      '- A rule on an action (guardMove) needs its own draft. If a request combines one with another patch, report missingCapability "move rules in a grouped draft".',
       '- Action permission patches need their own draft. If a request combines one with any other patch, report missingCapability "action permission changes in a grouped draft".',
-      `- A link added to a record type that already exists must be optional (records saved before it keep it empty and cannot be given it yet); for a required one report missingCapability "${REQUIRED_LINK_LATER_CAPABILITY}"; for a link on a built-in record type or on the lines of an existing line table report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
+      `- A link added to a record type that already exists must be optional (records saved before it keep it empty and cannot be given it yet); for a required one report missingCapability "${REQUIRED_LINK_LATER_CAPABILITY}"; the lines of a line table the owner built take an optional later link the same way; for a link on a built-in record type report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
       '- If any requested part needs an unsupported capability, call the tool with {kind: "unsupported", missingCapability: "<name the exact missing capability>"}. Never omit or approximate part of a request.',
       '- Draft exactly what the person asked for: add no board, view, card, field, link or lifecycle they did not ask for.',
       '- Write labels the way the person would read them, with an initial capital.',
     ].join('\n'),
-    inputSchema: drafterToolSchema(kinds, askable),
+    inputSchema: drafterToolSchema(kinds, askable, offered),
     name: DRAFT_CUSTOMIZATION_TOOL,
   });
 }
@@ -211,10 +280,99 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     `Answer ONLY by calling the ${DRAFT_CUSTOMIZATION_TOOL} tool, exactly once. Never answer in text.`,
     'The kinds and their exact keys are in the tool description. Use only the IDs listed below, or the predictable ID of a record type created earlier in the same change set.',
     '',
+    ...(targets.customerCreditRefunds?.length
+      ? [
+          'Customer credits that can be refunded in cash (changeSet selection customerCreditRefund; credit is the credit ID):',
+          ...targets.customerCreditRefunds.map((choice) =>
+            JSON.stringify({
+              credit: choice.credit,
+              label: choice.label,
+              customer: choice.customerLabel,
+            }),
+          ),
+          ...(targets.heldMoneyTargets?.length
+            ? [
+                'Record types money can be held for (changeSet selection customerCreditHold; heldFor is the ID, credit one of the customer credits above):',
+                ...targets.heldMoneyTargets.map((choice) =>
+                  JSON.stringify({
+                    heldFor: choice.target,
+                    label: choice.label,
+                  }),
+                ),
+              ]
+            : []),
+        ]
+      : []),
+    ...(targets.supplierSettlements?.length
+      ? [
+          'Supplier record types a bill and payment can be linked to (changeSet selection supplierSettlement; target is the ID):',
+          ...targets.supplierSettlements.map((choice) =>
+            JSON.stringify({ target: choice.target, label: choice.label }),
+          ),
+        ]
+      : []),
+    ...(targets.customerReceipts?.length
+      ? [
+          'Customer invoice record types a receipt can be linked to; receipts wait in undeposited funds for a bank deposit (changeSet selection customerReceipt; target is the ID):',
+          ...targets.customerReceipts.map((choice) =>
+            JSON.stringify({ target: choice.target, label: choice.label }),
+          ),
+        ]
+      : []),
+    ...(targets.recordAdditions?.length
+      ? [
+          'Existing record types that can gain clocked time, the cost of taken stock or a customer invoice (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
+          ...targets.recordAdditions.map((offer) =>
+            JSON.stringify({
+              target: offer.entityId,
+              label: offer.label,
+              ...(['timeEntries', 'recordCost'] as const).reduce(
+                (boxes, box) =>
+                  offer[box].state === 'offered'
+                    ? {
+                        ...boxes,
+                        [box]: offer[box].why ? 'together' : 'offered',
+                      }
+                    : boxes,
+                {},
+              ),
+              ...(offer.invoice.state === 'offered' && {
+                invoice: offer.invoice.choices.map(
+                  ({ amount, amountLabel, customer, customerLabel }) => ({
+                    amount,
+                    amountLabel,
+                    customer,
+                    customerLabel,
+                  }),
+                ),
+              }),
+            }),
+          ),
+        ]
+      : []),
+    ...(targets.linkedDocuments
+      ? [
+          'The new record type is linked to this one (changeSet selection linkedDocument; do not name it yourself):',
+          JSON.stringify({ label: targets.linkedDocuments.parent.label }),
+          'Record types its records or lines may link to (target is the ID):',
+          ...(targets.linkedDocuments.links.length
+            ? targets.linkedDocuments.links.map((choice) =>
+                JSON.stringify({ target: choice.target, label: choice.label }),
+              )
+            : ['(none)']),
+        ]
+      : []),
     ...(targets.customerLinkTargets?.length
       ? [
           'Published customer update choices',
           ...targets.customerLinkTargets.map((t) => JSON.stringify(t)),
+        ]
+      : []),
+    // AI-BUILDER-PARITY-1: the Customize screen's Request files choices.
+    ...(targets.customerUploadTargets?.length
+      ? [
+          'Files a contact can be asked to upload (declareCustomerLink with fieldId and categoryIds):',
+          ...targets.customerUploadTargets.map((t) => JSON.stringify(t)),
         ]
       : []),
     ...(targets.calculatedDisplayTargets?.length
@@ -266,8 +424,25 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Record types and fields that support validation:',
           ...targets.validationTargets.map(
-            ({ entityId, label, fields, relatedFields, totals }) =>
-              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
+            ({
+              entityId,
+              label,
+              fields,
+              relatedFields,
+              headerFields,
+              linkFields,
+              totals,
+            }) =>
+              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel }) => `${relationId} → ${fieldId} "${fieldLabel}"`).join(', ')}` : ''}${linkFields?.length ? `. Linked numbers ${linkFields.map(({ fieldId, relationId, link, label: fieldLabel }) => `${relationId} (${link}) → ${fieldId} "${fieldLabel}"`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
+          ),
+        ]
+      : []),
+    ...(targets.guardMoves?.length
+      ? [
+          'Move rule targets (guardMove): record type, its actions, its links to record types with stages:',
+          ...targets.guardMoves.map(
+            ({ entityId, label, moves, linkedLifecycles }) =>
+              `- ${entityId} — ${label}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}`,
           ),
         ]
       : []),
@@ -284,8 +459,17 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Posting targets and their allowed counter roles:',
           ...targets.postingTargets.map(
             (t) =>
-              `- ${t.entityId} — ${t.label}, ${t.lined ? 'lines' : 'entered amount'}: ${t.roleIds.join(', ')}`,
+              `- ${t.entityId} — ${t.label}, ${t.lined ? 'lines' : 'entered amount'}: ${t.roleIds.join(', ')}${t.recognizable ? ' (lines may be recognized over time)' : ''}${t.creditLinks?.length ? ' (credit links: ' + t.creditLinks.map((l) => l.relationId).join(', ') + ')' : ''}` +
+              (t.costObjectLinks?.length
+                ? `; line links to a cost-object record (costObjectLink): ${t.costObjectLinks.map((l) => `${l.relationId} (${l.label})`).join(', ')}`
+                : ''),
           ),
+        ]
+      : []),
+    ...(targets.postingRuleTargets?.length
+      ? [
+          'Record types a posting rule may post (addPostingRule, endPostingRule), with the IDs it may name:',
+          ...targets.postingRuleTargets.map((target) => JSON.stringify(target)),
         ]
       : []),
     ...(targets.documentTaxTargets?.length
@@ -297,17 +481,34 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.documentMatchTargets?.length
+      ? [
+          'Matchable document types (declareDocumentMatch), with the IDs it may name:',
+          ...targets.documentMatchTargets.map((target) =>
+            JSON.stringify(target),
+          ),
+        ]
+      : []),
     ...(targets.bookingRules?.blocks.length
       ? [
-          'Resource block targets:',
-          ...targets.bookingRules.blocks.map(
-            ({ resourceEntity, label, fields, current }) =>
-              JSON.stringify({
-                resourceEntity,
-                label,
-                fields,
-                current: current?.predicate,
-              }),
+          'Resource block targets (fields block by status; a named resource can also carry a plan: working hours, days off from a listed record type, a capacity from a listed whole-number field, overbooking under its own Overbook permission, which no role holds, not even one with every permission, until the owner grants it by name):',
+          ...targets.bookingRules.blocks.map((block) =>
+            JSON.stringify({
+              resourceEntity: block.resourceEntity,
+              label: block.label,
+              fields: block.fields,
+              current: block.current?.predicate,
+              ...(block.canPlan
+                ? {
+                    capacityFields: block.capacityFields,
+                    timeOffSources: block.timeOffSources,
+                    currentPlan:
+                      (block.current && 'plan' in block.current
+                        ? block.current.plan
+                        : undefined) ?? null,
+                  }
+                : {}),
+            }),
           ),
         ]
       : []),
@@ -356,10 +557,127 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.bookingOwners.map((o) => JSON.stringify(o)),
         ]
       : []),
+    ...(targets.bookingStates?.length
+      ? [
+          'Booking roles whose owner has states, for limitBookingStates (slotId, owner states by label, current limit or null when open, whether leaving them needs the booking given back):',
+          ...targets.bookingStates.map((o) =>
+            JSON.stringify({
+              slotId: o.slotId,
+              role: o.roleLabel,
+              owner: o.ownerLabel,
+              states: o.states.map((s) => s.label),
+              current:
+                o.current?.map(
+                  (c) => o.states.find((s) => s.stateId === c)?.label ?? c,
+                ) ?? null,
+              release: o.releases,
+              canRelease: o.canRelease,
+            }),
+          ),
+        ]
+      : []),
     ...(targets.bookingSets?.length
       ? [
           'Owners with declared booking roles, for a booking set (roles in slot order with scheduled or tracked, existing sets):',
           ...targets.bookingSets.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.linkedSteps?.length
+      ? [
+          'Linked step targets (addLinkedStep): a record type, its moves a person confirms, and the steps on the record a link names (link and operation IDs):',
+          ...targets.linkedSteps.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.linkedStepRemovals?.length
+      ? [
+          'Linked steps moves do today (addLinkedStep with remove true takes one off; name entity and action only):',
+          ...targets.linkedStepRemovals.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.lineStock?.length
+      ? [
+          "Lines that can take stock (declareLineStock): lines, Item links, quantity and unit fields, Location links on the lines or the record, and the record's moves (optional hold: on = moves that hold stock for open lines, never one with toStart or ends; releaseOn = moves that release it; moves with toStart or ends always release):",
+          ...targets.lineStock.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.documentGenerations?.length
+      ? [
+          'Buttons that create one record from another (declareDocumentGeneration): the record type pressed on (source), the type created (entity), its links back, the states the button may be limited to, and the header and line copies (to, required, from IDs):',
+          ...targets.documentGenerations.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
+    ...(targets.lineBilling?.length
+      ? [
+          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping):",
+          ...targets.lineBilling.map((t) =>
+            JSON.stringify({
+              billMapping: lineBillingKey(t),
+              description: t.description,
+            }),
+          ),
+        ]
+      : []),
+    // RATED-SOURCES-1: the Customize screen's collect button choices.
+    ...(targets.collect?.length
+      ? [
+          "Invoice types a collect button can be put on (declareDocumentGeneration with label and collect: {invoice, period: {from, to} two listed invoice dates, sources: one per listed record type}). Per record type: entity, counterparty (a listed customer link), currency ({fieldId} a listed currency field, or {code}), states (listed states that make it billable), earned (a listed date), quantity ({fieldId} a listed number, stored or calculated, or {start, end} two listed instants measured in hours), price ({fieldId} a listed number or amount; {via, fieldId} a listed linked price; or {expression, lookups?} a price formula: number terms over listed numbers of the record and up to 2 lookups {table, value, from?, on?, match?} in a listed rate table: value the row's price (read by the expression as { kind: 'field', fieldId: value }), from where each band starts, on the record number that picks the band (default the quantity), match up to 2 {table, record} listed keys of the same kind that pick the record's rows, such as a zone or a rate sheet), roleId (a listed role, when roles are listed), taxCode when taxed, copy up to 2 {from, to}:",
+          ...targets.collect.map((t) => JSON.stringify(t)),
+        ]
+      : []),
+    ...(targets.bookingSlotTasks?.length
+      ? [
+          "Booking roles whose owner's page lacks their Tasks (addBookingSlotTasks):",
+          ...targets.bookingSlotTasks.map((o) =>
+            JSON.stringify({
+              slotId: o.slotId,
+              owner: o.ownerLabel,
+              role: o.roleLabel,
+              missing: o.missing,
+            }),
+          ),
+        ]
+      : []),
+    ...(targets.bookingSlotStock?.length
+      ? [
+          'Booking roles that track hand-over and return, for the stock each moves (addBookingSlotTasks with action linkStock or unlinkStock): the Item links (items) and Location links (locations) of the booked record (mayBeEmpty: a record that leaves it empty cannot be handed over), the roles changed with it (together), what it moves today (linked), and why it cannot be linked as the app is now (problem):',
+          ...targets.bookingSlotStock.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.timelines?.length
+      ? [
+          'Record types for a timeline grouped by a link (links, start and finish fields with their kind, facts, existing timelines):',
+          ...targets.timelines.map((t) =>
+            JSON.stringify({
+              entity: t.entityId,
+              type: t.ownerLabel,
+              links: t.links.map((l) => ({
+                relationId: l.relationId,
+                label: l.label,
+                rows: l.rowLabel,
+              })),
+              dates: t.points.map((p) => ({
+                fieldId: p.point.fieldId,
+                label: p.label,
+                kind: p.point.granularity,
+              })),
+              facts: t.facts.map((f) => ({
+                fieldId: f.fieldId,
+                label: f.label,
+              })),
+              timelines: t.views.map((v) => ({
+                surface: v.surfaceId,
+                label: v.label,
+                lifecycle: v.lifecycle,
+              })),
+            }),
+          ),
+        ]
+      : []),
+    ...(targets.ratePlanBindings
+      ? [
+          'Rate plan binding targets (bindRatePlan): unbound plan versions with their components, record types with their customer, currency, date-time, quantity, text fields and tracked roles, and invoice types with their posting roles:',
+          JSON.stringify(targets.ratePlanBindings),
         ]
       : []),
     ...(targets.resourceRows?.length
@@ -373,11 +691,46 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       (entity) =>
         `- ${entity.entityId} — ${entity.label}${entity.parent ? ` (line table on ${entity.parent.entityId})` : ''}`,
     ),
+    ...(targets.childLifecycles?.length
+      ? [
+          'Stages a total may count by (addDerivedValue total stages, by name):',
+          ...targets.childLifecycles.map(
+            (offer) =>
+              `- ${offer.entityId} — ${offer.label}: ${offer.stages.join(', ')}`,
+          ),
+        ]
+      : []),
+    // TIME-TOTALS-1 (A9): the existing time-entries catalog, no new one.
+    ...(targets.timeEntries?.some((offer) => offer.declared)
+      ? [
+          'Record types with clock-in time a total may add up (addDerivedValue total source { kind: "timeEntries" }: hours or a count of entries; open clocks are not counted):',
+          ...targets.timeEntries
+            .filter((offer) => offer.declared)
+            .map((offer) => `- ${offer.entityId} — ${offer.label}`),
+        ]
+      : []),
     'Linkable record types:',
     ...(targets.linkTargets ?? []).map(
       (target) =>
         `- ${target.entityId} — ${target.label}${target.companyOwned ? ' (company owned)' : ''}`,
     ),
+    ...(targets.builtInLinkSources?.length
+      ? [
+          'Built-in company documents that may take a later addLink (entity), optional only, whose target is a record type you built (custom_):',
+          ...targets.builtInLinkSources.map(
+            (source) => `- ${source.entityId} — ${source.label}`,
+          ),
+        ]
+      : []),
+    ...(targets.approverRoles?.length
+      ? [
+          'Staff roles an approval may name (requireApproval approver.roleKey), with the permissions each holds:',
+          ...targets.approverRoles.map(
+            ({ roleKey, label, permissions }) =>
+              `- ${roleKey} — ${label}: ${permissions === 'all' ? 'all, except those given by name only' : permissions.join(', ')}`,
+          ),
+        ]
+      : []),
     'Choice fields you can add a choice to:',
     ...(targets.choiceFields.length === 0
       ? ['- (none yet)']
@@ -585,9 +938,22 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             ...(list.savedView.mine ?? []).map(
               (link) => `  Mine link ${link.field} "${link.label}"`,
             ),
+            ...(list.savedView.chargeSoFar
+              ? ['  Charge so far: available']
+              : []),
           ]
         : [],
     ),
+    ...documentTemplatePromptLines(targets),
+    ...(targets.lineFills?.length
+      ? [
+          'Line fill offers (a record whose lines can be filled from the lines of the record a link names):',
+          ...targets.lineFills.map(
+            (o) =>
+              `- ${o.recordLabel} targetLines ${o.lines} from link ${o.sourceLink} (${o.sourceLabel}) lines ${o.sourceLines}; quantity ${o.quantities.map((c) => `${c.id} "${c.label}"`).join(', ')}; batch ${o.batches.map((c) => `${c.id} "${c.label}"`).join(', ') || 'none'}; states ${o.states.map((c) => `${c.id} "${c.label}"`).join(', ')}; copy ${o.pairs.map((c) => `${c.id} "${c.label}"${c.number ? ' (number)' : ''}`).join(', ')}`,
+          ),
+        ]
+      : []),
     ...(targets.documentTargets?.length
       ? [
           'Files targets (record types that can have a files field):',
@@ -602,6 +968,24 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.documentFields.map(
             (field) =>
               `- ${field.fieldId} — ${field.label} on ${field.entityId}`,
+          ),
+        ]
+      : []),
+    ...(targets.signatureTargets?.length
+      ? [
+          'Signature targets (record types a signature slot can be signed on):',
+          ...targets.signatureTargets.map(
+            (t) =>
+              `- ${t.entityId} — ${t.label}; templates ${t.templates.map((d) => `${d.revisionId} "${d.label}" (${d.locale})`).join(', ')}; signers ${t.signers.map((r) => `${r.relationId} "${r.label}" (a ${r.contactLabel})`).join(', ')}`,
+          ),
+        ]
+      : []),
+    ...(targets.signatureSlots?.length
+      ? [
+          'Signature slots (their consent wording can change):',
+          ...targets.signatureSlots.map(
+            (slot) =>
+              `- ${slot.fieldId} — ${slot.label} on ${slot.entityId} (${slot.entityLabel}); consent "${slot.consentTitle}" revision ${String(slot.revision)} (${slot.locale})`,
           ),
         ]
       : []),
@@ -645,6 +1029,35 @@ export interface DraftingOptions<T> {
   readonly definition?: Readonly<Record<string, unknown>>;
   /** Rules generated from the workflow compiler, stated with the SDK. */
   readonly workflowRules?: readonly string[];
+  /**
+   * SIGN-SLOT-CUSTOMIZE S3: the highest stored revision of a consent in the
+   * session's tenant (platform.consent_revision_floor); null when unreadable.
+   * Without it no signature slot or consent change is drafted (C10).
+   */
+  readonly consentRevisionFloor?: (consentId: string) => Promise<number | null>;
+  /**
+   * BUILDER-REFUND-CHOICE-1: the record types the signed-in author can read
+   * now, filled only by the trusted provider (the second argument of
+   * customerCreditRefundPreview). With `definition`, the drafter offers the
+   * customer credit refund selection over exactly the credits eligible for
+   * this author; absent, no refund selection is offered or accepted.
+   */
+  readonly refundReadable?: readonly StaffLineReference[];
+  /**
+   * BUILDER-SUPPLIER-SELECTION-1: the record types the signed-in author can
+   * read now, filled only by the trusted provider, as for the manual supplier
+   * settlement. With `definition`, the drafter offers the supplier settlement
+   * selection over the active supplier types in this list; absent, none is
+   * offered or accepted.
+   */
+  readonly supplierReadable?: readonly StaffLineReference[];
+  /**
+   * BANK-RECONCILIATION-1: the record types the signed-in author can read
+   * now, filled only by the trusted provider, as for the manual receipt form.
+   * With `definition`, the drafter offers the customer receipt selection over
+   * the customer invoice types in this list; absent, none is offered.
+   */
+  readonly receiptReadable?: readonly StaffLineReference[];
   readonly signal?: AbortSignal;
 }
 
@@ -698,6 +1111,148 @@ export function workflowPromptSection(
 }
 
 /**
+ * The guided choices, recomputed for this author
+ * from the live definition and the provider's readable list; a list the
+ * caller put on the targets is never trusted.
+ */
+function withGuidedChoices<T>(
+  targets: CustomizationTargets,
+  options: DraftingOptions<T>,
+): CustomizationTargets {
+  const {
+    customerCreditRefunds: _ignored,
+    heldMoneyTargets: _held,
+    supplierSettlements: _planted,
+    customerReceipts: _receipts,
+    recordAdditions: _additions,
+    linkedDocuments: _documents,
+    ...rest
+  } = targets;
+  void _ignored;
+  void _held;
+  void _planted;
+  void _receipts;
+  void _additions;
+  void _documents;
+  const suppliers =
+    options.definition && options.supplierReadable
+      ? supplierSettlementChoices(options.definition, options.supplierReadable)
+      : [];
+  const invoices =
+    options.definition && options.receiptReadable
+      ? customerReceiptChoices(options.definition, options.receiptReadable)
+      : [];
+  const additions =
+    options.definition && options.receiptReadable
+      ? recordAdditionChoices(options.definition, options.receiptReadable)
+      : [];
+  const withSuppliers = {
+    ...rest,
+    ...(suppliers.length ? { supplierSettlements: suppliers } : {}),
+    ...(invoices.length ? { customerReceipts: invoices } : {}),
+    ...(additions.length ? { recordAdditions: additions } : {}),
+  };
+  if (!options.definition || !options.refundReadable) return withSuppliers;
+  const { choices } = customerCreditRefundPreview(
+    options.definition,
+    options.refundReadable,
+  );
+  const heldTargets = heldRecordTargets(
+    options.definition,
+    options.receiptReadable ?? [],
+  );
+  return choices.length
+    ? {
+        ...withSuppliers,
+        customerCreditRefunds: choices,
+        ...(heldTargets.length ? { heldMoneyTargets: heldTargets } : {}),
+      }
+    : withSuppliers;
+}
+
+/**
+ * BANK-RECONCILIATION-1: the customer invoice types the manual Builder's
+ * receipt form offers (staffReceiptTargets) that the provider lists as
+ * readable for this author, named from the definition as for suppliers.
+ */
+function customerReceiptChoices(
+  definition: Readonly<Record<string, unknown>>,
+  readable: readonly StaffLineReference[],
+): StaffLineReference[] {
+  const visible = distinctStaffReferences(
+    staffReceiptTargets(
+      canonicalAuthoredProjection(catalogDefinition(definition)),
+      readable,
+    ).map(({ target, label }) => ({ target, label })),
+  ).flatMap(({ target, label }) => {
+    const shown = label
+      .replace(/[\p{Cc}\p{Cf}]/gu, '')
+      .normalize('NFC')
+      .replace(/\s+/gu, ' ')
+      .trim();
+    return shown ? [{ target, label: shown }] : [];
+  });
+  // Worded apart from the supplier list's return, which a control targets.
+  const choices = distinctStaffReferences(visible);
+  return choices;
+}
+
+/**
+ * BUILDER-EXISTING-1: the existing record types the provider lists as
+ * readable for this author that "Add to <record type>" still offers a box
+ * for, with the customers this author can read.
+ */
+function recordAdditionChoices(
+  definition: Readonly<Record<string, unknown>>,
+  readable: readonly StaffLineReference[],
+): RecordAdditionOffers[] {
+  const authored = canonicalAuthoredProjection(catalogDefinition(definition));
+  return distinctStaffReferences(readable).flatMap(({ target }) => {
+    const offer = readableAdditionOffers(
+      recordAdditionOffers(authored, target),
+      readable,
+    );
+    return offer &&
+      [offer.timeEntries, offer.recordCost, offer.invoice].some(
+        ({ state }) => state === 'offered',
+      )
+      ? [offer]
+      : [];
+  });
+}
+
+/**
+ * BUILDER-SUPPLIER-SELECTION-1: the active supplier record types the manual
+ * Builder offers (staffLineReferenceTargets) that the provider lists as
+ * readable for this author. Names come from the definition, never the
+ * caller; an ambiguous or unsafe name is left out, and the rest are shown
+ * without control or format characters.
+ */
+function supplierSettlementChoices(
+  definition: Readonly<Record<string, unknown>>,
+  readable: readonly StaffLineReference[],
+): StaffLineReference[] {
+  const allowed = new Set(readable.map((r) => r.target));
+  const visible = distinctStaffReferences(
+    staffLineReferenceTargets(
+      canonicalAuthoredProjection(catalogDefinition(definition)),
+    )
+      .filter((t) => allowed.has(t.target))
+      .map(({ target, label }) => ({ target, label })),
+  ).flatMap(({ target, label }) => {
+    const shown = label
+      .replace(/[\p{Cc}\p{Cf}]/gu, '')
+      .normalize('NFC')
+      .replace(/\s+/gu, ' ')
+      .trim();
+    return shown ? [{ target, label: shown }] : [];
+  });
+  // Control removal can collapse two otherwise distinct display names.
+  // Check both before (including bidi controls) and after rendering.
+  return distinctStaffReferences(visible);
+}
+
+/**
  * Two-stage drafting (DRAFT-BUDGET-1). The full tool describes every
  * Customize member and grows with each one, so a request first reads only the
  * compact catalog (a name and a one-line purpose per kind, generated from the
@@ -717,6 +1272,7 @@ export async function draftPatchFromRequest<T = never>(
   if (text === '') {
     return { issues: ['the request is empty'], status: 'invalid' };
   }
+  targets = withGuidedChoices(targets, options);
   const chosen = await chooseDrafterKinds(model, text, targets, options);
   if (chosen.status !== 'chosen') return chosen;
   let kinds = chosen.kinds;
@@ -738,6 +1294,62 @@ export async function draftPatchFromRequest<T = never>(
       (kind) => kinds.includes(kind) || drafted.kinds.includes(kind),
     );
   }
+}
+
+/**
+ * AI-NEW-RECORD-1: plain English to the choices of the signed-in Builder's
+ * form "New record with lines". The model is offered that one selection over
+ * exactly the links the author may read (the trusted provider's list) and is
+ * told of no other record type. The result is what the person would have typed:
+ * the page fills the form with it, and the person's own Preview and Save run
+ * unchanged. Nothing here records, compiles or saves.
+ */
+export async function proposeLinkedDocument(
+  model: DraftingModel,
+  request: string,
+  options: {
+    readonly definition: Readonly<Record<string, unknown>>;
+    readonly parent: StaffLineReference;
+    readonly readable: readonly StaffLineReference[];
+    readonly signal?: AbortSignal;
+  },
+): Promise<
+  | (LinkedDocumentProposal & { readonly status: 'proposed' })
+  | UnsupportedCustomization
+  | { readonly issues: readonly string[]; readonly status: 'invalid' }
+> {
+  const text = request.trim();
+  if (text === '')
+    return { issues: ['the request is empty'], status: 'invalid' };
+  const linkedDocument = {
+    parent: options.parent,
+    links: supplierSettlementChoices(options.definition, options.readable),
+  };
+  const drafted = await draftWithKinds(
+    model,
+    text,
+    {
+      recordTypes: [],
+      choiceFields: [],
+      lists: [],
+      linkedDocuments: linkedDocument,
+    },
+    {
+      definition: options.definition,
+      ...(options.signal && { signal: options.signal }),
+    },
+    ['changeSet'],
+    [],
+    linkedDocument,
+  );
+  if (drafted.status === 'parsed' && drafted.proposal)
+    return { status: 'proposed', ...drafted.proposal };
+  if (drafted.status === 'unsupported' || drafted.status === 'invalid')
+    return drafted;
+  return {
+    status: 'invalid',
+    issues: ['the answer was not a new record with lines'],
+  };
 }
 
 export const CHOOSE_CUSTOMIZATION_KINDS_TOOL =
@@ -783,6 +1395,26 @@ export function kindChoiceSystemPrompt(
     'List every kind any part of the request needs; listing an extra kind is harmless, missing one is not. If no kind fits, list the closest: the drafting step refuses what cannot be drafted.',
     'Kinds:',
     ...catalog,
+    ...(targets.customerCreditRefunds?.length
+      ? [
+          'A cash refund of a customer credit, or money received from a customer and held for a record, is drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for it.',
+        ]
+      : []),
+    ...(targets.supplierSettlements?.length
+      ? [
+          'Supplier bills, payments and their application are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
+        ]
+      : []),
+    ...(targets.customerReceipts?.length
+      ? [
+          'Customer receipts deposited to the bank later, and their application to invoices, are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
+        ]
+      : []),
+    ...(targets.recordAdditions?.length
+      ? [
+          'Clocked time, the cost of taken stock and a customer invoice for a record type that exists already are drafted as one guided change set: choose declareJournalCostObject and declareOpenItem for them.',
+        ]
+      : []),
     `Record types today: ${targets.recordTypes.map((entity) => entity.label).join(', ') || '(none)'}.`,
   ].join('\n');
 }
@@ -895,6 +1527,58 @@ async function chooseDrafterKinds<T>(
   return last;
 }
 
+// Record and field changes need the current record, link, form and file
+// choices. Sending every report, workflow and posting target with them can
+// exhaust the conversation before the first draft. Filter only prompt context,
+// never the targets used for admission. Recompute after a request for more
+// kinds. Mixed requests keep the shared catalog but only need report,
+// presentation and saved view details when those tools are offered.
+const recordKinds = new Set<DrafterKindName>([
+  'addRecordType',
+  'addLineTable',
+  'addLink',
+  'addField',
+  'addChoice',
+  'addDocumentField',
+  'addUploadCategory',
+  'addDateTimeField',
+  'addAddressField',
+]);
+
+function draftContext(
+  targets: CustomizationTargets,
+  kinds: readonly DrafterKindName[],
+): CustomizationTargets {
+  if (!kinds.every((kind) => recordKinds.has(kind))) {
+    const selected = new Set(kinds);
+    return {
+      ...targets,
+      ...(selected.has('addReportRevision') ||
+      selected.has('addMeasureRevision')
+        ? {}
+        : { reports: [] }),
+      ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
+      lists: selected.has('saveListView')
+        ? targets.lists
+        : targets.lists.map(({ surfaceId, label, columns }) => ({
+            surfaceId,
+            label,
+            columns,
+          })),
+    };
+  }
+  return {
+    recordTypes: targets.recordTypes,
+    choiceFields: targets.choiceFields,
+    lists: [],
+    linkTargets: targets.linkTargets ?? [],
+    documentTargets: targets.documentTargets ?? [],
+    documentFields: targets.documentFields ?? [],
+    signatureTargets: targets.signatureTargets ?? [],
+    forms: targets.forms ?? [],
+  };
+}
+
 async function draftWithKinds<T>(
   model: DraftingModel,
   text: string,
@@ -902,6 +1586,8 @@ async function draftWithKinds<T>(
   options: DraftingOptions<T>,
   kinds: readonly DrafterKindName[],
   askable: readonly DrafterKindName[],
+  /** AI-NEW-RECORD-1: set only by `proposeLinkedDocument`. */
+  linkedDocument?: NonNullable<CustomizationTargets['linkedDocuments']>,
 ): Promise<
   | DraftedRequest
   | CheckedDraft<T>
@@ -911,9 +1597,13 @@ async function draftWithKinds<T>(
     }
 > {
   const offered = offeredDrafterKinds(kinds);
-  const tool = draftingTool(offered, askable);
+  const tool = draftingTool(
+    offered,
+    askable,
+    offeredChangeSetSelections(targets),
+  );
   const system =
-    draftingSystemPrompt(targets) +
+    draftingSystemPrompt(draftContext(targets, kinds)) +
     (targets.workflowSdk && kinds.includes('saveWorkflow')
       ? `\n${workflowPromptSection(
           targets.workflowSdk,
@@ -980,6 +1670,12 @@ async function draftWithKinds<T>(
     definitionAfter: options.definition
       ? definitionAfter(options.definition)
       : undefined,
+    definition: options.definition,
+    consentFloors: new Map(),
+    refundReadable: options.refundReadable,
+    supplierReadable: options.supplierReadable,
+    receiptReadable: options.receiptReadable,
+    linkedDocument,
   };
   const calls = 1 + (options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
   const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
@@ -1042,7 +1738,8 @@ async function draftWithKinds<T>(
                 `${notOffered.map((kind) => JSON.stringify(kind)).join(', ')} ${notOffered.length === 1 ? 'is' : 'are'} not offered for this request; use only ${offered.join(', ')}${askable.length ? `, or ask for another kind with kind "${NEED_KINDS}"` : ''}.`,
               ],
             }
-          : readToolInput(call.input, targets, context);
+          : (await readConsentFloors(call.input, targets, context, options),
+            readToolInput(call.input, targets, context));
     // A refusal is the model's (or the platform's) judgement: never repaired.
     if (outcome.status === 'unsupported') return outcome;
     let diagnostics: readonly string[];
@@ -1095,6 +1792,50 @@ interface DraftContext {
   readonly definitionAfter?:
     | ((prior: readonly unknown[]) => Readonly<Record<string, unknown>> | null)
     | undefined;
+  /** S3: the live definition, for a signature slot's minted IDs. */
+  readonly definition?: Readonly<Record<string, unknown>> | undefined;
+  /** S3: stored consent maxima read before this turn's selections expand. */
+  readonly consentFloors?: Map<string, number | null>;
+  /** BUILDER-REFUND-CHOICE-1: DraftingOptions.refundReadable. */
+  readonly refundReadable?: readonly StaffLineReference[] | undefined;
+  /** BUILDER-SUPPLIER-SELECTION-1: DraftingOptions.supplierReadable. */
+  readonly supplierReadable?: readonly StaffLineReference[] | undefined;
+  /** BANK-RECONCILIATION-1: DraftingOptions.receiptReadable. */
+  readonly receiptReadable?: readonly StaffLineReference[] | undefined;
+  /** AI-NEW-RECORD-1: the opened record type and the author's readable links. */
+  readonly linkedDocument?:
+    NonNullable<CustomizationTargets['linkedDocuments']> | undefined;
+}
+
+/**
+ * CROSS-RECORD-RULES §2.4: a drafted move rule is a choice of listed IDs; it
+ * becomes the member by labels, so the model never types a label or an ID it
+ * was not offered.
+ */
+function guardMoveMember(
+  req: Record<string, unknown>,
+  targets: CustomizationTargets,
+): unknown {
+  const target = targets.guardMoves?.find((t) => t.entityId === req.entity);
+  const move = target?.moves.find((m) => m.operationId === req.action);
+  const link = target?.linkedLifecycles.find((l) => l.link === req.link);
+  const states = Array.isArray(req.states) ? req.states.map(String) : [];
+  const labels = states.map(
+    (stateId) => link?.states.find((s) => s.stateId === stateId)?.label,
+  );
+  if (!target || !move || !link || !labels.length || labels.some((l) => !l))
+    throw new Error(
+      'Choose a listed record type, one of its listed actions and links, and stages listed for that link.',
+    );
+  return {
+    kind: 'guardMove',
+    entity: target.entityId,
+    action: move.label,
+    requires: { kind: 'linkedIn', link: link.link, states: labels },
+    ...(typeof req.message === 'string' && req.message.trim()
+      ? { message: req.message.trim() }
+      : {}),
+  };
 }
 
 function definitionAfter(definition: Readonly<Record<string, unknown>>) {
@@ -1153,9 +1894,24 @@ function convertMember(
   const req = (input ?? {}) as Record<string, unknown>;
   const local = () =>
     (prior.length ? context.targetsAfter?.(prior) : null) ?? base;
+  // CHANGE-KIND-SCAFFOLD-1: a descriptor kind converts its own member.
+  const toMembers = changeKindDescriptor(kindOf(input))?.drafter.toMembers;
+  if (toMembers)
+    return toMembers({
+      input,
+      req,
+      base,
+      local,
+      definitionAfter: context.definitionAfter,
+      prior,
+    });
   switch (kindOf(input)) {
+    case 'declareLineFill':
+      return [lineFillMember(req, local())];
     case 'addValidation':
       return [validationMember(req, base)];
+    case 'guardMove':
+      return [guardMoveMember(req, base)];
     case 'addCalculatedDisplayField':
       return [calculatedDisplayMember(req, base)];
     case 'addLayoutRevision': {
@@ -1204,6 +1960,9 @@ function convertMember(
       return [draftBookingClass(local().bookingClasses ?? [], input)];
     case 'declareBookableResource':
       return [draftBookableResource(local().bookableResources ?? [], input)];
+    // BOOKING-SLOT-UI slice 3: when a listed role may be booked.
+    case 'limitBookingStates':
+      return draftBookingStates(local().bookingStates ?? [], input);
     case 'declareBookingSlot':
       return [
         draftBookingSlot(
@@ -1252,48 +2011,47 @@ function convertMember(
       return [presentationMember(local().presentation ?? [], input)];
     case 'addPopupActionRevision':
       return [popupCommand(base.popupActions ?? [], req.button)];
-    case 'addCalendarViewRevision': {
-      const t = local().calendars?.find((t) =>
-        req.surface
-          ? t.frame.listSurfaceId === req.surface
-          : t.frame.entityId === req.entity,
-      );
-      if (!t || typeof req.label !== 'string')
-        throw new Error('Choose a Calendar collection and view name.');
+    case 'addLinkedStep':
       return [
-        draftCalendarRevision(
-          t,
-          req.label,
-          CalendarChoicesSchema.parse(req.choices),
-        ),
+        (input as { remove?: unknown }).remove === true
+          ? draftLinkedStepRemoval(local().linkedStepRemovals ?? [], input)
+          : draftLinkedStep(local().linkedSteps ?? [], input),
       ];
+    case 'declareLineStock':
+      return [draftLineStock(local().lineStock ?? [], input)];
+    case 'declareDocumentGeneration':
+      // AI-BUILDER-PARITY-1: the create-from and the billing button, by the
+      // builders the Customize screen calls.
+      return [draftDocumentGenerationFromInput(local(), input)];
+    case 'addBookingSlotTasks': {
+      // UNIT-STOCK-2: the same change kind also says what stock a role moves.
+      const { bookingSlotTasks: setting } = BookingSlotTasksDraft.parse(input);
+      return setting.action === 'add'
+        ? [draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input)]
+        : draftSlotStock(local().bookingSlotStock ?? [], setting);
     }
-    case 'addCalendarResourceRowsRevision':
+    case 'bindRatePlan':
       return [
-        draftResourceRowsRevision(
-          context.definitionAfter?.(prior) ??
-            (() => {
-              throw new Error(
-                'A resource-row calendar is drafted against the published app.',
-              );
-            })(),
+        draftRatePlanBinding(
+          local().ratePlanBindings ?? {
+            plans: [],
+            billedTypes: [],
+            invoices: [],
+          },
           input,
         ),
       ];
-    case 'declareBookingSet':
+    case 'addDocumentTemplateRevision':
       return [
-        draftBookingSet(
-          context.definitionAfter?.(prior) ??
-            (() => {
-              throw new Error(
-                'A booking set is drafted against the published app.',
-              );
-            })(),
+        draftDocumentTemplate(local().documentTemplateTargets ?? [], input),
+      ];
+    case 'retireDocumentTemplate':
+      return [
+        draftDocumentTemplateRetirement(
+          local().documentTemplateTargets ?? [],
           input,
         ),
       ];
-    case 'addBoardViewRevision':
-      return [boardMember(req, local())];
     case 'addAddressField': {
       if (typeof req.entity !== 'string' || typeof req.label !== 'string')
         throw new Error('An address field names a record type and a label.');
@@ -1304,8 +2062,14 @@ function convertMember(
     case 'addMapViewRevision':
       return [mapViewMember(req, base)];
     case 'declareCustomerLink':
-      return [draftCustomerLink(local().customerLinkTargets ?? [], input)];
+      // AI-BUILDER-PARITY-1: update, decide, sign and request files, by the
+      // builders the Customize screen calls.
+      return [draftCustomerLinkFromInput(local(), input)];
+    case 'amendSignatureConsent':
+      return consentChangeMembers(req, base, context);
     case 'addDocumentField': {
+      if (req.type === 'signature')
+        return signatureSlotMembers(req, base, context, prior);
       if (typeof req.entity !== 'string' || typeof req.label !== 'string')
         throw new Error('A files field names a record type and a label.');
       return documentFieldMembers(req.entity, req.label, {
@@ -1347,56 +2111,6 @@ function convertMember(
     default:
       return [input];
   }
-}
-
-function boardMember(
-  req: Record<string, unknown>,
-  targets: CustomizationTargets,
-) {
-  const target = targets.boards?.find(
-    (t) =>
-      !t.retireOnly &&
-      ((req.surface !== undefined && t.frame.listSurfaceId === req.surface) ||
-        (req.surface === undefined &&
-          req.entity !== undefined &&
-          t.frame.entityId === req.entity)),
-  );
-  const ids = (value: unknown): value is string[] =>
-    Array.isArray(value) && value.every((id) => typeof id === 'string');
-  if (
-    !target ||
-    typeof req.label !== 'string' ||
-    (req.stageIds !== undefined && !ids(req.stageIds)) ||
-    (req.operationIds !== undefined && !ids(req.operationIds)) ||
-    (req.factFieldIds !== undefined && !ids(req.factFieldIds))
-  )
-    throw new Error(
-      'Choose a listed board collection (or a record type created earlier in this change set, with its lifecycle declared earlier too) and its lifecycle stages.',
-    );
-  const stateIds = ids(req.stageIds)
-    ? req.stageIds.map((wanted) => {
-        const stage = target.stages.find(
-          (s) => s.stateId === wanted || sameLabel(s.label, wanted),
-        );
-        if (!stage)
-          throw new Error(
-            `There is no stage "${wanted}"; choose from ${target.stages.map((s) => s.label).join(', ')}.`,
-          );
-        return stage.stateId;
-      })
-    : target.stages.map((s) => s.stateId);
-  // The drafter may leave moves or facts to the builder's default offer; the
-  // patch still records the resulting explicit IDs.
-  const offered = defaultBoardChoices(target, stateIds);
-  return draftBoardRevision(target, req.label, {
-    stateIds,
-    operationIds: ids(req.operationIds)
-      ? req.operationIds
-      : offered.operationIds,
-    factFieldIds: ids(req.factFieldIds)
-      ? req.factFieldIds
-      : offered.factFieldIds,
-  });
 }
 
 function mapViewMember(
@@ -1448,6 +2162,55 @@ function mapMember(
     layout.body.sections[0];
   if (!section) throw new Error('The record page has no section for a map.');
   return mapPlacementMember(fieldId, layout.body.surfaceId, section.id);
+}
+
+/** BOM-1: a line fill choice as its member, only over a listed offer. */
+function lineFillMember(
+  input: Record<string, unknown>,
+  targets: CustomizationTargets,
+): unknown {
+  const offer = targets.lineFills?.find(
+    (o) =>
+      o.sourceLink === input.sourceLink &&
+      o.lines === input.targetLines &&
+      o.sourceLines === input.sourceLines,
+  );
+  if (!offer)
+    throw new Error('Choose a listed line fill offer: its link and lines.');
+  const has = (choices: readonly { id: string }[], value: unknown) =>
+    choices.some((c) => c.id === value);
+  if (!has(offer.quantities, input.quantity))
+    throw new Error('Choose a listed quantity field of this offer.');
+  if (input.batch !== undefined && !has(offer.batches, input.batch))
+    throw new Error('Choose a listed batch field of this offer.');
+  const states = Array.isArray(input.states) ? input.states : [];
+  if (!states.length || !states.every((s) => has(offer.states, s)))
+    throw new Error('Choose listed states of this offer.');
+  const copy = Array.isArray(input.copy)
+    ? (input.copy as { to?: unknown; multiply?: unknown }[])
+    : [];
+  const map = copy.map((choice) => {
+    const pair = offer.pairs.find((p) => p.id === choice.to);
+    if (!pair || (choice.multiply === true && !pair.number))
+      throw new Error(
+        'Copy only listed fields of this offer; multiply only a listed number.',
+      );
+    return { from: pair.from, to: pair.id, scaled: choice.multiply === true };
+  });
+  return {
+    kind: 'declareLineFill',
+    schemaVersion: 'v6',
+    recordType: offer.recordType,
+    lines: offer.lines,
+    sourceLink: offer.sourceLink,
+    sourceLines: offer.sourceLines,
+    quantity: input.quantity,
+    ...(input.batch === undefined ? {} : { batch: input.batch }),
+    map,
+    states,
+    ...(input.append === true ? { mode: 'append' } : {}),
+    ...(input.roundUp === true ? { round: 'up' } : {}),
+  };
 }
 
 function validationMember(
@@ -1503,6 +2266,440 @@ function calculatedDisplayMember(
   });
 }
 
+// ------------------------------------------------- SIGN-SLOT-CUSTOMIZE S3
+
+/** The selection as the New signature slot choices (§5.5). */
+function signatureChoice(req: Record<string, unknown>) {
+  const pick = (from: string, to: string) =>
+    typeof req[from] === 'string' ? { [to]: req[from] } : {};
+  return {
+    kind: 'addSignatureSlot',
+    entityId: String(req.entity ?? ''),
+    ...pick('template', 'revisionId'),
+    ...pick('signer', 'contactRelationId'),
+    ...pick('label', 'label'),
+    ...pick('signerLabel', 'signerLabel'),
+    ...pick('capacityLabel', 'capacityLabel'),
+    ...pick('consentTitle', 'consentTitle'),
+    consentText: String(req.consentText ?? ''),
+    ...pick('locale', 'locale'),
+    ...pick('linkLabel', 'linkLabel'),
+  };
+}
+
+/** The consent IDs this turn's selections need a stored maximum for. */
+function wantedConsentIds(
+  input: unknown,
+  targets: CustomizationTargets,
+  definition: Readonly<Record<string, unknown>> | undefined,
+): string[] {
+  const patches = (input as { patches?: unknown } | null)?.patches;
+  const members: unknown[] =
+    kindOf(input) === 'changeSet' && Array.isArray(patches) ? patches : [input];
+  const ids: string[] = [];
+  for (const member of members) {
+    const req = (member ?? {}) as Record<string, unknown>;
+    try {
+      if (kindOf(member) === 'addDocumentField' && req.type === 'signature')
+        ids.push(
+          resolveSignatureSlot(
+            (definition ?? {}) as never,
+            targets.signatureTargets ?? [],
+            signatureChoice(req),
+          ).ids.consentId,
+        );
+      else if (kindOf(member) === 'amendSignatureConsent') {
+        const slot = findSignatureSlot(
+          targets.signatureSlots ?? [],
+          req.slot,
+          req.entity,
+        );
+        if (slot) ids.push(slot.consentId);
+      }
+    } catch {
+      // The expansion refuses it with its own sentence.
+    }
+  }
+  return ids;
+}
+
+async function readConsentFloors<T>(
+  input: unknown,
+  targets: CustomizationTargets,
+  context: DraftContext,
+  options: DraftingOptions<T>,
+): Promise<void> {
+  for (const consentId of wantedConsentIds(
+    input,
+    targets,
+    context.definition,
+  )) {
+    if (context.consentFloors?.has(consentId)) continue;
+    context.consentFloors?.set(
+      consentId,
+      options.consentRevisionFloor
+        ? await options.consentRevisionFloor(consentId)
+        : null,
+    );
+  }
+}
+
+function signatureSlotMembers(
+  req: Record<string, unknown>,
+  base: CustomizationTargets,
+  context: DraftContext,
+  prior: readonly unknown[],
+): unknown[] {
+  const live = (context.definition ?? {}) as Parameters<
+    typeof resolveSignatureSlot
+  >[0];
+  // Fix round 1 P7: a sign link drafted earlier in this change set holds its
+  // name too, so a second slot's default link name is its own.
+  const drafted = prior.filter(
+    (member) => kindOf(member) === 'declareCustomerLink',
+  ) as Record<string, unknown>[];
+  const definition = drafted.length
+    ? { ...live, customerLinks: [...(live.customerLinks ?? []), ...drafted] }
+    : live;
+  const choice = signatureChoice(req);
+  const { ids } = resolveSignatureSlot(
+    definition,
+    base.signatureTargets ?? [],
+    choice,
+  );
+  const plan = consentRevisionPlan(
+    0,
+    context.consentFloors?.get(ids.consentId) ?? null,
+  );
+  if (!plan) throw new Error(CONSENT_REVISION_UNREAD);
+  const change = draftSignatureSlot(
+    definition,
+    base.signatureTargets ?? [],
+    base.customerLinkTargets ?? [],
+    choice,
+    plan.next,
+  ) as { patches: unknown[] };
+  return change.patches;
+}
+
+function consentChangeMembers(
+  req: Record<string, unknown>,
+  base: CustomizationTargets,
+  context: DraftContext,
+): unknown[] {
+  const slot = findSignatureSlot(
+    base.signatureSlots ?? [],
+    req.slot,
+    req.entity,
+  );
+  if (!slot || typeof req.consentText !== 'string')
+    throw new Error(
+      'Choose a listed signature slot and write the new consent text.',
+    );
+  const plan = consentRevisionPlan(
+    slot.revision,
+    context.consentFloors?.get(slot.consentId) ?? null,
+  );
+  if (!plan) throw new Error(CONSENT_REVISION_UNREAD);
+  return consentAmendMembers(slot.fieldId, slot.revision, plan, {
+    locale: typeof req.locale === 'string' ? req.locale : slot.locale,
+    title: (typeof req.consentTitle === 'string'
+      ? req.consentTitle
+      : slot.consentTitle
+    ).normalize('NFC'),
+    text: consentWords(req.consentText),
+  });
+}
+
+/**
+ * BUILDER-REFUND-CHOICE-1: a change set drafted as one typed selection. Kept
+ * apart from raw member parsing: the members are rebuilt here with the
+ * builder Customize uses, from the live definition and the author's readable
+ * list, and every ID the model named is checked against the recomputed
+ * choices, never taken from the input.
+ */
+function readChangeSetSelection(
+  input: Record<string, unknown>,
+  context: DraftContext,
+): DraftedRequest {
+  const invalid = (issue: string): DraftedRequest => ({
+    status: 'invalid',
+    issues: [issue],
+  });
+  if (Object.keys(input).sort().join() !== 'kind,selection')
+    return invalid(
+      'selection: a guided change set has only kind and selection, never patches.',
+    );
+  const selection = input.selection as Record<string, unknown> | null;
+  const kind = selection?.kind;
+  if (
+    typeof kind !== 'string' ||
+    !(CHANGE_SET_SELECTION_KINDS as readonly string[]).includes(kind)
+  )
+    return invalid(
+      `selection.kind: use one of ${CHANGE_SET_SELECTION_KINDS.join(', ')}.`,
+    );
+  return CHANGE_SET_SELECTION_READERS[kind as ChangeSetSelectionKind](
+    selection as Record<string, unknown>,
+    context,
+    invalid,
+  );
+}
+
+const CHANGE_SET_SELECTION_READERS: Readonly<
+  Record<
+    ChangeSetSelectionKind,
+    (
+      selection: Record<string, unknown>,
+      context: DraftContext,
+      invalid: (issue: string) => DraftedRequest,
+    ) => DraftedRequest
+  >
+> = {
+  customerCreditRefund(selection, context, invalid) {
+    if (!context.definition || !context.refundReadable)
+      return invalid(
+        'selection: no customer credit can be refunded here; draft another change or report unsupported.',
+      );
+    const { kind: _kind, ...request } = selection;
+    void _kind;
+    // The provider reads a normalized release. Like the form, apply the
+    // generated members to its editable definition, without compiled pins.
+    const preview = customerCreditRefundPreview(
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
+      context.refundReadable,
+      request,
+    );
+    if (preview.status !== 'preview')
+      return invalid(
+        `selection: ${preview.status === 'invalid' ? preview.reason : 'choose a listed customer credit, the two names and the prefix.'}`,
+      );
+    const parsed = parseCustomizationPatch(preview.change);
+    return parsed.status === 'parsed'
+      ? {
+          status: 'parsed',
+          patch: parsed.patch,
+          guided: 'customerCreditRefund',
+        }
+      : invalid('selection: the refund does not parse.');
+  },
+  customerCreditHold(selection, context, invalid) {
+    if (!context.definition || !context.refundReadable)
+      return invalid(
+        'selection: no customer credit can be held here; draft another change or report unsupported.',
+      );
+    const { kind: _kind, ...request } = selection;
+    void _kind;
+    if (typeof request.heldFor !== 'string')
+      return invalid(
+        'selection: heldFor names the listed record type the money is held for.',
+      );
+    const { refundReadable } = context;
+    const credits = customerCreditRefundPreview(
+      context.definition,
+      refundReadable,
+    ).choices;
+    if (!credits.some(({ credit }) => credit === request.credit))
+      return invalid('selection: choose a listed customer credit.');
+    // Both lists are the provider's own reads for this author.
+    const readable = [
+      ...refundReadable,
+      ...(context.receiptReadable ?? []).filter(
+        ({ target }) => !refundReadable.some((r) => r.target === target),
+      ),
+    ];
+    const preview = customerCreditRefundPreview(
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
+      readable,
+      request,
+    );
+    if (preview.status !== 'preview')
+      return invalid(
+        `selection: ${preview.status === 'invalid' ? preview.reason : 'choose a listed customer credit and record type, the two names and the prefix.'}`,
+      );
+    const parsed = parseCustomizationPatch(preview.change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'customerCreditHold' }
+      : invalid('selection: the hold does not parse.');
+  },
+  supplierSettlement(selection, context, invalid) {
+    if (!context.definition || !context.supplierReadable)
+      return invalid(
+        'selection: no supplier settlement can be set up here; draft another change or report unsupported.',
+      );
+    const offered = offeredChangeSetSelections({
+      supplierSettlements: supplierSettlementChoices(
+        context.definition,
+        context.supplierReadable,
+      ),
+    }).supplierSettlement;
+    if (!offered || !offered.some((id) => id === selection.target))
+      return invalid(
+        'selection: target is not a supplier type you can use; choose a listed one.',
+      );
+    const request = CHANGE_SET_SELECTIONS.supplierSettlement
+      .input(offered)
+      .safeParse(selection);
+    if (!request.success)
+      return invalid(
+        'selection: use exactly kind, target, label, prefix, paymentLabel, paymentPrefix and applicationLabel with number prefixes in capitals.',
+      );
+    const change = draftSupplierSettlement(
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
+      request.data.label,
+      request.data,
+    );
+    if (!change)
+      return invalid(
+        'selection: use three different names of at most 80 characters and two different number prefixes in capitals.',
+      );
+    const parsed = parseCustomizationPatch(change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'supplierSettlement' }
+      : invalid('selection: the supplier settlement does not parse.');
+  },
+  customerReceipt(selection, context, invalid) {
+    if (!context.definition || !context.receiptReadable)
+      return invalid(
+        'selection: no customer receipt can be set up here; draft another change or report unsupported.',
+      );
+    const offered = offeredChangeSetSelections({
+      customerReceipts: customerReceiptChoices(
+        context.definition,
+        context.receiptReadable,
+      ),
+    }).customerReceipt;
+    if (!offered || !offered.some((id) => id === selection.target))
+      return invalid(
+        'selection: target is not a customer invoice type you can use; choose a listed one.',
+      );
+    const request = CHANGE_SET_SELECTIONS.customerReceipt
+      .input(offered)
+      .safeParse(selection);
+    if (!request.success)
+      return invalid(
+        'selection: use exactly kind, target, label, prefix and applicationLabel with the number prefix in capitals.',
+      );
+    // The same builder as the Customize receipt form (draftSettlement for a
+    // receivable target), so the reviewed change is the form's change.
+    const change = draftCustomerReceipt(
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
+      request.data.label,
+      request.data,
+    );
+    if (!change)
+      return invalid(
+        'selection: use two different names of at most 80 characters and a number prefix in capitals.',
+      );
+    const parsed = parseCustomizationPatch(change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'customerReceipt' }
+      : invalid('selection: the customer receipt does not parse.');
+  },
+  recordAdditions(selection, context, invalid) {
+    if (!context.definition || !context.receiptReadable)
+      return invalid(
+        'selection: nothing can be added to a record type here; draft another change or report unsupported.',
+      );
+    const listed = recordAdditionChoices(
+      context.definition,
+      context.receiptReadable,
+    );
+    const offered = offeredChangeSetSelections({
+      recordAdditions: listed,
+    }).recordAdditions;
+    const offer = listed.find((o) => o.entityId === selection.target);
+    if (!offered || !offer)
+      return invalid(
+        'selection: target is not a record type something can be added to; choose a listed one.',
+      );
+    const request = CHANGE_SET_SELECTIONS.recordAdditions
+      .input(offered)
+      .safeParse(selection);
+    if (!request.success)
+      return invalid(
+        'selection: use only kind, target, timeEntries, recordCost and invoice, as described.',
+      );
+    const { kind: _kind, target, ...boxes } = request.data;
+    void _kind;
+    if (
+      boxes.invoice &&
+      !offer.invoice.choices.some(
+        (c) =>
+          c.amount === boxes.invoice?.amount &&
+          c.customer === boxes.invoice.customer,
+      )
+    )
+      return invalid('selection: invoice uses a listed amount and customer.');
+    // The same builder as the Customize form, so the saved proposal opens in
+    // it and the reviewed change is the form's change.
+    const change = draftRecordAdditions(
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
+      target,
+      boxes as RecordAdditions,
+    );
+    if (!change)
+      return invalid(
+        'selection: choose at least one box listed for this record type (one listed as together needs another), with new, different names and prefixes.',
+      );
+    const parsed = parseCustomizationPatch(change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'recordAdditions' }
+      : invalid('selection: the additions do not parse.');
+  },
+  linkedDocument(selection, context, invalid) {
+    if (!context.definition || !context.linkedDocument)
+      return invalid(
+        'selection: a new record with lines is proposed from its own form in the signed-in Builder; draft another change or report unsupported.',
+      );
+    const { parent, links } = context.linkedDocument;
+    for (const role of ['headerReference', 'reference'] as const) {
+      const link = selection[role] as { target?: unknown } | undefined;
+      if (link && !links.some((choice) => choice.target === link.target))
+        return invalid(
+          `selection.${role}: target is not a record type you can link to; choose a listed one.`,
+        );
+    }
+    const request = CHANGE_SET_SELECTIONS.linkedDocument
+      .input([parent.target, ...links.map((link) => link.target)])
+      .safeParse(selection);
+    if (!request.success)
+      return invalid(
+        `selection: ${request.error.issues
+          .map((issue) => `${issue.path.join('.') || 'keys'}: ${issue.message}`)
+          .join('; ')}`,
+      );
+    const proposal = linkedDocumentProposal(request.data);
+    // The form's own builder and the preview's own model check, so a proposal
+    // the form would refuse goes back to the model instead of to the person.
+    const base = canonicalAuthoredProjection(
+      catalogDefinition(context.definition),
+    ) as unknown as Record<string, unknown>;
+    const parsed = parseCustomizationPatch(
+      draftLinkedDocument(
+        base,
+        parent.target,
+        proposal.label,
+        proposal.fieldType,
+        proposal.document,
+      ),
+    );
+    const applied =
+      parsed.status === 'parsed' &&
+      applyCustomizationPatches(base, [parsed.patch], undefined, true);
+    return parsed.status === 'parsed' && applied && applied.status === 'applied'
+      ? {
+          status: 'parsed',
+          patch: parsed.patch,
+          guided: 'linkedDocument',
+          proposal,
+        }
+      : invalid(
+          'selection: the form does not accept these choices together. Give the record type, line table and every field a new, different name (Name, Currency, Description and Line number are taken), and combine stock, invoice and the boxes only as described.',
+        );
+  },
+};
+
 function readToolInput(
   input: unknown,
   targets: CustomizationTargets,
@@ -1546,6 +2743,11 @@ function readToolInput(
       `Drafting requires ${typeof missing === 'string' && missing.trim() !== '' ? missing.trim().slice(0, 80) : 'an unnamed capability'}, which is not supported yet.`,
     );
   }
+  if (
+    kindOf(input) === 'changeSet' &&
+    Object.hasOwn(input as object, 'selection')
+  )
+    return readChangeSetSelection(input as Record<string, unknown>, context);
   let change: unknown;
   try {
     const patches = (input as { patches?: unknown } | null)?.patches;
@@ -1553,7 +2755,13 @@ function readToolInput(
       const members: unknown[] = [];
       for (const member of patches)
         members.push(...convertMember(member, targets, context, members));
-      change = { kind: 'changeSet', patches: members };
+      // SHARED-RECORD-TYPE-1: a proposed reuse choice passes through as is.
+      const reuse = (input as { reuse?: unknown }).reuse;
+      change = {
+        kind: 'changeSet',
+        patches: members,
+        ...(reuse === undefined ? {} : { reuse }),
+      };
     } else {
       const members = convertMember(input, targets, context, []);
       change =
@@ -1577,14 +2785,61 @@ function readToolInput(
       targets.recordTypes.flatMap((type) =>
         type.parent ? [type.parent.entityId] : [],
       ),
-      new Set(
-        targets.recordTypes
+      new Set([
+        ...targets.recordTypes
           .filter((type) => !type.parent && isTenantId(type.entityId))
           .map((type) => type.entityId),
-      ),
+        ...(targets.builtInLinkSources ?? []).map((source) => source.entityId),
+      ]),
     ) ?? {
       patch: parsed.patch,
       status: 'parsed',
     }
   );
+}
+
+/**
+ * DRAFTER-COVERAGE slice 1: the document template targets as the drafter
+ * reads them: each record type's header fields (one query), line tables with
+ * their columns, and its active templates with their current layout. Labels
+ * are quoted as data.
+ */
+export function documentTemplatePromptLines(
+  targets: CustomizationTargets,
+): string[] {
+  const listed = targets.documentTemplateTargets ?? [];
+  if (!listed.length) return [];
+  const fields = (choices: readonly { fieldId: string; label: string }[]) =>
+    choices
+      .map(({ fieldId, label }) => `${fieldId} ${JSON.stringify(label)}`)
+      .join(', ');
+  return [
+    'Document template targets (addDocumentTemplateRevision, retireDocumentTemplate):',
+    ...listed.flatMap((target) => [
+      `- ${target.entityId} — ${JSON.stringify(target.label)}`,
+      ...target.queries.map(
+        (query) =>
+          `  Header fields (${query.queryId}): ${fields(query.fields)}`,
+      ),
+      ...target.tables.map(
+        (table) =>
+          `  Line table ${table.relationId} (query ${table.queryId}) ${JSON.stringify(table.label)}: ${fields(table.fields)}`,
+      ),
+      ...target.templates.map((revision) => {
+        const linked = (target.linkedPublications ?? []).some(
+          (link) => link.revisionId === revision.revisionId,
+        );
+        const layout = revision.layout
+          .map((block) =>
+            block.kind === 'field'
+              ? `field ${block.fieldId}`
+              : block.kind === 'table'
+                ? `table ${block.parentRelationId} [${block.columns.map((c) => c.fieldId).join(', ')}]`
+                : `${block.kind} ${JSON.stringify(block.text)}`,
+          )
+          .join('; ');
+        return `  Template ${revision.templateId} ${JSON.stringify(revision.label)} (${revision.documentKind}${linked ? ', published by customer links: change in Customize' : ''}): ${layout}`;
+      }),
+    ]),
+  ];
 }

@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "BUILDER-BILL-PUBLISH-1",
+  "entries": [
+    {
+      "name": "bill-publish-replay",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Compare the entire compiled proposal before submission.",
+      "original": "!!proposal &&\n          matchesPostedChange(",
+      "replacement": "!!proposal ||\n          matchesPostedChange(",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "removed the source from a pinned bill"
+        }
+      ]
+    },
+    {
+      "name": "bill-publish-prefix",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "Retain the selected bill prefix on both decisions.",
+      "original": "type=\"hidden\" name=\"chargePrefix\" value=\"${escapeHtml(charge.prefix)}\"",
+      "replacement": "type=\"hidden\" name=\"chargePrefix\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "charge drafts disclose and retain the priced receipt and account through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "charge drafts disclose and retain the priced receipt and account through both decisions",
+          "expected": "bill prefix lost on confirmation"
+        }
+      ]
+    },
+    {
+      "name": "bill-publish-expense",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "Show the expense limitation when reviewing a receipt payable.",
+      "original": "(charge.prefix ? billTerms : chargeLimit)",
+      "replacement": "chargeLimit",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "charge drafts disclose and retain the priced receipt and account through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "charge drafts disclose and retain the priced receipt and account through both decisions",
+          "expected": "receipt bill omitted posting limit"
+        }
+      ]
+    },
+    {
+      "name": "bill-publish-product",
+      "file": "apps/web/src/app-server.ts",
+      "claim": "A receipt payable requires an explicit product choice.",
+      "original": "!product || !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix)",
+      "replacement": "!/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix)",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "signed-in Builder admits receipts and payables only as separate complete proposals"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "signed-in Builder admits receipts and payables only as separate complete proposals",
+          "expected": "mixed or incomplete charge proposal accepted"
+        }
+      ]
+    },
+    {
+      "name": "bill-publish-signed",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "claim": "A different valid prefix cannot reuse an earlier save decision.",
+      "original": "prefix: target.charge.prefix,",
+      "replacement": "prefix: 'SB',",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "changed prefix after preview"
+        }
+      ]
+    }
+  ]
+}

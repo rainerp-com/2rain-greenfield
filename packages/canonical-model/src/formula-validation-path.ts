@@ -31,12 +31,25 @@ export function resolveValidationPath(
   // only from a company-owned source, so the link's foreign key carries the
   // company (compiler `sameEntity`) and the runtime reads in the source's
   // company. Every other target must be readable without a company scope.
+  // BUILTIN-LINKS-2: a built-in company document (the sales order) declares
+  // its company through its own company-scoped get rather than
+  // `companyOwnership`; the compiler still admits the read only when the
+  // link's foreign key carries the company (`sameEntity`).
   const companyScoped =
     target.companyOwnership === 'entityOwned' &&
     revision.entities.some(
       (entity) =>
         entity.entityId === sourceEntityId &&
-        entity.companyOwnership === 'entityOwned',
+        (entity.companyOwnership === 'entityOwned' ||
+          revision.queries.some(
+            (query) =>
+              query.lifecycle === 'active' &&
+              query.queryType === 'get' &&
+              query.sourceEntity.targetId === sourceEntityId &&
+              query.queryId ===
+                sourceEntityId.replace(':entity.', ':query.') + '_get' &&
+              query.legalEntityScope?.cardinality === 'exactlyOne',
+          )),
     );
   const field = revision.fields.find(
     (entry) =>

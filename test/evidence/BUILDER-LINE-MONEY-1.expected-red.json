@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "BUILDER-LINE-MONEY-1",
+  "entries": [
+    {
+      "name": "line-money-currency",
+      "claim": "The new document must require a shared currency if any column is money.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "columns.some((column) => column.format === 'money')",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed-in money columns share one required document currency and preserve the exact amount roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed-in money columns share one required document currency and preserve the exact amount roles",
+          "expected": "missing the signed-in money choice"
+        }
+      ]
+    },
+    {
+      "name": "line-money-binding",
+      "claim": "The proposal cannot substitute a fixed currency for a stored one.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "currency: { kind: 'stored', fieldLabel: 'Currency' }",
+      "replacement": "currency: { kind: 'fixed', code: 'CAD' }",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed-in money columns share one required document currency and preserve the exact amount roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed-in money columns share one required document currency and preserve the exact amount roles",
+          "expected": "accepted a fixed currency substitution"
+        }
+      ]
+    },
+    {
+      "name": "line-money-preview",
+      "claim": "Expose the required currency to the author before saving.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "<div><dt>Currency</dt><dd>Required for all money fields</dd></div>",
+      "replacement": "",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder discloses a shared currency and keeps money through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder discloses a shared currency and keeps money through both decisions",
+          "expected": "required currency absent from the record preview"
+        }
+      ]
+    }
+  ]
+}

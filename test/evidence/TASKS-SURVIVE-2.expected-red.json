@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "packet": "TASKS-SURVIVE-2",
+  "entries": [
+    {
+      "name": "confirmation-grant-runtime-login-issues",
+      "claim": "The runtime login cannot write a confirmation grant row (no wider grant): only north_star_approval_issuer executes the issue function.",
+      "file": "db/migrations/0213_confirmation_grants.sql",
+      "original": "jsonb,uuid) TO north_star_approval_issuer;",
+      "replacement": "jsonb,uuid) TO north_star_approval_issuer, north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-rows.test.ts",
+          "name": "the runtime login cannot issue a grant; the approval issuer can",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "confirmation-grant-principal-compare",
+      "claim": "Another person in the same tenant cannot read, and so cannot confirm with, someone else's stored grant.",
+      "file": "db/migrations/0213_confirmation_grants.sql",
+      "original": "AND g.environment_id = e AND g.principal_id = p",
+      "replacement": "AND g.environment_id = e",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-rows.test.ts",
+          "name": "a read returns the row only to its tenant, environment and person",
+          "expected": "another person read the grant"
+        }
+      ]
+    },
+    {
+      "name": "confirmation-grant-session-compare",
+      "claim": "A grant issued in a staff session is not read without that session (signing out expires open reviews).",
+      "file": "db/migrations/0213_confirmation_grants.sql",
+      "original": "      AND g.session_digest IS NOT DISTINCT FROM session AND g.expires_at",
+      "replacement": "      AND g.expires_at",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-rows.test.ts",
+          "name": "a grant bound to a staff session is read only with that live session",
+          "expected": "a session-bound grant was read without its session"
+        }
+      ]
+    },
+    {
+      "name": "confirmation-grant-expiry",
+      "claim": "An expired grant (database clock) is not read, so an expired review cannot confirm.",
+      "file": "db/migrations/0213_confirmation_grants.sql",
+      "original": "IS NOT DISTINCT FROM session AND g.expires_at > clock_timestamp();",
+      "replacement": "IS NOT DISTINCT FROM session;",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-rows.test.ts",
+          "name": "an expired grant is not read; the sweep belongs to the worker and waits a day after expiry",
+          "expected": "an expired grant was read"
+        }
+      ]
+    },
+    {
+      "name": "confirmation-grant-issuer-log-parameters",
+      "claim": "The reviewed input bound to an issue statement never reaches the PostgreSQL log.",
+      "file": "db/migrations/0213_confirmation_grants.sql",
+      "original": "ALTER ROLE north_star_approval_issuer SET log_parameter_max_length = 0;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-rows.test.ts",
+          "name": "an oversized or refused write leaves no typed value in the server log or the error",
+          "expected": "a typed value appeared in the database log"
+        }
+      ]
+    },
+    {
+      "name": "confirmation-grant-rendered-is-stored",
+      "claim": "With issuing on, every grant a page renders is a stored g2 grant, never a process token (ruling 2, control vii).",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    if (!this.storedGrants?.issue) return token;",
+      "replacement": "    if (this.storedGrants) return token;",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-survive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-survive.test.ts",
+          "name": "a page drawn with issuing on carries only stored grants and is confirmed on another server, once",
+          "expected": "a rendered grant is not a stored grant"
+        },
+        {
+          "file": "test/postgres/confirmation-grant-survive.test.ts",
+          "name": "a page survives a restart of the server that drew it",
+          "expected": "a stored page did not survive a restart"
+        },
+        {
+          "file": "test/postgres/confirmation-grant-survive.test.ts",
+          "name": "a second press after a lost reply is answered from the receipt on any server and writes nothing twice",
+          "expected": "a stored page was not confirmed on another server"
+        },
+        {
+          "file": "test/postgres/confirmation-grant-survive.test.ts",
+          "name": "another person, another record, another revision or a moved release is refused; nothing is written",
+          "expected": "the reviewer could not confirm their own page"
+        },
+        {
+          "file": "test/postgres/confirmation-grant-survive.test.ts",
+          "name": "an expired page is refused, writes nothing, and the record still offers the review",
+          "expected": "a fresh review was not confirmed on another server"
+        },
+        {
+          "file": "test/postgres/confirmation-grant-survive.test.ts",
+          "name": "mixed servers: a stored grant is accepted by an accept-only server; an accept-only server still confirms its own page",
+          "expected": "an accept-only server refused a stored page"
+        }
+      ]
+    }
+  ]
+}

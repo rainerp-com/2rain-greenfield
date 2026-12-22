@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -45,6 +44,7 @@ import {
   AGING_DUE_DATES,
   reportAnalysisTypes,
 } from '../helpers/report-analysis-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const asOf = { businessDate: AGING_AS_OF, zone: 'UTC', boundary: '00:00:00' };
 const due = AGING_DUE_DATES;
@@ -194,7 +194,7 @@ test('averages carry the exact ratio and their total is recomputed from sum and 
 const def = composedApplicationDefinition();
 delete def.staffRoles;
 const app = parseCompiledApplication(
-  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  readCompiledRelease('apps/web/release/app.compiled'),
 ).application;
 async function compileHead(chain: CustomizationPatch[]) {
   const result = await compileInSandbox({
@@ -748,7 +748,7 @@ test('fix round: finite zero fill past the group ceiling refuses in preview; mon
 // Fix 2 (D1). Vendor Bill dates are posting instants (bill_date is stamped at
 // post; due_date adds whole days to it). A fixture at T00:00:00Z reads the same
 // under either basis, so these cases post in the local evening: in Edmonton
-// (UTC-7 in winter) 01:00Z is still the previous local day.
+// (UTC-6 all year since IANA 2026c) 01:00Z is still the previous local day.
 test('local evening: a Vendor Bill posted in the Edmonton evening buckets by its local month and ages from its local due date', async () => {
   const bills = targetFor(def, ':query.vendor_bill_list');
   const billDate = field(bills, '_bill_date');
@@ -795,7 +795,8 @@ test('local evening: a Vendor Bill posted in the Edmonton evening buckets by its
       ...(d.kind === 'age' && { bands: d.bands }),
     };
   });
-  // Net 30, posted Nov 30 at 18:00 MST (Dec 1 01:00Z). The writer's due date
+  // Net 30, posted Nov 30 at 19:00 UTC-06:00 in Edmonton (Dec 1 01:00Z; UTC-6
+  // all year since IANA 2026c). The writer's due date
   // is +30 x 24 h: Dec 31 01:00Z, which is Dec 30 in Edmonton.
   const bill = {
     [billDate]: '2026-12-01T01:00:00.000Z',

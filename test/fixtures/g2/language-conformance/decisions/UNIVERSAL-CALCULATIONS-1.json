@@ -1,0 +1,38 @@
+{
+  "packet": "UNIVERSAL-CALCULATIONS-1",
+  "rationale": {
+    "observedOutsideRelationScope": "UNIVERSAL-CALCULATIONS-1 (decided by COVERAGE-RECURSION-1): the calculation fixture its unit and PostgreSQL tests bind and store (test/helpers/universal-calculations-fixture.ts, now a coverage sample) observes dayCount weekdays and weekendDays over fields, least of a field and a literal, greatest of arithmetic or dayCount with arithmetic or a literal, round of arithmetic or a conditional, and a conditional whose when is a compare (field greater than a literal), then arithmetic and else a literal.",
+    "unobserved": "UNIVERSAL-CALCULATIONS-1 (decided by COVERAGE-RECURSION-1): every other calculation position is unobserved because no test in the tree builds it: all and any conditions, compare operators other than greater than, calculation terms nested in a calculation other than those listed as observed, and every calculation term in a derived total (the L1 test in test/unit/universal-calculations.test.ts applies one derived total rounding arithmetic but is not a coverage sample); the formula editor and the binder accept each by the same schema and evaluator, so they are recorded rather than claimed executed."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(conditional).else.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(conditional).then.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(dayCount).from.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(dayCount).to.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(greatest).left.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(greatest).right.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(least).left.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(least).right.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(round).operand.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.days",
+    "authoredLanguage:$.derivedDecimals[].expression.when.$operandOf(all).terms[].$term",
+    "authoredLanguage:$.derivedDecimals[].expression.when.$operandOf(any).terms[].$term",
+    "authoredLanguage:$.derivedDecimals[].expression.when.$operandOf(compare).left.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.when.$operandOf(compare).right.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.when.kind",
+    "authoredLanguage:$.derivedDecimals[].expression.when.operator",
+    "authoredLanguage:$.derivedTotals[].expression.$operandOf(conditional).else.$term",
+    "authoredLanguage:$.derivedTotals[].expression.$operandOf(conditional).then.$term",
+    "authoredLanguage:$.derivedTotals[].expression.$operandOf(greatest).left.$term",
+    "authoredLanguage:$.derivedTotals[].expression.$operandOf(greatest).right.$term",
+    "authoredLanguage:$.derivedTotals[].expression.$operandOf(least).left.$term",
+    "authoredLanguage:$.derivedTotals[].expression.$operandOf(least).right.$term",
+    "authoredLanguage:$.derivedTotals[].expression.$operandOf(round).operand.$term",
+    "authoredLanguage:$.derivedTotals[].expression.when.$operandOf(all).terms[].$term",
+    "authoredLanguage:$.derivedTotals[].expression.when.$operandOf(any).terms[].$term",
+    "authoredLanguage:$.derivedTotals[].expression.when.$operandOf(compare).left.$term",
+    "authoredLanguage:$.derivedTotals[].expression.when.$operandOf(compare).right.$term",
+    "authoredLanguage:$.derivedTotals[].expression.when.kind",
+    "authoredLanguage:$.derivedTotals[].expression.when.operator"
+  ]
+}

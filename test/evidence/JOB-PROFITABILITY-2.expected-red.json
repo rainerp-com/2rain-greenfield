@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "packet": "JOB-PROFITABILITY-2",
+  "entries": [
+    {
+      "name": "jp2-record-complete",
+      "claim": "Every posted line that names the record counts in its figures; a line naming it on an account outside income and expense withholds the breakdown instead of being left out.",
+      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "original": "  IF NOT complete THEN RETURN jsonb_build_object('status','withheld'); END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "a line naming the record outside income and expense withholds the figures",
+          "expected": "a line naming the record was left out of its figures"
+        }
+      ]
+    },
+    {
+      "name": "jp2-record-ties",
+      "claim": "The record's figures are shown only when every account and currency it touches ties month by month to ledger_balances; the record read no longer leans on the company report for that.",
+      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "original": "  IF NOT tied THEN RETURN jsonb_build_object('status','withheld'); END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "revenue, cost by account group and margin tie to the ledger",
+          "expected": "record breakdown disclosed a ledger discrepancy"
+        }
+      ]
+    },
+    {
+      "name": "jp2-own-record",
+      "claim": "An archived or unreadable other record never blanks this record's figures: the record read does not depend on the company-wide report.",
+      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "original": "  IF NOT complete THEN",
+      "replacement": "  IF NOT complete OR platform.ledger_read_cost_object_pl(company,'0001-01-01','9999-12-01')->>'status' <> 'available' THEN",
+      "test": {
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "an archived other record does not blank this record's figures",
+          "expected": "another record's archive blanked this record's figures"
+        }
+      ]
+    },
+    {
+      "name": "jp2-document-line-keeps-link",
+      "claim": "An invoice or bill line that links to a cost-object record carries that record into the posting facts, so its journal line stores it.",
+      "file": "db/migrations/0188_open_item_line_cost_object.sql",
+      "original": "CASE WHEN linked ? (l->>'lineId') THEN",
+      "replacement": "CASE WHEN false THEN",
+      "test": {
+        "files": ["test/postgres/open-item-line-cost-object.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-line-cost-object.test.ts",
+          "name": "each revenue line stores its own record, and the void mirrors it",
+          "expected": "an invoice line lost its record link"
+        },
+        {
+          "file": "test/postgres/open-item-line-cost-object.test.ts",
+          "name": "a record on a balance-sheet counter is refused, not dropped",
+          "expected": "Missing expected rejection: a record on a balance-sheet counter was posted without it"
+        },
+        {
+          "file": "test/postgres/open-item-line-cost-object.test.ts",
+          "name": "an archived record cannot be posted to",
+          "expected": "a line naming an archived record was posted"
+        }
+      ]
+    },
+    {
+      "name": "jp2-document-leg-keeps-link",
+      "claim": "Each split counter leg keeps the record its lines name when it reaches the journal writer.",
+      "file": "db/migrations/0188_open_item_line_cost_object.sql",
+      "original": "|| CASE WHEN part.member IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('costObject',part.member) END",
+      "replacement": "|| '{}'::jsonb",
+      "test": {
+        "files": ["test/postgres/open-item-line-cost-object.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-line-cost-object.test.ts",
+          "name": "each revenue line stores its own record, and the void mirrors it",
+          "expected": "an invoice line lost its record link"
+        },
+        {
+          "file": "test/postgres/open-item-line-cost-object.test.ts",
+          "name": "an archived record cannot be posted to",
+          "expected": "a line naming an archived record was posted"
+        }
+      ]
+    },
+    {
+      "name": "jp2-statement-company",
+      "claim": "The income statement and balance sheet read only the entry company's posted lines.",
+      "file": "db/migrations/0187_ledger_statements.sql",
+      "original": "WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND (unit IS NULL",
+      "replacement": "WHERE (x.tenant_id,x.environment_id)=(t,e) AND (unit IS NULL",
+      "test": {
+        "files": ["test/postgres/ledger-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "the income statement compares the period with the one before",
+          "expected": "another company's postings reached the statement"
+        },
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "the balance sheet balances and agrees with the trial balance",
+          "expected": "balance sheet figures differ from the ledger"
+        }
+      ]
+    },
+    {
+      "name": "jp2-statement-record",
+      "claim": "An income statement narrowed to one record counts only the lines that name it.",
+      "file": "db/migrations/0187_ledger_statements.sql",
+      "original": "AND (member IS NULL OR s.members @> member)",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/ledger-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "an income statement narrowed to one record counts only its lines",
+          "expected": "the record filter let other lines in"
+        }
+      ]
+    },
+    {
+      "name": "jp2-statement-earnings",
+      "claim": "The balance sheet carries earnings not yet closed into equity, so its figures are complete and it balances.",
+      "file": "db/migrations/0187_ledger_statements.sql",
+      "original": "    UNION ALL\n    SELECT currency_code,minor_unit,'equity',NULL,NULL,'','Earnings not yet closed',current,prior\n      FROM earnings WHERE current <> 0 OR prior <> 0\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ledger-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "the balance sheet balances and agrees with the trial balance",
+          "expected": "balance sheet figures differ from the ledger"
+        }
+      ]
+    }
+  ]
+}

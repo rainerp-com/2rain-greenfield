@@ -1,0 +1,12 @@
+{
+  "packet": "BUILTIN-LINKS-2",
+  "rationale": {
+    "unobserved": "BUILTIN-LINKS-2 (review S1) lets a first-party module declare a line table's quantity, item and unit: on its Raise target admission (operations[].generationTarget.lines.quantity, the sales and purchase order creates) and, as a Raise source, on its own get (queries[].generationSource, the sales and purchase order gets). Both first-party declarations are in the shipped release but the observation ledger samples tenant shapes only. A Raise whose target line counts in the item's own unit carries the derived press-time unit check (documentGenerations[].target.lines.unit); no first-party sample declares a generation. test/unit/builtin-links-2.test.ts derives, compiles and refuses each shape, and test/postgres/builtin-links-2.test.ts presses a sales order whose line is in another unit than its item and sees the press refused."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.lines.unit.$presence",
+    "authoredLanguage:$.operations[].generationTarget.lines.quantity.$presence",
+    "authoredLanguage:$.queries[].generationSource.$presence",
+    "authoredLanguage:$.queries[].generationSource.lines.$presence"
+  ]
+}

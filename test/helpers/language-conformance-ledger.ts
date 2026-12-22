@@ -3,6 +3,15 @@ import { resolve } from 'node:path';
 
 import ts from 'typescript';
 
+import {
+  recursionAwareReader,
+  walkClosedAxes,
+  type LanguageCoverageRecursivePosition,
+  type RecursionAwareReader,
+} from './language-coverage-walk.js';
+
+export type { LanguageCoverageRecursivePosition } from './language-coverage-walk.js';
+
 export const LANGUAGE_COVERAGE_LEDGER_VERSION =
   'northstar.language-coverage-ledger/v1' as const;
 export const LANGUAGE_COVERAGE_RECEIPT_VERSION =
@@ -28,6 +37,12 @@ export interface LanguageCoverageLedger {
   readonly axes: readonly LanguageCoverageAxis[];
   readonly digest: string;
   readonly obligations: readonly LanguageCoverageObligation[];
+  /**
+   * COVERAGE-RECURSION-1: where each recursive definition re-enters
+   * (language-coverage-walk.ts). Part of the digest; observation follows it.
+   * Always present on a derived ledger; a hand-built ledger may omit it.
+   */
+  readonly recursion?: readonly LanguageCoverageRecursivePosition[];
   readonly roots: Readonly<{
     authoredLanguage: Readonly<{
       exportName: 'VersionedAuthoredApplicationPackage';
@@ -140,9 +155,14 @@ const relationTopologyValues = [
 
 const relationLineageLengths = [1, 2, 80] as const;
 
-export function deriveLanguageCoverageLedger(
-  repositoryRoot = resolve('.'),
-): LanguageCoverageLedger {
+/**
+ * The two language root types and the checker that reads them, from the
+ * repository's own TypeScript program (one program for both).
+ */
+export function languageCoverageRootTypes(repositoryRoot = resolve('.')): {
+  readonly checker: ts.TypeChecker;
+  readonly roots: Readonly<Record<LanguageSpecification, ts.Type>>;
+} {
   const configurationPath = resolve(repositoryRoot, 'tsconfig.json');
   const configuration = ts.readConfigFile(configurationPath, ts.sys.readFile);
   if (configuration.error) {
@@ -158,16 +178,44 @@ export function deriveLanguageCoverageLedger(
   }
   const program = ts.createProgram(parsed.fileNames, parsed.options);
   const checker = program.getTypeChecker();
-  const authoredAxes = deriveClosedAxes(
+  return {
     checker,
-    exportedType(program, checker, repositoryRoot, authoredLanguageRoot),
+    roots: {
+      authoredLanguage: exportedType(
+        program,
+        checker,
+        repositoryRoot,
+        authoredLanguageRoot,
+      ),
+      loweredStorage: exportedType(
+        program,
+        checker,
+        repositoryRoot,
+        loweredStorageRoot,
+      ),
+    },
+  };
+}
+
+export function deriveLanguageCoverageLedger(
+  repositoryRoot = resolve('.'),
+  types: ReturnType<
+    typeof languageCoverageRootTypes
+  > = languageCoverageRootTypes(repositoryRoot),
+): LanguageCoverageLedger {
+  const { checker, roots } = types;
+  const authored = walkClosedAxes(
+    checker,
+    roots.authoredLanguage,
     'authoredLanguage',
   );
-  const loweredAxes = deriveClosedAxes(
+  const lowered = walkClosedAxes(
     checker,
-    exportedType(program, checker, repositoryRoot, loweredStorageRoot),
+    roots.loweredStorage,
     'loweredStorage',
   );
+  const authoredAxes = authored.axes;
+  const loweredAxes = lowered.axes;
   if (authoredAxes.length === 0) {
     throw new Error('LANGUAGE_COVERAGE_AUTHORED_LEDGER_SUBJECT_EMPTY');
   }
@@ -201,6 +249,7 @@ export function deriveLanguageCoverageLedger(
   const body = {
     axes,
     obligations,
+    recursion: [...authored.recursion, ...lowered.recursion],
     roots: {
       authoredLanguage: authoredLanguageRoot,
       loweredStorage: loweredStorageRoot,
@@ -223,12 +272,31 @@ export function observeLanguageCoverage(
   if (input.storageTargets.length === 0) {
     throw new Error('LANGUAGE_COVERAGE_LOWERED_OBSERVATION_SUBJECT_EMPTY');
   }
+  const readers = new Map(
+    (['authoredLanguage', 'loweredStorage'] as const).map((specification) => {
+      const positions = (ledger.recursion ?? []).filter(
+        (position) => position.specification === specification,
+      );
+      const roots =
+        specification === 'authoredLanguage'
+          ? input.applicationPackages
+          : input.storageTargets;
+      return [
+        specification,
+        roots.map((root) => ({
+          reader: recursionAwareReader(root, positions),
+          root,
+        })),
+      ];
+    }),
+  );
+  const positionAxes = new Set(
+    (ledger.recursion ?? []).map((position) => position.axis),
+  );
   const observed = new Set<string>();
   for (const obligation of ledger.obligations) {
-    const roots =
-      obligation.specification === 'authoredLanguage'
-        ? input.applicationPackages
-        : input.storageTargets;
+    const subjects = readers.get(obligation.specification)!;
+    const roots = subjects.map((subject) => subject.root);
     if (obligation.axis === '$relationGraph.topology') {
       if (
         roots.some((root) =>
@@ -241,10 +309,11 @@ export function observeLanguageCoverage(
     }
     if (obligation.axis === '$relationGraph.lineageLength') continue;
     if (
-      roots.some((root) =>
-        readValuesAtAxis(root, obligation.axis).some((value) =>
-          Object.is(value, obligation.value),
-        ),
+      subjects.some(({ reader }) =>
+        (positionAxes.has(obligation.axis)
+          ? reader.positionValues(obligation.axis)
+          : readValuesAtAxis(reader, obligation.axis)
+        ).some((value) => Object.is(value, obligation.value)),
       )
     ) {
       observed.add(obligation.id);
@@ -620,96 +689,6 @@ export function stableStringify(value: unknown): string {
     .join(',')}}`;
 }
 
-// Every path carrying at least one closed value is an axis, whatever its
-// cardinality. An earlier revision admitted an authored axis only when it held
-// more than one value unless a `forced` flag was set, and that flag was raised
-// only from the union, boolean and optionality branches below. A single-member
-// union is not a union in TypeScript — `z.literal('x')` is a bare
-// `StringLiteral` — so narrowing an axis to one value moved it off the forced
-// path entirely and deleted it, along with every obligation and defect
-// classification attached to it. See the singleton-narrowing and removal
-// controls in test/unit/language-conformance-ledger.test.ts.
-function deriveClosedAxes(
-  checker: ts.TypeChecker,
-  root: ts.Type,
-  specification: LanguageSpecification,
-): LanguageCoverageAxis[] {
-  const candidates = new Map<string, Set<ClosedValue>>();
-
-  function add(axis: string, value: ClosedValue): void {
-    const current = candidates.get(axis);
-    if (current) {
-      current.add(value);
-      return;
-    }
-    candidates.set(axis, new Set([value]));
-  }
-
-  function walk(
-    type: ts.Type,
-    axis: string,
-    ancestry: ReadonlySet<ts.Type>,
-  ): void {
-    if (type.isUnion()) {
-      const finiteMembers = type.types.map(finiteValue);
-      const actualFinite = finiteMembers.filter(
-        (
-          entry,
-        ): entry is { readonly finite: true; readonly value: ClosedValue } =>
-          entry.finite,
-      );
-      for (const entry of actualFinite) add(axis, entry.value);
-      for (const member of type.types) {
-        if (!finiteValue(member).finite) walk(member, axis, ancestry);
-      }
-      return;
-    }
-
-    const finite = finiteValue(type);
-    if (finite.finite) {
-      add(axis, finite.value);
-      return;
-    }
-    if (type.flags & ts.TypeFlags.Boolean) {
-      add(axis, false);
-      add(axis, true);
-      return;
-    }
-    if (!(type.flags & ts.TypeFlags.Object) || ancestry.has(type)) return;
-    const nextAncestry = new Set(ancestry).add(type);
-    if (checker.isArrayType(type) || checker.isTupleType(type)) {
-      const element = checker.getIndexTypeOfType(type, ts.IndexKind.Number);
-      if (element) walk(element, `${axis}[]`, nextAncestry);
-      return;
-    }
-
-    for (const property of checker.getPropertiesOfType(type)) {
-      const declaration =
-        property.valueDeclaration ?? property.declarations?.at(0);
-      if (!declaration) continue;
-      const propertyAxis = `${axis}.${property.name}`;
-      if (property.flags & ts.SymbolFlags.Optional) {
-        add(`${propertyAxis}.$presence`, 'absent');
-        add(`${propertyAxis}.$presence`, 'present');
-      }
-      walk(
-        checker.getTypeOfSymbolAtLocation(property, declaration),
-        propertyAxis,
-        nextAncestry,
-      );
-    }
-  }
-
-  walk(root, '$', new Set());
-  return [...candidates]
-    .map(([axis, values]) => ({
-      axis,
-      specification,
-      values: [...values].sort(compareValue),
-    }))
-    .sort(compareAxis);
-}
-
 function exportedType(
   program: ts.Program,
   checker: ts.TypeChecker,
@@ -734,57 +713,18 @@ function exportedType(
   return checker.getDeclaredTypeOfSymbol(symbol);
 }
 
-function finiteValue(
-  type: ts.Type,
-):
-  | { readonly finite: false }
-  | { readonly finite: true; readonly value: ClosedValue } {
-  if (type.flags & ts.TypeFlags.StringLiteral) {
-    return { finite: true, value: (type as ts.StringLiteralType).value };
-  }
-  if (type.flags & ts.TypeFlags.NumberLiteral) {
-    return { finite: true, value: (type as ts.NumberLiteralType).value };
-  }
-  if (type.flags & ts.TypeFlags.BooleanLiteral) {
-    return {
-      finite: true,
-      value: (type as { intrinsicName?: string }).intrinsicName === 'true',
-    };
-  }
-  if (type.flags & ts.TypeFlags.Null) return { finite: true, value: null };
-  return { finite: false };
-}
-
-function readValuesAtAxis(root: unknown, axis: string): ClosedValue[] {
+function readValuesAtAxis(
+  reader: RecursionAwareReader,
+  axis: string,
+): ClosedValue[] {
   const presence = /^(.*)\.([^.[\]]+)\.\$presence$/u.exec(axis);
   if (presence) {
-    return readRawValues(root, tokens(presence[1]!)).flatMap((parent) => {
+    return reader.nodesAt(presence[1]!).flatMap((parent) => {
       if (!isRecord(parent)) return [];
       return Object.hasOwn(parent, presence[2]!) ? ['present'] : ['absent'];
     });
   }
-  return readRawValues(root, tokens(axis)).filter(isClosedValue);
-}
-
-function readRawValues(root: unknown, path: readonly string[]): unknown[] {
-  let current = [root];
-  for (const token of path) {
-    current = current.flatMap((value) => {
-      if (token === '[]') return Array.isArray(value) ? value : [];
-      return isRecord(value) && Object.hasOwn(value, token)
-        ? [value[token]]
-        : [];
-    });
-  }
-  return current;
-}
-
-function tokens(axis: string): string[] {
-  const result: string[] = [];
-  for (const match of axis.matchAll(/\.([^.[\]]+)|(\[\])/gu)) {
-    result.push(match[1] ?? '[]');
-  }
-  return result;
+  return reader.nodesAt(axis).filter(isClosedValue);
 }
 
 function observedRelationTopologies(root: unknown): ReadonlySet<string> {
@@ -1131,10 +1071,6 @@ function compareAxis(
     compareCodePoints(left.specification, right.specification) ||
     compareCodePoints(left.axis, right.axis)
   );
-}
-
-function compareValue(left: ClosedValue, right: ClosedValue): number {
-  return compareCodePoints(stableStringify(left), stableStringify(right));
 }
 
 export function compareCodePoints(left: string, right: string): number {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-3 (estimate 2 s)
+// postgres-suite: postgres-57 (estimate 1 s)
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -11,7 +11,7 @@ import {
   StructuredLogger,
 } from '../../packages/observability/src/index.js';
 import { createPostgresReadinessProbe } from '../../packages/postgres-provider/src/readiness.js';
-
+import { ZONE_DATA_PROBES } from '../../packages/postgres-provider/src/zone-data-guard.js';
 import { createHealthServer } from '../../apps/web/observability/health-server.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
@@ -52,7 +52,15 @@ test('health stays live while readiness turns red when PostgreSQL stops', async 
         const readyBefore = await fetch(`${baseUrl}/readyz`, { headers });
         assert.equal(readyBefore.status, 200);
         assert.deepEqual(await readyBefore.json(), {
-          checks: { postgres: 'up' },
+          // TIME-ZONE-DATA-1: what readiness measured (this process's Node
+          // data, and the probes both sides answered as recorded).
+          checks: {
+            postgres: 'up',
+            zoneData: {
+              node: process.versions.tz,
+              probesAgreed: ZONE_DATA_PROBES.length,
+            },
+          },
           status: 'ready',
         });
         assertPropagation(readyBefore);

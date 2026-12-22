@@ -45,6 +45,19 @@ export interface OpenItemDeclaration {
    */
   readonly void?:
     { readonly operationId: string; readonly transitionId: string } | undefined;
+  /**
+   * OO-2a (opt-in, OPENING-OPEN-ITEMS note §2): the person-confirmed
+   * operation that carries an item open at cut-over into the books as the
+   * amount still owed (create), or adopts an issued item whose issue never
+   * posted. `legacyGrossFieldId` keeps the old system's gross as evidence;
+   * it is never posted. Needs the type's own posting rule.
+   */
+  readonly carryIn?:
+    | {
+        readonly operationId: string;
+        readonly legacyGrossFieldId?: string | undefined;
+      }
+    | undefined;
 }
 
 export interface OpenItemApplicationDeclaration {
@@ -58,6 +71,20 @@ export interface OpenItemApplicationDeclaration {
   readonly applyOperationId: string;
   /** Withdraw application lines of one source: the amounts return. */
   readonly unapplyOperationId?: string | undefined;
+  /**
+   * ACCT-DOC-CORE (opt-in): one person-confirmed operation on the source
+   * that issues it and applies its whole total to one target in the same
+   * transaction. One grant per leg, one journal entry, one application.
+   */
+  readonly issueWithApplication?: { readonly operationId: string } | undefined;
+  /**
+   * OPEN-ITEM-TARGET-CONTRACT-1 (opt-in): the target type's own issue
+   * operation becomes one person-confirmed operation that issues the target
+   * and applies one named, already posted source to it for the target's
+   * whole total, in the same transaction (`openItem.issueApply/v2`). It
+   * replaces the target's issue, so the target is never posted alone.
+   */
+  readonly targetIssue?: { readonly operationId: string } | undefined;
 }
 
 export function postingCounterRole(id: z.ZodType<string>) {
@@ -65,6 +92,63 @@ export function postingCounterRole(id: z.ZodType<string>) {
     defaultRoleId: id,
     allowedRoleIds: z.array(id).min(1).max(32),
     lineRoleFieldId: id.optional(),
+    /**
+     * ACCT-DOC-CORE (opt-in): a yes/no line field that declares the line
+     * stock-moving. In a company enrolled in stock accounting such a line
+     * refuses every expense counter by name.
+     */
+    stockLineFieldId: id.optional(),
+    /**
+     * ACCT-DOC-CORE (BILL-CLAIM amendment 1, opt-in): the line's item and
+     * receipt links and its quantity. In a company enrolled in stock
+     * accounting a line is stock if its flag is true, its receipt link is
+     * set, or it names an item (one shared SQL function decides it, for this
+     * refusal and for the bill's claim admission). `itemFieldId` and
+     * `receiptLink` name the line's own reference relations.
+     */
+    stockLines: z
+      .strictObject({
+        itemFieldId: id,
+        quantityFieldId: id,
+        receiptLink: id,
+      })
+      .optional(),
+    /**
+     * JOB-PROFITABILITY-2 (opt-in): the item's lines' own to-one reference
+     * link to a record of a declared cost-object type (a job, project or
+     * work order: examples only). Each revenue or expense counter line then
+     * stores that record on the journal line at posting, immutable after;
+     * a line naming a record on any other counter role is refused.
+     */
+    costObjectLink: id.optional(),
+    /**
+     * DEFERRED-REVENUE-1 (opt-in): the line dates that recognize a line over
+     * time. A line whose start date is set posts to deferred revenue at issue
+     * and is recognized month by month, over its end date's month or over
+     * its stored number of periods (exactly one of the two).
+     */
+    recognition: z
+      .union([
+        z
+          .strictObject({
+            startFieldId: id,
+            endFieldId: id.optional(),
+            periodsFieldId: id.optional(),
+          })
+          .refine(
+            (value) =>
+              (value.endFieldId === undefined) !==
+              (value.periodsFieldId === undefined),
+            'Declare an end date or a number of periods, not both.',
+          ),
+        /**
+         * A credit note (a lined receivable credit) whose stored header
+         * link names the deferred invoice it credits: the first recognition
+         * run on or after it reduces that invoice's unrecognized periods.
+         */
+        z.strictObject({ creditsRelationId: id }),
+      ])
+      .optional(),
   });
 }
 
@@ -102,6 +186,12 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
     void: z
       .strictObject({ operationId: canonicalId, transitionId: canonicalId })
       .optional(),
+    carryIn: z
+      .strictObject({
+        operationId: canonicalId,
+        legacyGrossFieldId: canonicalId.optional(),
+      })
+      .optional(),
   });
   const application: z.ZodType<OpenItemApplicationDeclaration> = z.strictObject(
     {
@@ -112,6 +202,10 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
       amountFieldId: canonicalId,
       applyOperationId: canonicalId,
       unapplyOperationId: canonicalId.optional(),
+      issueWithApplication: z
+        .strictObject({ operationId: canonicalId })
+        .optional(),
+      targetIssue: z.strictObject({ operationId: canonicalId }).optional(),
     },
   );
   return {
@@ -134,6 +228,14 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
           version: z.int().positive().max(2147483647),
           openItemEntityId: canonicalId,
           counterRole: postingCounterRole(canonicalId),
+          // Optional comparison inputs in the verified definition only.
+          // These roles never authorize issue or change journal routing.
+          receiptComparison: z
+            .strictObject({
+              orderAccountRelationId: canonicalId,
+              orderUnitPriceFieldId: canonicalId,
+            })
+            .optional(),
         }),
       )
       .min(1)

@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "SIGNED-SETTLEMENT-COMPLETE-1",
+  "entries": [
+    {
+      "name": "signed-apply-over-payment",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "The signed-in application form never reviews more than the payment still holds.",
+      "original": "    units <= openItemUnits(available, scale) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-supplier-settlement.test.ts"],
+        "namePattern": "a signed-in owner publishes an expense bill and payment with separate settlement"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-supplier-settlement.test.ts",
+          "name": "a signed-in owner publishes an expense bill and payment with separate settlement",
+          "expected": "balanceAmount was not refused"
+        }
+      ]
+    },
+    {
+      "name": "engine-apply-over-payment",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "The engine refuses an application larger than the payment's open balance, even when the bill could take it.",
+      "original": "if (given > figure(source, sourceRow, binding.source.balanceFieldId))",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/postgres/staff-supplier-settlement.test.ts"],
+        "namePattern": "a signed-in owner publishes an expense bill and payment with separate settlement"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-supplier-settlement.test.ts",
+          "name": "a signed-in owner publishes an expense bill and payment with separate settlement",
+          "expected": "applied more than the payment holds"
+        }
+      ]
+    },
+    {
+      "name": "signed-apply-other-party",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "The signed-in application form reviews only an open document of the payment's own party.",
+      "original": "const selected = rows.find((row) => row.recordId === target);",
+      "replacement": "const selected = rows.find((row) => row.recordId === target) ?? { recordId: target, label: 'x', balance: amount };",
+      "test": {
+        "files": ["test/postgres/staff-supplier-settlement.test.ts"],
+        "namePattern": "a signed-in owner publishes an expense bill and payment with separate settlement"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-supplier-settlement.test.ts",
+          "name": "a signed-in owner publishes an expense bill and payment with separate settlement",
+          "expected": "balanceTarget was not refused"
+        }
+      ]
+    },
+    {
+      "name": "engine-apply-other-party",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "The engine refuses an application to another party's bill.",
+      "original": "        if (partyOf(target, row) !== counterparty)\n          return refused('openItem.counterpartyMismatch');",
+      "replacement": "        if (false)\n          return refused('openItem.counterpartyMismatch');",
+      "test": {
+        "files": ["test/postgres/staff-supplier-settlement.test.ts"],
+        "namePattern": "a signed-in owner publishes an expense bill and payment with separate settlement"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-supplier-settlement.test.ts",
+          "name": "a signed-in owner publishes an expense bill and payment with separate settlement",
+          "expected": "applied a payment to another supplier"
+        }
+      ]
+    },
+    {
+      "name": "signed-release-retry-key",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "A resent release confirmation reuses the verified grant as its retry key, so it replays the accepted release instead of releasing again.",
+      "original": "          grant!,\n          releaseKey,\n",
+      "replacement": "          grant!,\n          randomUUID(),\n",
+      "test": {
+        "files": ["test/postgres/staff-supplier-settlement.test.ts"],
+        "namePattern": "a signed-in owner publishes an expense bill and payment with separate settlement"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-supplier-settlement.test.ts",
+          "name": "a signed-in owner publishes an expense bill and payment with separate settlement",
+          "expected": "the release retry key is not the verified grant"
+        }
+      ]
+    }
+  ]
+}

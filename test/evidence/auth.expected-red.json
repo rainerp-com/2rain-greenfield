@@ -119,8 +119,8 @@
       "name": "missing-identity-falls-back-to-demo",
       "claim": "A composed non-demo entry with no verified authentication integration must fail closed instead of manufacturing the fixed demo identity.",
       "file": "packages/postgres-provider/src/composed-application-runtime.ts",
-      "original": "          : (options.authenticateRequest ?? (async () => null)),",
-      "replacement": "          : (options.authenticateRequest ?? (async () => identities.runtime)),",
+      "original": "      : (options.authenticateRequest ?? (async () => null));",
+      "replacement": "      : (options.authenticateRequest ?? (async () => identities.runtime));",
       "test": {
         "files": ["test/postgres/composed-application-verification.test.ts"],
         "namePattern": "composed product activates through the kernel"
@@ -160,8 +160,8 @@
       "name": "capability-read-preflight-removed",
       "claim": "A capability mutation must prove its declared read-back permission and legal-entity read scope before committing business effects.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "      if (capabilityAuthorization) {\n        await authorizeRequired(",
-      "replacement": "      if (false && capabilityAuthorization) {\n        await authorizeRequired(",
+      "original": "      if (capabilityAuthorization) {\n        if (targetAccess) {",
+      "replacement": "      if (false && capabilityAuthorization) {\n        if (targetAccess) {",
       "test": {
         "files": ["test/integration/semantic-gateways.test.ts"],
         "namePattern": "O1 capability operations require confirmation and dispatch by one exact ID"

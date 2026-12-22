@@ -2,7 +2,6 @@ import { JOURNAL_INQUIRY_CAPABILITY } from '../../packages/canonical-model/src/l
 import assert from 'node:assert/strict';
 import { withoutCommerceReaders } from './without-stated-total.js';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
@@ -24,6 +23,7 @@ import type { CustomPermissionBinding } from '../../packages/customization/src/a
 import { serializeRelease } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withoutCapabilityMoves } from './without-capability-moves.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const STOCK_COUNT_PRECEDING_READER =
   '7900ebd0448cc81699dbb61e5060ee16d841d7e8';
@@ -50,7 +50,44 @@ export function applicationBeforeStockCountWorkflow() {
   return (fixture ??= compileFixture());
 }
 
-function compileFixture() {
+let withCompanyList: ReturnType<typeof compileFixture> | undefined;
+/** The same base with a declared List on Companies, so a report may group
+ * by a link to the company master (RB-1 review finding 2). */
+export function applicationBeforeStockCountWorkflowWithCompanyList() {
+  return (withCompanyList ??= compileFixture((authored) => {
+    const surfaces = authored.surfaces as Record<string, unknown>[];
+    const companies = surfaces.find(
+      (s) => s.surfaceId === 'northstar.app:surface.legal_entity_list',
+    );
+    assert.ok(companies && !companies.list);
+    companies.list = {
+      kind: 'surfaceList',
+      schemaVersion: 'v6',
+      pageSize: 50,
+      columns: [
+        {
+          columnId: 'northstar.app:list_column.legal_entity_list_name',
+          label: 'Name',
+          orderKey: 10,
+          field: 'northstar.app:field.legal_entity_name',
+          role: 'title',
+          priority: 0,
+          sortable: true,
+        },
+      ],
+      defaultSort: [
+        {
+          columnId: 'northstar.app:list_column.legal_entity_list_name',
+          direction: 'ascending',
+        },
+      ],
+      views: [],
+      filters: [],
+    };
+  }));
+}
+
+function compileFixture(patch?: (authored: Record<string, unknown>) => void) {
   // These witnesses exercise pre-X14 protocols. Their readers must see the
   // recorded base before Shipment gained a recipient relation and new forms.
   const authored = withoutStockCountWorkflow(
@@ -58,6 +95,7 @@ function compileFixture() {
       readBeforeCustomerLinks('apps/web/release/app.authored.json'),
     ),
   );
+  patch?.(authored);
   // The archived Customize compiler does not acknowledge the two PO deciders
   // introduced with staged amendments. Neither existed on this historical base.
   const laterDeciders = new Set([
@@ -191,7 +229,7 @@ export function withoutBooks<T extends Record<string, unknown>>(
 /** Install a test's chosen first-party source directly after the retained bootstrap. */
 export function singleTransitionApplication(authored: Record<string, unknown>) {
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   return {
     authored,

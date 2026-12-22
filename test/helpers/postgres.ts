@@ -3,15 +3,19 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { afterEach } from 'node:test';
 import { promisify } from 'node:util';
 
 import pg from 'pg';
+
+// No extension: Playwright loads this file as CommonJS and does not map .js to .ts.
+import { printablePostgresLog } from './postgres-failure-log';
 
 const execFileAsync = promisify(execFile);
 const postgresGuardianPath = join(__dirname, 'postgres-container-guardian.mjs');
 
 export const postgresTestImage =
-  'postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777';
+  'postgres@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139';
 
 export interface EphemeralPostgres {
   containerName: string;
@@ -68,6 +72,81 @@ export interface EphemeralPostgresOptions {
 export const LINEAGE_INSTALL_VOLUME: Readonly<EphemeralPostgresOptions> =
   Object.freeze({ dataSizeMegabytes: 1024 });
 
+/**
+ * If Docker Hub throttles or refuses a public manifest before startup, the public
+ * mirror can supply the exact same digest. Keep the container arguments,
+ * guardian and all readiness checks. Never retry a database or runtime error.
+ */
+export async function startTestPostgres(
+  options: readonly string[],
+  command: readonly string[] = [],
+  runDocker: DockerRunner = docker,
+): Promise<void> {
+  const start = (image: string) =>
+    runDocker(['run', ...options, image, ...command]);
+  try {
+    await start(postgresTestImage);
+  } catch (error) {
+    const cause = error instanceof Error ? error.cause : undefined;
+    const stderr =
+      cause && typeof cause === 'object' && 'stderr' in cause
+        ? cause.stderr
+        : undefined;
+    if (
+      typeof stderr !== 'string' ||
+      !stderr.includes(`Unable to find image '${postgresTestImage}' locally`) ||
+      (!/docker: Error response from daemon: [^\n]*toomanyrequests:/iu.test(
+        stderr,
+      ) &&
+        !stderr.includes(
+          `"https://registry-1.docker.io/v2/library/postgres/manifests/${postgresTestImage.split('@')[1]}": unauthorized:`,
+        ))
+    )
+      throw error;
+    await start('mirror.gcr.io/library/' + postgresTestImage);
+  }
+}
+
+/** The databases now running, and how much of each one's log is printed. */
+const runningDatabases = new Map<string, number>();
+
+/**
+ * STORAGE-DEADLOCK-1: prints what is new and safe to print in the database's
+ * log (test/helpers/postgres-failure-log.ts). It never throws: the test's own
+ * failure is the one to report.
+ */
+async function printDatabaseLog(containerName: string): Promise<void> {
+  try {
+    const { stderr, stdout } = await containerLogs(containerName);
+    const log = `${stdout}\n${stderr}`;
+    const lines = printablePostgresLog(
+      log.slice(runningDatabases.get(containerName) ?? 0),
+    );
+    runningDatabases.set(containerName, log.length);
+    console.error(
+      [
+        `--- database log of ${containerName} (row values withheld) ---`,
+        ...(lines.length > 0 ? lines : ['(no new errors)']),
+        '---',
+      ].join('\n'),
+    );
+  } catch {
+    console.error(`the database log of ${containerName} could not be read`);
+  }
+}
+
+// A failed subtest does not reach `withEphemeralPostgres`: node:test records
+// it and the outer test body goes on. Only where the process is a test file: in
+// Playwright, a script or a child process of a test, a hook would start a test
+// runner and change how an uncaught error ends the process.
+if (/\.test\.[cm]?[jt]s$/u.test(process.argv[1] ?? '')) {
+  afterEach(async (context) => {
+    if (!('passed' in context) || context.passed) return;
+    for (const name of [...runningDatabases.keys()])
+      await printDatabaseLog(name);
+  });
+}
+
 export async function withEphemeralPostgres<T>(
   label: string,
   run: (database: EphemeralPostgres) => Promise<T>,
@@ -94,30 +173,31 @@ export async function withEphemeralPostgres<T>(
         readonly ok: false;
       };
   try {
-    await docker([
-      'run',
-      '--detach',
-      '--rm',
-      '--name',
-      containerName,
-      '--label',
-      'north-star.ephemeral-postgres=true',
-      '--label',
-      `north-star.owner-pid=${process.pid}`,
-      '--publish',
-      '127.0.0.1::5432',
-      '--tmpfs',
-      `/var/lib/postgresql/data:rw,noexec,nosuid,size=${String(dataSizeMegabytes)}m`,
-      '--env',
-      'POSTGRES_HOST_AUTH_METHOD=trust',
-      '--env',
-      'POSTGRES_INITDB_ARGS=--no-sync',
-      postgresTestImage,
-      ...(trackStatements
+    await startTestPostgres(
+      [
+        '--detach',
+        '--rm',
+        '--name',
+        containerName,
+        '--label',
+        'north-star.ephemeral-postgres=true',
+        '--label',
+        `north-star.owner-pid=${process.pid}`,
+        '--publish',
+        '127.0.0.1::5432',
+        '--tmpfs',
+        `/var/lib/postgresql/data:rw,noexec,nosuid,size=${String(dataSizeMegabytes)}m`,
+        '--env',
+        'POSTGRES_HOST_AUTH_METHOD=trust',
+        '--env',
+        'POSTGRES_INITDB_ARGS=--no-sync',
+      ],
+      trackStatements
         ? ['-c', 'shared_preload_libraries=pg_stat_statements']
-        : []),
-    ]);
+        : [],
+    );
     started = true;
+    runningDatabases.set(containerName, 0);
 
     const { stdout } = await docker(['port', containerName, '5432/tcp']);
     const port = Number.parseInt(stdout.trim().split(':').at(-1) ?? '', 10);
@@ -142,7 +222,9 @@ export async function withEphemeralPostgres<T>(
     };
   } catch (error) {
     outcome = { error, ok: false };
+    if (started) await printDatabaseLog(containerName);
   }
+  runningDatabases.delete(containerName);
 
   const cleanupErrors: unknown[] = [];
   if (pool) {
@@ -429,7 +511,7 @@ function isRemovalInProgressError(error: unknown): boolean {
 
 async function containerLogs(containerName: string): Promise<DockerResult> {
   try {
-    return await docker(['logs', containerName]);
+    return await docker(['logs', containerName], 64 * 1024 * 1024);
   } catch (error) {
     if (isMissingDockerContainerError(error, containerName)) {
       return { stderr: '', stdout: '' };
@@ -465,11 +547,14 @@ function isPgIsReadyWaitingResult(error: unknown): boolean {
   );
 }
 
-async function docker(arguments_: readonly string[]): Promise<DockerResult> {
+async function docker(
+  arguments_: readonly string[],
+  maxBuffer = 2 * 1024 * 1024,
+): Promise<DockerResult> {
   try {
     return await execFileAsync('docker', [...arguments_], {
       encoding: 'utf8',
-      maxBuffer: 2 * 1024 * 1024,
+      maxBuffer,
     });
   } catch (error) {
     throw new Error(`docker ${arguments_[0] ?? ''} failed`, { cause: error });

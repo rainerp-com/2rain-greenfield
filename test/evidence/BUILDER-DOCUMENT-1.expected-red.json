@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BUILDER-DOCUMENT-1",
+  "entries": [
+    {
+      "name": "linked-doc-exact",
+      "claim": "Constrain the proposal to the full linked document shape.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "expected !== null && isDeepStrictEqual(expected, patch)",
+      "replacement": "expected !== null || isDeepStrictEqual(expected, patch)",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked document accepts only the complete change offered by the Builder"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked document accepts only the complete change offered by the Builder",
+          "expected": "wrong document admitted"
+        }
+      ]
+    },
+    {
+      "name": "linked-doc-pair",
+      "claim": "Require a unique active Builder on the target record.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "builders.length === 1 &&",
+      "replacement": "builders.length > 0 &&",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked document accepts only the complete change offered by the Builder"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked document accepts only the complete change offered by the Builder",
+          "expected": "missing or ambiguous builder accepted"
+        }
+      ]
+    },
+    {
+      "name": "linked-doc-save",
+      "claim": "Keep the line table label on Save draft.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "name=\"previewLines\" value=\"${lines}\"",
+      "replacement": "name=\"previewLines\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder shows the linked record and carries its line fields through save and review"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder shows the linked record and carries its line fields through save and review",
+          "expected": "wrong previewLines on previewSave"
+        }
+      ]
+    },
+    {
+      "name": "linked-doc-admission",
+      "claim": "No other compound draft can be staged through the staff Builder.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "          !matchesLinkedDocument(authored, stored)\n",
+      "replacement": "          false\n",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a cut after staging cannot leave a staff decision or duplicate a generation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a cut after staging cannot leave a staff decision or duplicate a generation",
+          "expected": "unrelated change set reached review"
+        }
+      ]
+    }
+  ]
+}

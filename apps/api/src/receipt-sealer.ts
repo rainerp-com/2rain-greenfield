@@ -22,6 +22,10 @@ import {
   sha256Hex,
   spkiOf,
 } from '../../../packages/postgres-provider/src/signature-receipt.js';
+import {
+  refuseStaleNodeZoneData,
+  refuseStaleZoneDataAt,
+} from '../../../packages/postgres-provider/src/zone-data-guard.js';
 
 export interface SealWorkSeal {
   sealId: string;
@@ -555,12 +559,15 @@ function flag(args: string[], name: string): string | undefined {
 }
 
 async function main(args: string[]): Promise<void> {
+  // TIME-ZONE-DATA-1 (R1): refuse old Node zone data before anything else.
+  refuseStaleNodeZoneData();
   const url = process.env.RECEIPT_SIGNER_DATABASE_URL;
   const dir = process.env.RECEIPT_SEALER_DIR;
   if (!url || !dir || !isAbsolute(dir))
     throw new Error(
       'Set RECEIPT_SIGNER_DATABASE_URL and an absolute RECEIPT_SEALER_DIR.',
     );
+  await refuseStaleZoneDataAt(url);
   const pool = new pg.Pool({
     connectionString: url,
     max: 2,

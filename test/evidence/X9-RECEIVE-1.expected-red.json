@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "packet": "X9-RECEIVE-1",
+  "entries": [
+    {
+      "name": "document-receive-floor",
+      "claim": "A fresh inflow requires a reader that understands its direction.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "[STOCK_RECEIVE_OPERATION_READER]",
+      "replacement": "[STOCK_VALUED_OPERATION_READER]",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "fresh receive pins its own reader, operation, grants and physical roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "fresh receive pins its own reader, operation, grants and physical roles",
+          "expected": "fresh receive requires reader 123"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-entry",
+      "claim": "Do not enable fresh inflows under the old quantity entry reader.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "floors.every((floor) => floor < STOCK_RECEIVE_OPERATION_READER)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "fresh receive pins its own reader, operation, grants and physical roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "fresh receive pins its own reader, operation, grants and physical roles",
+          "expected": "quantity entry admitted an old receive reader"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-role",
+      "claim": "Reject a release with no physical receive role.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "ids.filter((id) => id === member.receive).length !== 1",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "fresh receive pins its own reader, operation, grants and physical roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "fresh receive pins its own reader, operation, grants and physical roles",
+          "expected": "receive ignored the missing movement option"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-access",
+      "claim": "Admit only the pinned receipt item permission.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "o.block.effect === 'receive'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "fresh receive pins its own reader, operation, grants and physical roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "fresh receive pins its own reader, operation, grants and physical roles",
+          "expected": "receive widened a withheld line read"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-target",
+      "claim": "Bind the read permission to the right master.",
+      "file": "packages/compiler/src/document-stock-dependencies.ts",
+      "original": "p.resource.targetId === entityId",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "fresh receive pins its own reader, operation, grants and physical roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "fresh receive pins its own reader, operation, grants and physical roles",
+          "expected": "receive accepted a crossed item grant"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-summary",
+      "claim": "Show the operator the positive direction and absent cost before approval.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": "'Receive stock without a cost effective '",
+      "replacement": "'Issue stock effective '",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "a declared unpriced receive adds five units once without a prior issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "a declared unpriced receive adds five units once without a prior issue",
+          "expected": "the review did not describe a fresh unpriced receipt"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-review",
+      "claim": "Require an explicit direction in the stored review.",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "original": "OR a.reviewed->>'effect' IS DISTINCT FROM 'receive'\n",
+      "replacement": "OR false\n",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "a declared unpriced receive adds five units once without a prior issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "a declared unpriced receive adds five units once without a prior issue",
+          "expected": "a fresh receipt did not require a reviewed direction"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-plan",
+      "claim": "Forbid invented cost plans on a quantity-only receipt.",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "original": "x->>'cost_plan' IS NOT NULL",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "a declared unpriced receive adds five units once without a prior issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "a declared unpriced receive adds five units once without a prior issue",
+          "expected": "a fresh unpriced receipt admitted a cost plan"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-sign",
+      "claim": "Require positive quantity on the committed receipt.",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "original": "CASE WHEN effect IN ('return','receive') THEN 1 ELSE -1 END",
+      "replacement": "CASE WHEN effect='return' THEN 1 ELSE -1 END",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "a declared unpriced receive adds five units once without a prior issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "a declared unpriced receive adds five units once without a prior issue",
+          "expected": "the declared receipt did not post five unpriced units"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-delta",
+      "claim": "Generate an inflow even though this is not a return.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "binding.block.effect === 'issue' ? '-' + l.quantity : l.quantity",
+      "replacement": "binding.original ? l.quantity : '-' + l.quantity",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "a declared unpriced receive adds five units once without a prior issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "a declared unpriced receive adds five units once without a prior issue",
+          "expected": "the declared receipt did not post five unpriced units"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-get-permission",
+      "claim": "Match the permission on the compiled get used for confirmation.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "get.permissionId !== r.permissionId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "fresh receive pins its own reader, operation, grants and physical roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "fresh receive pins its own reader, operation, grants and physical roles",
+          "expected": "receive accepted a crossed compiled get"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-get-unique",
+      "claim": "Refuse ambiguous compiled receipt reads.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "matches.length !== 1",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "fresh receive pins its own reader, operation, grants and physical roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "fresh receive pins its own reader, operation, grants and physical roles",
+          "expected": "receive accepted a crossed compiled get"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-get-filter",
+      "claim": "Preserve the declared receipt line filter when confirming stock.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "canonicalize(get.filter ?? null) !== canonicalize(declaredGet.filter)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "fresh receive pins its own reader, operation, grants and physical roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "fresh receive pins its own reader, operation, grants and physical roles",
+          "expected": "receive widened a withheld line read"
+        }
+      ]
+    }
+  ]
+}

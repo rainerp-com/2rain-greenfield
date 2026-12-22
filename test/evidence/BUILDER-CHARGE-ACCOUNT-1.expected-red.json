@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "BUILDER-CHARGE-ACCOUNT-1",
+  "entries": [
+    {
+      "name": "builder-counterparty-source",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Reject an unrelated account link.",
+      "original": "orderAccount.sourceEntity.targetId !== source.orderEntityId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted an unrelated account link"
+        }
+      ]
+    },
+    {
+      "name": "builder-counterparty-required",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Reject an optional order account.",
+      "original": "!orderAccount.required",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted an optional order account"
+        }
+      ]
+    },
+    {
+      "name": "builder-counterparty-active",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Reject a retired order account.",
+      "original": "orderAccount.lifecycle !== 'active'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a retired order account"
+        }
+      ]
+    },
+    {
+      "name": "builder-counterparty-ownership",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Reject an owned order account.",
+      "original": "orderAccount.ownership !== 'reference'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted an owned order account"
+        }
+      ]
+    },
+    {
+      "name": "builder-counterparty-single",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Reject a plural order account.",
+      "original": "orderAccount.cardinality !== 'manyToOne'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a plural order account"
+        }
+      ]
+    },
+    {
+      "name": "builder-counterparty-target",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Reject different account types.",
+      "original": "orderAccount.targetEntity.targetId !== account.targetEntity.targetId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted different account types"
+        }
+      ]
+    },
+    {
+      "name": "builder-counterparty-location",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Reject the stock location as its account.",
+      "original": "account.targetEntity.targetId ===\n      model.package.namespace + ':entity.location'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted the stock location as its account"
+        }
+      ]
+    },
+    {
+      "name": "builder-counterparty-saved",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Reject a charge against a different stored account even when the price and quantity match.",
+      "original": "ref(order, account.order) !== expected",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "owner charge matched the right amount for the wrong account"
+        }
+      ]
+    }
+  ]
+}

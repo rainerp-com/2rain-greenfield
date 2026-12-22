@@ -1,13 +1,5 @@
-/**
- * Customize patch application, field-definition (APPLY-SPLIT: moved verbatim from
- * apply.ts; apply.ts dispatches each member here).
- */
-import {
-  CURRENCY_MINOR_UNITS_V0,
-  LOGICAL_DECIMAL_PRECISION,
-  LONG_TEXT_MAXIMUM_LENGTH,
-  logicalUnitId,
-} from '@north-star/canonical-model';
+export { fieldDefinition } from '../../../canonical-model/src/record-field.js';
+import { logicalUnitId } from '@north-star/canonical-model';
 import type { CustomField } from '../patch.js';
 import { STORED_MONEY_CURRENCIES, unsupported } from '../patch.js';
 import {
@@ -16,7 +8,6 @@ import {
   list,
   namespaceOf,
   refusal,
-  slug,
   version,
 } from './shared.js';
 
@@ -44,141 +35,6 @@ export function uniqueFieldProblem(
       );
   }
   return null;
-}
-
-export function fieldDefinition(
-  namespace: string,
-  entityId: string,
-  fieldLocal: string,
-  field: CustomField & { orderKey: number; searchable: boolean },
-): Json {
-  const required = field.required === true;
-  const common = {
-    ...(field.unique ? { businessKey: { scope: field.unique } } : {}),
-    classification: 'internal',
-    defaultSemantics: required ? 'none' : 'nullable',
-    entity: {
-      kind: 'entityReference',
-      schemaVersion: version,
-      targetId: entityId,
-    },
-    fieldId: `${namespace}:field.${fieldLocal}`,
-    kind: 'fieldDefinition',
-    label: field.label.trim(),
-    orderKey: field.orderKey,
-    presence: required ? 'required' : 'optional',
-    reportable: true,
-    schemaVersion: version,
-    searchable: field.searchable,
-  };
-  switch (field.type) {
-    case 'text':
-      return {
-        ...common,
-        collation: 'unicodeCaseInsensitive',
-        fieldType: {
-          kind: 'textFieldType',
-          maximumLength: 240,
-          schemaVersion: version,
-        },
-      };
-    case 'number':
-      return {
-        ...common,
-        collation: 'binary',
-        fieldType: {
-          kind: 'integerFieldType',
-          representation: 'canonicalString',
-          schemaVersion: version,
-        },
-      };
-    case 'date':
-      return {
-        ...common,
-        collation: 'binary',
-        fieldType: {
-          calendar: 'iso8601',
-          kind: 'dateFieldType',
-          schemaVersion: version,
-          timezoneSemantics: 'calendarDate',
-        },
-      };
-    case 'yesNo':
-      return {
-        ...common,
-        collation: 'binary',
-        fieldType: { kind: 'booleanFieldType', schemaVersion: version },
-      };
-    case 'choice':
-      return {
-        ...common,
-        collation: 'binary',
-        fieldType: {
-          kind: 'enumFieldType',
-          options: (field.options ?? []).map((option, index) => ({
-            kind: 'enumOption',
-            label: option.trim(),
-            optionId: `${namespace}:option.${fieldLocal}_${slug(option)}`,
-            orderKey: (index + 1) * 10,
-            schemaVersion: version,
-          })),
-          schemaVersion: version,
-        },
-      };
-    case 'decimal':
-    case 'money':
-      return {
-        ...common,
-        collation: 'binary',
-        fieldType: {
-          kind: 'exactDecimalFieldType',
-          precision: LOGICAL_DECIMAL_PRECISION,
-          representation: 'canonicalString',
-          scale: moneyScale(field) ?? field.scale!,
-          schemaVersion: version,
-        },
-      };
-    case 'quantity':
-      return {
-        ...common,
-        collation: 'binary',
-        fieldType: {
-          baseUnit: {
-            kind: 'unitReference',
-            schemaVersion: version,
-            targetId: logicalUnitId(namespace, field.unit!),
-          },
-          kind: 'quantityFieldType',
-          precision: LOGICAL_DECIMAL_PRECISION,
-          representation: 'canonicalString',
-          scale: field.scale!,
-          schemaVersion: version,
-        },
-      };
-    case 'longText':
-    case 'currency':
-      return {
-        ...common,
-        // A currency code compares exactly (as every first-party currency
-        // field does): a report partitions amounts by the stored code.
-        collation:
-          field.type === 'currency' ? 'binary' : 'unicodeCaseInsensitive',
-        fieldType: {
-          kind: 'textFieldType',
-          maximumLength:
-            field.type === 'currency' ? 3 : LONG_TEXT_MAXIMUM_LENGTH,
-          schemaVersion: version,
-        },
-      };
-  }
-}
-
-/** A money field's scale is its currency's minor unit; every stored currency has two. */
-function moneyScale(field: CustomField): number | undefined {
-  if (field.type !== 'money' || !field.currency) return undefined;
-  return field.currency.kind === 'fixed'
-    ? CURRENCY_MINOR_UNITS_V0[field.currency.code]
-    : 2;
 }
 
 export const LOGICAL_TYPES = {

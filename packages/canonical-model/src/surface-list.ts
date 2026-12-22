@@ -10,7 +10,13 @@ import {
   compareCodeUnits,
   diagnostic,
 } from './diagnostics.js';
+import {
+  ITEM_FLOW_LISTS,
+  itemFlowFigureIds,
+  stockSettlementRead,
+} from './item-flow.js';
 import { searchChildProblem } from './picker-eligibility.js';
+import { BILLING_QUOTE_CAPABILITY } from './billing.js';
 import {
   CONTEXT_OPERAND_IDS,
   isViewerOperand,
@@ -65,6 +71,83 @@ export function listNeedsListFilterReader(list: unknown): boolean {
         return isObject(view.layout) && !offered(filter.field, filter.value);
       }),
   );
+}
+
+/**
+ * RUNNING-CHARGE (rung RUNNING_CHARGE_SURFACE_READER): whether a declared List
+ * shows a running charge column. Over the stored JSON shape, so the compiler
+ * and the release repository ask the same question of the same bytes.
+ */
+export function listNeedsRunningChargeReader(list: unknown): boolean {
+  return (
+    isObject(list) &&
+    Array.isArray(list.columns) &&
+    list.columns.some((column) => isObject(column) && isObject(column.charge))
+  );
+}
+
+/** The most rows a page of a List with a running charge column shows. */
+export const RUNNING_CHARGE_PAGE_LIMIT = 25;
+
+/**
+ * A running charge column reads one bound rate plan's quote query for each
+ * row on the page: an active `get` of the List's own record type whose read
+ * model is the billing quote, named by a plan's bindings. The cell is that
+ * query's explanation, shown as money, never sorted, filtered or counted (it
+ * exists only after paging), and the page is capped so the reads stay bounded.
+ */
+function runningChargeProblem(
+  model: VersionedNormalizedApplicationPackage,
+  listQuery: VersionedNormalizedApplicationPackage['queries'][number],
+  list: SurfaceList,
+  column: SurfaceList['columns'][number],
+  fail: (id: string, reason: string) => never,
+): void {
+  const queryId = column.charge!.query.targetId;
+  const quote = model.queries.find((q) => String(q.queryId) === queryId);
+  const readModel = quote && 'readModel' in quote ? quote.readModel : undefined;
+  const plans =
+    'billingPlans' in model && Array.isArray(model.billingPlans)
+      ? (model.billingPlans as readonly {
+          readonly bindings?: {
+            readonly quoteQueryId?: string;
+            readonly drafts?: unknown;
+          };
+        }[])
+      : [];
+  const bound = plans.some(
+    (plan) =>
+      plan.bindings?.quoteQueryId === queryId &&
+      plan.bindings.drafts !== undefined,
+  );
+  if (
+    !quote ||
+    quote.queryType !== 'get' ||
+    quote.lifecycle !== 'active' ||
+    quote.sourceEntity.targetId !== listQuery.sourceEntity.targetId ||
+    readModel?.capability.targetId !== BILLING_QUOTE_CAPABILITY ||
+    readModel.resultFields.explanation !== column.field ||
+    !bound
+  )
+    fail(
+      column.columnId,
+      "a running charge column reads the quote of a price rule that drafts charges for the List's record type",
+    );
+  if (
+    column.relation ||
+    column.sortable ||
+    column.role !== 'value' ||
+    column.format !== 'money' ||
+    column.reference ||
+    column.statusRoles ||
+    column.overdue
+  )
+    fail(column.columnId, 'a running charge column is an unsorted money value');
+  if (list.pageSize > RUNNING_CHARGE_PAGE_LIMIT)
+    fail(
+      column.columnId,
+      `a List with a running charge column shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page`,
+    );
 }
 
 /** A to-one reference link from `source` to the entity declaring the account link. */
@@ -199,7 +282,18 @@ export function validateSurfaceLists(
       id,
       'relation columns',
     );
+    unique(
+      list.columns.flatMap((column) =>
+        column.charge ? [column.charge.query.targetId] : [],
+      ),
+      id,
+      'running charge columns',
+    );
     for (const column of list.columns) {
+      if (column.charge) {
+        runningChargeProblem(model, query, list, column, fail);
+        continue;
+      }
       if (column.relation) {
         const relation = relations.get(column.field);
         const labelQuery =
@@ -857,8 +951,27 @@ export function validateSurfaceLists(
       const matched = (rows: {
         query: { targetId: string };
         match: string;
+        relation?: true | undefined;
       }) => {
         const source = read(rows.query.targetId);
+        // BOM-5: the rows' many-to-one link to the listed entity, compared
+        // as the listed record's identity.
+        if (rows.relation) {
+          const link = relations.get(rows.match);
+          if (
+            !link ||
+            link.lifecycle !== 'active' ||
+            link.ownership !== 'reference' ||
+            link.cardinality !== 'manyToOne' ||
+            link.sourceEntity.targetId !== source.sourceEntity.targetId ||
+            link.targetEntity.targetId !== query.sourceEntity.targetId
+          )
+            fail(
+              id,
+              "a figure's rows link to the listed record through a many-to-one relation of theirs",
+            );
+          return source;
+        }
         const match = fields.get(rows.match);
         // A record id is 36 characters; a shorter field could not hold one.
         if (
@@ -877,14 +990,100 @@ export function validateSurfaceLists(
       for (const sum of figures.sums) {
         const rows = matched(sum.rows);
         // `rows` adds a quantity, `related` related rows, `remaining` both.
+        // BOM-5: a settled number of the row's own takes the place of
+        // related rows in `remaining`.
         const quantity = sum.sum !== 'related';
-        const related = sum.sum !== 'rows';
+        const related =
+          sum.sum !== 'rows' &&
+          sum.settled === undefined &&
+          sum.settledStock === undefined;
         if (
           (sum.rows.quantity !== undefined) !== quantity ||
-          (sum.related !== undefined) !== related
+          (sum.related !== undefined) !== related ||
+          (sum.settled !== undefined && sum.sum !== 'remaining')
         )
           fail(id, 'a figure names exactly the parts its sum adds up');
-        if (sum.rows.quantity !== undefined) decimal(rows, sum.rows.quantity);
+        // A tenant line's number may be whole (BOM-5); a first-party row's
+        // quantity stays an exact decimal.
+        const number = (fieldId: string) => {
+          if (
+            !sum.rows.relation ||
+            fields.get(fieldId)?.fieldType.kind !== 'integerFieldType' ||
+            !selects(rows, fieldId)
+          )
+            decimal(rows, fieldId);
+        };
+        if (sum.rows.quantity !== undefined) number(sum.rows.quantity);
+        if (sum.settled !== undefined) number(sum.settled);
+        if (sum.settledStock !== undefined) {
+          const pick = stockSettlementRead(model, sum.settledStock);
+          if (
+            !pick ||
+            sum.sum !== 'remaining' ||
+            sum.settled !== undefined ||
+            !sum.rows.relation ||
+            !sum.within ||
+            !('relation' in sum.within) ||
+            sum.within.relation !== pick.hostParentRelationId ||
+            pick.hostLineEntityId !== rows.sourceEntity.targetId ||
+            pick.hostItemRelationId !== sum.rows.match ||
+            pick.hostQuantityFieldId !== sum.rows.quantity
+          )
+            return fail(
+              id,
+              'a stock remainder follows its own lines, parent, item and quantity',
+            );
+          // An incoming movement can only settle a supply sum. A hand
+          // edited definition must not subtract the receipt from demand.
+          if (pick.direction === 'supply') {
+            const listId = ITEM_FLOW_LISTS.find((name) =>
+              id.endsWith(':surface.' + name),
+            );
+            if (!listId)
+              return fail(id, 'a receipt settles a stock planning list');
+            const ids = itemFlowFigureIds(id.split(':')[0]!, listId);
+            const inTotal = (totalId: string, side: 'plus' | 'minus') =>
+              figures.totals
+                ?.find((total) => total.figureId === totalId)
+                ?.[side].filter(
+                  (operand) =>
+                    'figure' in operand && operand.figure === sum.figureId,
+                ).length ?? 0;
+            if (
+              inTotal(ids.onOrder, 'plus') !== 1 ||
+              inTotal(ids.onOrder, 'minus') !== 0 ||
+              inTotal(ids.committed, 'plus') !== 0 ||
+              inTotal(ids.committed, 'minus') !== 0
+            )
+              return fail(id, 'a receipt can only reduce On order');
+          }
+          for (const [queryId, entityId, fieldId] of [
+            [pick.lineQueryId, pick.lineEntityId, pick.lineQuantityFieldId],
+            [pick.slipQueryId, pick.slipEntityId, pick.slipStateFieldId],
+            ...(pick.direction === 'demand'
+              ? [
+                  [
+                    pick.returnQueryId,
+                    pick.returnEntityId,
+                    pick.returnStateFieldId,
+                  ] as const,
+                ]
+              : []),
+          ] as const) {
+            const source = read(queryId);
+            if (
+              source.sourceEntity.targetId !== entityId ||
+              !selects(source, fieldId) ||
+              !('legalEntityScope' in source && source.legalEntityScope) ||
+              source.filter.kind !== 'booleanPredicate' ||
+              source.filter.value !== true
+            )
+              fail(
+                id,
+                'a stock remainder reads the company-scoped slip, its lines and returns',
+              );
+          }
+        }
         if (sum.within) parentOf(rows, sum.within);
         if (sum.related) {
           const pointing = read(sum.related.query.targetId);

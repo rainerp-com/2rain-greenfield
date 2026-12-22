@@ -1,0 +1,317 @@
+{
+  "version": 1,
+  "packet": "TIME-ZONE-DATA-1",
+  "entries": [
+    {
+      "name": "zone-guard-postgres-offsets",
+      "claim": "PostgreSQL zone data older than current IANA data cannot pass the start or readiness check.",
+      "file": "packages/postgres-provider/src/zone-data-guard.ts",
+      "original": "    if (minutes === probe.offsetMinutes) continue;",
+      "replacement": "    continue;",
+      "test": {
+        "files": ["test/unit/zone-data-guard.test.ts"],
+        "namePattern": "2025c-shaped data is refused with one plain operator sentence|readiness reports out-of-date zone data by name, with the operator sentence"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "2025c-shaped data is refused with one plain operator sentence",
+          "expected": "PostgreSQL data with the 2026b Edmonton rule passed"
+        },
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "readiness reports out-of-date zone data by name, with the operator sentence",
+          "expected": "200 !== 503"
+        }
+      ]
+    },
+    {
+      "name": "zone-guard-node-offsets",
+      "claim": "Node zone data giving an old offset is refused by naming the zone and both offsets.",
+      "file": "packages/runtime/src/zone-data-node.ts",
+      "original": "      if (seconds === probe.offsetMinutes * 60) continue;",
+      "replacement": "      continue;",
+      "test": {
+        "files": ["test/unit/zone-data-guard.test.ts"],
+        "namePattern": "2025c-shaped data is refused with one plain operator sentence"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "2025c-shaped data is refused with one plain operator sentence",
+          "expected": "zone data 2025c\\) is older than IANA 2026c"
+        }
+      ]
+    },
+    {
+      "name": "zone-data-ci-route",
+      "claim": "CI runs the pinned Node on the vendored current zone data, so bookings typed in Edmonton are converted at UTC-6.",
+      "file": ".github/workflows/ci.yml",
+      "original": "  ICU_TIMEZONE_FILES_DIR: ${{ github.workspace }}/zone-data/icu\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/zone-data-guard.test.ts"],
+        "namePattern": "every Node that CI or the product starts reads the vendored zone data"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "every Node that CI or the product starts reads the vendored zone data",
+          "expected": "ci.yml does not point the pinned Node at zone-data/icu"
+        }
+      ]
+    },
+    {
+      "name": "zone-conversion-edmonton-offset",
+      "claim": "A booking typed as 10:00 in Edmonton in January 2027 is stored at 16:00Z (UTC-6), not an hour off.",
+      "file": "packages/canonical-model/src/date-time-field.ts",
+      "original": "      instantMs: local - offsetSeconds * 1000,",
+      "replacement": "      instantMs: local - (offsetSeconds - 3600) * 1000,",
+      "test": {
+        "files": ["test/unit/zone-data-guard.test.ts"],
+        "namePattern": "a booking typed in January 2027 resolves to the current offsets and reads back unchanged"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "a booking typed in January 2027 resolves to the current offsets and reads back unchanged",
+          "expected": "instant: '2027-01-15T17:00:00.000Z'"
+        }
+      ]
+    },
+    {
+      "name": "zone-readiness-runs-guard",
+      "claim": "Readiness cannot report a database on the old Edmonton rule as ready: readiness.ts runs the guard and reports what it measured.",
+      "file": "packages/postgres-provider/src/readiness.ts",
+      "original": "        return { zoneData: await assertZoneDataCurrent(client) };\n",
+      "replacement": "        return { zoneData: { node: String(process.versions.tz), probesAgreed: 8 } };\n",
+      "test": {
+        "files": ["test/unit/zone-data-guard.test.ts"],
+        "namePattern": "the\\ readiness\\ probe\\ runs\\ the\\ guard\\ and\\ reports\\ what\\ it\\ measured"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "the readiness probe runs the guard and reports what it measured",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "zone-composed-app-start-guard",
+      "claim": "The composed application cannot open on a database whose zone data is old: its start check refuses first.",
+      "file": "apps/api/src/composition-root.ts",
+      "original": "  await assertZoneDataCurrentAt(options.databaseUrl);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/zone-data-entries.test.ts"],
+        "namePattern": "the\\ composed\\ application\\ refuses\\ a\\ database\\ on\\ the\\ old\\ Edmonton\\ rule\\ before\\ it\\ opens"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-entries.test.ts",
+          "name": "the composed application refuses a database on the old Edmonton rule before it opens",
+          "expected": "no database in this test"
+        }
+      ]
+    },
+    {
+      "name": "zone-staff-erp-start-guard",
+      "claim": "The staff ERP cannot open on a database whose zone data is old, so typed times are never stored an hour off by it.",
+      "file": "apps/api/src/pilot-composition-root.ts",
+      "original": "  await assertZoneDataCurrentAt(options.runtimeDatabaseUrl);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/zone-data-entries.test.ts"],
+        "namePattern": "the\\ staff\\ ERP\\ refuses\\ a\\ database\\ on\\ the\\ old\\ Edmonton\\ rule\\ before\\ it\\ opens"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-entries.test.ts",
+          "name": "the staff ERP refuses a database on the old Edmonton rule before it opens",
+          "expected": "no database in this test"
+        }
+      ]
+    },
+    {
+      "name": "zone-staff-main-node-check",
+      "claim": "Every staff mode refuses old Node zone data with the one sentence before any setting or connection.",
+      "file": "apps/api/src/staff-main.ts",
+      "original": "  refuseStaleNodeZoneData();\n  const mode = process.argv[2];",
+      "replacement": "  const mode = process.argv[2];",
+      "test": {
+        "files": ["test/unit/zone-data-entries.test.ts"],
+        "namePattern": "started\\ without\\ ICU_TIMEZONE_FILES_DIR,\\ every\\ product\\ entry\\ stops\\ with\\ the\\ one\\ plain\\ sentence"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-entries.test.ts",
+          "name": "started without ICU_TIMEZONE_FILES_DIR, every product entry stops with the one plain sentence",
+          "expected": "apps/api/src/staff-main.ts said: Staff service setup refused"
+        }
+      ]
+    },
+    {
+      "name": "zone-staff-main-database-check",
+      "claim": "A staff mode that opens a database on the old Edmonton rule refuses before its first statement.",
+      "file": "apps/api/src/staff-main.ts",
+      "original": "    await assertZoneDataCurrentAt(url);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/zone-data-entries.test.ts"],
+        "namePattern": "a\\ staff\\ mode\\ refuses\\ a\\ database\\ on\\ the\\ old\\ Edmonton\\ rule\\ before\\ its\\ first\\ statement"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-entries.test.ts",
+          "name": "a staff mode refuses a database on the old Edmonton rule before its first statement",
+          "expected": "Staff service setup refused"
+        }
+      ]
+    },
+    {
+      "name": "zone-entry-list-agent-cli",
+      "claim": "An entry file that loses its Node zone-data check is caught by the entry list.",
+      "file": "apps/api/src/agent-cli.ts",
+      "original": "// TIME-ZONE-DATA-1 (R1): refuse old Node zone data before anything else.\nrefuseStaleNodeZoneData();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/zone-data-entries.test.ts"],
+        "namePattern": "every\\ entry\\ file\\ the\\ product\\ starts\\ is\\ on\\ the\\ checked\\ list,\\ exempt\\ with\\ a\\ reason,\\ or\\ part\\ of\\ one"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-entries.test.ts",
+          "name": "every entry file the product starts is on the checked list, exempt with a reason, or part of one",
+          "expected": "apps/api/src/agent-cli.ts does not check its Node zone data first"
+        }
+      ]
+    },
+    {
+      "name": "zone-newer-data-wording",
+      "claim": "Data newer than the recorded rules is never called out of date.",
+      "file": "packages/runtime/src/zone-data-node.ts",
+      "original": "  if (minutes !== null && minutes === probe.olderOffsetMinutes)\n",
+      "replacement": "  if (minutes !== null)\n",
+      "test": {
+        "files": ["test/unit/zone-data-guard.test.ts"],
+        "namePattern": "data\\ newer\\ than\\ the\\ recorded\\ rules\\ says\\ the\\ rules\\ differ,\\ never\\ out\\ of\\ date,\\ and\\ still\\ refuses"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "data newer than the recorded rules says the rules differ, never out of date, and still refuses",
+          "expected": "Time-zone data is out of date: Node"
+        }
+      ]
+    },
+    {
+      "name": "zone-data-evidence-route",
+      "claim": "evidence.yml runs the pinned Node on the vendored current zone data.",
+      "file": ".github/workflows/evidence.yml",
+      "original": "  ICU_TIMEZONE_FILES_DIR: ${{ github.workspace }}/zone-data/icu\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/zone-data-guard.test.ts"],
+        "namePattern": "every\\ Node\\ that\\ CI\\ or\\ the\\ product\\ starts\\ reads\\ the\\ vendored\\ zone\\ data"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "every Node that CI or the product starts reads the vendored zone data",
+          "expected": "evidence\\.yml does not point the pinned Node at zone-data/icu"
+        }
+      ]
+    },
+    {
+      "name": "zone-data-main-evidence-route",
+      "claim": "main-evidence.yml runs the pinned Node on the vendored current zone data.",
+      "file": ".github/workflows/main-evidence.yml",
+      "original": "  ICU_TIMEZONE_FILES_DIR: ${{ github.workspace }}/zone-data/icu\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/zone-data-guard.test.ts"],
+        "namePattern": "every\\ Node\\ that\\ CI\\ or\\ the\\ product\\ starts\\ reads\\ the\\ vendored\\ zone\\ data"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "every Node that CI or the product starts reads the vendored zone data",
+          "expected": "main-evidence\\.yml does not point the pinned Node at zone-data/icu"
+        }
+      ]
+    },
+    {
+      "name": "zone-staff-script-variable",
+      "claim": "The documented staff command starts Node on the vendored zone data.",
+      "file": "apps/api/package.json",
+      "original": "\"staff\": \"ICU_TIMEZONE_FILES_DIR=${ICU_TIMEZONE_FILES_DIR:-../../zone-data/icu} node",
+      "replacement": "\"staff\": \"node",
+      "test": {
+        "files": ["test/unit/zone-data-entries.test.ts"],
+        "namePattern": "every\\ script\\ that\\ starts\\ a\\ product\\ process\\ points\\ Node\\ at\\ the\\ vendored\\ zone\\ data\\ unless\\ it\\ is\\ set"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-entries.test.ts",
+          "name": "every script that starts a product process points Node at the vendored zone data unless it is set",
+          "expected": "apps/api/package\\.json script staff does not set ICU_TIMEZONE_FILES_DIR"
+        }
+      ]
+    },
+    {
+      "name": "zone-run-suite-variable",
+      "claim": "Local suites run on the vendored zone data unless the caller set it.",
+      "file": "scripts/run-suite.sh",
+      "original": "export ICU_TIMEZONE_FILES_DIR=\"${ICU_TIMEZONE_FILES_DIR:-$REPOSITORY_ROOT/zone-data/icu}\"\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/zone-data-entries.test.ts"],
+        "namePattern": "every\\ script\\ that\\ starts\\ a\\ product\\ process\\ points\\ Node\\ at\\ the\\ vendored\\ zone\\ data\\ unless\\ it\\ is\\ set"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-entries.test.ts",
+          "name": "every script that starts a product process points Node at the vendored zone data unless it is set",
+          "expected": "scripts/run-suite\\.sh does not give local suites the vendored zone data"
+        }
+      ]
+    },
+    {
+      "name": "zone-dev-plain-refusal",
+      "claim": "pnpm dev prints a zone-data refusal as the plain operator sentence, not wrapped in a start-failure stack.",
+      "file": "apps/api/src/main.ts",
+      "original": "    error instanceof ZoneDataOutOfDate\n      ? `${error.message}\\n`",
+      "replacement": "    false\n      ? `${error.message}\\n`",
+      "test": {
+        "files": ["test/unit/zone-data-entries.test.ts"],
+        "namePattern": "pnpm\\ dev\\ prints\\ a\\ database\\ refusal\\ as\\ the\\ plain\\ sentence\\ alone,\\ with\\ no\\ stack"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-entries.test.ts",
+          "name": "pnpm dev prints a database refusal as the plain sentence alone, with no stack",
+          "expected": "COMPOSED_APPLICATION_START_FAILED ZoneDataOutOfDate"
+        }
+      ]
+    },
+    {
+      "name": "zone-readme-start-before-dump",
+      "claim": "The data-keeping route starts the container the refused pnpm dev stopped before it dumps.",
+      "file": "zone-data/README.md",
+      "original": "1. Start the container again: `docker start <container>`.",
+      "replacement": "1. Start nothing.",
+      "test": {
+        "files": ["test/unit/zone-data-guard.test.ts"],
+        "namePattern": "the\\ README\\ data\\-keeping\\ route\\ starts\\ the\\ stopped\\ container\\ before\\ it\\ dumps"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "the README data-keeping route starts the stopped container before it dumps",
+          "expected": "the route does not start the container first"
+        }
+      ]
+    }
+  ]
+}

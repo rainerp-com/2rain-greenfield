@@ -1,0 +1,9 @@
+{
+  "packet": "X9-RECEIVE-COST-1",
+  "rationale": {
+    "unobserved": "The G2 fixtures contain no valued stock document. Inventory definition tests verify the released fact read and permitted source queries. The PostgreSQL receipt test reads the confirmed value back on the receipt. Unpriced receipts retain their existing dependency set."
+  },
+  "obligationKinds": [
+    "loweredStorage:$.documentStock.operations[].factReadQueryId.$presence"
+  ]
+}

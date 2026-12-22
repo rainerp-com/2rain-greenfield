@@ -28,6 +28,9 @@ case "$cmd" in
     echo running ;;
   exec)
     name=$1; "$BIN/pg_isready" -h 127.0.0.1 -p "$(cat "$ROOT/$name/port")" -U postgres ;;
+  stop)
+    name=${@: -1}
+    as_pg "$BIN/pg_ctl -D $ROOT/$name/data -m fast stop" >/dev/null 2>&1 || true ;;
   rm)
     name=${@: -1}
     [[ -d $ROOT/$name ]] || { echo "Error: No such container: $name" >&2; exit 1; }

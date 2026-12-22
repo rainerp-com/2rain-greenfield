@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   CURRENT_POLICY_DECISION_VERSION,
   LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
+  invocationDecisionReadOf,
   trustedContextForCurrentPolicyDecision,
   trustedContextForCurrentPolicySubject,
   type CurrentPolicyDecisionRequest,
@@ -21,6 +22,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { Pool, PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
+import { agentDelegationOf } from '@north-star/runtime';
 
 import {
   POLICY_DECISION_EVIDENCE_VERSION,
@@ -28,8 +30,10 @@ import {
 } from '../../platform-runtime/src/trust/contracts.js';
 import {
   failReadSnapshot,
+  readSnapshotAcceptsReads,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
+  type ReadSnapshotHandle,
 } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
@@ -134,6 +138,25 @@ export function withRecordCompanyPolicyClient<T>(
   return recordCompanyPolicyClient.run({ pool, client, context }, decide);
 }
 
+interface GrantRow {
+  grant_role_id: string | null;
+  role_key: string | null;
+  legal_entity_id: string | null;
+  policy_version: string;
+}
+
+/**
+ * AI-EMPLOYEE-S1: managing AI employees (create, assign a role, stop, edit
+ * settings) is checked live in SQL (0156 ai_require_owner), in a tenant-wide
+ * membership; an AI employee is refused it whatever role it holds. The local
+ * demo grants it to the manager.
+ */
+export const AI_EMPLOYEE_MANAGE_BINDING = Object.freeze({
+  action: 'manage',
+  permissionId: 'northstar.runtime:permission.ai_employee_manage',
+  resourceId: 'northstar.runtime:gateway.ai-employee',
+} as const satisfies CurrentPolicyPermissionBinding);
+
 /** Live, deny-by-default authorization over explicit evaluator bindings. */
 export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
   readonly #bindings: ReadonlyMap<string, CurrentPolicyPermissionBinding>;
@@ -226,13 +249,41 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       this.#restrictedPermissions.has(request.permissionId),
       request.permissionId,
     );
+    const agent = agentDelegationOf(context);
+    const reusable = !agent && reusableReadDecision(request.decisionInput);
+    // BATCH-249G (ruling on S1): a decision taken before its invocation's
+    // door shares that invocation's one live read of the person's grants --
+    // read after the invocation began, in a transaction of its own outside
+    // any page snapshot, released before anything is decided. Never for an
+    // AI employee (its off switch is read in each decision), never under a
+    // grant ceiling (a narrowed delegation), never on a record write's held
+    // client, and never where a page snapshot answers a read decision today.
+    const invocationRead =
+      agent || lockedClient || this.grantCeiling
+        ? null
+        : reusable && readSnapshotAcceptsReads(this.pool)
+          ? null
+          : invocationDecisionReadOf(request);
+    const sharedGrants = invocationRead
+      ? async () =>
+          liveGrantsFor(
+            await invocationRead.shared(() =>
+              withTrustedRequestTransaction(this.pool, context, (client) =>
+                readLiveGrantsAtEpoch(client, context),
+              ),
+            ),
+            context,
+          )
+      : null;
     if (!binding || missingOperation || scope.status === 'invalid') {
       return Object.freeze({
         decision: 'DENY' as const,
         decisionVersion: CURRENT_POLICY_DECISION_VERSION,
         policyVersion: lockedClient
           ? await livePolicyVersion(lockedClient, context)
-          : await this.#readVersion(context),
+          : sharedGrants
+            ? policyVersion((await sharedGrants()).epoch)
+            : await this.#readVersion(context),
       });
     }
 
@@ -243,7 +294,8 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     // owner stays locked while those grants are evaluated; a read decision
     // made inside that write (G16: a rule's linked-record grant) is decided
     // live on the same locked client, never on a second pool connection.
-    const reusable = reusableReadDecision(request.decisionInput);
+    // An AI employee's decisions are always live (never a snapshot's memo):
+    // its off switch and the person's grants are read in each decision.
     const transaction =
       reusable && !lockedClient
         ? withTrustedRequestRead
@@ -257,11 +309,14 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               : withTrustedRequestTransaction(pool, trusted, (client) =>
                   run(client, null),
                 );
-    return transaction(this.pool, context, async (client, held) => {
-      const result = held
+    const grantRows = async (
+      client: PoolClient,
+      held: ReadSnapshotHandle | null,
+    ): Promise<{ readonly rows: readonly GrantRow[] }> =>
+      held
         ? {
             rows: snapshotGrantRows(
-              await held.memo(
+              await held.memoAtEpoch(
                 `current-policy-grants:${context.tenantId}:${context.environmentId}:${context.principalId}`,
                 () => readPrincipalGrants(client, context),
               ),
@@ -269,12 +324,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               held.policyVersion,
             ),
           }
-        : await client.query<{
-            grant_role_id: string | null;
-            role_key: string | null;
-            legal_entity_id: string | null;
-            policy_version: string;
-          }>(
+        : await client.query<GrantRow>(
             `WITH policy_version AS (
            SELECT COALESCE(
              (SELECT policy_version
@@ -313,21 +363,87 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               binding.resourceId,
             ],
           );
+    const evaluate = async (
+      result: { readonly rows: readonly GrantRow[] },
+      client: PoolClient | null,
+    ) => {
       const version = policyVersion(result.rows[0]?.policy_version);
-      const memberships = result.rows
-        .filter(
-          (row) =>
-            row.grant_role_id !== null &&
-            (!this.grantCeiling ||
-              this.grantCeiling(
-                binding,
-                row.grant_role_id,
-                row.legal_entity_id,
-              )) &&
-            (!excluded ||
-              (row.role_key !== null && !excluded.includes(row.role_key))),
-        )
-        .map((row) => row.legal_entity_id?.toLowerCase() ?? null);
+      const membershipsOf = (rows: readonly GrantRow[]) =>
+        rows
+          .filter(
+            (row) =>
+              row.grant_role_id !== null &&
+              (!this.grantCeiling ||
+                this.grantCeiling(
+                  binding,
+                  row.grant_role_id,
+                  row.legal_entity_id,
+                )) &&
+              (!excluded ||
+                (row.role_key !== null && !excluded.includes(row.role_key))),
+          )
+          .map((row) => row.legal_entity_id?.toLowerCase() ?? null);
+      const memberships = membershipsOf(result.rows);
+      if (agent) {
+        if (!client)
+          throw new CurrentPolicyBindingError(
+            "an AI employee's decision is read live, never from a shared read",
+          );
+        // AI-EMPLOYEE-S1: an AI employee acting for a person holds live
+        // role(AI) ∩ live grants(person) ∩ the issuance's company, and only
+        // while SQL says it may act (active, not stopped, issuance open).
+        const live = await client.query<{ live: boolean }>(
+          'SELECT platform.ai_employee_may_act($1, $2, $3) AS live',
+          [agent.issuanceId, agent.humanId, agent.companyId],
+        );
+        const person = membershipsOf(
+          (
+            await client.query<GrantRow>(
+              `SELECT grant_role_id, role_key, legal_entity_id, $4::text AS policy_version
+                 FROM platform.ai_employee_person_grants($1, $2, $3)`,
+              [
+                agent.issuanceId,
+                binding.permissionId,
+                binding.resourceId,
+                version,
+              ],
+            )
+          ).rows,
+        );
+        const company = agent.companyId.toLowerCase();
+        const covers = (granted: readonly (string | null)[]) =>
+          granted.includes(null) || granted.includes(company);
+        const both =
+          live.rows[0]?.live === true && covers(memberships) && covers(person);
+        const companyList =
+          binding.permissionId === COMPANY_LIST_QUERY.permissionId &&
+          binding.resourceId === COMPANY_LIST_QUERY.sourceEntityId &&
+          binding.action === 'read' &&
+          isRecord(input) &&
+          input.kind === COMPANY_LIST_QUERY.policyInputKind &&
+          input.queryId === COMPANY_LIST_QUERY.queryId;
+        if (companyList)
+          return Object.freeze({
+            decision: both ? ('ALLOW' as const) : ('DENY' as const),
+            decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+            policyVersion: version,
+            companyListLegalEntityIds: Object.freeze(both ? [company] : []),
+          });
+        const allowed =
+          binding.scopeMode === 'membershipOnly'
+            ? both
+            : scope.legalEntityIds.length === 0
+              ? both && memberships.includes(null) && person.includes(null)
+              : both &&
+                scope.legalEntityIds.every(
+                  (id) => id.toLowerCase() === company,
+                );
+        return Object.freeze({
+          decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
+          decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+          policyVersion: version,
+        });
+      }
       const global = memberships.includes(null);
       // Only the company list can turn scoped grants into a row restriction.
       // Use the grant rows that passed all live policy checks above.
@@ -363,7 +479,17 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         decisionVersion: CURRENT_POLICY_DECISION_VERSION,
         policyVersion: version,
       });
-    });
+    };
+    if (sharedGrants) {
+      const live = await sharedGrants();
+      return evaluate(
+        { rows: snapshotGrantRows(live.grants, binding, live.epoch) },
+        null,
+      );
+    }
+    return transaction(this.pool, context, async (client, held) =>
+      evaluate(await grantRows(client, held), client),
+    );
   }
 
   async #readVersion(
@@ -567,6 +693,103 @@ interface PrincipalGrant {
   readonly resourceId: string;
   readonly roleId: string;
   readonly roleKey: string;
+}
+
+interface LiveGrantRead {
+  readonly tenantId: string;
+  readonly environmentId: string;
+  readonly principalId: string;
+  /** The raw epoch, as a single decision's statement returns it. */
+  readonly epoch: string;
+  readonly grants: readonly PrincipalGrant[];
+}
+
+/**
+ * BATCH-249G: one invocation's shared live read -- the live epoch and every
+ * live grant the principal holds, in one statement (one snapshot of the
+ * database), with the same three revocation checks as `readPrincipalGrants`.
+ */
+async function readLiveGrantsAtEpoch(
+  client: PoolClient,
+  context: PolicyContext,
+): Promise<LiveGrantRead> {
+  const result = await client.query<{
+    policy_version: string;
+    grant_role_id: string | null;
+    role_key: string | null;
+    legal_entity_id: string | null;
+    permission_id: string | null;
+    resource_id: string | null;
+  }>(
+    `WITH policy_version AS (
+       SELECT COALESCE(
+         (SELECT policy_version
+            FROM platform.current_policy_epochs
+           WHERE tenant_id = $1 AND environment_id = $2),
+         0
+       ) AS value
+     )
+     SELECT policy_version.value::text AS policy_version,
+            granted.grant_role_id, granted.role_key, granted.permission_id,
+            granted.resource_id, granted.legal_entity_id
+       FROM policy_version
+       LEFT JOIN (
+         SELECT permission_grant.role_id AS grant_role_id,
+                role.role_key,
+                permission_grant.permission_id,
+                permission_grant.resource_id,
+                membership.legal_entity_id
+           FROM platform.current_policy_memberships AS membership
+           JOIN platform.current_policy_roles AS role
+             ON role.tenant_id = membership.tenant_id
+            AND role.environment_id = membership.environment_id
+            AND role.role_id = membership.role_id
+            AND role.revoked_at IS NULL
+           JOIN platform.current_policy_permission_grants AS permission_grant
+             ON permission_grant.tenant_id = role.tenant_id
+            AND permission_grant.environment_id = role.environment_id
+            AND permission_grant.role_id = role.role_id
+            AND permission_grant.revoked_at IS NULL
+          WHERE membership.tenant_id = $1
+            AND membership.environment_id = $2
+            AND membership.principal_id = $3
+            AND membership.revoked_at IS NULL
+       ) AS granted ON true`,
+    [context.tenantId, context.environmentId, context.principalId],
+  );
+  return Object.freeze({
+    tenantId: context.tenantId,
+    environmentId: context.environmentId,
+    principalId: context.principalId,
+    epoch: result.rows[0]?.policy_version ?? '0',
+    grants: Object.freeze(
+      result.rows
+        .filter((row) => row.grant_role_id !== null)
+        .map((row) =>
+          Object.freeze({
+            legalEntityId: row.legal_entity_id,
+            permissionId: row.permission_id!,
+            resourceId: row.resource_id!,
+            roleId: row.grant_role_id!,
+            roleKey: row.role_key!,
+          }),
+        ),
+    ),
+  });
+}
+
+/** A shared read answers only the identity it was read for. */
+function liveGrantsFor(read: unknown, context: PolicyContext): LiveGrantRead {
+  const live = read as LiveGrantRead;
+  if (
+    live.tenantId !== context.tenantId ||
+    live.environmentId !== context.environmentId ||
+    live.principalId !== context.principalId
+  )
+    throw new CurrentPolicyBindingError(
+      'a shared policy read answered another identity',
+    );
+  return live;
 }
 
 /**

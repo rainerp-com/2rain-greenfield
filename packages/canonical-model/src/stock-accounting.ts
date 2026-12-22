@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { matchesOrderPosting } from './order-action.js';
 import routes from './stock-accounting-routes.json' with { type: 'json' };
 
 export const STOCK_ACCOUNTING_OPERATION_READER = 30;
@@ -45,6 +46,7 @@ export function stockAccountingProblem(
     tier?: unknown;
     documentPosting?: unknown;
     stockBinding?: unknown;
+    orderAction?: unknown;
   },
   source?: string,
 ): string | undefined {
@@ -60,7 +62,9 @@ export function stockAccountingProblem(
     capability?: { targetId?: string };
   } | null;
   if (
-    op.operationId !== ns + ':operation.' + route.operation ||
+    (op.orderAction === undefined
+      ? op.operationId !== ns + ':operation.' + route.operation
+      : !matchesOrderPosting(op.orderAction, route)) ||
     b.familyId !== ns + ':entity.' + route.family ||
     (source !== undefined && b.familyId !== source) ||
     op.tier !== 'o1' ||

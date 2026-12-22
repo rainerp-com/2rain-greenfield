@@ -33,6 +33,17 @@ export const BookingAvailabilityArguments = z.strictObject({
     })
     .optional(),
   among: z.array(z.uuid()).max(BOOKING_AVAILABILITY_MAX_AMONG).optional(),
+  /** RESOURCE-ALLOCATION-1 (ruling 4): find first available. The earliest
+   * start in [from, until) at which each offered named resource takes an
+   * allocation this long (platform.booking_first_available, migration 0197). */
+  first: z
+    .strictObject({
+      seconds: z
+        .int()
+        .min(60)
+        .max(31 * 86400),
+    })
+    .optional(),
 });
 
 /**
@@ -170,7 +181,25 @@ export function bookingAvailabilityReadModel(
             ask.work?.recordId ?? null,
           ],
         );
-        return rows[0]!.answer;
+        if (!ask.first) return rows[0]!.answer;
+        const first = await client.query<{ answer: ImmutableJsonValue }>(
+          'SELECT platform.booking_first_available($1,$2,$3,$4::uuid[],$5,$6,$7,$8,$9) AS answer',
+          [
+            view.release.releaseId,
+            view.pointer.fence,
+            definition.queryId,
+            visible,
+            ask.from,
+            ask.until,
+            ask.first.seconds,
+            ask.work?.operationId ?? null,
+            ask.work?.recordId ?? null,
+          ],
+        );
+        const answer = rows[0]!.answer;
+        return answer && typeof answer === 'object' && !Array.isArray(answer)
+          ? { ...answer, firstAvailable: first.rows[0]!.answer }
+          : answer;
       },
     );
     if (!answer || typeof answer !== 'object' || Array.isArray(answer))

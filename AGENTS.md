@@ -19,9 +19,8 @@ with the plan or an accepted ADR, say so and stop — do not improvise.
 ## 2. The rule that governs the rest — proportion
 
 Six weeks of measurement (`docs/execution/program-reviews/2026-09-01-inventory-ledger.md`)
-showed the method finding real defects and costing four to six review rounds, an
-800-line record and a serialized local matrix per packet, with half the
-platform work protecting released data that does not exist. This doctrine keeps
+showed the method finding defects at four to six review rounds a packet.
+This doctrine keeps
 what found the defects and removes what only produced rounds.
 
 **Pre-tenant development mode is in force** ([ADR-0066](docs/decisions/ADR-0066-pre-tenant-development-re-baselines-the-release-lineage.md)).
@@ -37,9 +36,8 @@ chartered once, worked continuously and merged on CI green. **A vertical is neve
 splits only at a user-observable boundary, and only by the orchestrator.
 
 **Partition by dependency, not by file.** The serialization in this codebase is
-the mount chain — `builder.ts`, the release lineage, the migration number (in build mode, renumbered at merge by
-`scripts/renumber-migrations.mjs` and `scripts/renumber-rungs.mjs`; strict mode:
-still serializes) — plus
+the mount chain — `builder.ts`, the release lineage, the migration number
+(renumbered at merge in build mode, §5; strict mode: still serializes) — plus
 the posting kernel and the three record files. Two verticals that both mount a
 module or both enter the posting kernel run **one after the other**; leases
 between them are pointless; two that share none of that run in parallel with no
@@ -109,6 +107,14 @@ continues. Mechanics: `mission-cadence`.
 - Lanes get migration and release schema snapshots [from CI](docs/execution/evidence-on-demand.md#regenerating-the-schema-snapshots-without-postgresql-ci-9). The evidence workflow runs up to five named tests in files mode. Preflight checks the [PostgreSQL shard budget](docs/execution/evidence-on-demand.md#postgresql-shard-time-budget-ci-9).
 - **Evidence depth is proportionate.** One discriminating red per claim that a
   silent harm cannot happen. Elsewhere: tests. Nothing else is owed.
+- **Resolving shared-file conflicts.** After `git merge origin/main`, take main's
+  side of each conflicted derived file (`package.json` test lists, hygiene
+  inventory, `reachability-producers.ts`, `CLASSIFIED`, `expectedTableCount`;
+  keep both sides of the manifest's `tables`), run
+  `node scripts/regen-shared.mjs --after-merge origin/main` (it runs
+  `scripts/renumber-migrations.mjs` and `scripts/renumber-rungs.mjs`, then
+  regenerates), commit. It names and refuses a dropped path or lowered count
+  unless `--accept-removals`. CI runs `--check`.
 - Docs-only commits re-run `scripts/check-records.sh` only; CI covers the rest
   on push.
 - Standing rules that do not relax: no hard-delete paths for business data;
@@ -141,8 +147,7 @@ edit of a few lines.
 ## 8. Conduct and environment
 
 - No secrets in source, fixtures, package revisions or prompts.
-- All commands run in Ubuntu/WSL against `/home/rvham/...` paths. WSL2 steps its
-  wall clock backward ~2s under load (see §5).
+- WSL2 steps its wall clock backward ~2s under load (§5): tests inject a clock.
 - A lane works in its own `git worktree`; never `git add -A`; never bare
   `git stash`/`pop` (`git-workflow`).
 - Adjudicated lessons go to `learnings.md` via `capture-learnings`.
@@ -161,5 +166,5 @@ branches; lane rows; the 150-line record. **2026-09-04:** one user-selected
 packet at a time; the tier matrix and the Fable confirm; the two-REVISE cap and
 the convergence questions; Band A negative controls outside the Critical set;
 the local full matrix as the acceptance gate; four parallel lanes; the
-orchestrator-never-edits rule; unbounded packet records. Each is preserved
-in the skills' `ARCHIVE.md` files with its date and its incidents.
+orchestrator-never-edits rule; unbounded packet records. Each is in the
+skills' `ARCHIVE.md` files.

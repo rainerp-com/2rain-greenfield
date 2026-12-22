@@ -1,11 +1,21 @@
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
+import { customerDecisionBookingRefusal } from '../../canonical-model/src/cancel-effects.js';
+import {
+  CUSTOMER_DECISION_CALCULATION_REFUSAL,
+  CUSTOMER_DECISION_STOCK_REFUSAL,
+  customerDecisionStaffOnly,
+} from '../../canonical-model/src/line-stock.js';
 import {
   DOCUMENTS_PAYLOAD_VERSION,
   documentAttachOperation,
   documentAttachPermission,
   documentGenerateOperation,
 } from '../../canonical-model/src/documents.js';
+import {
+  POSTING_RULE_CUSTOMER_DECISION_REFUSAL,
+  customerDecisionBypassesRule,
+} from '../../canonical-model/src/posting-rule.js';
 
 import {
   templateFieldIds,
@@ -116,6 +126,12 @@ export function compileDocuments(
         link.purpose.declineOperationId,
       ]);
       if (refusal) return { subjectId: link.definitionId, message: refusal };
+      // CANCEL-EFFECTS-1 (ruling 4): its own clause, beside the edge rule.
+      const booked = customerDecisionBookingRefusal(definition, link.entityId, [
+        link.purpose.approveOperationId,
+        link.purpose.declineOperationId,
+      ]);
+      if (booked) return { subjectId: link.definitionId, message: booked };
     }
     linkIds.add(link.definitionId);
   }
@@ -308,7 +324,12 @@ export function compileDocuments(
 export function customerDecisionRefusal(
   definition: Pick<
     Extract<VersionedNormalizedApplicationPackage, { languageVersion: 'v6' }>,
-    'stateMachines' | 'operations' | 'formulaRules' | 'workflows' | 'relations'
+    | 'stateMachines'
+    | 'operations'
+    | 'formulaRules'
+    | 'workflows'
+    | 'relations'
+    | 'logicBlocks'
   >,
   entityId: string,
   operationIds: readonly [string, string],
@@ -316,6 +337,11 @@ export function customerDecisionRefusal(
   const refuse =
     'A customer decision needs two different ordinary moves of this record type that leave the same state for states that are no longer editable: no approval block, review fields, guard rule, engine, posting or workflow trigger, and not a line table.';
   if (operationIds[0] === operationIds[1]) return refuse;
+  // Orchestrator ruling 1 (fourth round): the contact writer (0127) moves the
+  // record outside the posting kernel, so it may not take a posting rule's
+  // step or touch its posted state (`postingRuleProblem` refuses the same).
+  if (customerDecisionBypassesRule(definition, entityId, operationIds))
+    return POSTING_RULE_CUSTOMER_DECISION_REFUSAL;
   if (
     (definition.relations ?? []).some(
       (r) =>
@@ -334,6 +360,19 @@ export function customerDecisionRefusal(
     (m) => m.lifecycle === 'active' && m.entity.targetId === entityId,
   );
   if (!machine) return refuse;
+  // HOLD-WRITERS-1 (review H1): the decision door holds no stock, checks no
+  // waiting slip and runs no calculation. The package compiles whole, so a
+  // hold or a calculation added later to a decided type is refused too.
+  for (const operationId of operationIds) {
+    const staffOnly = customerDecisionStaffOnly(
+      definition,
+      entityId,
+      operationId,
+    );
+    if (staffOnly === 'stock') return CUSTOMER_DECISION_STOCK_REFUSAL;
+    if (staffOnly === 'calculation')
+      return CUSTOMER_DECISION_CALCULATION_REFUSAL;
+  }
   const moves = [];
   for (const operationId of operationIds) {
     const operation = definition.operations.find(
@@ -363,6 +402,9 @@ export function customerDecisionRefusal(
       !transition ||
       transition.approval ||
       transition.argumentFields ||
+      // LINKED-STEP-MOVE M10 (amendment 6): a move that does a linked step is
+      // pressed by a person only; the Decide door runs no step.
+      transition.linkedSteps ||
       !priorStateOnly(
         operation.precondition,
         machine.stateField.fieldId,

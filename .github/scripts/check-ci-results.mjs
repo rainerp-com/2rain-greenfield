@@ -16,6 +16,7 @@ const expected = new Map([
   ['select', 'success'],
   ['quality', 'success'],
   ['unit', 'success'],
+  ['unit-walkthroughs', 'success'],
   ['node-suites', 'success'],
   ['language-coverage', quick ? 'skipped' : 'success'],
   ['architecture', 'success'],

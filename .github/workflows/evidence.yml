@@ -67,6 +67,9 @@ concurrency:
 
 env:
   CI: '1'
+  # TIME-ZONE-DATA-1: the pinned Node reads current IANA zone data from the
+  # vendored, hash-checked ICU files (zone-data/README.md), not its built-in 2025c.
+  ICU_TIMEZONE_FILES_DIR: ${{ github.workspace }}/zone-data/icu
 
 defaults:
   run:
@@ -127,7 +130,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 16
       matrix:
         control: ${{ fromJSON(needs.select-controls.outputs.names) }}
     steps:
@@ -334,7 +337,7 @@ jobs:
             echo "::error::mode=files runs at most 5 files; got ${#list[@]}."; exit 1
           fi
           for f in "${list[@]}"; do
-            if ! [[ "$f" =~ ^test/[A-Za-z0-9._/-]+\.ts$ || "$f" =~ ^apps/web/test/browser/[A-Za-z0-9_-]+\.spec\.ts$ ]] || [[ "$f" == *..* ]]; then
+            if ! [[ "$f" =~ ^test/[A-Za-z0-9._/-]+\.ts$ || "$f" =~ ^apps/web/test/browser/[A-Za-z0-9_-]+(\.composed-application)?\.spec\.ts$ ]] || [[ "$f" == *..* ]]; then
               echo "::error::Refused '$f': expected a .ts file under test/ or a named browser spec, with no '..'."; exit 1
             fi
             if [ ! -f "$f" ]; then

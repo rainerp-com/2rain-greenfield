@@ -1,10 +1,15 @@
 import { assertRecordStateMove } from './record-state-move.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 
 import {
+  type CARRY_IN_BINDING_VERSION,
+  holdsMoney,
   isOpenItemIssue,
+  isOpenItemCarryIn,
+  isOpenItemIssueApply,
+  isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_EVENT_SCHEMA_VERSION,
   OPEN_ITEM_ISSUE_CAPABILITY,
@@ -14,6 +19,7 @@ import {
   type OpenItemLedger,
   type OpenItemOperationBinding,
   type OpenItemTypeBinding,
+  type TARGET_ISSUE_BINDING_VERSION,
 } from '../../canonical-model/src/open-item.js';
 import {
   lineExemptions,
@@ -30,8 +36,10 @@ import {
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
   type RegisteredCapabilityOperationExecutionRequest as Execution,
   type RegisteredCapabilityOperationExecutor,
+  ReceiptCostRefusal,
   type IssueReviewRequest,
   type OperationReview,
+  parsePinnedOperationCatalog,
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -56,7 +64,10 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import { serviceUseFence } from './service-use-fence.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  isStaffRequest,
+  withTrustedRequestTransaction,
+} from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -86,6 +97,9 @@ const DIGEST = /^[0-9a-f]{64}$/u;
 const AMOUNT = /^(?:0|[1-9]\d{0,19})(?:\.\d{1,18})?$/u;
 const MAXIMUM_APPLICATION_LINES = 100;
 const INVALID = 'openItem.invalidOperation';
+/** DEPOSIT-HOLD-1 (review B1): a sentence, so every page shows it as is. */
+const HOLD_NOT_VOIDED =
+  'Money released from this credit is still booked as held, because its hold is not voided yet. Void that hold first, then use the credit.';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Row = Record<string, unknown>;
@@ -107,6 +121,33 @@ type Bound<V extends Version> = Extract<
   OpenItemOperationBinding,
   { bindingVersion: V }
 >;
+
+/**
+ * ACCT-DOC-CORE: the apply leg's grant of an issue-with-application, derived
+ * from the person's one confirmation, so a replay attests the same leg.
+ */
+export function applyLegGrant(grant: string): string {
+  const hex = createHash('sha256')
+    .update(`northstar.openitem:leg.apply:${grant}`)
+    .digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * One move per record, from its first state to its last: an
+ * issue-with-application moves its source draft -> open -> settled in one
+ * command, and only the last state is stored (as a zero issue records
+ * draft -> settled). A single-move command is unchanged.
+ */
+function netMoves(moves: readonly ItemMove[]): ItemMove[] {
+  const merged = new Map<string, ItemMove>();
+  for (const move of moves) {
+    const key = `${move.entity.entityId}:${move.recordId}`;
+    const first = merged.get(key);
+    merged.set(key, first ? { ...first, to: move.to } : move);
+  }
+  return [...merged.values()].filter((move) => move.from !== move.to);
+}
 
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -179,6 +220,14 @@ interface ItemMove {
 class Storage {
   constructor(private readonly target: StorageTargetPayloadV1) {}
 
+  table(entity: Entity): string {
+    return `north_star_module.${quote(entity.physicalTableName)}`;
+  }
+
+  company(entity: Entity): string {
+    return quote(entity.legalEntity!.column);
+  }
+
   entity(entityId: string): Entity {
     const found = this.target.entities.filter(
       (entry) => entry.entityId === entityId,
@@ -206,6 +255,21 @@ class Storage {
     return quote(found.relationColumn.physicalName);
   }
 
+  /** A source cell by field, lifecycle state or link ID (X5-DOCGEN fence). */
+  cell(entity: Entity, key: string): string {
+    const column =
+      entity.columns.find((entry) => entry.canonicalFieldId === key)
+        ?.physicalName ??
+      entity.derivedStateFields.find((entry) => entry.fieldId === key)
+        ?.physicalName ??
+      this.target.relations.find(
+        (entry) =>
+          entry.relationId === key && entry.sourceEntityId === entity.entityId,
+      )?.relationColumn.physicalName;
+    if (!column) throw new Error(`open-item storage is missing ${key}`);
+    return quote(column);
+  }
+
   item(binding: OpenItemTypeBinding): ItemStorage {
     const entity = this.entity(binding.entityId);
     const lineEntity = binding.lines
@@ -231,11 +295,16 @@ class Storage {
   }
 }
 
+export { Storage as OpenItemStorage };
+
 const unquote = (identifier: string) => identifier.slice(1, -1);
 
 interface Prepared {
   readonly request: Preparation;
-  readonly binding: OpenItemOperationBinding;
+  readonly binding: Exclude<
+    OpenItemOperationBinding,
+    { bindingVersion: typeof CARRY_IN_BINDING_VERSION }
+  >;
   readonly company: string;
   readonly recordId: string;
   readonly expectedRevision: number;
@@ -247,6 +316,15 @@ interface Prepared {
   }[];
   /** An unapply's application lines, by record ID. */
   readonly unapplied: readonly string[];
+  /**
+   * OPEN-ITEM-TARGET-EXECUTE-1: a target issue's one bound, existing posted
+   * source and the revision the person reviewed. Absent for every other
+   * binding.
+   */
+  readonly source?: {
+    readonly recordId: string;
+    readonly expectedRevision: number;
+  };
 }
 
 interface Change {
@@ -282,8 +360,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const scope = request.readBackDefinition.legalEntityScope;
     if (
       !binding ||
+      // OO-2a: the carry-in binding is declared; its executor is OO-2b's.
+      isOpenItemCarryIn(binding) ||
       (this.kind === 'issue'
-        ? !isOpenItemIssue(binding)
+        ? !isOpenItemIssue(binding) &&
+          !isOpenItemIssueApply(binding) &&
+          !isOpenItemTargetIssue(binding)
         : binding.bindingVersion !== VERSION[this.kind]) ||
       request.definition.effect.capability.targetId !== this.capabilityId ||
       request.readBackDefinition.queryType !== 'get' ||
@@ -304,6 +386,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const recordId = input.recordId;
     let applications: Prepared['applications'] = [];
     let unapplied: readonly string[] = [];
+    let sourceEnd: Prepared['source'];
     let source: OpenItemTypeBinding;
     let readBackEntityId: string;
     if (binding.bindingVersion === 'openItem.void/v1') {
@@ -325,6 +408,102 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return refused('openItem.duplicateLine');
       source = binding.source;
       readBackEntityId = binding.application.entityId;
+    } else if (isOpenItemIssueApply(binding)) {
+      // ACCT-DOC-CORE: the issue's own arguments plus the one application.
+      const issue = binding.issue;
+      const lines = issue.item.lines !== undefined;
+      const application = args.application;
+      if (
+        Object.keys(args).some(
+          (key) =>
+            ![
+              'total',
+              'application',
+              ...(lines ? ['lineSetDigest'] : []),
+              ...(issue.bindingVersion === 'openItem.issue/v2'
+                ? ['postingDigest']
+                : []),
+            ].includes(key),
+        ) ||
+        typeof args.total !== 'string' ||
+        !AMOUNT.test(args.total) ||
+        (lines &&
+          (typeof args.lineSetDigest !== 'string' ||
+            !DIGEST.test(args.lineSetDigest))) ||
+        !object(application) ||
+        Object.keys(application).length !== 2 ||
+        typeof application.applicationId !== 'string' ||
+        !UUID.test(application.applicationId) ||
+        typeof application.target !== 'string' ||
+        !UUID.test(application.target)
+      )
+        return refused();
+      applications = [
+        Object.freeze({
+          applicationId: application.applicationId,
+          target: application.target,
+          amount: args.total,
+        }),
+      ];
+      source = issue.item;
+      readBackEntityId = issue.item.entityId;
+    } else if (isOpenItemTargetIssue(binding)) {
+      // OPEN-ITEM-TARGET-EXECUTE-1: the target's own reviewed issue
+      // arguments (always posted: the posting digest is required) plus the
+      // one existing source whose credit pays the target's whole total. The
+      // total is the review's canonical spelling, so the apply leg's amount
+      // is fixed by the bytes the person confirmed.
+      const issue = binding.issue;
+      const lines = issue.item.lines !== undefined;
+      const application = args.application;
+      const total = units(args.total, issue.item.scale);
+      if (
+        Object.keys(args).some(
+          (key) =>
+            ![
+              'total',
+              'application',
+              'postingDigest',
+              ...(lines ? ['lineSetDigest'] : []),
+            ].includes(key),
+        ) ||
+        typeof args.total !== 'string' ||
+        !AMOUNT.test(args.total) ||
+        total === null ||
+        total <= 0n ||
+        decimal(total, issue.item.scale) !== args.total ||
+        typeof args.postingDigest !== 'string' ||
+        !DIGEST.test(args.postingDigest) ||
+        (lines &&
+          (typeof args.lineSetDigest !== 'string' ||
+            !DIGEST.test(args.lineSetDigest))) ||
+        !object(application) ||
+        Object.keys(application).length !== 3 ||
+        typeof application.applicationId !== 'string' ||
+        !UUID.test(application.applicationId) ||
+        typeof application.source !== 'string' ||
+        !UUID.test(application.source) ||
+        application.source === recordId ||
+        typeof application.sourceRevision !== 'number' ||
+        !Number.isSafeInteger(application.sourceRevision) ||
+        application.sourceRevision < 1
+      )
+        return refused();
+      if (!request.targetIssueSourceRead)
+        return refused('openItem.targetIssueAuthorityUnavailable');
+      applications = [
+        Object.freeze({
+          applicationId: application.applicationId,
+          target: recordId,
+          amount: args.total,
+        }),
+      ];
+      sourceEnd = Object.freeze({
+        recordId: application.source,
+        expectedRevision: application.sourceRevision,
+      });
+      source = issue.item;
+      readBackEntityId = issue.item.entityId;
     } else if (isOpenItemIssue(binding)) {
       const lines = binding.item.lines !== undefined;
       if (
@@ -388,13 +567,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       return refused();
     // Amendment 4 at run time too: amounts move within one direction, from
     // a credit-side item to a debit-side one. Decided on the binding alone,
-    // before any record is read.
+    // before any record is read; the combined binding's apply leg included.
+    const moved =
+      isOpenItemIssueApply(binding) || isOpenItemTargetIssue(binding)
+        ? binding.apply
+        : binding.bindingVersion === 'openItem.apply/v1' ||
+            binding.bindingVersion === 'openItem.unapply/v1'
+          ? binding
+          : undefined;
     if (
-      (binding.bindingVersion === 'openItem.apply/v1' ||
-        binding.bindingVersion === 'openItem.unapply/v1') &&
-      (binding.source.direction !== binding.target.direction ||
-        binding.source.side !== 'credit' ||
-        binding.target.side !== 'debit')
+      moved &&
+      (moved.source.direction !== moved.target.direction ||
+        moved.source.side !== 'credit' ||
+        moved.target.side !== 'debit')
     )
       return refused('openItem.directionMismatch');
     // The company is the STORED company of the source and of every target,
@@ -405,7 +590,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       request.context,
       async (client) => {
         await client.query('SET TRANSACTION READ ONLY');
-        return withModuleRuntimeRole(client, async () => {
+        const resolved = await withModuleRuntimeRole(client, async () => {
           const stored = async (item: ItemStorage, ids: readonly string[]) =>
             (
               await client.query<{ company: string }>(
@@ -439,7 +624,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               )
             ).rows;
             if (rows.length !== unapplied.length)
-              return refused('openItem.recordMissing');
+              return { sourceCompany: owner[0]! };
             if (rows.some((row) => row.source !== recordId))
               return refused('openItem.applicationMismatch');
             const targets = [...new Set(rows.map((row) => row.target))];
@@ -456,9 +641,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             )
               return refused('openItem.companyMismatch');
           }
-          if (binding.bindingVersion === 'openItem.apply/v1') {
+          if (
+            binding.bindingVersion === 'openItem.apply/v1' ||
+            isOpenItemIssueApply(binding)
+          ) {
+            const ends = isOpenItemIssueApply(binding)
+              ? binding.apply
+              : binding;
             const targets = await stored(
-              this.#storage.item(binding.target),
+              this.#storage.item(ends.target),
               applications.map((line) => line.target),
             );
             if (targets.length !== applications.length)
@@ -466,10 +657,48 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             if (targets.some((value) => value !== owner[0]))
               return refused('openItem.companyMismatch');
           }
+          if (isOpenItemTargetIssue(binding) && sourceEnd) {
+            // Only the target's company is resolved here. The source must
+            // be visible through its released query in that same company.
+            if (!request.targetIssueSourceRead) return refused();
+          }
           return owner[0]!;
         });
+        if (typeof resolved === 'string') return resolved;
+        // Unapply archives its own lines. After a lost response the same
+        // request must still reach current policy and the idempotency lock.
+        // Recover only the company of this person's exact accepted request.
+        // A new request must still see every live line and both live ends.
+        const replay = await client.query<{ company: string | null }>(
+          `SELECT i.metadata->'legalEntityId'->>'value' AS company
+             FROM platform.semantic_operation_receipts r
+             JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id)
+            WHERE (r.tenant_id,r.environment_id,r.action_id,r.idempotency_key,r.principal_id,r.input_digest)
+                  = ($1,$2,$3,$4,$5,$6)
+              AND r.mutation_result->>'recordId'=$7
+              AND i.metadata->'unapplied'->'value'=to_jsonb($8::text[])`,
+          [
+            request.context.tenantId,
+            request.context.environmentId,
+            request.definition.operationId,
+            request.idempotencyKey,
+            request.context.principalId,
+            request.inputDigest,
+            recordId,
+            unapplied,
+          ],
+        );
+        const original = replay.rows[0]?.company;
+        if (!original || original !== resolved.sourceCompany)
+          return refused('openItem.recordMissing');
+        return original;
       },
     );
+    if (isOpenItemTargetIssue(binding)) {
+      if (!sourceEnd || !(await request.mayPrepareInCompany(company)))
+        return refused('openItem.unavailable');
+      await this.#visibleCredit(request, binding, company, sourceEnd.recordId);
+    }
     const readBackRecordId =
       binding.bindingVersion === 'openItem.apply/v1'
         ? applications[0]!.applicationId
@@ -495,6 +724,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         arguments: args,
         applications,
         unapplied,
+        ...(sourceEnd ? { source: sourceEnd } : {}),
       }),
     );
     return authorization;
@@ -513,6 +743,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       prepared.request.view !== request.view
     )
       return refused();
+    // Require both operation decisions and the live source read under the
+    // same epoch locked by the posting transaction, including on retries.
+    if (
+      isOpenItemTargetIssue(prepared.binding) &&
+      (!request.targetIssuePolicyVersion ||
+        request.targetIssuePolicyVersion !== request.policyVersion ||
+        request.policyVersion !== request.view.entryPolicyVersion)
+    )
+      return refused('openItem.targetIssueAuthorityUnavailable');
     // The person's confirmation: the gateway grant, verified here and
     // attested for the core, which consumes it first in the transaction.
     const grant = this.context.verifyConfirmation?.(
@@ -547,10 +786,60 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       ],
     );
     const binding = prepared.binding;
+    // ACCT-DOC-CORE: one confirmation, one grant per leg. The apply leg is
+    // attested from the same confirmation and consumed under the issue's
+    // invocation; the deferred check refuses either leg alone at commit.
+    const leg = isOpenItemIssueApply(binding)
+      ? {
+          grant: applyLegGrant(grant),
+          input: {
+            recordId: prepared.recordId,
+            expectedRevision: prepared.expectedRevision + 1,
+            arguments: {
+              lines: prepared.applications.map((line) => ({ ...line })),
+            },
+          },
+        }
+      : isOpenItemTargetIssue(binding)
+        ? {
+            // OPEN-ITEM-TARGET-EXECUTE-1: the apply leg names the bound
+            // source at its reviewed revision and the one line paying the
+            // issued target its whole total, under the same operation.
+            grant: applyLegGrant(grant),
+            input: {
+              recordId: (prepared.source ?? refused()).recordId,
+              expectedRevision: (prepared.source ?? refused()).expectedRevision,
+              arguments: {
+                lines: prepared.applications.map((line) => ({ ...line })),
+              },
+            },
+          }
+        : undefined;
+    if (leg)
+      await this.context.approvalPool.query(
+        'SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+        [
+          leg.grant,
+          OPEN_ITEM_APPLY_CAPABILITY,
+          request.context.tenantId,
+          request.context.environmentId,
+          request.context.principalId,
+          human,
+          request.view.release.releaseId,
+          request.view.pointer.fence,
+          request.definition.operationId,
+          request.idempotencyKey,
+          JSON.stringify(leg.input),
+          request.channel,
+        ],
+      );
     const recordType =
-      isOpenItemIssue(binding) || binding.bindingVersion === 'openItem.void/v1'
-        ? binding.item.entityId
-        : binding.source.entityId;
+      isOpenItemIssueApply(binding) || isOpenItemTargetIssue(binding)
+        ? binding.issue.item.entityId
+        : isOpenItemIssue(binding) ||
+            binding.bindingVersion === 'openItem.void/v1'
+          ? binding.item.entityId
+          : binding.source.entityId;
     const trust = await new PostgresTrustService(
       this.context.pool,
     ).executeIdempotentAcceptedMutation<{
@@ -586,6 +875,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         const invocationId = consumed.rows[0]?.invocation;
         if (typeof invocationId !== 'string' || !UUID.test(invocationId))
           throw new Error('open-item grant consumption returned no invocation');
+        if (leg)
+          await client.query(
+            'SELECT platform.open_item_consume_leg($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+            [
+              leg.grant,
+              grant,
+              OPEN_ITEM_APPLY_CAPABILITY,
+              request.view.release.releaseId,
+              request.view.pointer.fence,
+              request.definition.operationId,
+              request.idempotencyKey,
+              JSON.stringify(leg.input),
+              request.channel,
+            ],
+          );
         // The policy the gateway decided under still holds: its epoch row is
         // held FOR SHARE to commit, so a revoked permission or membership
         // waits behind this write or refuses it.
@@ -604,12 +908,26 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         )
           return refused('openItem.policyChanged');
         const moves: ItemMove[] = [];
-        const applied = isOpenItemIssue(binding)
-          ? await this.#issue(client, request, prepared, binding, grant, moves)
-          : binding.bindingVersion === 'openItem.apply/v1'
-            ? await this.#apply(client, request, prepared, binding, moves)
-            : binding.bindingVersion === 'openItem.void/v1'
-              ? await this.#void(
+        const applied = isOpenItemIssueApply(binding)
+          ? await this.#issueApply(
+              client,
+              request,
+              prepared,
+              binding,
+              grant,
+              moves,
+            )
+          : isOpenItemTargetIssue(binding)
+            ? await this.#issueTarget(
+                client,
+                request,
+                prepared,
+                binding,
+                grant,
+                moves,
+              )
+            : isOpenItemIssue(binding)
+              ? await this.#issue(
                   client,
                   request,
                   prepared,
@@ -617,30 +935,30 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   grant,
                   moves,
                 )
-              : await this.#unapply(client, request, prepared, binding, moves);
+              : binding.bindingVersion === 'openItem.apply/v1'
+                ? await this.#apply(client, request, prepared, binding, moves)
+                : binding.bindingVersion === 'openItem.void/v1'
+                  ? await this.#void(
+                      client,
+                      request,
+                      prepared,
+                      binding,
+                      grant,
+                      moves,
+                    )
+                  : await this.#unapply(
+                      client,
+                      request,
+                      prepared,
+                      binding,
+                      moves,
+                    );
         if (
           isOpenItemIssue(binding) ||
           binding.bindingVersion === 'openItem.void/v1'
-        ) {
-          await client
-            .query('SELECT platform.open_item_post($1,$2,$3,$4)', [
-              grant,
-              request.view.release.releaseId,
-              request.definition.operationId,
-              prepared.recordId,
-            ])
-            .catch((error: unknown) => {
-              if (
-                error instanceof Error &&
-                /^openItemPost\.(previewChanged|unearnedSuppliedLine)$/u.test(
-                  error.message,
-                )
-              )
-                return refused(error.message);
-              throw error;
-            });
-        }
-        for (const move of moves)
+        )
+          await this.#post(client, request, prepared, grant);
+        for (const move of netMoves(moves))
           await recordTransitions(
             client,
             move.entity,
@@ -900,6 +1218,48 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     return sum;
   }
 
+  /**
+   * DEPOSIT-HOLD-1 (review B1): releasing held money gives the credit its
+   * balance back at once, but the books keep the liability until the hold is
+   * voided. Used in that gap, the same money would be held twice, paid out or
+   * applied while still booked as owed. So a credit funds nothing while a hold
+   * it once funded is issued, not void and no longer fully funded. A release
+   * and a use both take the credit's row lock, so under that lock no release
+   * is missed; a void only ever lifts the refusal.
+   */
+  async #refuseUnvoidedHold(
+    client: PoolClient,
+    view: Execution['view'],
+    scope: { readonly tenantId: string; readonly environmentId: string },
+    credit: string,
+    recordId: string,
+  ): Promise<void> {
+    for (const op of parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    )) {
+      const binding = 'openItem' in op ? op.openItem : undefined;
+      if (
+        !isOpenItemTargetIssue(binding) ||
+        !holdsMoney(binding) ||
+        binding.apply.source.entityId !== credit
+      )
+        continue;
+      const lines = this.#application(binding.apply.application);
+      const hold = this.#storage.item(binding.issue.item);
+      const { open, partiallySettled } = binding.issue.item.states;
+      const found = await client.query(
+        `SELECT 1 FROM ${lines.table} a
+           JOIN ${hold.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(a.tenant_id,a.environment_id,a.${lines.target})
+          WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.${lines.source}=$3
+            AND a.archived_at IS NOT NULL AND h.archived_at IS NULL
+            AND h.${hold.column(binding.issue.item.stateFieldId)} IN ($4,$5)
+          LIMIT 1`,
+        [scope.tenantId, scope.environmentId, recordId, open, partiallySettled],
+      );
+      if (found.rows.length) return refused(HOLD_NOT_VOIDED);
+    }
+  }
+
   /** Refused unless the item's stored applied equals its ledger's live sum. */
   async #gate(
     client: PoolClient,
@@ -1048,7 +1408,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<OperationReview | undefined> {
     const { definition, view, recordId, company, readBackDefinition, context } =
       request;
-    const binding = definition.openItem;
+    const target = isOpenItemTargetIssue(definition.openItem)
+      ? definition.openItem
+      : undefined;
+    const binding = target ? target.issue : definition.openItem;
     const scope = readBackDefinition.legalEntityScope;
     if (
       !binding ||
@@ -1068,8 +1431,48 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       (record) => record.recordId === recordId,
     );
     if (!authorized) return refused('openItem.unavailable');
+    const application = request.application;
+    const reviewSource = async () => {
+      if (!target) return undefined;
+      if (
+        !application ||
+        typeof application.source !== 'string' ||
+        !UUID.test(application.source) ||
+        application.source === recordId ||
+        typeof application.applicationId !== 'string' ||
+        !UUID.test(application.applicationId) ||
+        Object.keys(application).some(
+          (key) => !['source', 'applicationId', 'sourceRevision'].includes(key),
+        )
+      )
+        return refused('openItem.unavailable');
+      const visibleSource = await this.#visibleCredit(
+        request,
+        target,
+        company,
+        application.source,
+      );
+      const sourceRevision = visibleSource.revision;
+      if (
+        application.sourceRevision !== undefined &&
+        sourceRevision !== application.sourceRevision
+      )
+        return refused('openItem.recordChanged');
+      return {
+        source: application.source,
+        applicationId: application.applicationId,
+        sourceRevision,
+        visibleSource,
+      };
+    };
+    const reviewedSource = await reviewSource();
+    const credit = reviewedSource && {
+      source: reviewedSource.source,
+      applicationId: reviewedSource.applicationId,
+      sourceRevision: reviewedSource.sourceRevision,
+    };
     const item = this.#storage.item(binding.item);
-    return withTrustedRequestTransaction(
+    const review = withTrustedRequestTransaction(
       this.context.pool,
       context,
       async (client) => {
@@ -1119,6 +1522,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 mapVersion: number;
                 disposition: string;
                 postingDigest: string;
+                recognition?: {
+                  lines: {
+                    amount: string;
+                    periods: { month: string; date: string }[];
+                  }[];
+                };
                 legs: {
                   code: string;
                   label: string;
@@ -1126,6 +1535,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   qualifier: string | null;
                   side: 'D' | 'C';
                   amount: string;
+                  /** JOB-PROFITABILITY-2: the record a line names. */
+                  costObject?: { entityId: string; recordId: string };
                 }[];
               };
             }>(
@@ -1135,7 +1546,18 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           ).rows[0]!;
           total = decimal(units(plan.total, scale)!, scale);
           postingDigest = plan.postingDigest;
+          if (target && (units(total, scale) ?? 0n) <= 0n)
+            return refused('openItem.amountInvalid');
+          if (target && plan.disposition !== 'posted')
+            return refused('openItem.postingRequired');
           detail = `Account map ${plan.mapVersion}. ${plan.disposition === 'booksNotStarted' ? 'Books have not started. No journal entry.' : plan.disposition === 'zeroTotal' ? 'Zero total. No journal entry.' : ''}`;
+          // DEFERRED-REVENUE-1: the frozen schedule the digest covers.
+          for (const line of plan.recognition?.lines ?? []) {
+            const first = line.periods[0];
+            const last = line.periods.at(-1);
+            if (first && last)
+              detail += ` Deferred ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)}, recognized monthly over ${String(line.periods.length)} periods from ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}.`;
+          }
           columns = [
             'Account',
             'Role',
@@ -1150,7 +1572,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             return [
               leg.code + ' ' + leg.label,
               leg.roleId.split('.').at(-1)!.replaceAll('_', ' '),
-              leg.qualifier ?? '',
+              leg.qualifier ??
+                (leg.costObject ? 'Record ' + leg.costObject.recordId : ''),
               leg.side === 'D' ? amount : '',
               leg.side === 'C' ? amount : '',
             ];
@@ -1204,11 +1627,75 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             decimal(units(c.recoverable, scale)!, scale),
           ]);
         }
+        if (target && credit && reviewedSource) {
+          const source = this.#storage.item(target.apply.source);
+          const fields = target.apply.source;
+          // Read the just-authorized revision without a second lock. Execution
+          // locks both rows in record-id order and rechecks both revisions.
+          const row = await withModuleRuntimeRole(
+            client,
+            async () =>
+              (
+                await client.query<Row>(
+                  `SELECT * FROM ${source.table} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${source.company}=$4 AND archived_at IS NULL`,
+                  [
+                    context.tenantId,
+                    context.environmentId,
+                    credit.source,
+                    owner,
+                  ],
+                )
+              ).rows[0],
+          );
+          if (!row || Number(row.revision) !== credit.sourceRevision)
+            return undefined;
+          const state = row[unquote(source.column(fields.stateFieldId))];
+          if (
+            state !== fields.states.open &&
+            state !== fields.states.partiallySettled
+          )
+            return refused('openItem.sourceNotOpen');
+          await withModuleRuntimeRole(client, () =>
+            this.#refuseUnvoidedHold(
+              client,
+              view,
+              context,
+              fields.entityId,
+              credit.source,
+            ),
+          );
+          if (
+            row[unquote(source.counterparty)] !==
+            draft.row[unquote(item.counterparty)]
+          )
+            return refused('openItem.counterpartyMismatch');
+          if (
+            row[unquote(source.column(fields.currencyFieldId))] !== currency ||
+            fields.scale !== scale
+          )
+            return refused('openItem.currencyMismatch');
+          // Only the authorized query may supply figures or labels to the review.
+          const visibleValues = reviewedSource.visibleSource.values;
+          const available = units(visibleValues[fields.balanceFieldId], scale);
+          if (
+            available === null ||
+            available !==
+              units(row[unquote(source.column(fields.balanceFieldId))], scale)
+          )
+            return refused('openItem.unavailable');
+          const amount = units(total, scale);
+          if (amount === null || amount <= 0n)
+            return refused('openItem.amountInvalid');
+          if (available < amount) return refused('openItem.exceedsBalance');
+          const number = visibleValues[fields.numberFieldId];
+          detail += ` Apply ${currency} ${total} from ${String(number || credit.source)}. Available ${currency} ${decimal(available, scale)}. Remaining ${currency} ${decimal(available - amount, scale)}.`;
+        }
         return {
           input: {
             recordId,
             expectedRevision: Number(draft.row.revision),
             arguments: {
+              ...(credit ? { application: credit } : {}),
               total,
               ...(draft.lineSetDigest
                 ? { lineSetDigest: draft.lineSetDigest }
@@ -1222,6 +1709,346 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         };
       },
     );
+    // Only after the original posting refusal rolled back. No privileged
+    // comparison runs on a record GET and no result can reach grant issuance.
+    try {
+      return await review;
+    } catch (error) {
+      if (
+        !isStaffRequest(context) ||
+        !(error instanceof Error) ||
+        error.message !==
+          'openItemPost.stockLineExpense: northstar.ledger:role.expense' ||
+        binding.bindingVersion !== 'openItem.issue/v2' ||
+        !binding.item.posting?.counterRole.stockLines
+      )
+        throw error;
+      // SQL verifies the released reads. A live policy can narrow them
+      // further, so do not even request an aggregate unless explicitly safe.
+      if (this.context.unfilteredQueries !== true)
+        throw new ReceiptCostRefusal(error.message);
+      const cost = await withTrustedRequestTransaction(
+        this.context.pool,
+        context,
+        async (client) => {
+          const { rows } = await client.query<{
+            cost: {
+              currency: string;
+              amount: string;
+              minorUnit: number;
+              lines: number;
+            } | null;
+          }>(
+            'SELECT platform.open_item_receipt_cost($1,$2,$3,$4,$5,$6,$7) AS cost',
+            [
+              view.pointer.pointerId,
+              view.release.releaseId,
+              view.pointer.fence,
+              definition.operationId,
+              company,
+              recordId,
+              authorized.revision,
+            ],
+          );
+          const detail = rows[0]?.cost;
+          if (!detail) return undefined;
+          return {
+            currency: detail.currency,
+            amount: decimal(BigInt(detail.amount), detail.minorUnit),
+            lines: detail.lines,
+          };
+        },
+        'read committed',
+      );
+      throw new ReceiptCostRefusal(error.message, cost);
+    }
+  }
+
+  /** The core's one posting call for a confirmed issue or void. */
+  async #post(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    grant: string,
+  ): Promise<void> {
+    await client
+      .query('SELECT platform.open_item_post($1,$2,$3,$4)', [
+        grant,
+        request.view.release.releaseId,
+        request.definition.operationId,
+        prepared.recordId,
+      ])
+      .catch((error: unknown) => {
+        if (
+          error instanceof Error &&
+          /^(openItemPost\.(previewChanged|unearnedSuppliedLine)|billClaim\.(voidUnavailable|alreadyVoided|originChanged))$/u.test(
+            error.message,
+          )
+        )
+          return refused(error.message);
+        throw error;
+      });
+  }
+
+  /**
+   * ACCT-DOC-CORE: issue the source, post its one entry, then apply its whole
+   * total to the one target, in this transaction. Lock order, as every other
+   * posting path: the counterparty, then the item rows in apply's sorted
+   * order (source and target), then the journal writer's counter. Applying
+   * writes no entry. A zero total refuses before any write. Any refusal rolls
+   * back both legs.
+   */
+  async #issueApply(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    binding: Bound<'openItem.issueApply/v1'>,
+    grant: string,
+    moves: ItemMove[],
+  ): Promise<Applied> {
+    if (units(prepared.arguments.total, binding.issue.item.scale) === 0n)
+      return refused('openItem.amountInvalid');
+    const source = this.#storage.item(binding.issue.item);
+    const ends = [
+      { id: prepared.recordId, item: source },
+      ...prepared.applications.map((line) => ({
+        id: line.target,
+        item: this.#storage.item(binding.apply.target),
+      })),
+    ].sort((left, right) =>
+      left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+    );
+    await withModuleRuntimeRole(client, async () => {
+      await this.#counterparty(client, request, source, prepared);
+      for (const end of ends)
+        await this.#lock(client, request, end.item, prepared.company, end.id);
+    });
+    const issued = await this.#issue(
+      client,
+      request,
+      prepared,
+      binding.issue,
+      grant,
+      moves,
+    );
+    await this.#post(client, request, prepared, grant);
+    const applied = await this.#apply(
+      client,
+      request,
+      { ...prepared, expectedRevision: issued.revision },
+      binding.apply,
+      moves,
+    );
+    const after = new Map(
+      applied.changes.map((change) => [change.fieldId, change.after]),
+    );
+    return {
+      revision: applied.revision,
+      changes: issued.changes.map((change) =>
+        after.has(change.fieldId)
+          ? { ...change, after: after.get(change.fieldId)! }
+          : change,
+      ),
+      metadata: { ...issued.metadata, ...applied.metadata },
+    };
+  }
+
+  async #visibleCredit(
+    request: IssueReviewRequest | Preparation,
+    binding: Bound<typeof TARGET_ISSUE_BINDING_VERSION>,
+    company: string,
+    recordId: string,
+  ) {
+    const read = request.targetIssueSourceRead;
+    if (
+      !read ||
+      read.sourceEntityId !== binding.apply.source.entityId ||
+      read.queryType !== 'get' ||
+      read.legalEntityScope?.cardinality !== 'exactlyOne'
+    )
+      return refused('openItem.unavailable');
+    const result = await this.context.queryGateway.invoke(request.view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: read.queryId,
+      arguments: {
+        [read.legalEntityScope.operand.parameterId]: company,
+        recordId,
+      },
+    });
+    const record = result.records.find((row) => row.recordId === recordId);
+    if (!record) return refused('openItem.recordMissing');
+    if (!Object.hasOwn(record.values, binding.apply.source.balanceFieldId))
+      return refused('openItem.unavailable');
+    return record;
+  }
+
+  /**
+   * OPEN-ITEM-TARGET-EXECUTE-1: issue and post the target, then apply the
+   * bound, existing posted source to it for its whole total, in this
+   * transaction. Lock order, as every other posting path: the counterparty
+   * (read from the target), then both item rows in sorted order, then the
+   * journal writer's counter. Every end check refuses before the first
+   * write; the posting is required (a plan that would write no entry
+   * refuses), and the target must end settled. Any refusal rolls back both
+   * legs. The source's own posting is checked at commit (the apply leg's
+   * deferred end check, once the store resolves this binding's legs).
+   */
+  async #issueTarget(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    binding: Bound<typeof TARGET_ISSUE_BINDING_VERSION>,
+    grant: string,
+    moves: ItemMove[],
+  ): Promise<Applied> {
+    const end = prepared.source ?? refused();
+    const { scale, states } = binding.issue.item;
+    const total = units(prepared.arguments.total, scale);
+    if (total === null || total <= 0n) return refused('openItem.amountInvalid');
+    const target = this.#storage.item(binding.issue.item);
+    const source = this.#storage.item(binding.apply.source);
+    const sourceStates = binding.apply.source.states;
+    await withModuleRuntimeRole(client, async () => {
+      const counterparty = await this.#counterparty(
+        client,
+        request,
+        target,
+        prepared,
+      );
+      const ends = [
+        { id: prepared.recordId, item: target },
+        { id: end.recordId, item: source },
+      ].sort((left, right) =>
+        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+      );
+      const rows = new Map<string, Row>();
+      for (const { id, item } of ends)
+        rows.set(
+          id,
+          await this.#lock(client, request, item, prepared.company, id),
+        );
+      const targetRow = rows.get(prepared.recordId)!;
+      const sourceRow = rows.get(end.recordId)!;
+      const stateOf = (item: ItemStorage, row: Row) =>
+        row[unquote(item.column(item.binding.stateFieldId))];
+      const currencyOf = (item: ItemStorage, row: Row) =>
+        row[unquote(item.column(item.binding.currencyFieldId))];
+      const partyOf = (item: ItemStorage, row: Row) =>
+        String(row[unquote(item.counterparty)]);
+      if (Number(targetRow.revision) !== prepared.expectedRevision)
+        return refused('openItem.recordChanged');
+      if (stateOf(target, targetRow) !== states.draft)
+        return refused('openItem.notDraft');
+      if (partyOf(target, targetRow) !== counterparty)
+        return refused('openItem.recordChanged');
+      if (Number(sourceRow.revision) !== end.expectedRevision)
+        return refused('openItem.recordChanged');
+      const sourceState = stateOf(source, sourceRow);
+      if (
+        sourceState !== sourceStates.open &&
+        sourceState !== sourceStates.partiallySettled
+      )
+        return refused('openItem.sourceNotOpen');
+      if (partyOf(source, sourceRow) !== counterparty)
+        return refused('openItem.counterpartyMismatch');
+      const currency = currencyOf(target, targetRow);
+      if (typeof currency !== 'string' || currency === '')
+        return refused('openItem.currencyMissing');
+      if (currencyOf(source, sourceRow) !== currency)
+        return refused('openItem.currencyMismatch');
+      const available = units(
+        sourceRow[
+          unquote(source.column(binding.apply.source.balanceFieldId))
+        ] ?? null,
+        binding.apply.source.scale,
+      );
+      if (available === null) return refused('openItem.figureMissing');
+      if (available < total) return refused('openItem.exceedsBalance');
+    });
+    // The target always posts: a plan that would write no entry (books not
+    // started, or a zero total) refuses, and the plan must be the one the
+    // person reviewed. The store re-derives and re-compares it on posting.
+    const { plan } = (
+      await client.query<{
+        plan: { disposition: string; postingDigest: string };
+      }>('SELECT platform.open_item_post_preview($1,$2,$3,$4) AS plan', [
+        request.view.release.releaseId,
+        request.definition.operationId,
+        prepared.recordId,
+        prepared.company,
+      ])
+    ).rows[0]!;
+    if (plan.disposition !== 'posted')
+      return refused('openItem.postingRequired');
+    if (plan.postingDigest !== prepared.arguments.postingDigest)
+      return refused('openItemPost.previewChanged');
+    const issued = await this.#issue(
+      client,
+      request,
+      prepared,
+      binding.issue,
+      grant,
+      moves,
+    );
+    await this.#post(client, request, prepared, grant);
+    const applied = await this.#apply(
+      client,
+      request,
+      {
+        ...prepared,
+        recordId: end.recordId,
+        expectedRevision: end.expectedRevision,
+      },
+      binding.apply,
+      moves,
+    );
+    // Read back under the held lock: the target is settled by the source
+    // for exactly its issued total, or the whole command rolls back.
+    const settled = await withModuleRuntimeRole(
+      client,
+      async () =>
+        (
+          await client.query<Row>(
+            `SELECT * FROM ${target.table}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+            [
+              request.context.tenantId,
+              request.context.environmentId,
+              prepared.recordId,
+            ],
+          )
+        ).rows[0],
+    );
+    const figure = (fieldId: string) =>
+      units(settled?.[unquote(target.column(fieldId))] ?? null, scale);
+    if (
+      !settled ||
+      figure(binding.issue.item.totalFieldId) !== total ||
+      figure(binding.issue.item.appliedFieldId) !== total ||
+      figure(binding.issue.item.balanceFieldId) !== 0n ||
+      settled[unquote(target.column(binding.issue.item.stateFieldId))] !==
+        states.settled
+    )
+      throw new Error('a target issue did not settle its target');
+    const after = new Map<string, string>([
+      [binding.issue.item.appliedFieldId, decimal(total, scale)],
+      [binding.issue.item.balanceFieldId, decimal(0n, scale)],
+      [binding.issue.item.stateFieldId, states.settled],
+    ]);
+    return {
+      revision: Number(settled.revision),
+      changes: issued.changes.map((change) =>
+        after.has(change.fieldId)
+          ? { ...change, after: after.get(change.fieldId)! }
+          : change,
+      ),
+      metadata: {
+        ...issued.metadata,
+        ...applied.metadata,
+        source: end.recordId,
+        sourceRevision: String(applied.revision),
+      },
+    };
   }
 
   async #issue(
@@ -1488,7 +2315,63 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       }
       issued.push(row.line_id);
     }
+    // X5-DOCGEN slice 2 (A3, N4, N5): a row fenced on source header cells
+    // issues only while each cell holds the value it was drafted with, and a
+    // held row only while its source is in one of its hold states.
+    const fenced = await client.query<{
+      line_id: string;
+      header_fence: SuppliedHeaderCell[];
+      hold: SuppliedHold | null;
+    }>(
+      'SELECT line_id::text, header_fence, hold FROM platform.open_item_supplied_fences($1)',
+      [String(header.record_id)],
+    );
+    for (const row of fenced.rows) {
+      for (const cell of row.header_fence)
+        if ((await this.#sourceCell(client, request, cell)) !== cell.value)
+          changed();
+      if (row.hold) {
+        const state = await this.#sourceCell(client, request, {
+          entityId: row.hold.entityId,
+          recordId: row.hold.recordId,
+          key: row.hold.fieldId,
+        });
+        if (
+          state === null ||
+          state === undefined ||
+          !row.hold.states.includes(state)
+        )
+          changed();
+      }
+    }
     return issued.sort();
+  }
+
+  /** One stored source header cell as text, held FOR SHARE to commit. */
+  async #sourceCell(
+    client: PoolClient,
+    request: Execution,
+    cell: Pick<SuppliedHeaderCell, 'entityId' | 'recordId' | 'key'>,
+  ): Promise<string | null | undefined> {
+    const entity = this.#storage.entity(cell.entityId);
+    const column =
+      cell.key === '$company'
+        ? quote(entity.legalEntity!.column)
+        : this.#storage.cell(entity, cell.key);
+    const held = await withModuleRuntimeRole(client, () =>
+      client.query<{ value: string | null }>(
+        `SELECT ${column}::text AS value FROM north_star_module.${quote(entity.physicalTableName)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL
+          FOR SHARE`,
+        [
+          request.context.tenantId,
+          request.context.environmentId,
+          cell.recordId,
+        ],
+      ),
+    );
+    const row = held.rows[0];
+    return row ? (row.value === '' ? null : row.value) : undefined;
   }
 
   async #apply(
@@ -1546,6 +2429,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       // A draft source's amount is still editable, and a void or settled one
       // has nothing to give.
       if (!live(source, sourceRow)) return refused('openItem.sourceNotOpen');
+      await this.#refuseUnvoidedHold(
+        client,
+        request.view,
+        request.context,
+        binding.source.entityId,
+        prepared.recordId,
+      );
       const currencyOf = (item: ItemStorage, row: Row) =>
         row[unquote(item.column(item.binding.currencyFieldId))];
       const partyOf = (item: ItemStorage, row: Row) =>
@@ -1725,7 +2615,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return refused('openItem.recordChanged');
       const stateColumn = item.column(binding.item.stateFieldId);
       const balanceColumn = item.column(binding.item.balanceFieldId);
-      if (row[unquote(stateColumn)] !== states.open)
+      // ACCT-DOC-CORE: an item issued at zero is settled with nothing
+      // applied; voiding it releases what it claimed (every declared type).
+      const stateBefore = String(row[unquote(stateColumn)]);
+      if (
+        stateBefore !== states.open &&
+        !(
+          stateBefore === states.settled &&
+          units(
+            row[unquote(item.column(binding.item.totalFieldId))] ?? null,
+            scale,
+          ) === 0n
+        )
+      )
         return refused('openItem.notOpen');
       const applied = units(
         row[unquote(item.column(binding.item.appliedFieldId))] ?? null,
@@ -1771,7 +2673,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           },
           {
             fieldId: binding.item.stateFieldId,
-            before: states.open,
+            before: stateBefore,
             after: states.void,
           },
         ],
@@ -1993,6 +2895,31 @@ export interface SuppliedLine {
   readonly roleId?: string | undefined;
   /** The tax code, on a taxed type: written exactly as given. */
   readonly taxCode?: string | undefined;
+  /**
+   * X5-DOCGEN slice 2 (A11): plain line cells copied from the supplier's
+   * source, the same field IDs on every line of one supply (null is blank).
+   * The supplier's binder refuses amounts, classifications, calculated and
+   * totalled fields; the core refuses a field the line type does not store.
+   */
+  readonly cells?:
+    | readonly { readonly fieldId: string; readonly value: string | null }[]
+    | undefined;
+}
+
+/** A3, N4: one source header cell a supplied row is fenced on at issue: a
+ * field ID, a link ID, or `$company`, with its stored text (null: blank). */
+export interface SuppliedHeaderCell {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly key: string;
+  readonly value: string | null;
+}
+/** N5: the source must be in one of `states` (its state field) at issue. */
+export interface SuppliedHold {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly fieldId: string;
+  readonly states: readonly string[];
 }
 
 export interface SuppliedDraft {
@@ -2062,9 +2989,25 @@ export async function writeSuppliedDraft(
   const cells = supply.lines.map((line) =>
     suppliedLineCells(supply.issue, line),
   );
-  const cellColumns = (cells[0] ?? []).map(
-    ({ fieldId }) => `,${storage.column(lineEntity, fieldId)}`,
-  );
+  const copied = supply.lines.map((line) => line.cells ?? []);
+  const copiedIds = (copied[0] ?? []).map(({ fieldId }) => fieldId);
+  if (
+    copied.some(
+      (row) =>
+        row.length !== copiedIds.length ||
+        row.some(
+          ({ fieldId }, k) =>
+            fieldId !== copiedIds[k] ||
+            fieldId === binding.lines!.amountFieldId ||
+            (cells[0] ?? []).some((cell) => cell.fieldId === fieldId),
+        ),
+    )
+  )
+    return refused('openItem.supplyUnbound');
+  const cellColumns = [
+    ...(cells[0] ?? []).map(({ fieldId }) => fieldId),
+    ...copiedIds,
+  ].map((fieldId) => `,${storage.column(lineEntity, fieldId)}`);
   const scope = [supply.tenantId, supply.environmentId];
   const currencyColumn = item.column(binding.currencyFieldId);
   const stateColumn = item.column(binding.stateFieldId);
@@ -2125,6 +3068,7 @@ export async function writeSuppliedDraft(
           documentId,
           decimal(BigInt(line.cents) * factor, binding.scale),
           ...cells[index]!.map(({ value }) => value),
+          ...copied[index]!.map(({ value }) => value),
         ],
       );
     await recordCreations(
@@ -2186,6 +3130,11 @@ export async function recordSuppliedLines(
         readonly recordId: string;
         readonly cursor: string;
       }[];
+      /** X5-DOCGEN slice 2 (0159): consumed among draft and issued rows. */
+      readonly consumeOnce?: boolean;
+      readonly headerFence?: readonly SuppliedHeaderCell[];
+      readonly hold?: SuppliedHold;
+      readonly declarationDigest?: string;
     }[];
     readonly withdrawn: readonly string[];
   },

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BILL-VOID-ACCOUNT-EVIDENCE-1",
+  "entries": [
+    {
+      "name": "void-omitted-release",
+      "file": "db/migrations/0182_bill_void_exact.sql",
+      "claim": "A void that undoes only some issue allocations cannot commit, so no receipt stays unreleased.",
+      "original": "    ORDER BY o.settlement_id;",
+      "replacement": "    ORDER BY o.settlement_id LIMIT 1;",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the unchanged void form failed"
+        }
+      ]
+    },
+    {
+      "name": "void-origin",
+      "file": "db/migrations/0182_bill_void_exact.sql",
+      "claim": "The void mirrors only the issue entry its own claim posted.",
+      "original": "AND x.inputs_digest=issue.inputs_digest;",
+      "replacement": "AND x.inputs_digest<>issue.inputs_digest;",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the unchanged void form failed"
+        }
+      ]
+    }
+  ]
+}

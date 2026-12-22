@@ -2,6 +2,16 @@ import {
   DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY,
   type CustomizationRefusalCode,
 } from './apply.js';
+import {
+  CHANGE_KINDS,
+  authoringRuleEntries,
+  boardView,
+  bookingSet,
+  calendarView,
+  inRegistryOrder,
+  resourceRowsView,
+  timelineView,
+} from './change-kinds/index.js';
 
 /**
  * The platform's own authoring rules, stated to the AI drafter so a
@@ -35,12 +45,20 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_BOOKING_SLOT_CONFLICT: [
     'A role is declared after its resource is declared bookable (earlier in the change set or already published). The owner is a company-owned record type with an offered detail query and update permission, and is not the resource itself. A role name is used once per owner and is permanent.',
   ],
+  CUSTOMIZE_BOOKING_STATES_CONFLICT: [
+    'Limit a listed booking role to listed states of its owner record. A role has at most one active rule; open the old rule in the same change before setting a new one. Cancel is always allowed. Remove or re-place a placed Hold or Confirm button first.',
+  ],
   CUSTOMIZE_RECORD_TYPE_EXISTS: [
     'A new record type label must differ from every existing record type label.',
   ],
+  CUSTOMIZE_REUSE_CHOICE_NEEDED: [
+    'When a record type this change set adds already exists (the same label), add a reuse entry for it: use the existing record type (each incompatible field, link, line table or rule then needs map, add as new, or leave out) or keep both under a different label. A mapped field must have the same kind, unit, currency, scale, choices, required and unique settings.',
+    'A rule the existing record type does not have (an approval on or off, a lifecycle, a linked step, posting) changes it for everyone using it: the owner answers add (apply it) or leave out. A member the sharing check does not compare (a list view, layout, choice, stock or fill binding) can only be left out. Name each part exactly as the question names it.',
+  ],
   CUSTOMIZE_TARGET_NOT_FOUND: [
     'Every ID you use is listed below or is the predictable ID of a record type created earlier in the same change set; never invent other IDs.',
-    'A link is created in the same change set as the record type it starts from, or added later to a record type that already exists (then it must be optional, and records saved before it keep it empty and cannot be given it yet); both record types must exist.',
+    'A link is created in the same change set as the record type it starts from, or added later to a record type or line table that already exists (then it must be optional, and records saved before it keep it empty and cannot be given it yet); both record types must exist.',
+    'A customer approve/decline link locks its record once decided: the record can be changed only in its first state, so neither move may return it to that state.',
   ],
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: [
     'Only the record types listed as targets can be customized. Line tables cannot have Address fields.',
@@ -50,7 +68,7 @@ export const AUTHORING_RULES: Readonly<
     'Only choice fields added by customization can gain choices; the listed choice fields are the ones that can.',
   ],
   CUSTOMIZE_LIST_VIEW_INVALID: [
-    'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one value per filter field, up to three: a declared filter value, a choice or status option of the record type, or "mine" through a link to the workers (one per view; it narrows the list and is not a permission). Hiding columns must keep the columns a saved view uses, including a worker link a view reads as mine.',
+    'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one value per filter field, up to three: a declared filter value, a choice or status option of the record type, or "mine" through a link to the workers (one per view; it narrows the list and is not a permission). Hiding columns must keep the columns a saved view uses, including a worker link a view reads as mine. A charge so far needs a price rule that drafts onto an invoice for the list\'s record type.',
   ],
   CUSTOMIZE_FIELD_NOT_ON_LIST: [
     'A list keeps at least one visible column and its record title; arrange only the columns listed for that list.',
@@ -58,18 +76,16 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: [
     'A record template selects a listed collection, its declared context and compatible fields, including every required column.',
   ],
-  CUSTOMIZE_RESOURCE_ROWS_CONFLICT: [
-    "A resource-row calendar shows 1 to 20 declared unit roles of one company-owned record type, on the company business calendar, with up to three facts from its List. To show a new role, revise the existing calendar; a calendar that a booking set uses to choose resources cannot be removed or lose that set's roles.",
-  ],
-  CUSTOMIZE_BOOKING_SET_CONFLICT: [
-    'A booking set books 2 to 20 declared scheduled roles of one company-owned record type together, with a resource-row calendar that shows every role. A set name is permanent; a revision only appends roles; a retired set keeps Cancel and cannot be revised.',
-  ],
-  CUSTOMIZE_CALENDAR_CONFLICT: [
-    'Choose a listed date or compatible endpoints, an axis zone and up to three facts.',
-  ],
-  CUSTOMIZE_BOARD_CONFLICT: [
-    "A board groups a list by its record type's lifecycle: choose stages from that lifecycle, moves between the chosen stages and at most three facts.",
-  ],
+  // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
+  ...authoringRuleEntries(
+    inRegistryOrder(CHANGE_KINDS, [
+      resourceRowsView,
+      bookingSet,
+      timelineView,
+      calendarView,
+      boardView,
+    ]),
+  ),
   CUSTOMIZE_MAP_CONFLICT: [
     'A map view names a listed map collection, one of its direct Address fields and one of its listed route-order fields; a route group, day field or saved view must be one listed for that collection. Editing or retiring a map view requires its current revision.',
   ],
@@ -93,16 +109,31 @@ export const AUTHORING_RULES: Readonly<
     'A layout edit uses the listed section and field IDs of that layout.',
   ],
   CUSTOMIZE_BILLING_BINDING_INVALID: [
-    "bindRatePlan binds a rate plan version you added to a company-owned record type you built, once per record type and once per plan: a required customer link (to the invoice's customer type when it drafts), a currency field, a start and an end date-time, and, to generate charges, a receivable invoice type with lines whose only required fields Generate fills. To bill booking possession (hand-over to return) choose a tracked booking slot the record type owns, in the plan's unit, and no quantity field. Never supply ids.",
+    "bindRatePlan binds a rate plan version you added to a company-owned record type you built, once per plan. A record type already billed takes another binding only under a new binding name, for other work than its bindings bill (never a second time charge: put both rates in one plan; never the same meter twice; never a fixed fee under a component ID already billed), with the same customer, currency and invoice type; its one Generate charges drafts every binding onto one invoice. Each binding names a required customer link (to the invoice's customer type when it drafts), a currency field, a start and an end date-time, and, to generate charges, a receivable invoice type with lines whose only required fields Generate fills. To bill booking possession (hand-over to return) choose a tracked booking slot the record type owns, in the plan's unit, and no quantity field. Never supply ids.",
   ],
   CUSTOMIZE_LINE_STOCK_INVALID: [
     'declareLineStock makes the lines of a company-owned record type you built take stock: a lines table, a required line link to an Item, a number field for the quantity, and a link to a Location on the lines or on the record. This version takes stock with a button and counts quantity only. Never supply ids.',
+  ],
+  CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED: [
+    "A calculation use binds each input to a field it can read (a whole number to a number or money field with at least the field's decimal places, text to text, choice or date, a date to a date, yes or no to yes or no) and each set output to a field it fits. It never sets a field the platform writes: the state, an assigned number, a calculated, resolved or quantity-entry value, or a field no create or edit action writes; a field only a create writes can only be a default (whenEmpty). It may set a field a formula reads (the platform recalculates the formula after it), but not a field a price or value lookup reads, and no calculation may read a value the platform calculates from a field a calculation on that record type sets. On a record type whose edits go through approved changes, it sets only fields the amendment writes. An input may be optional (null when the field is empty) only with an example where it is null.",
+  ],
+  CUSTOMIZE_LINE_FILL_INVALID: [
+    "declareLineFill lets a company-owned record type you built fill its lines from the lines of the record one of its links names: the record type, its lines table, the link, that record type's lines table, a number field on the record for how many to make, optionally a number field on the source for how many it makes, the line fields or links to copy (scaled: true multiplies a number), and the lifecycle states where the button is offered. One fill per link. Never supply ids.",
+  ],
+  CUSTOMIZE_STRUCTURE_INVALID: [
+    'declareStructure lets the lines of a company-owned record type you built name another record of the same type: a lines table, an optional link on the lines to that same record type (add it with addLink first), and a number field on the lines for the quantity; batch, item, makes, isDefault and explode are optional. Leave rollUp out for now.',
+  ],
+  CUSTOMIZE_ITEM_FLOW_INVALID: [
+    'declareItemFlow makes the lines of a company-owned record type you built count toward stock planning, as demand (Committed) or supply (On order) on Stock by item and the Buying worklist: a lines table, a line link to an Item, a number field for the quantity, optionally a number field for what is already done, and the states of the record in which its lines count -- never its first state and never one it cannot leave. One flow per lines table and direction, at most four.',
   ],
   CUSTOMIZE_TIME_CLOCK_INVALID: [
     'addTimeEntries puts Clock in and Clock out on one company-owned record type you built, once per record type, with two more actions on its page. setTimeClockRules sets the time rules for the whole business; a new one replaces the one before. Never supply ids.',
   ],
   CUSTOMIZE_WORK_LOG_INVALID: [
     'addWorkLog puts a work log on one company-owned record type you built, once per record type: an Add log entry action and a Work log section where each entry records who wrote it and when, and is never edited or deleted. Say whether entries have a kind (such as Found, Did, Next; required or optional) and who may add entries. Never supply ids.',
+  ],
+  CUSTOMIZE_GUARD_MOVE_INVALID: [
+    'guardMove makes an action of a record type wait for the record it links to: choose a listed action, a listed link and stages of the linked record type. Every action into the same stage waits too. It needs its own draft. Never supply ids.',
   ],
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: [
     'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',

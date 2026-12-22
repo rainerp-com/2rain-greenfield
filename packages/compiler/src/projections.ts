@@ -4,6 +4,13 @@ import {
   BOOKING_TASK_SURFACE_READER,
 } from '../../canonical-model/src/booking-binding-schema.js';
 import {
+  DOCGEN_BILL_SURFACE_READER,
+  DOCGEN_BUILT_IN_SURFACE_READER,
+  DOCGEN_COLLECT_SURFACE_READER,
+  DOCGEN_RATED_SURFACE_READER,
+  DOCGEN_PER_LINE_SURFACE_READER,
+  DOCGEN_LINE_UNIT_SURFACE_READER,
+  DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
@@ -15,6 +22,11 @@ import {
   readsViewer,
   WORK_LOG_SURFACE_READER,
 } from '../../canonical-model/src/work-log.js';
+import {
+  ITEM_FLOW_SURFACE_READER,
+  RECEIVED_STOCK_SURFACE_READER,
+  SETTLED_STOCK_SURFACE_READER,
+} from '../../canonical-model/src/item-flow.js';
 import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -38,6 +50,7 @@ import {
 } from '../../canonical-model/src/record-import.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import { reviewsRecognition } from '../../canonical-model/src/recognition.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
@@ -101,6 +114,7 @@ import {
   FILTERED_AGGREGATE_QUERY_READER,
   validatesAggregates,
   DERIVED_CHAIN_OPERATION_READER,
+  type CompiledHeaderDependent,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
@@ -117,6 +131,7 @@ import {
 import {
   bindOpenItems,
   declaresOpenItems,
+  isOpenItemCarryIn,
   LEDGER_MAP_PUT_CAPABILITY,
   OPEN_ITEM_OPERATION_READER,
   type BoundOpenItems,
@@ -132,7 +147,12 @@ import {
   REPORT_LINK_GROUP_SURFACE_READER,
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
-import { billingReleaseTerms } from '../../canonical-model/src/billing.js';
+import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
+import {
+  billingReleaseTerms,
+  RUNNING_CHARGE_SURFACE_READER,
+} from '../../canonical-model/src/billing.js';
+import { listNeedsRunningChargeReader } from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   POPUP_READER,
@@ -686,6 +706,7 @@ export function lowerBaseProjectionPayloads(
         verificationPackageRevision,
         confirmationRequiredFor,
         reversibility,
+        notYetExecutable(verificationPackageRevision),
       ),
       undefined,
       agentFloor > agentCapability.minimumVersion
@@ -747,6 +768,9 @@ export function lowerBaseProjectionPayloads(
         : 0,
       surfaces.some((s) => s.report?.body.version === 'grouped-report/v3')
         ? REPORT_LINK_GROUP_SURFACE_READER
+        : 0,
+      surfaces.some((s) => s.report?.body.version === 'grouped-report/v4')
+        ? REPORT_PIVOT_SURFACE_READER
         : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
@@ -1113,7 +1137,46 @@ export function lowerBaseProjectionPayloads(
     surface.requiredRuntimeCapability = {
       ...surface.requiredRuntimeCapability,
       minimumVersion: Math.max(
-        DOCGEN_SURFACE_READER,
+        // Slice 2: a `bill` generation needs the reader that parses it.
+        generations.some((g) => g.target.kind === 'bill')
+          ? DOCGEN_BILL_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // X5-DOCGEN-3a: a per-line Raise needs the reader that parses it.
+        generations.some((g) => g.target.kind === 'create' && g.target.perLine)
+          ? DOCGEN_PER_LINE_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // X5-DOCGEN-3b: a Raise into a built-in type (no back link, stamps).
+        generations.some(
+          (g) =>
+            g.target.kind === 'create' &&
+            !/:entity\.custom_/u.test(g.target.entityId),
+        )
+          ? DOCGEN_BUILT_IN_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // DOCUMENT-FROM-SOURCE-1: copying only the short lines.
+        generations.some(
+          (g) => g.target.kind === 'create' && g.target.lines?.shortfall,
+        )
+          ? DOCGEN_SHORTFALL_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // BUILTIN-LINKS-2: the press checks each copied line's unit.
+        generations.some(
+          (g) => g.target.kind === 'create' && g.target.lines?.unit,
+        )
+          ? DOCGEN_LINE_UNIT_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // BILLABLE-SOURCES-1: a collect generation needs its reader.
+        generations.some((g) => g.target.kind === 'collect')
+          ? DOCGEN_COLLECT_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // RATED-SOURCES-1: a source priced by a calculation needs its reader.
+        generations.some(
+          (g) =>
+            g.target.kind === 'collect' &&
+            g.target.sources.some((src) => src.price.kind === 'calculated'),
+        )
+          ? DOCGEN_RATED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
     };
@@ -1242,6 +1305,30 @@ function plan(
     requiredRuntimeCapability:
       requiredRuntimeCapability ?? runtimeCapabilities[familyId],
   };
+}
+
+/**
+ * PUBLISH-SET-1: the semantic constructs a compiled release's semantic model
+ * holds, computed from the normalized package alone, so a change set's
+ * per-member review sections compare two states that are never compiled
+ * against each other.
+ */
+export function semanticModelConstructs(
+  packageRevision: NormalizedApplicationPackage,
+): readonly {
+  readonly constructKind: string;
+  readonly semanticFingerprint: string;
+  readonly subjectId: string;
+}[] {
+  return (
+    semanticModelPayload(packageRevision) as {
+      constructs: {
+        constructKind: string;
+        semanticFingerprint: string;
+        subjectId: string;
+      }[];
+    }
+  ).constructs;
 }
 
 function semanticModelPayload(
@@ -1461,6 +1548,11 @@ function resolvedEffect(
     (candidate) => candidate.transitionId === effect.transition.targetId,
   )!;
   return {
+    // CANCEL-EFFECTS-1: a move the owner marked as cancelling says so in its
+    // compiled effect, so the writer refuses a cancellation that would leave
+    // the record's bookings open. Absent stays absent: every unmarked move
+    // keeps its bytes.
+    ...(transition.meaning === 'cancels' ? { cancels: true } : {}),
     entity: machine.entity,
     fromStateId: transition.fromState.targetId,
     kind: effect.kind,
@@ -1489,6 +1581,7 @@ export function lineTotalsOf(
         rollups: new Map(),
         createOnly: new Map(),
         derivedTotals: new Map(),
+        totalTypes: new Map(),
         chained: false,
         dateMaths: false,
         transitionLocked: new Map(),
@@ -1602,8 +1695,15 @@ function operationCatalogPayload(
         ...('documentPosting' in operation && operation.documentPosting
           ? { documentPosting: operation.documentPosting }
           : {}),
+        ...('orderAction' in operation && operation.orderAction
+          ? { orderAction: operation.orderAction }
+          : {}),
         ...('lineStock' in operation && operation.lineStock
           ? { lineStock: operation.lineStock }
+          : {}),
+        // BOM-3a: "Lines can contain another list" (structure/v1).
+        ...('structure' in operation && operation.structure
+          ? { structure: operation.structure }
           : {}),
         // TIME-CLOCK: the block's Clock in or Clock out binding.
         ...('timeClock' in operation && operation.timeClock
@@ -1687,6 +1787,8 @@ function operationCatalogPayload(
                     declaresJournalCostObject(operation) ||
                     declaresDocumentStock(operation) ||
                     reviewsStockTransfer(operation) ||
+                    // DEFERRED-REVENUE-1: the ledger's review supplies them.
+                    reviewsRecognition(operation) ||
                     'booking' in operation ||
                     // TIME-CLOCK: clock out carries its entry; clock in none.
                     'timeClock' in operation ||
@@ -1707,6 +1809,8 @@ function operationCatalogPayload(
                         totalled: lineTotals.totalled.get(entityId),
                         transitionLocked:
                           lineTotals.transitionLocked.get(entityId),
+                        headerDependents:
+                          lineTotals.headerDependents?.get(entityId),
                         protectedIds: openItems.protectedFields.get(entityId),
                       }
                     : {},
@@ -2008,6 +2112,12 @@ function surfaceManifestPayload(
     )
       ? LIST_FILTER_SURFACE_READER
       : 0,
+    // RUNNING-CHARGE: a List column read per row through a plan's quote.
+    original.surfaces.some((surface) =>
+      listNeedsRunningChargeReader((surface as { list?: unknown }).list),
+    )
+      ? RUNNING_CHARGE_SURFACE_READER
+      : 0,
     original.entities.some(
       (entity) => 'reportSource' in entity && entity.reportSource,
     )
@@ -2050,6 +2160,45 @@ function surfaceManifestPayload(
     // WORK-LOG: the generic viewer value, read on the server for the viewer.
     [...compositions.values()].some((value) => readsViewer(value))
       ? WORK_LOG_SURFACE_READER
+      : 0,
+    original.surfaces.some((surface) =>
+      (
+        ('list' in surface ? surface.list : undefined) as
+          SurfaceList | undefined
+      )?.figures?.sums.some((sum) => sum.settledStock !== undefined),
+    )
+      ? SETTLED_STOCK_SURFACE_READER
+      : 0,
+    original.surfaces.some((surface) =>
+      (
+        ('list' in surface ? surface.list : undefined) as
+          SurfaceList | undefined
+      )?.figures?.sums.some(
+        (sum) =>
+          sum.settledStock !== undefined &&
+          original.operations.some(
+            (op) =>
+              op.operationId === sum.settledStock &&
+              'documentPosting' in op &&
+              op.documentPosting &&
+              'effect' in op.documentPosting &&
+              op.documentPosting.effect === 'receive',
+          ),
+      ),
+    )
+      ? RECEIVED_STOCK_SURFACE_READER
+      : 0,
+    // BOM-5: a List figure matching its rows through a link, or subtracting
+    // a settled number of the row's own (item flows on the stock Lists).
+    original.surfaces.some((surface) =>
+      (
+        ('list' in surface ? surface.list : undefined) as
+          SurfaceList | undefined
+      )?.figures?.sums.some(
+        (sum) => sum.rows.relation === true || sum.settled !== undefined,
+      ),
+    )
+      ? ITEM_FLOW_SURFACE_READER
       : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
@@ -2781,6 +2930,7 @@ function agentDiscoveryPayload(
   original: VersionedNormalizedApplicationPackage,
   confirmationRequiredFor: readonly string[],
   reversibility: ReversibilityDeclaration | undefined,
+  withheld: ReadonlySet<string>,
 ): unknown {
   const declared = new Map(
     original.queries.map((query) => [String(query.queryId), query]),
@@ -2811,10 +2961,12 @@ function agentDiscoveryPayload(
     kind: 'agentDiscoveryPayload',
     ...(confirmationRequiredFor.length ? { confirmationRequiredFor } : {}),
     operations: [
-      ...packageRevision.operations.map((operation) => ({
-        operationId: operation.operationId,
-        readBackQueryId: operation.readBack.targetId,
-      })),
+      ...packageRevision.operations
+        .filter((operation) => !withheld.has(operation.operationId))
+        .map((operation) => ({
+          operationId: operation.operationId,
+          readBackQueryId: operation.readBack.targetId,
+        })),
       ...lineFillOperations(original).map(
         ({ operationId, readBackQueryId }) => ({
           operationId,
@@ -2844,11 +2996,51 @@ function agentDiscoveryPayload(
     })),
     ...(listPresets.length > 0 ? { listPresets } : {}),
     ...(metricCards.length > 0 ? { metricCards } : {}),
-    ...(reversibility ? { reversibility } : {}),
+    ...(reversibility
+      ? {
+          reversibility: {
+            ...reversibility,
+            operations: reversibility.operations.filter(
+              ({ operationId }) => !withheld.has(operationId),
+            ),
+          },
+        }
+      : {}),
     schemaVersion: payloadSchemaVersions[PROJECTION_FAMILY_IDS.agentDiscovery],
     surfaces: packageRevision.surfaces.map((surface) => surface.surfaceId),
     toolIds: [...OPERATIONS_AGENT_TOOL_IDS],
+    // The declared marker: each withheld operation by name and reason, so the
+    // activation parity check excludes exactly these (OO-2a round 2). Absent
+    // when nothing is withheld, so other releases' payloads are unchanged.
+    ...(withheld.size > 0
+      ? {
+          withheldOperations: [...withheld]
+            .sort(compare)
+            .map((operationId) => ({
+              operationId,
+              reason: AGENT_WITHHELD_NOT_YET_EXECUTABLE,
+            })),
+        }
+      : {}),
   };
+}
+
+/** The one reason an operation is withheld from agent discovery today. */
+export const AGENT_WITHHELD_NOT_YET_EXECUTABLE = 'notYetExecutable';
+
+/**
+ * OO-2a: operations the release declares but no executor runs yet stay out of
+ * agent discovery, so the assistant is never offered a dead action. The
+ * declared carry-in is withheld until OO-2b registers its executor.
+ */
+function notYetExecutable(
+  revision: VersionedNormalizedApplicationPackage,
+): ReadonlySet<string> {
+  return new Set(
+    [...openItemsOf(revision).operations].flatMap(([operationId, binding]) =>
+      isOpenItemCarryIn(binding) ? [operationId] : [],
+    ),
+  );
 }
 
 function hasSavedListLayouts(original: VersionedNormalizedApplicationPackage) {
@@ -3123,9 +3315,14 @@ function agentFigures(figures: SurfaceListFigures) {
       figureId: sum.figureId,
       rows: {
         matchFieldId: sum.rows.match,
+        ...(sum.rows.relation ? { matchThrough: 'relation' as const } : {}),
         queryId: sum.rows.query.targetId,
         ...(sum.rows.quantity ? { quantityFieldId: sum.rows.quantity } : {}),
       },
+      ...(sum.settled ? { settledFieldId: sum.settled } : {}),
+      ...(sum.settledStock
+        ? { settledStockOperationId: sum.settledStock }
+        : {}),
       ...(sum.within ? { within: within(sum.within) } : {}),
       ...(sum.related
         ? {
@@ -3483,6 +3680,8 @@ function operationInputContract(
     readonly totalled?: readonly CompiledTotalledRelation[] | undefined;
     /** G13: a child transition under a widened aggregate locks its parent. */
     readonly transitionLocked?: readonly CompiledTotalledRelation[] | undefined;
+    /** G16-LINKED-READS-S2: the lines a header write re-derives. */
+    readonly headerDependents?: readonly CompiledHeaderDependent[] | undefined;
     /** OPEN-ITEM-1: core-written role fields, out of every input. */
     readonly quantityEntries?: readonly QuantityEntry[];
     readonly protectedIds?: ReadonlySet<string> | undefined;
@@ -3689,6 +3888,13 @@ function operationInputContract(
           lineTotals.transitionLocked?.length
         ? { totalledRelations: lineTotals.transitionLocked }
         : {}),
+    // G16-LINKED-READS-S2: a header write that changes a field its lines'
+    // stored values read re-derives them (update, or a move with a patch).
+    ...(writesFields &&
+    effectKind !== 'createRecordEffect' &&
+    lineTotals.headerDependents?.length
+      ? { headerDependents: lineTotals.headerDependents }
+      : {}),
     writableFieldIds: writesFields
       ? fields.map((field) => field.fieldId).sort(compare)
       : [],

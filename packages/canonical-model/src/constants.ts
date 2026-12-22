@@ -31,7 +31,7 @@ export const LATEST_LANGUAGE_VERSION = LANGUAGE_VERSIONS.v6;
  * THIS CONSTANT IS NOT THE ARTIFACT EVENT, and `LANG-ADOPT-v5` measured that
  * rather than inheriting it. Moving this line and its normalization pair alone
  * leaves `check:app-release` green with byte-identical `app.authored.json` and
- * `app.compiled.json`: the release path takes `languageVersion` from the
+ * `app.compiled/`: the release path takes `languageVersion` from the
  * normalized definition's own bytes (`compile-app-release.ts`
  * `compileNormalizedDefinition`), not from the profile. What mints a lineage
  * entry is the AUTHORED edit -- the six `const version` declarations in

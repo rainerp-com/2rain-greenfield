@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "ROLLUPS-S1",
+  "entries": [
+    {
+      "name": "rollups-inner-window-refused",
+      "claim": "A total of totals never reads a windowed inner total, whose ends are child dates no authorizing list selects.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      if (inner.window)",
+      "replacement": "      if (inner.window && inner.fieldId === '')",
+      "test": {
+        "files": ["test/unit/rollups-nested.test.ts"],
+        "namePattern": "^ROLLUPS-S1: refusals by name$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/rollups-nested.test.ts",
+          "name": "ROLLUPS-S1: refusals by name",
+          "expected": "the binder admitted it"
+        }
+      ]
+    },
+    {
+      "name": "rollups-inner-correlated",
+      "claim": "Each child's inner total sums only that child's own lines, not lines correlated to the outer record.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  const innerRecordAlias = line;",
+      "replacement": "  const innerRecordAlias = ROLLUP_RECORD_ALIAS;",
+      "test": {
+        "files": ["test/postgres/rollups-nested.test.ts"],
+        "namePattern": "^ROLLUPS-S1: a work order adds its visits’ own material totals, live and own-company only, withheld unless the materials are readable$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rollups-nested.test.ts",
+          "name": "ROLLUPS-S1: a work order adds its visits’ own material totals, live and own-company only, withheld unless the materials are readable",
+          "expected": "the inner total was not correlated to its own visit, or counted an archived line, another project's or another company's materials"
+        }
+      ]
+    },
+    {
+      "name": "rollups-archived-excluded",
+      "claim": "Archived lines never count, at either level of a total of totals.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(line, plan.lines, recordAlias, record)}${scope}${conditions.map((condition) => `\\n          AND ${condition}`).join('')})`;",
+      "replacement": "          ${sameCompanySql(line, plan.lines, recordAlias, record)}${scope}${conditions.map((condition) => `\\n          AND ${condition}`).join('')})`;",
+      "test": {
+        "files": ["test/postgres/rollups-nested.test.ts"],
+        "namePattern": "^ROLLUPS-S1: a work order adds its visits’ own material totals, live and own-company only, withheld unless the materials are readable$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rollups-nested.test.ts",
+          "name": "ROLLUPS-S1: a work order adds its visits’ own material totals, live and own-company only, withheld unless the materials are readable",
+          "expected": "the inner total was not correlated to its own visit, or counted an archived line, another project's or another company's materials"
+        }
+      ]
+    },
+    {
+      "name": "rollups-inner-list-authorized",
+      "claim": "A total of totals is withheld unless the reader may list the inner total's lines too.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      allowed = innerRead.decision === 'ALLOW' && innerRead.predicateAccepted;",
+      "replacement": "      allowed = innerRead.decision !== undefined;",
+      "test": {
+        "files": ["test/postgres/rollups-nested.test.ts"],
+        "namePattern": "^ROLLUPS-S1: a work order adds its visits’ own material totals, live and own-company only, withheld unless the materials are readable$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rollups-nested.test.ts",
+          "name": "ROLLUPS-S1: a work order adds its visits’ own material totals, live and own-company only, withheld unless the materials are readable",
+          "expected": "a total of totals over materials the reader cannot list was shown"
+        }
+      ]
+    },
+    {
+      "name": "rollups-validation-refused",
+      "claim": "A validation rule cannot read a total of totals (a grandchild write does not lock the record).",
+      "file": "packages/canonical-model/src/formula-validation-bindings.ts",
+      "original": "    return 'A rule cannot read a total of totals yet: compare it on the page instead.';",
+      "replacement": "    return null;",
+      "test": {
+        "files": ["test/unit/rollups-nested.test.ts"],
+        "namePattern": "^ROLLUPS-S1: refusals by name$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/rollups-nested.test.ts",
+          "name": "ROLLUPS-S1: refusals by name",
+          "expected": "a rule read a total of totals"
+        }
+      ]
+    },
+    {
+      "name": "rollups-query-floor",
+      "claim": "A get with a total of totals requires the nested aggregate query reader.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      nestedAggregates = true;",
+      "replacement": "      nestedAggregates = false;",
+      "test": {
+        "files": ["test/unit/rollups-nested.test.ts"],
+        "namePattern": "^ROLLUPS-S1: the compiled get pins the total of totals and takes the nested query reader$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/rollups-nested.test.ts",
+          "name": "ROLLUPS-S1: the compiled get pins the total of totals and takes the nested query reader",
+          "expected": "a total of totals did not raise the query floor"
+        }
+      ]
+    }
+  ]
+}

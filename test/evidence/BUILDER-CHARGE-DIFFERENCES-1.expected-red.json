@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "BUILDER-CHARGE-DIFFERENCES-1",
+  "entries": [
+    {
+      "name": "builder-difference-price",
+      "claim": "Preserve a small price difference even above the safe integer range.",
+      "file": "apps/web/src/saved-charge-differences.ts",
+      "original": "billed !== received",
+      "replacement": "Number(billed) !== Number(received)",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "saved differences compare compatible prices and visible receipt quantities exactly"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "saved differences compare compatible prices and visible receipt quantities exactly",
+          "expected": "lost a one-place price difference"
+        }
+      ]
+    },
+    {
+      "name": "builder-difference-currency",
+      "claim": "Never subtract prices in different currencies.",
+      "file": "apps/web/src/saved-charge-differences.ts",
+      "original": "charge.currency !== receipt.currency",
+      "replacement": "false",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "saved differences compare compatible prices and visible receipt quantities exactly"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "saved differences compare compatible prices and visible receipt quantities exactly",
+          "expected": "compared different currencies"
+        }
+      ]
+    },
+    {
+      "name": "builder-difference-unit",
+      "claim": "Require the same saved unit before combining quantities or comparing prices.",
+      "file": "apps/web/src/saved-charge-differences.ts",
+      "original": "charge.unit !== receipt.unit",
+      "replacement": "false",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "saved differences compare compatible prices and visible receipt quantities exactly"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "saved differences compare compatible prices and visible receipt quantities exactly",
+          "expected": "compared incompatible units"
+        }
+      ]
+    },
+    {
+      "name": "builder-difference-quantity",
+      "claim": "Include all visible quantities for this receipt line.",
+      "file": "apps/web/src/saved-charge-differences.ts",
+      "original": "[charge.quantity, ...otherQuantities]",
+      "replacement": "[charge.quantity]",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "saved differences compare compatible prices and visible receipt quantities exactly"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "saved differences compare compatible prices and visible receipt quantities exactly",
+          "expected": "rounded away the excess quantity"
+        }
+      ]
+    },
+    {
+      "name": "builder-difference-join",
+      "claim": "Only count the selected receipt line.",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "original": "sibling.relationLabels?.[link.sourceRelation]?.recordId !==\n          receipt.recordId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "combined different receipt lines or units"
+        }
+      ]
+    },
+    {
+      "name": "builder-difference-once",
+      "claim": "Never include the selected line twice.",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "original": "new Set([line.recordId])",
+      "replacement": "new Set<string>()",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "the charge counted the selected line twice"
+        }
+      ]
+    }
+  ]
+}

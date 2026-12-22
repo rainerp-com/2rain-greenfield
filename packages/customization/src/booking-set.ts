@@ -593,14 +593,24 @@ export function applyBookingSet(
     const {
       resourceEligibility: _eligibility,
       resourceBlocks: _blocks,
+      resourcePlan: _plan,
+      overbook: _overbook,
       ...terms
     } = member.booking as Row;
     void _eligibility;
     void _blocks;
+    void _plan;
+    void _overbook;
     // Rules stay on members (amendment 9): the roots carry no eligibility or
-    // block, so a set retire never removes a rule's anchor.
+    // block, so a set retire never removes a rule's anchor. RESOURCE-
+    // ALLOCATION-1: nor a plan (working hours, days off, capacity) or an
+    // Overbook mark; a plan rides unit Holds only. BOOKING-SLOT-UI-3:
+    // nor a member's state limit; the root's precondition stays true and the
+    // writer checks each member's own (booking_apply_kit, migration 0141).
+    const { precondition: _limit, ...unlimited } = member;
+    void _limit;
     const root = {
-      ...member,
+      ...unlimited,
       operationId,
       label: VERB_LABEL[verb] + ' ' + c.setLabel,
       permission: ref('permissionReference', c.permissions[verb]),

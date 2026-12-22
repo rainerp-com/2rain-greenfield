@@ -1,0 +1,12 @@
+{
+  "packet": "BILLING-RULES-REDO-1",
+  "rationale": {
+    "unobserved": "BILLING-RULES-REDO-1 adds an optional pricing member (no charge, percent off, amount off) to a stored derived money value, rounded half to even. No first-party sample declares one; the Customize member, binder, pins and preview (test/unit/line-pricing.test.ts) and the PostgreSQL file (test/postgres/line-pricing-posting.test.ts) exercise it on a tenant-built bill and invoice."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.derivedDecimals[].pricing.$presence",
+    "authoredLanguage:$.derivedDecimals[].pricing.amountOffFieldId.$presence",
+    "authoredLanguage:$.derivedDecimals[].pricing.noChargeFieldId.$presence",
+    "authoredLanguage:$.derivedDecimals[].pricing.percentOffFieldId.$presence"
+  ]
+}

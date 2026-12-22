@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "CI-SPEED-2",
+  "entries": [
+    {
+      "name": "prepared-template-first-world-installs",
+      "claim": "The first world over given compiled application bytes runs on the runtime that installed the release in its own database, never on a clone (review M1).",
+      "file": "test/agent/agent-world.ts",
+      "original": "          const firstOfKey = key !== undefined && !keysSeen.has(key);",
+      "replacement": "          const firstOfKey = false;",
+      "test": {
+        "files": ["test/postgres/prepared-world-template.test.ts"],
+        "namePattern": "installs in place"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-world-template.test.ts",
+          "name": "the first world over an application installs in place; later worlds are cloned from one prepared template, each its own database",
+          "expected": "the first world was cloned"
+        }
+      ]
+    },
+    {
+      "name": "prepared-template-row-values",
+      "claim": "A template whose row value changed while its row count did not is refused: the fingerprint digests every row's values, not counts.",
+      "file": "test/helpers/prepared-template.ts",
+      "original": "                md5(string_agg(md5(t::text), '' ORDER BY md5(t::text))) AS digest",
+      "replacement": "                NULL::text AS digest",
+      "test": {
+        "files": ["test/postgres/prepared-world-template.test.ts"],
+        "namePattern": "row value changed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-world-template.test.ts",
+          "name": "a template whose row value changed, not its row count, is refused",
+          "expected": "a world was cloned from a template whose row value changed"
+        }
+      ]
+    },
+    {
+      "name": "prepared-template-sequence-position",
+      "claim": "A template whose sequence position moved is refused (review L1).",
+      "file": "test/helpers/prepared-template.ts",
+      "original": "               || coalesce(last_value::text, 'unused') || ' ' || start_value",
+      "replacement": "               || start_value",
+      "test": {
+        "files": ["test/postgres/prepared-world-template.test.ts"],
+        "namePattern": "sequence position"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-world-template.test.ts",
+          "name": "a template whose sequence position moved is refused",
+          "expected": "a world was cloned from a template whose sequence position changed"
+        }
+      ]
+    },
+    {
+      "name": "prepared-template-view-definition",
+      "claim": "A template whose view definition changed, its columns the same, is refused (review L1).",
+      "file": "test/helpers/prepared-template.ts",
+      "original": "        SELECT 'view ' || n.nspname || '.' || c.relname || ' ' || pg_get_viewdef(c.oid)",
+      "replacement": "        SELECT 'view ' || n.nspname || '.' || c.relname",
+      "test": {
+        "files": ["test/postgres/prepared-world-template.test.ts"],
+        "namePattern": "view definition"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-world-template.test.ts",
+          "name": "a template whose view definition changed is refused",
+          "expected": "a world was cloned from a template whose view definition changed"
+        }
+      ]
+    },
+    {
+      "name": "prepared-template-row-security",
+      "claim": "A template with row security switched off on a table is refused (review L1).",
+      "file": "test/helpers/prepared-template.ts",
+      "original": "               || ' rls ' || c.relrowsecurity || ' ' || c.relforcerowsecurity",
+      "replacement": "               || ' rls '",
+      "test": {
+        "files": ["test/postgres/prepared-world-template.test.ts"],
+        "namePattern": "row security"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-world-template.test.ts",
+          "name": "a template whose row security was switched off is refused",
+          "expected": "a world was cloned from a template whose row security changed"
+        }
+      ]
+    },
+    {
+      "name": "build-step-follows-the-smoke-file",
+      "claim": "ci.yml builds the production application on the shard that holds the file whose smoke subtest needs it, so that subtest runs instead of skipping (review L3).",
+      "file": "scripts/regen-shared.mjs",
+      "original": "        `${open}${build.map((number) => `matrix.shard == ${String(number)}`).join(' || ')}${close}`,",
+      "replacement": "        `${open}matrix.shard == 3${close}`,",
+      "test": {
+        "files": ["test/unit/pack-postgres-shards.test.ts"],
+        "namePattern": "build step condition"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pack-postgres-shards.test.ts",
+          "name": "regen-shared writes the build step condition from the tags (review L3)",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "schemaVersion": "northstar.web:compiled-application-release-index/v1",
+  "envelopeVersion": "northstar.web:compiled-application-release/v2",
+  "bootstrap": {
+    "releaseRoot": "5bf2a3a71382fa0e3b0a22c1ab6aeec73ad0304732e8bfa8dcdb426b690ced92",
+    "sha256": "7f80aa5ae0bf249d63aa0c02acc3c0e021ba4a4b0006fd8f4b915aae968b7e1b"
+  },
+  "applications": [
+    {
+      "releaseRoot": "7eb4e39b009d904cda87be76857ce12c7b702e96ba1f4552c3ae743c1515226d",
+      "sha256": "b96ee9e1f12f0c71db9f6a368b6bea7a230f2c626886b462bded1c2f9893eb77"
+    },
+    {
+      "releaseRoot": "452f55f60690fa3a68170b5975ac19c18b91bb2c6f5d4ffd5054f16128276559",
+      "sha256": "a5c669ab0691d38263179b7a9c10c207a4ceaa3f35705a1e1c78a391968d2dd4"
+    },
+    {
+      "releaseRoot": "39a0cb3fe013707fc7732528c35978d4dbc73182bb6b0f6b044ae26eb2d29769",
+      "sha256": "273fb43a505bb74393a2b34bdf2fd978364c023ded8d7dda98bddb996333adb9"
+    },
+    {
+      "releaseRoot": "f8d9f2d46cb3d46073937e074a98a886cc852f3f232e993636f433ca525967c9",
+      "sha256": "cb72e585d8ae9e9ee972d891d72b6d4781d2cdb3125532bee24657c53c44c23d"
+    },
+    {
+      "releaseRoot": "ef15a9a22ae9725f24034502bf0e50093cf6ce799e7fceb982ec5ad7d138dc66",
+      "sha256": "9620b9d4ebcb5257a2f5d8fdaef6e8418a0c213a82dc7aa820a3be6dca2da41e"
+    },
+    {
+      "releaseRoot": "587ce45ca551b57de91ad5db9165378225b2d6ea48256a48b909c94a6f5a9719",
+      "sha256": "faf8f97b7f835bace8211f484cf282cd75a7351bcdeff06ad663d8cb1fdc8ff5"
+    },
+    {
+      "releaseRoot": "fa16912a5e54df1f38f526bfc49c0d5cdfdb4f330e588399586459731f792ad6",
+      "sha256": "5ff6b314f698ddb0790f433d67280960fc55b6f5e85525a4af523ea6589df5e5"
+    },
+    {
+      "releaseRoot": "16f07fc6bdc2f17867eee1304852dbaed341814486422ec1be8a9fffa497a6a9",
+      "sha256": "3342f26a354c112816f7f0805ef964f238cd51eafb6dfa94387ed01447f51f6e"
+    },
+    {
+      "releaseRoot": "9784f52b60b7101a89af3fdd69eae5152f057a68b9d3533a91075cdb31bd9090",
+      "sha256": "dae4839d779c9ad43c31249710ee613397e1a73e5243c62444cdd6ea7e8d15db"
+    },
+    {
+      "releaseRoot": "f8ee756449a36b5dae49a75bbaedbf8970c9535b2db6936c3307c6617f1a7e52",
+      "sha256": "b5a6ee40dc10aca95ae4364d373c47cbdca303dbe1b781ecd83dce7bc6d35f39"
+    },
+    {
+      "releaseRoot": "2b969690efc1178b0b03c5961a0a3451beb0a20712b84c527f798bf9f54d271f",
+      "sha256": "d58e2845b45098eff23c7b7cce11b55b26d1b3330d2d4dec90951105ed28c64b"
+    },
+    {
+      "releaseRoot": "0552a6ba62775cdaebba1dfaf01e9869153febbd911501115711e5f9688eea1e",
+      "sha256": "06d74025a4291d91c88feeee994142d12a45accb52bfa0fc89eee0500b66e8f4"
+    },
+    {
+      "releaseRoot": "0051fdd92a7a13aff214e793d5d4dfa5555805fc5b2a7579cb69a5c6b71242d8",
+      "sha256": "45a0be35056a9db2361129910ccfb1b4cc7e789b0f5599ab7352373a963fc2d2"
+    },
+    {
+      "releaseRoot": "b8d78f870714ad27645200c6472077bad2d0160d368e8647c31f025c180f965c",
+      "sha256": "51694bd0b2451e28b92bc9a3b69943c420a334535d86c8f18139bc5a6f39e09b"
+    },
+    {
+      "releaseRoot": "1fa51245ab8b94688859ca4dd8bb310c9ee592cf8247870134c418068fcddab3",
+      "sha256": "1608ecb8ae499d66c502510118d97ff6a990078e6b83973e575dd128bf2c88cc"
+    },
+    {
+      "releaseRoot": "554db34f555c754bc4a7c5b577d58479e6935c7811a6cafebb91c6ac4a0a952b",
+      "sha256": "6e6d3947766d1e323d8d928b7275f6e8db339668c942ecfba8f4b73889fd4ad5"
+    },
+    {
+      "releaseRoot": "3bca00ee2bd60fc704f55639147624e5b903727a296b4d3cd83a004e8129ebbb",
+      "sha256": "a0cdf30e7579d1b49f76dbc327357074bbcb0123ac73bbc93c13253f1d71e629"
+    },
+    {
+      "releaseRoot": "6d5eabc314ea2e009d125f7585231ff0a9ae6108e0573878ced3cbe59e1cf02f",
+      "sha256": "8788554ba7fe7a5288d708ce14a3c2803a8883c70ef50c07e2345aac6373f47f"
+    }
+  ]
+}

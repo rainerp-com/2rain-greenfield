@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "BUILDER-DRAFT-2",
+  "entries": [
+    {
+      "name": "staff-preview-base-fence",
+      "claim": "The staff preview writer checks the session and the generation before recording or reusing a proposal. Case fence.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "preview.fence === active.pointer.fence",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/release-approval.test.ts"],
+        "namePattern": "G1-P4a PostgreSQL contracts and trusted approval service"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/release-approval.test.ts",
+          "name": "production Customize drafts use the authenticated pilot proposal writer",
+          "expected": "stale staff preview: fence"
+        }
+      ]
+    },
+    {
+      "name": "staff-preview-base-pointer",
+      "claim": "The staff preview writer checks the session and the generation before recording or reusing a proposal. Case pointer.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "preview.pointerId === active.pointer.pointerId",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/release-approval.test.ts"],
+        "namePattern": "G1-P4a PostgreSQL contracts and trusted approval service"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/release-approval.test.ts",
+          "name": "production Customize drafts use the authenticated pilot proposal writer",
+          "expected": "stale staff preview: pointer"
+        }
+      ]
+    },
+    {
+      "name": "staff-preview-base-release",
+      "claim": "The staff preview writer checks the session and the generation before recording or reusing a proposal. Case release.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "preview.releaseId === active.releaseId",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/release-approval.test.ts"],
+        "namePattern": "G1-P4a PostgreSQL contracts and trusted approval service"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/release-approval.test.ts",
+          "name": "production Customize drafts use the authenticated pilot proposal writer",
+          "expected": "stale staff preview: release"
+        }
+      ]
+    },
+    {
+      "name": "staff-preview-base-absent",
+      "claim": "The staff preview writer checks the session and the generation before recording or reusing a proposal. Case absent.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    if (!isStaffRequest(actor) || !preview)",
+      "replacement": "    if (!preview) return this.#draft(input, 'visualBuilder', signal, actor);\n    if (!isStaffRequest(actor) || !preview)",
+      "test": {
+        "files": ["test/postgres/release-approval.test.ts"],
+        "namePattern": "G1-P4a PostgreSQL contracts and trusted approval service"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/release-approval.test.ts",
+          "name": "production Customize drafts use the authenticated pilot proposal writer",
+          "expected": "stale staff preview: missing"
+        }
+      ]
+    },
+    {
+      "name": "staff-preview-base-actor",
+      "claim": "The staff preview writer checks the session and the generation before recording or reusing a proposal. Case actor.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    if (!isStaffRequest(actor) || !preview)",
+      "replacement": "    if (!preview)",
+      "test": {
+        "files": ["test/postgres/release-approval.test.ts"],
+        "namePattern": "G1-P4a PostgreSQL contracts and trusted approval service"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/release-approval.test.ts",
+          "name": "production Customize drafts use the authenticated pilot proposal writer",
+          "expected": "unsigned preview accepted"
+        }
+      ]
+    }
+  ]
+}

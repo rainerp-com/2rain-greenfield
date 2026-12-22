@@ -1,3 +1,4 @@
+import type { StockSettlementRead } from '../../../canonical-model/src/item-flow.js';
 import type { ImmutableJsonValue } from '../request-runtime-view.js';
 import { assertExactKeys, isRecord, malformed } from './contract.js';
 
@@ -17,6 +18,11 @@ import { assertExactKeys, isRecord, malformed } from './contract.js';
  */
 export interface SharedListFigureRows {
   readonly matchFieldId: string;
+  /**
+   * `relation` (BOM-5): `matchFieldId` names the rows' many-to-one link to
+   * the listed entity, not a text field -- a Customize line's item.
+   */
+  readonly matchThrough?: 'relation';
   readonly queryId: string;
   readonly quantityFieldId?: string;
 }
@@ -50,6 +56,12 @@ export interface SharedListFigureSum {
   readonly figureId: string;
   readonly related?: SharedListFigureRelated;
   readonly rows: SharedListFigureRows;
+  /**
+   * BOM-5: with `remaining` and no `related`, each row's quantity less this
+   * number of its own, never below zero per row.
+   */
+  readonly settledFieldId?: string;
+  readonly settledStockOperationId?: string;
   readonly sum: 'related' | 'remaining' | 'rows';
   readonly within?: SharedListFigureWithin;
 }
@@ -148,6 +160,7 @@ export interface SharedListFigures {
 
 /** Figures whose queries passed current policy, with each query's entity. */
 export interface AuthorizedSharedListFigures {
+  readonly stockByFigure?: Readonly<Record<string, StockSettlementRead>>;
   /** The source entity of every query the figures read, by query id. */
   readonly entityIds: Readonly<Record<string, string>>;
   readonly figures: SharedListFigures;
@@ -392,21 +405,51 @@ function parseSumParts(
     sum.rows,
     'rows',
     ['matchFieldId', 'queryId'],
-    ['quantityFieldId'],
+    ['matchThrough', 'quantityFieldId'],
   );
   if (sum.sum !== 'rows' && sum.sum !== 'related' && sum.sum !== 'remaining')
     throw malformed('list figures sum is rows, related or remaining');
+  if (rows.matchThrough !== undefined && rows.matchThrough !== 'relation')
+    throw malformed('list figures rows match through a relation or a field');
+  // A settled number of the row's own takes the place of related rows: what
+  // remains is the quantity less it (BOM-5).
+  const stock = sum.settledStockOperationId !== undefined;
+  const settled = sum.settledFieldId !== undefined;
   if (
     (rows.quantityFieldId !== undefined) !== (sum.sum !== 'related') ||
-    (sum.related !== undefined) !== (sum.sum !== 'rows')
+    (sum.related !== undefined) !==
+      (sum.sum !== 'rows' && !settled && !stock) ||
+    (stock &&
+      (settled ||
+        sum.sum !== 'remaining' ||
+        rows.matchThrough !== 'relation' ||
+        !isRecord(sum.within) ||
+        typeof sum.within.relationId !== 'string')) ||
+    (settled && sum.sum !== 'remaining')
   )
     throw malformed('list figures sum names exactly the parts it adds');
   return {
     ...(sum.related === undefined
       ? {}
       : { related: parseSharedListFigureRelated(sum.related) }),
+    ...(stock
+      ? {
+          settledStockOperationId: canonicalId(
+            sum.settledStockOperationId,
+            'settledStockOperationId',
+          ),
+        }
+      : {}),
+    ...(settled
+      ? {
+          settledFieldId: canonicalId(sum.settledFieldId, 'sum settledFieldId'),
+        }
+      : {}),
     rows: Object.freeze({
       matchFieldId: canonicalId(rows.matchFieldId, 'rows matchFieldId'),
+      ...(rows.matchThrough === undefined
+        ? {}
+        : { matchThrough: 'relation' as const }),
       queryId: canonicalId(rows.queryId, 'rows queryId'),
       ...(rows.quantityFieldId === undefined
         ? {}
@@ -451,7 +494,10 @@ export function parseSharedListSupplySum(
     ['rows', 'sum'],
     ['related', 'within'],
   );
-  return Object.freeze(parseSumParts(sum));
+  const parts = parseSumParts(sum);
+  if (parts.rows.matchThrough !== undefined)
+    throw malformed('a supply sum matches its rows by a text field');
+  return Object.freeze(parts);
 }
 
 /**
@@ -478,13 +524,13 @@ export function parseSharedListFigures(
     return id;
   };
   const numbers = new Set<string>();
-  const sums = list(figures.sums, 'sums', 1, 8).map(
+  const sums = list(figures.sums, 'sums', 1, 12).map(
     (entry): SharedListFigureSum => {
       const sum = record(
         entry,
         'sum',
         ['figureId', 'rows', 'sum'],
-        ['related', 'within'],
+        ['related', 'settledFieldId', 'settledStockOperationId', 'within'],
       );
       const figureId = declare(sum.figureId);
       const parts = parseSumParts(sum);
@@ -552,7 +598,7 @@ export function parseSharedListFigures(
   const totals =
     figures.totals === undefined
       ? undefined
-      : list(figures.totals, 'totals', 1, 6).map(
+      : list(figures.totals, 'totals', 1, 8).map(
           (entry): SharedListFigureTotal => {
             const total = record(
               entry,

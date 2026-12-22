@@ -17,7 +17,7 @@ protected_path() {
   esac
 }
 
-tier_line='^CI tier: ((quick|full) https://github\.com/(AnserBeg|rainerp-com)/2rain-greenfield/actions/runs/[1-9][0-9]*(/attempts/[1-9][0-9]*)?|pending (quick|full))$'
+tier_line='^CI tier: ((quick|full) https://github\.com/(arpabove/arp|(AnserBeg|rainerp-com)/2rain-greenfield)/actions/runs/[1-9][0-9]*(/attempts/[1-9][0-9]*)?|pending (quick|full))$'
 
 replace_tier_line() {
   sed -E "s~$tier_line~CI tier: full $1~"

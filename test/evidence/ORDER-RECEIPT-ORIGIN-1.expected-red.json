@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "ORDER-RECEIPT-ORIGIN-1",
+  "entries": [
+    {
+      "name": "receipt-origin-floor",
+      "claim": "Keep readers that infer the order line off a configured receipt.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "declared.push(ORDER_RECEIPT_ORIGIN_OPERATION_READER);",
+      "replacement": "declared.push(ORDER_RECEIPT_COST_OPERATION_READER);",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "receipt origin requires reader 122"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-direction",
+      "claim": "Only the receiving post selects this reference.",
+      "file": "packages/canonical-model/src/order-action.ts",
+      "original": "(parsed.data.bindingVersion === 'orderAction/v4' && flow !== 'inbound')",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "shipment accepted a receipt origin"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-source",
+      "claim": "Reject references from another source.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "edge.sourceEntityId !== id",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "receipt origin admission ignored a crossed source"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-target",
+      "claim": "Reject references to a different entity.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "edge.targetEntityId !== source.entityId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "receipt origin admission ignored a crossed target"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-ownership",
+      "claim": "Keep the order line a reference.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "edge.ownership !== 'reference'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "receipt origin admission ignored parent ownership"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-required",
+      "claim": "Keep the source mandatory.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "edge.relationColumn.nullable !== false",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "receipt origin admission ignored a nullable reference"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-company",
+      "claim": "Keep the foreign key company scoped.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "canonicalize(fk.sourceColumns) === canonicalize([...scope, column])",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "receipt origin admission ignored a foreign key without company scope"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-field",
+      "claim": "Refuse a field masquerading as a reference.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "edge.relationColumn.origin !== undefined",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "receipt origin admission ignored a field-backed reference"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-scalar",
+      "claim": "Reject a column shared with a field.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "!line.columns.some((c) => c.physicalName === column)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "receipt origin admission ignored a scalar column alias"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-duplicate",
+      "claim": "Refuse two copies of the selected relation.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "links.length !== 1",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "receipt origin admission ignored a duplicate reference"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-alias",
+      "claim": "Do not read another reference through the selected column.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "other.relationColumn.physicalName === column",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "receipt origin admission ignored an aliased column"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-legacy",
+      "claim": "Reject parallel inferred and configured origins.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "other.relationId === prefix + post.lineOrigin",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "receipt origin admission ignored the legacy link"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-match",
+      "claim": "Match the selected reference even if the substitute is usable.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "canonicalize(origins) !== canonicalize(target.orderReceiptOrigins)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "receipt origin admission ignored a changed projection"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-pin",
+      "claim": "Do not let an explicit role override the release.",
+      "file": "packages/postgres-provider/src/goods-receipt.ts",
+      "original": "ids.lineOrderLine !== pinned",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "explicit roles replaced the receipt origin"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-history",
+      "claim": "Prevent existing lines from losing their origin.",
+      "file": "packages/compiler/src/storage.ts",
+      "original": "(previous.orderReceiptOrigins?.[entityId] ?? null) !==",
+      "replacement": "false && (previous.orderReceiptOrigins?.[entityId] ?? null) !==",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "transition allowed receipt origin removal"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-remap",
+      "claim": "Prevent existing lines from switching origins.",
+      "file": "packages/compiler/src/storage.ts",
+      "original": "(previous.orderReceiptOrigins?.[entityId] ?? null) !==",
+      "replacement": "!candidate.orderReceiptOrigins && (previous.orderReceiptOrigins?.[entityId] ?? null) !==",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt origin binds the selected order line and preserves posted history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt origin binds the selected order line and preserves posted history",
+          "expected": "transition allowed receipt origin rebinding"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-valuation",
+      "claim": "Load the selected reference when resolving the received value.",
+      "file": "packages/postgres-provider/src/inventory-valuation-read-model.ts",
+      "original": "relationId: relationId(relation),",
+      "replacement": "relationId: ns + \":relation.\" + relation,",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"],
+        "namePattern": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "valuation could not follow the configured order line"
+        }
+      ]
+    },
+    {
+      "name": "receipt-origin-commercial",
+      "claim": "Resolve the configured order line for staff comparing a bill.",
+      "file": "packages/postgres-provider/src/commercial-read-model.ts",
+      "original": "ns + ':entity.' + source.receiptLine",
+      "replacement": "ns + \":entity.unbound\"",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"],
+        "namePattern": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "comparison could not follow the configured order line"
+        }
+      ]
+    }
+  ]
+}

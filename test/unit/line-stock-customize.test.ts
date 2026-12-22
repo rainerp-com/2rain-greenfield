@@ -32,6 +32,8 @@ import {
 import { LINE_STOCK_SENTENCES } from '../../packages/customization/src/apply/line-stock.js';
 import {
   LINE_STOCK_OPERATION_READER,
+  hasLineStockLimit,
+  limitedSlipQuantity,
   lineStockDeclarationProblem,
   lineStockPosition,
 } from '../../packages/canonical-model/src/line-stock.js';
@@ -370,7 +372,6 @@ test('§7.1: each cause refuses in a plain sentence', () => {
       S.takeLater,
     ],
     [{ take: { when: 'line' } }, S.takeLater],
-    [{ costing: 'withCost' }, S.costLater],
     [
       { settledOn: [id('operation', 'repair_order_action_invoice')] },
       S.movesLater,
@@ -538,6 +539,100 @@ const slipLine = (
   hostLineId,
   itemId: over.itemId ?? 'hose',
   quantity,
+});
+
+test('a slip takes at most the stored limit and only the exact remainder', () => {
+  assert.equal(
+    limitedSlipQuantity('10000000000.000000002', '10000000000.000000001'),
+    '10000000000.000000001',
+    'the slip exceeded its exact line limit',
+  );
+  const remaining = lineStockPosition(
+    [hostLine('a', '6.000000001')],
+    [slipLine('a', '4')],
+  );
+  assert.equal(
+    limitedSlipQuantity(remaining.lines[0]!.outstanding, '4'),
+    '2.000000001',
+    'the slip exceeded the exact remaining demand',
+  );
+  for (const limit of [null, '0', '-1', '0.0000000001', 'NaN', '1e3', '']) {
+    assert.equal(
+      limitedSlipQuantity('5', limit),
+      null,
+      'a missing or invalid limit admitted a stock issue',
+    );
+  }
+});
+
+test('a slip limit must be a distinct required decimal on the source line and fit the slip', () => {
+  const a = repairOrder();
+  const guardable = guardableMachineIds(a as never);
+  const { takeOperationId } = deriveLineStockIds(ent('repair_order_lines'));
+  const stock = operation(a, takeOperationId)!.lineStock as { host: Row };
+  const fields = rows(a, 'fields');
+  const limit = structuredClone(
+    fields.find((f) => f.fieldId === stock.host.quantity)!,
+  );
+  limit.fieldId = fld('repair_order_lines_batch');
+  limit.presence = 'required';
+  fields.push(limit);
+  assert.equal(hasLineStockLimit(a), false);
+  assert.ok(
+    !postingOperationReaderFloors(a).includes(120),
+    'a prior stock release changed reader floors',
+  );
+  stock.host.limitPerSlip = limit.fieldId;
+  assert.ok(
+    postingOperationReaderFloors(a).includes(120),
+    'a reader that takes all stock could ignore a slip limit',
+  );
+  assert.equal(
+    hasLineStockLimit(a),
+    true,
+    'a limited operation must request the new reader',
+  );
+  const check = () => lineStockDeclarationProblem(a, guardable)?.reason;
+  assert.equal(check(), undefined);
+  const reason = 'lineStock.limitPerSlip';
+  limit.presence = 'optional';
+  assert.equal(check(), reason, 'optional slip limit admitted');
+  limit.presence = 'required';
+  const decimal = limit.fieldType as Row;
+  limit.fieldType = { kind: 'integerFieldType' };
+  assert.equal(check(), reason, 'nondecimal slip limit admitted');
+  limit.fieldType = decimal;
+  decimal.scale = 3;
+  assert.equal(
+    check(),
+    reason,
+    'slip limit admitted finer precision than requested quantity',
+  );
+  decimal.scale = 2;
+  limit.lifecycle = 'retired';
+  assert.equal(check(), reason, 'retired slip limit admitted');
+  limit.lifecycle = 'active';
+  const source = limit.entity;
+  limit.entity = { targetId: SLIP_LINES };
+  assert.equal(check(), reason, 'slip limit from another line admitted');
+  limit.entity = source;
+  const request = fields.find((f) => f.fieldId === stock.host.quantity)!;
+  request.presence = 'required';
+  stock.host.limitPerSlip = stock.host.quantity;
+  assert.equal(check(), reason, 'the requested quantity doubled as its limit');
+  stock.host.limitPerSlip = limit.fieldId;
+  assert.equal(check(), undefined);
+  const slip = fields.find((f) => f.fieldId === EXPECTED_ISSUE.roles.quantity)!;
+  const capacity = (slip.fieldType as Row).precision;
+  (slip.fieldType as Row).precision = 3;
+  assert.equal(check(), reason, 'the slip could overflow an admitted limit');
+  (slip.fieldType as Row).precision = capacity;
+  (slip.fieldType as Row).scale = 1;
+  assert.equal(
+    check(),
+    reason,
+    'the slip could round up the remaining request',
+  );
 });
 
 test('§4.3: outstanding is the line quantity less what Taken slips hold, returns subtracted (C2)', () => {
@@ -809,5 +904,220 @@ test('C29: a release declaring its first stock document names the movement quant
     () => mergeExpectedTables([target(movement()), target(otherShape)]),
     /conflicting live roots/u,
     'any other change of the fact storage still conflicts',
+  );
+});
+test('a stock block can freeze moving average cost for its issue and matching return', async () => {
+  const member = lineStockMember(PARTS, { costing: 'withCost' });
+  const chain = [hostChange(), member];
+  const partial = structuredClone(base());
+  const costQuery = rows(partial, 'queries').find(
+    (q) =>
+      (q.readModel as Row | undefined)?.binding ===
+      'northstar.inventory:read_model.item_cost',
+  );
+  assert.ok(costQuery);
+  costQuery.lifecycle = 'retired';
+  const refused = applyChain(chain, partial);
+  assert.ok(
+    refused.status === 'refused' &&
+      refused.message === LINE_STOCK_SENTENCES.costReads,
+    'the stock block accepted missing cost reads',
+  );
+  assert.equal(
+    applyChain([hostChange(), lineStockMember(PARTS)], partial).status,
+    'applied',
+  );
+  for (const [label, changed] of [
+    ['retired', { lifecycle: 'retired' }],
+    ['write-only', { action: 'create' }],
+    [
+      'different resource',
+      {
+        resource: {
+          kind: 'entityReference',
+          targetId: 'northstar.app:entity.location',
+        },
+      },
+    ],
+  ] as const) {
+    const restricted = structuredClone(base());
+    const permission = rows(restricted, 'permissions').find(
+      (p) =>
+        p.permissionId === 'northstar.app:permission.inventory_movement_read',
+    );
+    assert.ok(permission);
+    if ('resource' in changed)
+      Object.assign(permission.resource as Row, {
+        targetId: changed.resource.targetId,
+      });
+    else Object.assign(permission, changed);
+    const result = applyChain(chain, restricted);
+    assert.ok(
+      result.status === 'refused' &&
+        result.message === LINE_STOCK_SENTENCES.costReads,
+      'accepted a ' + label + ' cost permission',
+    );
+    assert.equal(
+      applyChain([hostChange(), lineStockMember(PARTS)], restricted).status,
+      'applied',
+    );
+  }
+  const from = applied([chain[0]]);
+  const to = applied(chain);
+  const ids = deriveLineStockIds(ent('repair_order_lines'));
+  const block = (id: string) => operation(to, id)?.documentPosting as Row;
+  assert.equal(
+    block(ids.issueOperationId).costing,
+    'movingAverage',
+    'the issue lost its selected cost method',
+  );
+  assert.equal(
+    block(ids.returnOperationId).costing,
+    'movingAverage',
+    'the return lost its selected cost method',
+  );
+  assert.equal(
+    block(ids.returnOperationId).issueOperation,
+    ids.issueOperationId,
+  );
+  const text = renderReleaseDiff({
+    diff: { changes: diffOf(from, to) } as never,
+    from: from as never,
+    to: to as never,
+    storage: [],
+  }).lines.join('\n');
+  assert.ok(
+    text.includes('moving average cost') &&
+      !text.includes('Quantity only, without cost.'),
+    'approval did not describe the cost method',
+  );
+  assert.match(
+    refusal([...chain, lineStockMember(PARTS)]),
+    /already take stock/u,
+  );
+  assert.match(
+    refusal([hostChange(), lineStockMember(PARTS), member]),
+    /already take stock/u,
+  );
+  const result = await compileInSandbox({
+    acknowledgement: acknowledgement(),
+    base: base(),
+    chain: chain.map(parse).map((patch) => preparePatchForRecording(patch)),
+    tip: serializeRelease(tip()),
+  });
+  assert.equal(
+    result.status,
+    'compiled',
+    JSON.stringify(result.status === 'compiled' ? '' : result).slice(0, 1500),
+  );
+});
+
+test('the optional return panel prepares only a Taken slip and opens its own returns', async () => {
+  const ids = deriveLineStockIds(ent('repair_order_lines'));
+  const chain = [hostChange(), lineStockMember(PARTS, { returnPanel: true })];
+  const panel = (a: Authored) =>
+    rows(a, 'surfaces').find(
+      (s) =>
+        s.surfaceId === id('surface', 'repair_order_lines_stock_slip_detail'),
+    )!.composition as { actions: Row[]; children: Row[] };
+  const prior = panel(repairOrder());
+  const slip = panel(applied(chain));
+  const prepare = slip.actions.find((a) => a.label === 'Prepare return');
+  assert.ok(prepare, 'missing return preparation');
+  assert.deepEqual(
+    prepare.conditions,
+    [
+      {
+        value: { source: 'record', field: EXPECTED_ISSUE.state.field },
+        operator: 'equals',
+        compare: EXPECTED_ISSUE.state.to,
+      },
+    ],
+    'only a Taken slip can prepare a return',
+  );
+  assert.deepEqual(prepare.inputs, []);
+  assert.deepEqual(
+    prepare.steps,
+    [
+      {
+        stepId: ids.putBackOperationId.replace(':operation.', ':step.'),
+        operation: {
+          kind: 'operationReference',
+          schemaVersion: 'v6',
+          targetId: ids.putBackOperationId,
+        },
+        bindings: [
+          {
+            path: ['recordId'],
+            value: { source: 'record', field: 'recordId' },
+          },
+        ],
+      },
+    ],
+    'the draft must use only the current slip',
+  );
+  const query = (suffix: string) => ({
+    kind: 'queryReference',
+    schemaVersion: 'v6',
+    targetId: id('query', 'repair_order_lines_stock_return_' + suffix),
+  });
+  const returns = slip.children.find((c) => c.label === 'Returns');
+  assert.ok(returns, 'missing returns on the slip');
+  assert.deepEqual(returns.query, query('list'));
+  assert.deepEqual(
+    returns.parent,
+    {
+      relationId: EXPECTED_RETURN.roles.originalIssue,
+      value: { source: 'record', field: 'recordId' },
+      ownership: 'reference',
+    },
+    'the panel must filter by original slip',
+  );
+  assert.deepEqual(
+    (returns.columns as Row[]).map((c) => c.field),
+    [
+      fld('repair_order_lines_stock_return_name'),
+      EXPECTED_RETURN.state.field,
+      EXPECTED_RETURN.roles.effectiveAt,
+    ],
+  );
+  const open = slip.actions.find((a) => a.label === 'Open return');
+  assert.ok(open);
+  assert.deepEqual(open.presentation, { placement: 'row' });
+  assert.equal(open.datasetId, returns.datasetId);
+  assert.deepEqual(open.steps, []);
+  assert.deepEqual(
+    open.navigate,
+    {
+      surface: {
+        kind: 'surfaceReference',
+        schemaVersion: 'v6',
+        targetId: id('surface', 'repair_order_lines_stock_return_detail'),
+      },
+      query: query('get'),
+      record: { source: 'selected', field: 'recordId' },
+    },
+    'open the selected return for confirmation',
+  );
+  assert.deepEqual(
+    slip.actions.filter((a) => a !== open && a !== prepare),
+    prior.actions,
+    'legacy slips must keep their original actions',
+  );
+  assert.deepEqual(
+    slip.children.filter((c) => c !== returns),
+    prior.children,
+    'legacy slips must keep their original panels',
+  );
+  const result = await compileInSandbox({
+    acknowledgement: acknowledgement(),
+    base: base(),
+    chain: chain.map(parse).map((p) => preparePatchForRecording(p)),
+    tip: serializeRelease(tip()),
+  });
+  assert.equal(
+    result.status,
+    'compiled',
+    JSON.stringify(result.status === 'compiled' ? null : result).slice(0, 1800),
   );
 });

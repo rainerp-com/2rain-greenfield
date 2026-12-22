@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "COMBINED-BUSINESS-1",
+  "entries": [
+    {
+      "name": "repair-takes-the-line-quantity",
+      "claim": "In the combined business the repair job takes exactly its line's quantity of the part off stock; a slip that took a different quantity would leave stock on hand silently wrong.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "        String(index + 1),\n        row.outstanding,\n",
+      "replacement": "        String(index + 1),\n        String(Number(row.outstanding) * 2),\n",
+      "test": {
+        "files": ["test/postgres/combined-business-stock.test.ts"],
+        "namePattern": "the combined business buys, sells and repairs"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/combined-business-stock.test.ts",
+          "name": "the combined business buys, sells and repairs, and its stock and ledger reconcile",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/combined-business-stock.test.ts",
+          "name": "repair: a part off stock and labour billed on the invoice",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/combined-business-stock.test.ts",
+          "name": "reconcile: stock on hand equals movements; the trial balance balances",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "repair-bills-the-line-amounts",
+      "claim": "The repair job's parts and labour reach the invoice at exactly their line amounts (25 and 90); a billed amount off by a cent would post a silently wrong receivable.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            cents: amount.toString(),",
+      "replacement": "            cents: (amount + 1n).toString(),",
+      "test": {
+        "files": ["test/postgres/combined-business-stock.test.ts"],
+        "namePattern": "the combined business buys, sells and repairs"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/combined-business-stock.test.ts",
+          "name": "the combined business buys, sells and repairs, and its stock and ledger reconcile",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/combined-business-stock.test.ts",
+          "name": "repair: a part off stock and labour billed on the invoice",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

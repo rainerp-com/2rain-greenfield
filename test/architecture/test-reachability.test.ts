@@ -56,6 +56,16 @@ import {
   reachabilityRunIdPath,
 } from '../helpers/reachability-run.mjs';
 import { assertUnfilteredPlaywrightRun } from '../helpers/playwright-unfiltered-reporter.js';
+import {
+  ciMatrixOrder,
+  expandPostgresShardStep,
+  readGeneralShards,
+} from '../../scripts/postgres-shards.mjs';
+import {
+  ciPartNumbers,
+  expandUnitPartStep,
+  PART_ID,
+} from '../../scripts/unit-parts.mjs';
 
 const workflowPath = '.github/workflows/ci.yml';
 const rootScriptCiAllowlist = {
@@ -63,6 +73,8 @@ const rootScriptCiAllowlist = {
     'transitively enforced by test/architecture/dependency-boundaries.test.ts',
   'test:postgres': 'developer aggregate for the general CI PostgreSQL shards',
   'test:postgres:inventory': 'developer aggregate for all inventory shards',
+  'test:unit': 'developer aggregate for every CI unit suite',
+  'test:unit:core': 'developer aggregate for the CI unit parts (CI-SPEED-4)',
   test: 'developer aggregate for running the CI test commands locally',
 } as const;
 const nodeSelectionArguments =
@@ -221,7 +233,7 @@ test("the ledger gives a helper module's nested passes to the test file that ran
 });
 
 test('filtered commands cannot produce evidence', () => {
-  const producer = getReachabilityProducer('unit');
+  const producer = getReachabilityProducer('unit-1');
   assert.throws(
     () =>
       assertUnfilteredNodeArguments(
@@ -231,7 +243,7 @@ test('filtered commands cannot produce evidence', () => {
           '--test',
           '--test-name-pattern=only-one-test',
           '--test-reporter=./test/helpers/node-test-evidence-reporter.mjs',
-          '--test-reporter-destination=test-results/reachability/unit.json',
+          '--test-reporter-destination=test-results/reachability/unit-1.json',
           '--test-reporter=tap',
           '--test-reporter-destination=stdout',
         ],
@@ -306,7 +318,7 @@ test('filtered commands cannot produce evidence', () => {
 });
 
 test('node reachability accepts positive scheduling concurrency without accepting filters', () => {
-  const producer = getReachabilityProducer('unit');
+  const producer = getReachabilityProducer('unit-1');
   const context = {
     suiteId: producer.id,
     workingDirectory: process.cwd(),
@@ -319,7 +331,7 @@ test('node reachability accepts positive scheduling concurrency without acceptin
     '--test',
     ...additionalArguments,
     '--test-reporter=./test/helpers/node-test-evidence-reporter.mjs',
-    '--test-reporter-destination=test-results/reachability/unit.json',
+    '--test-reporter-destination=test-results/reachability/unit-1.json',
     '--test-reporter=tap',
     '--test-reporter-destination=stdout',
   ];
@@ -470,6 +482,29 @@ test('aggregator fails closed on incomplete or invalid evidence', () => {
 const postgresShardIds = reachabilityProducers
   .map(({ id }) => id)
   .filter((id) => /^postgres-\d+$/u.test(id));
+// CI-SPEED-4: the unit parts, unit-1..N without a gap, all in the `unit` job.
+const unitPartIds = reachabilityProducers
+  .map(({ id }) => id)
+  .filter((id) => PART_ID.test(id));
+
+test('the unit parts are numbered 1..N without a gap and all run in the unit matrix', () => {
+  assert.ok(unitPartIds.length >= 2, 'the unit suite runs as one part');
+  assert.deepEqual(
+    unitPartIds,
+    unitPartIds.map((_, index) => `unit-${String(index + 1)}`),
+  );
+  assert.deepEqual(
+    reachabilityProducers
+      .filter(({ ciJob }) => ciJob === 'unit')
+      .map(({ id }) => id),
+    unitPartIds,
+  );
+  assert.deepEqual(
+    ciPartNumbers(readFileSync(workflowPath, 'utf8')),
+    unitPartIds.map((_, index) => index + 1),
+    'the ci.yml unit matrix lists a different set of parts',
+  );
+});
 
 test('declared unfiltered producers are wired to CI and their evidence paths', () => {
   const workflow = readFileSync(workflowPath, 'utf8');
@@ -478,6 +513,15 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
   assert.match(
     workflow,
     /^ {2}REACHABILITY_RUN_ID: \$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}$/mu,
+  );
+
+  // CI-SPEED-1: the full ordered comparison, derived from the tags: every
+  // general shard, the longest estimate first (scripts/postgres-shards.mjs).
+  const matrixOrder = ciMatrixOrder(readGeneralShards(process.cwd()));
+  assert.deepEqual(
+    [...matrixOrder].sort((a, b) => a - b).map((n) => `postgres-${String(n)}`),
+    postgresShardIds,
+    'the tags and the producers name different general shards',
   );
 
   for (const producer of reachabilityProducers) {
@@ -490,15 +534,55 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
           ?.split(',')
           .map((entry) => entry.trim())
           .filter((entry) => entry !== ''),
-        postgresShardIds.map((id) => id.slice('postgres-'.length)),
-        'the PostgreSQL matrix lists exactly the general shard producers',
+        matrixOrder.map(String),
+        'the PostgreSQL matrix lists exactly the general shard producers, longest first',
+      );
+      // One step runs the job's own shard, and no step runs another shard.
+      assert.ok(
+        job.includes(
+          '      - name: Run PostgreSQL shard ${{ matrix.shard }}\n        run: corepack pnpm test:postgres:${{ matrix.shard }}\n',
+        ),
+      );
+      assert.deepEqual(
+        [
+          ...job.matchAll(
+            /test:postgres:(?:\$\{\{ matrix\.shard \}\}|[^\s'"]+)/gu,
+          ),
+        ].map(([m]) => m),
+        ['test:postgres:${{ matrix.shard }}'],
+        'a PostgreSQL shard step names a fixed shard',
+      );
+      assert.equal(
+        producer.ciInvocation,
+        `corepack pnpm test:postgres:${shard}`,
+      );
+      job = job.replaceAll('${{ matrix.shard }}', shard);
+    }
+    if (producer.ciJob === 'unit') {
+      // CI-SPEED-4: the `unit` matrix lists exactly the unit-<n> producers,
+      // and one step runs the job's own part.
+      const part = PART_ID.exec(producer.id)?.[1];
+      assert.ok(part, `${producer.id} runs in the unit matrix but is no part`);
+      assert.deepEqual(
+        ciPartNumbers(workflow).map((n) => `unit-${String(n)}`),
+        unitPartIds,
+        'the unit matrix lists exactly the unit part producers',
       );
       assert.ok(
         job.includes(
-          `if: matrix.shard == ${shard}\n        run: ${producer.ciInvocation}\n`,
+          '      - name: Run unit tests part ${{ matrix.part }}\n        run: corepack pnpm test:unit:core:${{ matrix.part }}\n',
         ),
       );
-      job = job.replaceAll('${{ matrix.shard }}', shard);
+      assert.deepEqual(
+        [
+          ...job.matchAll(
+            /test:unit:(?:core:\$\{\{ matrix\.part \}\}|[^\s'"]+)/gu,
+          ),
+        ].map(([m]) => m),
+        ['test:unit:core:${{ matrix.part }}'],
+        'a unit part step names a fixed part',
+      );
+      job = job.replaceAll('${{ matrix.part }}', part);
     }
     assert.ok(
       job.includes(producer.ciInvocation),
@@ -605,10 +689,10 @@ function postgresShardLayout(): Map<string, string[]> {
   return layout;
 }
 
-// RENTAL-INVOICE-JOURNEY-1 holds shard 57, X14-S3 shard 56, BILLING-BINDINGS-1A shard 58, CUSTOMIZE-LINK-LATER and BOOKING-SLOT-UI-1 shards 59 and 60, X5-DOCGEN-1 shard 61, X14-SIGN-4A1 shard 62, PARTS-FROM-STOCK-1 shard 63, BOOKING-SLOT-2 shard 64, BILLING-BINDINGS-1B2 shard 65, UNIT-DOWN-1 shard 66, LINKED-STEP-S1 shard 68, TIME-CLOCK-1 shard 69, WORK-LOG-1 shard 71, X17-S4A shard 72, X17-S4B1 shard 73, FILES-STAGING-1 shard 74, BOOKING-START-GUARD-1 shard 75, LIST-SEARCH-1 shard 70, LINK-SET-LATER-S1 shard 76. 55 and 67
-// are gaps allocated to parallel lanes. Only a reserved number may
-// be missing; delete the entry when its lane lands.
-const RESERVED_POSTGRES_SHARDS = new Set(['postgres-55', 'postgres-67']);
+// CI-SPEED-1 repacked the general shards to 1..147 by hosted seconds, so no
+// number is held. A number a parallel lane holds may be listed here, and only a
+// listed number may be missing; delete the entry when its lane lands.
+const RESERVED_POSTGRES_SHARDS = new Set<string>([]);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
   const highest = Math.max(
@@ -950,13 +1034,18 @@ test('the Playwright producers run every browser spec in exactly one job and rep
       `${relative(process.cwd(), spec)} would not run in the inventory job`,
     );
   }
-  // CI-BROWSER-SPLIT: the four slowest Sales and platform specs run in the
-  // surfaces job, and only there.
+  // CI-SURFACES-BALANCE-1 keeps pricing in the default Sales job.
+  assert.deepEqual(
+    selectedBy.get(resolve('apps/web/test/browser/order-pricing.spec.ts')),
+    ['browser'],
+    'order-pricing.spec.ts would not run in the default browser job',
+  );
   for (const name of [
+    'customer-defaults',
+    'declared-list',
     'order-entry',
     'planner-map',
     'dispatch-day',
-    'order-pricing',
   ]) {
     assert.deepEqual(
       selectedBy.get(resolve(`apps/web/test/browser/${name}.spec.ts`)),
@@ -970,9 +1059,101 @@ test('the Playwright producers run every browser spec in exactly one job and rep
     /A Playwright reachability producer id is required/u,
   );
   assert.throws(
-    () => getPlaywrightReachabilityProducer('unit'),
-    /Not a Playwright reachability producer: unit/u,
+    () => getPlaywrightReachabilityProducer('unit-1'),
+    /Not a Playwright reachability producer: unit-1/u,
   );
+});
+
+// A full retry has the same SHA and run ID. On run 49917708992 the
+// downloader selected attempt one's postgres-15 even after attempt two
+// had uploaded its own report. No attempt may consume another's evidence.
+function artifactForAttempt(template: string, attempt: number): string {
+  return template
+    .replaceAll('${{ github.sha }}', 'a'.repeat(40))
+    .replaceAll('${{ github.run_attempt }}', String(attempt));
+}
+
+test('CI assigns each executed-file artifact to one bounded download', () => {
+  const workflow = readFileSync(workflowPath, 'utf8');
+  const aggregate = extractWorkflowJob(workflow, 'reachability');
+  const batches = [
+    ...aggregate.matchAll(/^ +pattern: (reachability-.*)$/gmu),
+  ].map(([, pattern]) => artifactForAttempt(pattern!, 12));
+  const uploads = new Set<string>();
+  for (const { ciJob, id } of reachabilityProducers) {
+    const job = extractWorkflowJob(workflow, ciJob)
+      .replaceAll('${{ matrix.shard }}', id.slice('postgres-'.length))
+      .replaceAll('${{ matrix.part }}', id.slice('unit-'.length));
+    const names = [...job.matchAll(/^ +name: (reachability-.*)$/gmu)];
+    assert.ok(names.length, 'no evidence upload in ' + ciJob);
+    for (const [, name] of names) {
+      const previous = artifactForAttempt(name!, 2);
+      assert.ok(
+        !batches.some((pattern) => matchesGlob(previous, pattern)),
+        'download also accepts earlier attempt ' + previous,
+      );
+      uploads.add(artifactForAttempt(name!, 12));
+    }
+  }
+  for (const name of uploads) {
+    assert.equal(
+      batches.filter((pattern) => matchesGlob(name, pattern)).length,
+      1,
+      'expected exactly one download for ' + name,
+    );
+  }
+  for (const pattern of batches) {
+    const size = [...uploads].filter((name) =>
+      matchesGlob(name, pattern),
+    ).length;
+    assert.ok(
+      size > 0 && size <= 32,
+      'unexpected evidence batch size ' + String(size) + ' for ' + pattern,
+    );
+  }
+});
+
+test('language coverage downloads only the current attempt for each suite', () => {
+  const workflow = readFileSync(workflowPath, 'utf8');
+  const language = extractWorkflowJob(workflow, 'language-coverage');
+  const downloads = [
+    ...language.matchAll(
+      /^ +(?:name|pattern): ((?:reachability|language-coverage-receipts)-.*)$/gmu,
+    ),
+  ].map(([, template]) => artifactForAttempt(template!, 12));
+  assert.equal(downloads.length, 4);
+  // CI-SPEED-4: each unit matrix part uploads its own two artifacts.
+  const jobs = [
+    ...ciPartNumbers(workflow).map((part) => ({
+      job: 'unit',
+      part: String(part),
+    })),
+    { job: 'unit-walkthroughs', part: '' },
+    { job: 'node-suites', part: '' },
+  ];
+  assert.ok(jobs.length >= 4);
+  for (const { job, part } of jobs) {
+    const uploads = [
+      ...extractWorkflowJob(workflow, job)
+        .replaceAll('${{ matrix.part }}', part)
+        .matchAll(
+          /^ +name: ((?:reachability|language-coverage-receipts)-.*)$/gmu,
+        ),
+    ];
+    assert.equal(uploads.length, 2, job);
+    for (const [, template] of uploads) {
+      const count = (attempt: number) =>
+        downloads.filter((pattern) =>
+          matchesGlob(artifactForAttempt(template!, attempt), pattern),
+        ).length;
+      assert.equal(
+        count(12),
+        1,
+        'missing or duplicate coverage input ' + template,
+      );
+      assert.equal(count(2), 0, 'stale language coverage input ' + template);
+    }
+  }
 });
 
 test('CI aggregates only after every evidence-producing job succeeds', () => {
@@ -1001,6 +1182,7 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
     ['security', 'cancelled', 'success', false],
     ['quality', 'skipped', 'success', false],
     ['unit', 'skipped', 'success', false],
+    ['unit-walkthroughs', 'skipped', 'success', false],
     ['node-suites', 'skipped', 'success', false],
     ['language-coverage', 'skipped', 'success', false],
     ['postgres-composed', 'failure', 'success', false],
@@ -1018,6 +1200,7 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       promote: { result: 'skipped' },
       quality: { result: 'success' },
       unit: { result: 'success' },
+      'unit-walkthroughs': { result: 'success' },
       'node-suites': { result: 'success' },
       'language-coverage': { result: 'success' },
       security: { result: 'success' },
@@ -1048,8 +1231,114 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
   }
 });
 
+// CI-SPEED-4: `needs.unit.result` is the whole matrix's: success only when
+// every part succeeded. A part that was cancelled (a timeout), skipped or
+// failed leaves the roll-up, and so the gate, red on both tiers.
+test('a cancelled, skipped or failed unit part makes the gate red', () => {
+  for (const tier of ['quick', 'full'] as const) {
+    for (const result of ['success', 'cancelled', 'skipped', 'failure']) {
+      const jobs = {
+        ...Object.fromEntries(
+          reachabilityProducers.map((p) => [
+            p.ciJob,
+            { result: tier === 'quick' ? 'skipped' : 'success' },
+          ]),
+        ),
+        select: { result: 'success', outputs: { tier, promote: 'false' } },
+        promote: { result: 'skipped' },
+        security: { result: 'success' },
+        quality: { result: 'success' },
+        unit: { result },
+        'unit-walkthroughs': { result: 'success' },
+        'node-suites': { result: 'success' },
+        'language-coverage': {
+          result: tier === 'quick' ? 'skipped' : 'success',
+        },
+        architecture: { result: 'success' },
+        ...(tier === 'full'
+          ? Object.fromEntries(
+              [
+                'postgres-composed',
+                'postgres-composed-relation-install',
+                'postgres-composed-advancement',
+              ].map((job) => [
+                job,
+                { result: 'success', outputs: { replay: 'success' } },
+              ]),
+            )
+          : {}),
+      };
+      const run = spawnSync(
+        process.execPath,
+        ['--import', 'tsx', '.github/scripts/check-ci-results.mjs'],
+        { env: { ...process.env, CI_JOB_RESULTS: JSON.stringify(jobs) } },
+      );
+      if (result === 'success') {
+        assert.equal(run.status, 0, run.stderr.toString());
+        continue;
+      }
+      assert.notEqual(
+        run.status,
+        0,
+        `a ${result} unit part passed the ${tier} gate`,
+      );
+      assert.match(
+        run.stderr.toString(),
+        new RegExp(`unit was ${result}; expected success`, 'u'),
+      );
+    }
+  }
+});
+
+test('quick CI requires both unit suites and their combined inventory covers every unit file once', () => {
+  // The two unit jobs run the unit parts (the `unit` matrix, CI-SPEED-4) and
+  // the walkthroughs; unit-compile-perf is the walkthroughs job's own step.
+  const unitProducers = [
+    ...unitPartIds,
+    'unit-walkthroughs',
+    'unit-compile-perf',
+  ];
+  for (const id of unitProducers)
+    assert.ok(
+      ['unit', 'unit-walkthroughs'].includes(getReachabilityProducer(id).ciJob),
+      id,
+    );
+  assert.deepEqual(
+    unitProducers.flatMap((id) => getReachabilityProducer(id).argv).sort(),
+    globSync('test/unit/**/*.test.ts').sort(),
+  );
+  for (const result of ['success', 'skipped', 'failure']) {
+    const jobs = {
+      ...Object.fromEntries(
+        reachabilityProducers.map((p) => [p.ciJob, { result: 'skipped' }]),
+      ),
+      select: {
+        result: 'success',
+        outputs: { tier: 'quick', promote: 'false' },
+      },
+      promote: { result: 'skipped' },
+      security: { result: 'success' },
+      quality: { result: 'success' },
+      unit: { result: 'success' },
+      'unit-walkthroughs': { result },
+      'node-suites': { result: 'success' },
+      'language-coverage': { result: 'skipped' },
+      architecture: { result: 'success' },
+    };
+    const run = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', '.github/scripts/check-ci-results.mjs'],
+      { env: { ...process.env, CI_JOB_RESULTS: JSON.stringify(jobs) } },
+    );
+    assert.equal(run.status === 0, result === 'success', run.stderr.toString());
+  }
+});
+
 test('every root test/check script is CI-invoked or explicitly justified', () => {
-  const workflow = readFileSync(workflowPath, 'utf8');
+  // CI-SPEED-1: the generic shard step stands for each matrix shard.
+  const workflow = expandUnitPartStep(
+    expandPostgresShardStep(readFileSync(workflowPath, 'utf8')),
+  );
   const scripts = loadScripts('package.json');
   const ciScripts = new Set(
     [...workflow.matchAll(/run:\s+corepack pnpm ([\w:-]+)/gu)].map(
@@ -1079,7 +1368,10 @@ test('every root test/check script is CI-invoked or explicitly justified', () =>
 });
 
 test('root test aggregate includes every CI-invoked test command and reachability checks', () => {
-  const workflow = readFileSync(workflowPath, 'utf8');
+  // CI-SPEED-1: the generic shard step stands for each matrix shard.
+  const workflow = expandUnitPartStep(
+    expandPostgresShardStep(readFileSync(workflowPath, 'utf8')),
+  );
   const scripts = loadScripts('package.json');
   const ciScripts = new Set(
     [...workflow.matchAll(/run:\s+corepack pnpm ([\w:-]+)/gu)].map(
@@ -1100,6 +1392,13 @@ test('root test aggregate includes every CI-invoked test command and reachabilit
   assert.ok(aggregate, 'package.json is missing the root test aggregate');
 
   assert.deepEqual(parseAggregateScripts(aggregate), requiredAggregateScripts);
+  const unitCommands = requiredAggregateScripts
+    .filter((script) => script.startsWith('test:unit:'))
+    .map((script) => `corepack pnpm ${script}`);
+  assert.equal(
+    scripts['test:unit'],
+    `node scripts/run-with-test-lock.mjs shared -- bash -c '${unitCommands.join(' && ')}'`,
+  );
   assert.deepEqual(
     parseAggregateScripts(
       'echo corepack pnpm test:compiler && corepack pnpm test:unit',

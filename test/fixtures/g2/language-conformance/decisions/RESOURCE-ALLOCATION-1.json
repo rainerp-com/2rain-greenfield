@@ -1,0 +1,18 @@
+{
+  "packet": "RESOURCE-ALLOCATION-1",
+  "rationale": {
+    "unobserved": "RESOURCE-ALLOCATION-1 (recorded at batch 245, where COVERAGE-RECURSION-1's finite walk first reached it): a booking Hold's Overbook twin (`booking.overbook`), its release-outside-states limit (`booking.releaseOutsideStates`) and a named resource's plan (`booking.resourcePlan`: working calendar, days off, capacity, overbooking) are declared only by owner-built resources; no coverage sample declares one. test/unit/resource-allocation.test.ts and test/postgres/resource-allocation*.test.ts declare and run them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].booking.overbook",
+    "authoredLanguage:$.operations[].booking.overbook.$presence",
+    "authoredLanguage:$.operations[].booking.releaseOutsideStates",
+    "authoredLanguage:$.operations[].booking.releaseOutsideStates.$presence",
+    "authoredLanguage:$.operations[].booking.resourcePlan.$presence",
+    "authoredLanguage:$.operations[].booking.resourcePlan.calendar.$presence",
+    "authoredLanguage:$.operations[].booking.resourcePlan.capacityFieldId.$presence",
+    "authoredLanguage:$.operations[].booking.resourcePlan.overbook",
+    "authoredLanguage:$.operations[].booking.resourcePlan.overbook.$presence",
+    "authoredLanguage:$.operations[].booking.resourcePlan.timeOff.$presence"
+  ]
+}

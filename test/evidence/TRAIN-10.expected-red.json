@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "packet": "TRAIN-10",
+  "entries": [
+    {
+      "name": "delegated-ledger-close",
+      "claim": "Delegated close requires the asking person's journal read grant. Removing only the requesting person check for this permission must permit the forbidden move.",
+      "file": "db/migrations/0157_ledger_delegation.sql",
+      "original": "AND (NOT platform.is_ai_employee(m.tenant_id, m.environment_id, m.principal_id)",
+      "replacement": "AND (permission = 'northstar.ledger:permission.journal_read' OR NOT platform.is_ai_employee(m.tenant_id, m.environment_id, m.principal_id)",
+      "test": {
+        "files": ["test/postgres/delegated-ledger.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delegated-ledger.test.ts",
+          "name": "delegated close requires the asking person's journal read grant",
+          "expected": "delegated close borrowed journal read"
+        }
+      ]
+    },
+    {
+      "name": "delegated-ledger-reopen",
+      "claim": "Delegated reopen requires the asking person's ledger grant. Removing only the requesting person check for this permission must permit the forbidden move.",
+      "file": "db/migrations/0157_ledger_delegation.sql",
+      "original": "AND (NOT platform.is_ai_employee(m.tenant_id, m.environment_id, m.principal_id)",
+      "replacement": "AND (permission = 'northstar.ledger:permission.books_reopen' OR NOT platform.is_ai_employee(m.tenant_id, m.environment_id, m.principal_id)",
+      "test": {
+        "files": ["test/postgres/delegated-ledger.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delegated-ledger.test.ts",
+          "name": "delegated reopen requires the asking person's ledger grant",
+          "expected": "delegated reopen borrowed ledger reopen"
+        }
+      ]
+    },
+    {
+      "name": "employee-guard-companyid",
+      "claim": "Malformed companyId input cannot become a tenant-wide request.",
+      "file": "apps/api/src/assistant-endpoint.ts",
+      "original": "body.companyId != null && typeof body.companyId !== 'string'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/agent/assistant-endpoint.test.ts"],
+        "namePattern": "employee administration rejects malformed scopes"
+      },
+      "kills": [
+        {
+          "file": "test/agent/assistant-endpoint.test.ts",
+          "name": "employee administration rejects malformed scopes before any grant, revocation or default change",
+          "expected": "malformed company widened an employee grant"
+        }
+      ]
+    },
+    {
+      "name": "employee-guard-employee",
+      "claim": "Malformed employee input cannot become a tenant-wide request.",
+      "file": "apps/api/src/assistant-endpoint.ts",
+      "original": "body.employee != null && typeof body.employee !== 'string'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/agent/assistant-endpoint.test.ts"],
+        "namePattern": "employee administration rejects malformed scopes"
+      },
+      "kills": [
+        {
+          "file": "test/agent/assistant-endpoint.test.ts",
+          "name": "employee administration rejects malformed scopes before any grant, revocation or default change",
+          "expected": "malformed employee changed default settings"
+        }
+      ]
+    },
+    {
+      "name": "delegated-ledger-grant-identity",
+      "claim": "The human on the approval matches the issuance supplying the engine permission at consumption.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "IF NOT platform.ai_employee_may_act(NEW.consuming_issuance_id, NEW.human_id, (NEW.input->>'recordId')::uuid)",
+      "replacement": "IF false",
+      "test": {
+        "files": ["test/postgres/delegated-ledger.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delegated-ledger.test.ts",
+          "name": "delegated reopen requires the asking person's ledger grant",
+          "expected": "delegated reopen accepted a different grant issuance"
+        }
+      ]
+    },
+    {
+      "name": "delegated-ledger-receipt-identity",
+      "claim": "The trusted audit row must use the same issuance as the ledger grant, even with the same human and company.",
+      "file": "db/migrations/0157_ledger_delegation.sql",
+      "original": "AND (NEW.consuming_issuance_id IS NULL OR i.delegation_id = NEW.consuming_issuance_id)",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/delegated-ledger.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delegated-ledger.test.ts",
+          "name": "delegated reopen requires the asking person's ledger grant",
+          "expected": "delegated reopen accepted a different receipt issuance"
+        }
+      ]
+    }
+  ]
+}

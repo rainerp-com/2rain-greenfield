@@ -1,4 +1,4 @@
-// postgres-suite: postgres-composed-relation-install
+// postgres-suite: postgres-24 (estimate 548 s)
 /**
  * SIGN-SLOT-CUSTOMIZE slice S1 on PostgreSQL: the Roll back guard runs the
  * same lineage rules as publish, so one click can never bring a consent

@@ -1,0 +1,312 @@
+{
+  "version": 1,
+  "packet": "BUILDER-RESERVE-READ-1",
+  "entries": [
+    {
+      "name": "reserve-read-release",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "The read uses only the release the view is pinned to.",
+      "original": "view.release.contentHash !== release.contentHash",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "the release, company and order must be the selected ones"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "the release, company and order must be the selected ones",
+          "expected": "stale release: read a line it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-access",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "A denied read grant refuses the reservation read.",
+      "original": "if (error instanceof SemanticQueryPolicyDeniedError)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "access is required to the order, its lines, the product and the place"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "access is required to the order, its lines, the product and the place",
+          "expected": "no order grant: SemanticQueryPolicyDeniedError"
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-order",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "The line must belong to the selected order.",
+      "original": "if (line.links[host.lines]?.toLowerCase() !== input.orderId)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "the release, company and order must be the selected ones"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "the release, company and order must be the selected ones",
+          "expected": "line of another order: read a line it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-state",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "The order must be in a state the release counts as open.",
+      "original": "!storage!.openStates.includes(\n      String(order.record.values[flow!.stateFieldId]),\n    )",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "the release, company and order must be the selected ones"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "the release, company and order must be the selected ones",
+          "expected": "order not released: read a line it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-stocked",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "The product must be kept in stock.",
+      "original": "item.record.values[ITEM_POLICY] !==\n      `${ns}:option.item_inventory_policy_stocked` ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "product, place, quantity and unit must be complete and valid"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "product, place, quantity and unit must be complete and valid",
+          "expected": "product not stocked: read a line it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-place",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "Stock comes only from a usable place.",
+      "original": "location.record.values[LOCATION_STATUS] !==\n    `${ns}:option.location_status_usable`",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "product, place, quantity and unit must be complete and valid"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "product, place, quantity and unit must be complete and valid",
+          "expected": "place not usable: read a line it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-positive",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "The quantity must be greater than zero.",
+      "original": "!/[1-9]/u.test(quantity)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "product, place, quantity and unit must be complete and valid"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "product, place, quantity and unit must be complete and valid",
+          "expected": "zero quantity: read a line it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-unit",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "The line's unit must be the product's base unit.",
+      "original": "if (!unit?.trim() || unit !== baseUnit)",
+      "replacement": "if (!unit?.trim())",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "product, place, quantity and unit must be complete and valid"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "product, place, quantity and unit must be complete and valid",
+          "expected": "other unit: read a line it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-changed",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "An order changed during the read refuses.",
+      "original": "orderAgain.record.revision !== order.record.revision ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "an order or line changed while it was read refuses"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "an order or line changed while it was read refuses",
+          "expected": "order changed: read a line it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-targets",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "A get states a link only when asked for it in relationTargets, so every needed link is requested.",
+      "original": "...(links.length ? { relationTargets: [...links] } : {}),",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "a live released line reads as the subject of a proposed reservation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "a live released line reads as the subject of a proposed reservation",
+          "expected": "The read of the line did not state a link."
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-labels",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "Links are read from the stated relation labels, never from values.",
+      "original": "const label = record!.relationLabels?.[link];",
+      "replacement": "const label = { recordId: (record!.values[link] ?? null) as string | null };",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "a live released line reads as the subject of a proposed reservation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "a live released line reads as the subject of a proposed reservation",
+          "expected": "This line belongs to another order."
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-stated",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "A requested link the get did not state refuses.",
+      "original": "!label ||\n      (label.recordId",
+      "replacement": "(label?.recordId",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "links come only from requested labels, fields only from selections"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "links come only from requested labels, fields only from selections",
+          "expected": "not stated: "
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-selected",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "Every needed field must be one the release's get selects, decided before reading.",
+      "original": "fields.some((field) => !selected.has(field)) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "links come only from requested labels, fields only from selections"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "links come only from requested labels, fields only from selections",
+          "expected": "an unselected quantity was only found after reading the line"
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-exact-unit",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "Units compare exactly, as fulfillment does: a trailing space is another unit.",
+      "original": "unit !== baseUnit)",
+      "replacement": "unit.trim() !== baseUnit!.trim())",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "the unit is compared exactly and the stored unit returned"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "the unit is compared exactly and the stored unit returned",
+          "expected": "line unit with trailing space: read a line it should have refused"
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-stored-unit",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "The read returns the stored unit, not a trimmed copy.",
+      "original": "unit: baseUnit!,",
+      "replacement": "unit: baseUnit!.trim(),",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "the unit is compared exactly and the stored unit returned"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "the unit is compared exactly and the stored unit returned",
+          "expected": "the stored unit was not returned exactly"
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-header-request",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "A place declared on the order is requested on the order's get.",
+      "original": "const orderLinks = onLine ? [] : [host.location.relation];",
+      "replacement": "const orderLinks: string[] = [];",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "a place on the order is requested from the order, not the line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "a place on the order is requested from the order, not the line",
+          "expected": "The order names no place to take stock from."
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-header-source",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "A place declared on the order is read from the order, not the line.",
+      "original": "const locationId = (onLine ? line : order).links[",
+      "replacement": "const locationId = line.links[",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "a place on the order is requested from the order, not the line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "a place on the order is requested from the order, not the line",
+          "expected": "The order names no place to take stock from."
+        }
+      ]
+    }
+  ]
+}

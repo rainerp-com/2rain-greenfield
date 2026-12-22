@@ -69,6 +69,34 @@ const reads: Record<string, readonly ChildRead[]> = {
   bookkeeping_account_put: [],
   // Setting up a chart acts on the company record alone (1a-ii).
   bookkeeping_chart_setup: [],
+  // Setting up stock accounting acts on the company record alone.
+  bookkeeping_stock_setup: [],
+  // Closing and reopening the books act on the company record alone (CLOSE-1).
+  bookkeeping_books_close: [],
+  bookkeeping_books_reopen: [],
+  // The intercompany Tasks act on the company record alone (INTERCOMPANY-2).
+  bookkeeping_intercompany_designate: [],
+  bookkeeping_intercompany_post: [],
+  bookkeeping_intercompany_reverse: [],
+  // Recognition runs and their reversal act on the company record alone.
+  bookkeeping_recognition_run: [],
+  bookkeeping_recognition_reverse: [],
+  // Bank deposits and reconciliation act on the company record alone; the
+  // ledger reads every line it needs (BANK-RECONCILIATION-1).
+  bookkeeping_bank_deposit: [],
+  bookkeeping_bank_deposit_void: [],
+  bookkeeping_bank_statement: [],
+  bookkeeping_bank_match: [],
+  bookkeeping_bank_line_post: [],
+  bookkeeping_bank_complete: [],
+  bookkeeping_bank_reopen: [],
+  bookkeeping_bank_discard: [],
+  // The fixed-asset Tasks act on the company record alone; the ledger reads
+  // every asset and line it needs (FIXED-ASSETS-WIRING-1).
+  bookkeeping_fixed_asset_accounts: [],
+  bookkeeping_fixed_asset_register: [],
+  bookkeeping_fixed_asset_run: [],
+  bookkeeping_fixed_asset_dispose: [],
   // Posting a staged journal reads its lines (DOCUMENT-POSTING slice 1).
   bookkeeping_draft_post: [journalLines],
   bookkeeping_draft_ready: [journalLines],

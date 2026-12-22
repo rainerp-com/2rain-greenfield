@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "packet": "BUILDER-SUPPLY-REMAINDER-1",
+  "entries": [
+    {
+      "name": "supply-net-choice",
+      "claim": "Offer receipt settlement as a separate choice.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "plans.includes('receiveAgainstSupply')",
+      "replacement": "false",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps reducing On order distinct from a quantity hold through both signed decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps reducing On order distinct from a quantity hold through both signed decisions",
+          "expected": "missing the receipt choice that reduces On order"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-preview",
+      "claim": "Tell the owner exactly when open supply changes.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "Only a confirmed receipt reduces On order",
+      "replacement": "Mark ready reduces On order",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps reducing On order distinct from a quantity hold through both signed decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps reducing On order distinct from a quantity hold through both signed decisions",
+          "expected": "the supply receipt omitted when On order changes or how the hold works"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-direction",
+      "claim": "Only offer incoming settlement on supply: a demand plan is never read as the open supply a receipt settles.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "          flow.direction === 'supply' &&\n          base.queries.some(",
+      "replacement": "          base.queries.some(",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed supply receipt changes only its published open supply after confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed supply receipt changes only its published open supply after confirmation",
+          "expected": "a demand plan was read as the supply a receipt settles"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-existing",
+      "claim": "Preserve any existing completion field.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "supply.settledFieldId !== undefined ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed supply receipt changes only its published open supply after confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed supply receipt changes only its published open supply after confirmation",
+          "expected": "the receipt replaced an existing settlement field"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-reader",
+      "claim": "Require a surface reader that understands posted receipts.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "? RECEIVED_STOCK_SURFACE_READER",
+      "replacement": "? 0",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed supply receipt changes only its published open supply after confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed supply receipt changes only its published open supply after confirmation",
+          "expected": "an older reader could double count a confirmed receipt"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-binding",
+      "claim": "Resolve the same receipt binding from the released catalog.",
+      "file": "packages/canonical-model/src/item-flow.ts",
+      "original": "op.progress.action !== 'apply'",
+      "replacement": "op.progress.action !== 'missing'",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed supply receipt changes only its published open supply after confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed supply receipt changes only its published open supply after confirmation",
+          "expected": "compiled receipt lost its source and confirmation binding"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-state",
+      "claim": "Use the final state of the receipt.",
+      "file": "packages/canonical-model/src/item-flow.ts",
+      "original": "takenState: receipt.state.to",
+      "replacement": "takenState: receipt.state.from",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed supply receipt changes only its published open supply after confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed supply receipt changes only its published open supply after confirmation",
+          "expected": "supply counted a receipt before confirmation"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-approval",
+      "claim": "Disclose confirmation in the change that goes for approval.",
+      "file": "packages/customization/src/render.ts",
+      "original": "less confirmed receipts on each line",
+      "replacement": "less issues",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed supply receipt changes only its published open supply after confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed supply receipt changes only its published open supply after confirmation",
+          "expected": "approval omitted the receipt deduction"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-onorder-plus",
+      "claim": "Prevent the receipt from changing the on_order plus operands.",
+      "file": "packages/canonical-model/src/surface-list.ts",
+      "original": "inTotal(ids.onOrder, 'plus') !== 1",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed supply receipt changes only its published open supply after confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed supply receipt changes only its published open supply after confirmation",
+          "expected": "a confirmed receipt changed on_order plus"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-onorder-minus",
+      "claim": "Prevent the receipt from changing the on_order minus operands.",
+      "file": "packages/canonical-model/src/surface-list.ts",
+      "original": "inTotal(ids.onOrder, 'minus') !== 0",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed supply receipt changes only its published open supply after confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed supply receipt changes only its published open supply after confirmation",
+          "expected": "a confirmed receipt changed on_order minus"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-committed-plus",
+      "claim": "Prevent the receipt from changing the committed plus operands.",
+      "file": "packages/canonical-model/src/surface-list.ts",
+      "original": "inTotal(ids.committed, 'plus') !== 0",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed supply receipt changes only its published open supply after confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed supply receipt changes only its published open supply after confirmation",
+          "expected": "a confirmed receipt changed committed plus"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-committed-minus",
+      "claim": "Prevent the receipt from changing the committed minus operands.",
+      "file": "packages/canonical-model/src/surface-list.ts",
+      "original": "inTotal(ids.committed, 'minus') !== 0",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed supply receipt changes only its published open supply after confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed supply receipt changes only its published open supply after confirmation",
+          "expected": "a confirmed receipt changed committed minus"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-eligibility",
+      "claim": "A source header grant cannot authorize the settlement menu.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "plan === 'receiveAgainstSupply' && !originReadable",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
+        "namePattern": "a signed-in receipt matches its source header and item and reserves only the original line quantity"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
+          "name": "a signed-in receipt matches its source header and item and reserves only the original line quantity",
+          "expected": "owner could bind a receipt without the source line grant"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-submitted",
+      "claim": "Check source line reads again on submit.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "target.document?.stock === 'receiveAgainstSupply' && !originReadable",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
+        "namePattern": "a signed-in receipt matches its source header and item and reserves only the original line quantity"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
+          "name": "a signed-in receipt matches its source header and item and reserves only the original line quantity",
+          "expected": "owner bypassed the source line grant on submit"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-draft",
+      "claim": "Exclude every unposted receipt from supply.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "AND ${qualified(slip, stock.slipState)} = ${parameter(values, stock.taken)}::text",
+      "replacement": "AND ${parameter(values, stock.taken)}::text IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
+        "namePattern": "a signed-in receipt matches its source header and item and reserves only the original line quantity"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
+          "name": "a signed-in receipt matches its source header and item and reserves only the original line quantity",
+          "expected": "wrong On order at draft receipt"
+        }
+      ]
+    },
+    {
+      "name": "supply-net-confirmed",
+      "claim": "Reduce supply when stock is received.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "AND ${qualified(slip, stock.slipState)} = ${parameter(values, stock.taken)}::text",
+      "replacement": "AND ${parameter(values, stock.taken)}::text IS NULL",
+      "test": {
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
+        "namePattern": "a signed-in receipt matches its source header and item and reserves only the original line quantity"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
+          "name": "a signed-in receipt matches its source header and item and reserves only the original line quantity",
+          "expected": "wrong On order at confirmed receipt"
+        }
+      ]
+    }
+  ]
+}

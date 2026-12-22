@@ -8,7 +8,6 @@
  */
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
@@ -20,7 +19,11 @@ import {
 import { renderLinkedStepRuns } from '../../apps/web/src/surface-runtime.js';
 import { linkedFollowUpDoor } from '../../apps/web/src/document-editor.js';
 import { linkedStepDoorForms } from '../../apps/web/src/surface-composition.js';
-import { LINKED_STEP_REVIEW_CHANNELS } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { workflowDraftOperationIds } from '../../packages/postgres-provider/src/workflow-sdk.js';
+import {
+  parsePinnedOperationCatalog,
+  LINKED_STEP_REVIEW_CHANNELS,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   compiledLinkedSteps,
   declaresLinkedSteps,
@@ -58,6 +61,7 @@ import {
   linkedStepId,
   linkedStepRelease,
 } from '../helpers/linked-step-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -138,6 +142,36 @@ test('the compiled move carries its step, admits the one generated key, and ride
   assert.match(text, /"kind":"linkedStepWitness"/u);
 });
 
+test('a linked action does not block AI drafting of unrelated changes', () => {
+  const release = parseCompiledApplication(linkedStepRelease()).application;
+  const payload = release.compiled.stagedArtifacts
+    .map((artifact) => Buffer.from(artifact.canonicalBytes).toString())
+    .find((text) => text.includes('"operationCatalogPayload"'));
+  assert.ok(payload);
+  const catalog = parsePinnedOperationCatalog(JSON.parse(payload));
+  const linked = catalog.find((op) => op.operationId === completeOp);
+  assert.ok(linked);
+  assert.ok(linked.inputContract?.closedArgumentKeys.includes('linkedSteps'));
+  assert.equal(linked.lifecycle, 'active');
+  assert.equal(linked.tier, 'o0');
+  const create = catalog.find(
+    (op) =>
+      op.operationId ===
+      deliveryId.replace(':entity.', ':operation.') + '_create',
+  );
+  assert.ok(create);
+  // A long list of incompatible actions must not crowd out a valid choice.
+  const offered = workflowDraftOperationIds([linked, create]);
+  assert.deepEqual(offered, [create.operationId]);
+  assert.deepEqual(
+    workflowDraftOperationIds([
+      ...Array.from({ length: 64 }, () => linked),
+      create,
+    ]),
+    offered,
+  );
+});
+
 test('the approver reads the preview sentence and the standing line', async () => {
   const authoredPath = resolve('apps/web/release/app.authored.json');
   const base = linkedStepBase();
@@ -151,8 +185,8 @@ test('the approver reads the preview sentence and the standing line', async () =
     chain: [...before, step],
     tip: serializeRelease(
       parseCompiledApplication(
-        JSON.parse(
-          readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+        readCompiledRelease(
+          resolve('apps/web/release/app.compiled'),
         ) as unknown,
       ).application,
     ),
@@ -219,7 +253,7 @@ test('admission refuses each rule by its own sentence', () => {
       (transitionOf(d).linkedSteps as Row[])[0]!.operationId =
         `${NS}:operation.custom_visit_rental_hold`;
     }),
-    'A linked step does Hand over on a unit or pool booking of the linked record type.',
+    'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
   );
   assert.equal(
     refusalOf((d) => {
@@ -228,7 +262,7 @@ test('admission refuses each rule by its own sentence', () => {
       )!;
       (op.booking as Row).kind = 'class';
     }),
-    'A linked step cannot hand over a class booking.',
+    'A linked step cannot hand over or return a class booking.',
   );
   assert.equal(
     refusalOf((d) => {
@@ -747,7 +781,7 @@ test("B's record shows each linked run: which record moved, who and when", () =>
   assert.equal(renderLinkedStepRuns([]), '');
   assert.match(
     renderLinkedStepRuns(['a <b>']),
-    /data-linked-step-runs[^>]*><h2>Linked hand-overs<\/h2><ul><li>a &lt;b&gt;<\/li><\/ul>/u,
+    /data-linked-step-runs[^>]*><h2>Linked steps<\/h2><ul><li>a &lt;b&gt;<\/li><\/ul>/u,
   );
 });
 

@@ -5,12 +5,18 @@ import {
 } from '../../canonical-model/src/quantity-entry.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
-import { exactUnitQuantity, positiveFactor } from './exact-unit-quantity.js';
+import {
+  exactUnitCost,
+  exactUnitQuantity,
+  positiveFactor,
+} from './exact-unit-quantity.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Values = Readonly<Record<string, ImmutableJsonValue>>;
 type Refuse = (code: string, message: string) => Error;
+/** Decided on `client`: the write it belongs to holds the person's session. */
 export type QuantityGrant = (
+  client: PoolClient,
   queryId: string,
   company: string,
 ) => Promise<boolean>;
@@ -51,9 +57,11 @@ function link(ctx: Context, entity: Entity, id: string) {
 function suppliedLink(
   ctx: Context,
   id: string | undefined,
+  values: Values = ctx.patch,
 ): string | null | undefined {
   if (!id) return undefined;
-  if (Object.hasOwn(ctx.relations, id)) return ctx.relations[id];
+  if (values === ctx.patch && Object.hasOwn(ctx.relations, id))
+    return ctx.relations[id];
   const relation = ctx.storage.relations.find(
     (r) => r.sourceEntityId === ctx.entity.entityId && r.relationId === id,
   );
@@ -61,9 +69,9 @@ function suppliedLink(
   const column = ctx.entity.columns.find(
     (c) => c.physicalName === relation.relationColumn.physicalName,
   );
-  if (!column || !Object.hasOwn(ctx.patch, column.canonicalFieldId))
+  if (!column || !Object.hasOwn(values, column.canonicalFieldId))
     return undefined;
-  const value = ctx.patch[column.canonicalFieldId];
+  const value = values[column.canonicalFieldId];
   if (value !== null && typeof value !== 'string') unavailable(ctx);
   return value;
 }
@@ -89,7 +97,8 @@ async function requireGrants(ctx: Context, b: QuantityEntry, rules: boolean) {
     ...(b.owner ? [b.owner.queryId] : []),
   ];
   for (const id of queries)
-    if (!ctx.company || !(await ctx.grant(id, ctx.company))) unavailable(ctx);
+    if (!ctx.company || !(await ctx.grant(ctx.client, id, ctx.company)))
+      unavailable(ctx);
 }
 
 function storageEntity(ctx: Context, id: string) {
@@ -264,6 +273,13 @@ export async function prepareQuantities(
     const amount = has(b.enteredFieldId),
       code = has(b.enteredCodeId),
       base = has(b.fieldId);
+    // The stock cost is only ever the server's conversion of the price per
+    // entered unit, under the factor the stored quantity used.
+    if (b.price && has(b.price.fieldId))
+      throw ctx.refuse(
+        'UNIT_ENTRY_GROUP_INVALID',
+        'Supply the complete measured quantity',
+      );
     if (!amount && !code && !base) {
       if (
         ctx.prior?.[b.fieldId] != null &&
@@ -273,6 +289,25 @@ export async function prepareQuantities(
           'UNIT_ENTRY_GROUP_INVALID',
           'Supply the complete measured quantity',
         );
+      if (b.price && has(b.price.enteredFieldId)) {
+        // A new price alone: the stored quantity and its recorded factor.
+        const prior = ctx.prior ?? {};
+        const stored = prior[b.fieldId];
+        const converted = prior[b.enteredCodeId] != null;
+        patch[b.price.fieldId] =
+          stored == null
+            ? null
+            : unitCost(
+                ctx,
+                b.price,
+                bounds,
+                patch[b.price.enteredFieldId],
+                String(converted ? prior[b.enteredFieldId] : stored),
+                String(stored),
+                converted ? String(prior[b.evidence.numerator]) : '1',
+                converted ? String(prior[b.evidence.denominator]) : '1',
+              );
+      }
       continue;
     }
     const clear =
@@ -294,8 +329,47 @@ export async function prepareQuantities(
         'UNIT_ENTRY_GROUP_INVALID',
         'Supply the complete measured quantity',
       );
-    if (clear) for (const id of quantityOutputs(b)) patch[id] = null;
+    // A price per a cleared entered unit goes with it. A line that was
+    // already direct keeps its price, which was per stock unit all along.
+    const dropPrice = clear && ctx.prior?.[b.enteredCodeId] != null;
+    if (clear) {
+      for (const id of quantityOutputs(b)) patch[id] = null;
+      // A price the caller typed in the same write stays.
+      if (b.price && !has(b.price.enteredFieldId) && dropPrice)
+        patch[b.price.enteredFieldId] = null;
+    }
     const paired = amount && !clear;
+    // A price is per its entered unit: a new unit without a new price would
+    // silently reread the old price per the new unit.
+    const priorUnit =
+      ctx.prior?.[b.enteredCodeId] ?? ctx.prior?.[b.baseCodeId] ?? null;
+    if (
+      paired &&
+      b.price &&
+      !has(b.price.enteredFieldId) &&
+      ctx.prior?.[b.price.enteredFieldId] != null &&
+      patch[b.enteredCodeId] !== priorUnit
+    )
+      throw ctx.refuse(
+        'UNIT_ENTRY_GROUP_INVALID',
+        'Enter the price per the new unit',
+      );
+    // A price is for the line's item as well: a new item without a new
+    // price would silently reread the old item's price.
+    const item = suppliedLink(ctx, b.owner?.relationId);
+    if (
+      b.price &&
+      ctx.prior &&
+      item !== undefined &&
+      !has(b.price.enteredFieldId) &&
+      !dropPrice &&
+      ctx.prior[b.price.enteredFieldId] != null &&
+      item !== suppliedLink(ctx, b.owner?.relationId, ctx.prior)
+    )
+      throw ctx.refuse(
+        'UNIT_ENTRY_GROUP_INVALID',
+        'Enter the price for the new item',
+      );
     if (!paired && patch[b.fieldId] === null) {
       patch[b.baseCodeId] = null;
       continue;
@@ -312,17 +386,13 @@ export async function prepareQuantities(
     const limit = bounds(b.fieldId);
     if (!limit || limit.precision === null || limit.scale === null)
       unavailable(ctx);
-    const result = exactUnitQuantity(
-      patch[paired ? b.enteredFieldId : b.fieldId],
-      n,
-      d,
-      {
-        precision: limit.precision,
-        scale: limit.scale,
-        enteredPlaces: Number(row.entered_places),
-        basePlaces: Number(row.base_places),
-      },
-    );
+    const input = patch[paired ? b.enteredFieldId : b.fieldId];
+    const result = exactUnitQuantity(input, n, d, {
+      precision: limit.precision,
+      scale: limit.scale,
+      enteredPlaces: Number(row.entered_places),
+      basePlaces: Number(row.base_places),
+    });
     if ('refusal' in result)
       throw ctx.refuse(
         result.refusal,
@@ -332,6 +402,23 @@ export async function prepareQuantities(
       );
     patch[b.fieldId] = result.base;
     patch[b.baseCodeId] = row.base;
+    if (b.price)
+      patch[b.price.fieldId] = unitCost(
+        ctx,
+        b.price,
+        bounds,
+        // Never the prior price once a converted pair was cleared: it was
+        // per the old entered unit, not per the stock unit.
+        has(b.price.enteredFieldId)
+          ? patch[b.price.enteredFieldId]
+          : dropPrice
+            ? null
+            : (ctx.prior?.[b.price.enteredFieldId] ?? null),
+        String(input),
+        result.base,
+        n!,
+        d!,
+      );
     if (paired)
       Object.assign(patch, {
         [b.evidence.numerator]: n,
@@ -350,4 +437,46 @@ export async function prepareQuantities(
       });
   }
   return patch;
+}
+
+/** The cost per stock unit from the price per entered unit, or null while
+ * the line has no price. */
+function unitCost(
+  ctx: Context,
+  price: NonNullable<QuantityEntry['price']>,
+  bounds: (
+    id: string,
+  ) => { precision: number | null; scale: number | null } | undefined,
+  entered: ImmutableJsonValue | undefined,
+  enteredQuantity: string,
+  baseQuantity: string,
+  n: string,
+  d: string,
+): string | null {
+  if (entered === null || entered === undefined) return null;
+  // Only the conversion writes the stored cost, so the operation's input
+  // contract never lists it: its own column states its bounds.
+  const stored = ctx.entity.columns.find(
+      (c) => c.canonicalFieldId === price.fieldId,
+    )?.fieldContract.bounds,
+    basis = bounds(price.enteredFieldId);
+  if (
+    !stored ||
+    !basis ||
+    stored.precision === null ||
+    stored.scale === null ||
+    basis.scale === null
+  )
+    unavailable(ctx);
+  const cost = exactUnitCost(entered, enteredQuantity, baseQuantity, n, d, {
+    enteredScale: basis.scale,
+    precision: stored.precision,
+    scale: stored.scale,
+  });
+  if ('refusal' in cost)
+    throw ctx.refuse(
+      cost.refusal,
+      'The cost per stock unit cannot be stored exactly',
+    );
+  return cost.baseCost;
 }

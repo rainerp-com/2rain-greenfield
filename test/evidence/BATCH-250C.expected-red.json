@@ -1,0 +1,539 @@
+{
+  "version": 1,
+  "packet": "BATCH-250C",
+  "entries": [
+    {
+      "name": "convergence-lock-bounded",
+      "claim": "J1: converging a refused change's empty table waits for its ACCESS EXCLUSIVE lock only as long as the search-key rebuild's lock timeout, so the one storage lock is never held without limit for every company. The mutant sets no timeout; the preparation waits behind a reader for as long as it holds its lock. (STORAGE-ON-1: the limit is set once, at the start of the preparation.)",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      // STORAGE-ON-1 (step 4): every lock this preparation takes.\n      await client.query(\"SELECT set_config('lock_timeout', $1, true)\", [\n",
+      "replacement": "      // STORAGE-ON-1 (step 4): every lock this preparation takes.\n      await client.query('SELECT $1::text', [\n",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "converging a refused table waits for its lock only as long as the lock timeout (J1)",
+          "expected": "the convergence lock waited without limit under the storage lock"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a field added to a table somebody holds waits only as long as the lock timeout (STORAGE-ON-1 step 4)",
+          "expected": "a preparation waited without limit for a table under the storage lock"
+        }
+      ]
+    },
+    {
+      "name": "busy-storage-lock-waits",
+      "claim": "J2: a busy storage lock (MIGRATION_LOCK_TIMEOUT) gives the claim back without spending an attempt, never the terminal STORAGE_REFUSED whose sentence tells the author to rename a field. The mutant refuses it as storage.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    return storageLockBusy(error) ? null : 'STORAGE_REFUSED';\n",
+      "replacement": "    return 'STORAGE_REFUSED';\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "a busy storage lock refused the review instead of waiting"
+        }
+      ]
+    },
+    {
+      "name": "in-flight-tables-never-converged",
+      "claim": "J3: a never-live generation that is no root and is past preparation (a failed go-live, READY_TO_SWAP) still names its tables; no other design converges over them, even when a settled refused plan names them too. The mutant reads no in-flight generation; another company's design gets a required column on the table. (Round 2: the removed read is also the only one that notices an in-flight plan it cannot read, so the S4 test goes red with it.)",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "    if (\n      !(await loadInFlightTables(\n        client,\n        accountedReleaseIds,\n        inFlight,\n        inFlightTables,\n      ))\n    )\n      inFlightUnreadable = true;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a failed go-live that is no root still names its tables; nothing converges over them (J3)",
+          "expected": "a table a failed, non-root go-live names was converged over"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "no choice option is abandoned while an in-flight plan cannot be read (S4)",
+          "expected": "an option an unreadable in-flight design may admit was treated as abandoned"
+        }
+      ]
+    },
+    {
+      "name": "tightened-attempt-never-accounted",
+      "claim": "Item 3: a go-live that ran a step other than a generated column inside its attempt (a tightening on a live table: here a choice field's check) and failed is expired by the worker but explains nothing; its leftovers stay unaccounted and it is named, so no later go-live passes the catalog check over them. The mutant accounts it as refused storage; the check is green over the tightened table. (Fix round 1: killed by the choice-field test, whose attempt has no backfill, since a backfill now counts on its own, S2.) (Round 2: the object rule, D1, still leaves the check unaccounted under the mutant, but the failed go-live is no longer named, so every test that asks for its name goes red.) (STORAGE-ON-1 review round 1: the index in these tests is a unique one over a column the other company has live; one that is not unique is accepted.)",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "                 AND element.element_kind <> 'addColumn'\n            ) AS attempted",
+      "replacement": "                 AND false\n            ) AS attempted",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a failed go-live that added an index over a live column inside its attempt is named, never accounted (item 3)",
+          "expected": "a go-live that added an index over a live column and failed was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a sibling generation that never entered go-live does not account a failed go-live of its release (S1)",
+          "expected": "a sibling generation accounted a failed go-live that tightened a live table"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a stored object changed after a failed go-live is refused with the plain sentence too (round 2)",
+          "expected": "an altered object was refused without naming the failed go-live"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another refused release with the same field, prepared first, does not account a failed go-live (D1)",
+          "expected": "another release that names the field accounted an index only a failed go-live added"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another refused release with the same field, prepared after the failure, does not account it (D1)",
+          "expected": "a later lapsed release accounted an index only a failed go-live added"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another company's refused release with the same field does not account a failed go-live (D1)",
+          "expected": "another company's release accounted an index only a failed go-live added"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a unique index only a failed go-live built is not accepted for the same field without uniqueness (D1)",
+          "expected": "a design without uniqueness was prepared over a unique index a failed go-live built"
+        }
+      ]
+    },
+    {
+      "name": "settle-failed-go-live",
+      "claim": "Item 3: the staff worker expires the generation of an approved review whose go-live can never run, so the company's other storage reviews are no longer ANOTHER_REVIEW_PENDING and no operator is needed. The mutant never settles it.",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "     AND north_star_internal.staff_review_go_live_failed(t,e,generation);\n",
+      "replacement": "     AND false;\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "the worker did not settle a review whose approved go-live can never run"
+        }
+      ]
+    },
+    {
+      "name": "settle-only-dead-approvals",
+      "claim": "Item 3: only an approval the worker never runs again is settled (terminal or consumed outcome, give-up, expiry, moved fence); a current approval keeps its generation and goes live. The mutant treats every approval as dead; an approved review is expired before its go-live.",
+      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
+      "original": "         OR clock_timestamp() >= a.expires_at\n",
+      "replacement": "         OR true\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "the worker settled an approved go-live it was still going to run"
+        }
+      ]
+    },
+    {
+      "name": "settled-go-live-no-root",
+      "claim": "Item 3: a settled staff go-live (approval dead, generation EXPIRED, never swapped) is no live root, so its unapplied in-attempt checks are not expected of the catalog. The mutant keeps it a root (fix round 1: asserted on the reader itself, before the next review's pass result).",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "       (preparation.staff_review_patch_id IS NOT NULL\n         OR north_star_internal",
+      "replacement": "       (false\n         AND north_star_internal",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "a settled go-live is still a live root"
+        }
+      ]
+    },
+    {
+      "name": "released-request-stays-closed",
+      "claim": "Item 6: releasing a lapsed review's storage leaves the request's updated_at alone, so it does not read as waiting for approval for another 23 hours. The mutant resets it, as 0207/0218 did.",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "  UPDATE platform.staff_customize_review_requests r SET generation_released=true\n",
+      "replacement": "  UPDATE platform.staff_customize_review_requests r SET generation_released=true,updated_at=clock_timestamp()\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "a released lapsed review reads as waiting again"
+        }
+      ]
+    },
+    {
+      "name": "unsettled-options-not-abandoned",
+      "claim": "R1 (review F1, choice half): an option an unsettled plan admits (another company's design staged and not yet recorded) is never treated as abandoned. The mutant ignores unsettled plans; a design without the option is accepted over it.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "  for (const [key, options] of abandonedEnumOptionsOf([\n    ...accountedRoots,\n    ...unsettled,\n  ])) {\n",
+      "replacement": "  for (const [key, options] of abandonedEnumOptionsOf([\n    ...accountedRoots,\n  ])) {\n",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a choice option an unrecorded design of another company admits is not abandoned (R1)",
+          "expected": "treated as abandoned"
+        }
+      ]
+    },
+    {
+      "name": "not-converged-refuses-plainly",
+      "claim": "R4: on the staff path a refused record type's tables held the admission probes and are never converged; the revised design is refused at once with the plain next step, not a database error retried and finally refused as INTERNAL. The mutant passes the database error through.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "          throw notConvergedRefusal(error, element, inertPreparation);\n",
+      "replacement": "          throw error;\n",
+      "test": {
+        "files": ["test/postgres/staff-revise-after-lapse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-revise-after-lapse.test.ts",
+          "name": "a choice field whose review lapsed or was withdrawn is sent again with other options and goes live",
+          "expected": "a refused record type that held rows was not refused with its plain next step"
+        }
+      ]
+    },
+    {
+      "name": "sibling-generation-never-accounts",
+      "claim": "Fix round 1 (review S1), re-pointed by STORAGE-ON-1: what a failed go-live left over a live column, or wrote by a backfill, is explained by nothing, whichever generation of its release is asked. (Deciding the attempt per generation row again no longer changes any answer, since the object rule holds it.) The mutant lets the failed release's own plan explain everything it left; the live check is green over an index no live design declares and over backfilled values. (STORAGE-ON-1 review round 1: the index in these tests is a unique one over a column the other company has live; one that is not unique is accepted.)",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      !harmless.has(key) &&\n",
+      "replacement": "      harmless.size < 0 &&\n",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a failed go-live that tightened a live table inside its attempt is named, never accounted (item 3)",
+          "expected": "a go-live that tightened a live table and failed was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a failed go-live that added an index over a live column inside its attempt is named, never accounted (item 3)",
+          "expected": "a go-live that added an index over a live column and failed was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a sibling generation that never entered go-live does not account a failed go-live of its release (S1)",
+          "expected": "a sibling generation accounted a failed go-live that tightened a live table"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a backfill cut after a committed batch counts as having entered go-live (S2)",
+          "expected": "a go-live cut inside its backfill was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another refused release with the same field, prepared first, does not account a failed go-live (D1)",
+          "expected": "another release that names the field accounted an index only a failed go-live added"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another refused release with the same field, prepared after the failure, does not account it (D1)",
+          "expected": "a later lapsed release accounted an index only a failed go-live added"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another company's refused release with the same field does not account a failed go-live (D1)",
+          "expected": "another company's release accounted an index only a failed go-live added"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a unique index only a failed go-live built is not accepted for the same field without uniqueness (D1)",
+          "expected": "a design without uniqueness was prepared over a unique index a failed go-live built"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another refused release with the same field does not account a cut backfill (D1)",
+          "expected": "another release that names the field accounted a cut backfill"
+        }
+      ]
+    },
+    {
+      "name": "cut-backfill-never-accounted",
+      "claim": "Fix round 1 (review S2): a backfill records no step row until it finished, only its committed batches' checkpoint; a go-live cut after a committed batch wrote into live rows and is named, never accounted. The mutant ignores the checkpoint; the cut go-live is accounted as an ordinary refused change.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        if (row.attempted || backfilled.has(row.target_release_id)) {\n",
+      "replacement": "        if (row.attempted) {\n",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a backfill cut after a committed batch counts as having entered go-live (S2)",
+          "expected": "a go-live cut inside its backfill was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another refused release with the same field does not account a cut backfill (D1)",
+          "expected": "another release that names the field accounted a cut backfill"
+        }
+      ]
+    },
+    {
+      "name": "unreadable-in-flight-keeps-options",
+      "claim": "Fix round 1 (review S4): an in-flight plan that cannot be read names no options (and only the tables its generation created), so while one exists no choice option is treated as abandoned. The mutant abandons them anyway; a design without an option the unreadable in-flight design may admit is accepted.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "  if (retiredStorage.inFlightUnreadable === true) abandonedEnumOptions.clear();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "no choice option is abandoned while an in-flight plan cannot be read (S4)",
+          "expected": "an option an unreadable in-flight design may admit was treated as abandoned"
+        }
+      ]
+    },
+    {
+      "name": "busy-storage-lock-go-live-waits",
+      "claim": "Fix round 1 (review J2, go-live half): a busy storage lock while an approved change goes live (MIGRATION_LOCK_TIMEOUT) is a WAIT: no attempt is spent, so lock contention alone never gives the approval up, and settle never ends it. The mutant counts it as a refusal; a worker whose retry limit is 1 reports it REFUSED and then gives it up.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "  'MIGRATION_LOCK_TIMEOUT',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "a busy storage lock during go-live spent an attempt"
+        }
+      ]
+    },
+    {
+      "name": "settle-waits-for-switch",
+      "claim": "Fix round 1 (review S3): the settle takes the company's pointer FOR SHARE first; a switch holds it FOR UPDATE until it commits its swap receipt and history, so the settle reads that switch as committed and never expires a generation that just went live. The mutant takes no pointer lock; the settle runs while a switch holds the pointer.",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "  PERFORM 1 FROM platform.active_release_pointers ptr\n    WHERE (ptr.tenant_id,ptr.environment_id)=(t,e) FOR SHARE;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "the settle did not wait for a switch holding the pointer"
+        }
+      ]
+    },
+    {
+      "name": "settle-tells-the-owner",
+      "claim": "Fix round 1 (review S5): settling an approved change records why it did not go live as a give-up row, which the drafting screen's notices show (marked as lapsed, not as refused). The mutant writes nothing; an approved change quietly never goes live.",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "  -- worker recorded first keeps its own reason).\n  IF settled = 1 THEN\n",
+      "replacement": "  -- worker recorded first keeps its own reason).\n  IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "a settled approved change tells nobody it did not go live"
+        }
+      ]
+    },
+    {
+      "name": "settle-list-own-company",
+      "claim": "Fix round 1 (review S6): the settle list answers only the caller's own company (its session scope), as the readers do. The mutant drops the scope comparison; a caller scoped to another company lists this company's settle-able review.",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "     -- Review S6: the caller's own company only (its session scope).\n     AND t = nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     AND e = nullif(current_setting('north_star.environment_id', true), '')::uuid\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "the settle list answered for a company other than the caller's own"
+        }
+      ]
+    },
+    {
+      "name": "settle-own-company",
+      "claim": "Fix round 1 (review S6): the settle step changes only the caller's own company (its session scope); an unset scope changes nothing. The mutant drops the guard; a caller scoped to another company expires this company's failed go-live.",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "  IF t IS DISTINCT FROM nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     OR e IS DISTINCT FROM nullif(current_setting('north_star.environment_id', true), '')::uuid THEN\n    RETURN false; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "a settle scoped to another company changed this company's review"
+        }
+      ]
+    },
+    {
+      "name": "settle-never-a-switched-attempt",
+      "claim": "Review section 3: an attempt whose outcome says its switch committed (SWAPPED, cut before its verification) is never settled, even once its approval lapsed (CONSUMED counts as dead). The fixture writes that outcome alone, with no swap receipt or history, so this guard alone holds it. The mutant drops the guard; the worker expires the generation of a go-live that switched.",
+      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
+      "original": "           AND o.pointer_outcome NOT IN ('NOT_ATTEMPTED','NOT_SWAPPED'))\n",
+      "replacement": "           AND false)\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "the worker settled a go-live whose outcome says its switch committed"
+        }
+      ]
+    },
+    {
+      "name": "failed-attempt-objects-never-explained",
+      "claim": "Fix round 2 (review D1): what a failed go-live left on a live table inside its attempt (a check, a unique index, a column a backfill wrote) is explained by no retired plan, whichever other release or company names the same field. The mutant lets any retired plan explain it; the live check is green over a rule no live design declares, and a design without uniqueness is prepared over a unique index. (STORAGE-ON-1 review round 1: the index in these tests is a unique one over a column the other company has live; one that is not unique is accepted.)",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      failedAttemptObjects.has(lastSegment(key)) &&\n",
+      "replacement": "      failedAttemptObjects.size < 0 &&\n",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a failed go-live that tightened a live table inside its attempt is named, never accounted (item 3)",
+          "expected": "a go-live that tightened a live table and failed was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a failed go-live that added an index over a live column inside its attempt is named, never accounted (item 3)",
+          "expected": "a go-live that added an index over a live column and failed was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a sibling generation that never entered go-live does not account a failed go-live of its release (S1)",
+          "expected": "a sibling generation accounted a failed go-live that tightened a live table"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a backfill cut after a committed batch counts as having entered go-live (S2)",
+          "expected": "a go-live cut inside its backfill was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another refused release with the same field, prepared first, does not account a failed go-live (D1)",
+          "expected": "another release that names the field accounted an index only a failed go-live added"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another refused release with the same field, prepared after the failure, does not account it (D1)",
+          "expected": "a later lapsed release accounted an index only a failed go-live added"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another company's refused release with the same field does not account a failed go-live (D1)",
+          "expected": "another company's release accounted an index only a failed go-live added"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a unique index only a failed go-live built is not accepted for the same field without uniqueness (D1)",
+          "expected": "a design without uniqueness was prepared over a unique index a failed go-live built"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "another refused release with the same field does not account a cut backfill (D1)",
+          "expected": "another release that names the field accounted a cut backfill"
+        }
+      ]
+    },
+    {
+      "name": "failed-backfill-values-never-reused",
+      "claim": "Fix round 2 (review D5): a design with a field whose column holds the default a failed go-live's backfill wrote into this company's records is refused, so those values never appear as if a person had entered them. The mutant does not check; the design is prepared.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "  if (reused.length > 0)\n",
+      "replacement": "  if (reused.length < 0)\n",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a design is not prepared over the default values a failed go-live's backfill wrote (D5)",
+          "expected": "a design was prepared over the values a failed go-live's backfill wrote"
+        }
+      ]
+    },
+    {
+      "name": "settled-storage-never-switches",
+      "claim": "Fix round 2 (review D3): a switch reads its storage generation again once it holds the pointer, so one that a settle expired while the switch waited takes the not-ready outcome. The mutant trusts the state it read before the lock; the release goes live on a generation recorded EXPIRED and given up.",
+      "file": "packages/postgres-provider/src/release-activation-service.ts",
+      "original": "          !storageStillReady ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-closed-go-live-notice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-closed-go-live-notice.test.ts",
+          "name": "an approved change the worker closed says so in plain words, and a settled go-live never switches",
+          "expected": "a switch went ahead on storage a settle had expired while it waited for the pointer"
+        }
+      ]
+    },
+    {
+      "name": "settle-pointer-wait-bounded",
+      "claim": "Fix round 2 (review D4): the settle waits for the company's pointer at most 5 s, so a session that hangs holding it never stops the staff worker's whole pass. The mutant sets no limit; the settle ends only at the test's own statement limit.",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "  PERFORM set_config('lock_timeout','5s',true);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-closed-go-live-notice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-closed-go-live-notice.test.ts",
+          "name": "an approved change the worker closed says so in plain words, and a settled go-live never switches",
+          "expected": "the settle waited for a held pointer without its own limit"
+        }
+      ]
+    },
+    {
+      "name": "closed-change-shown-behind-the-fence",
+      "claim": "Fix round 2 (review D2): an approved change the worker closed because another went live first is shown to the owner although the live fence has moved past its approval. The mutant shows only what names the live fence; that change disappears without a word.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "            AND given.recorded_at > clock_timestamp() - make_interval(days => $5)))\n",
+      "replacement": "            AND $5::int < 0))\n",
+      "test": {
+        "files": ["test/postgres/staff-closed-go-live-notice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-closed-go-live-notice.test.ts",
+          "name": "an approved change the worker closed says so in plain words, and a settled go-live never switches",
+          "expected": "the owner's page does not say why \"Ramp state\" did not go live"
+        }
+      ]
+    }
+  ]
+}

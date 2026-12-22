@@ -323,14 +323,14 @@ test('BUILD-MODE-1: build mode reports a missing CI tier line without failing; o
   }
 });
 
-test('a CI tier run URL names the AnserBeg or rainerp-com owner and no other (REPO-MOVE)', () => {
+test('a CI tier run URL names the current repository or a former address and no other (REPO-MOVE)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'repo-move-'));
   const record = join(dir, 'docs/execution/packets/new.md');
   const script = resolve('scripts/check-record-ci-tier.mjs');
   const run = () =>
     spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
-  const url = (owner: string, suffix = '') =>
-    `https://github.com/${owner}/2rain-greenfield/actions/runs/123${suffix}`;
+  const url = (owner: string, suffix = '', name = '2rain-greenfield') =>
+    `https://github.com/${owner}/${name}/actions/runs/123${suffix}`;
   try {
     execFileSync('git', ['init', '-q'], { cwd: dir });
     execFileSync(
@@ -349,6 +349,8 @@ test('a CI tier run URL names the AnserBeg or rainerp-com owner and no other (RE
     );
     mkdirSync(join(dir, 'docs/execution/packets'), { recursive: true });
     for (const accepted of [
+      url('arpabove', '', 'arp'),
+      url('arpabove', '/attempts/2', 'arp'),
       url('rainerp-com'),
       url('rainerp-com', '/attempts/2'),
       url('AnserBeg'),
@@ -359,6 +361,10 @@ test('a CI tier run URL names the AnserBeg or rainerp-com owner and no other (RE
     for (const refused of [
       url('someone-else'),
       url('rainerp-comx'),
+      url('arpabove'),
+      url('arpabove', '', 'arpx'),
+      url('rainerp-com', '', 'arp'),
+      url('someone-else', '', 'arp'),
       url('rainerp'),
     ]) {
       writeFileSync(record, `CI tier: full ${refused}\n`);
@@ -436,7 +442,7 @@ test('a pending CI tier marker is accepted on a packet branch only (CI-8)', () =
     );
     const queue = 'gh-readonly-queue/main/pr-42-a';
     const urlLine =
-      'CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/1\n';
+      'CI tier: full https://github.com/arpabove/arp/actions/runs/1\n';
     writeFileSync(record, urlLine);
     assert.equal(run(queue).status, 0);
     for (const suffix of ['', urlLine]) {
@@ -609,6 +615,8 @@ test('a newly selected unit or compiler file outside the fixed argv is scheduled
     'test/unit/new.test.ts',
     'test/architecture/new.test.ts',
     'test/unit/request-work-meter.test.ts',
+    'test/unit/fab-project-discovery.test.ts',
+    'test/unit/rental-customize-discovery.test.ts',
   ];
   const old = process.env.CI_FILES;
   try {

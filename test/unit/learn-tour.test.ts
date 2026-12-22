@@ -1,0 +1,504 @@
+/**
+ * LEARN-1 S2: guided tours over the real screens. Claims and controls:
+ * docs/execution/packets/LEARN-1-S2.md; expected reds:
+ * test/evidence/LEARN-1-S2.expected-red.json.
+ */
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+import {
+  GUIDE_TOUR_CSP_HASH,
+  GUIDE_TOUR_SCRIPT,
+  guideTourCookie,
+  guideTourDestination,
+  guideTourHref,
+  parseGuideTourCookie,
+  parseGuideTourValue,
+  safeReturnPath,
+  withGuideTourBanner,
+} from '../../apps/web/src/guide-tour.js';
+import {
+  renderGuideTourBanner,
+  renderRoleGuidePage,
+} from '../../apps/web/src/surface-runtime.js';
+import { buildRoleGuide } from '../../packages/customization/src/learn-guide.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+
+const lineage = parseCompiledApplication(
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
+);
+const guide = buildRoleGuide({
+  release: lineage.applications.at(-1)!,
+  predecessor: lineage.applications.at(-2) ?? null,
+  roleKey: 'admin',
+})!;
+const task = guide.document.tasks.find(
+  (candidate) =>
+    candidate.operationId === 'northstar.app:operation.legal_entity_create',
+)!;
+
+test('LEARN-1 S2: the tour place lives in one cookie, and only a well-formed one is read', () => {
+  const state = { roleKey: 'admin', taskId: task.taskId, step: 2 };
+  const set = guideTourCookie(state);
+  assert.match(set, /HttpOnly; SameSite=Lax$/u);
+  assert.deepEqual(
+    parseGuideTourCookie(`other=1; ${set.split(';')[0]!}`),
+    state,
+  );
+  assert.match(guideTourCookie(null), /Max-Age=0/u);
+  for (const bad of [
+    'admin|task:x|1|extra',
+    'Admin|task:x|1',
+    'admin|step:x|1',
+    'admin|task:x|01',
+    'admin|task:x|-1',
+    'admin|task:x|',
+  ])
+    assert.equal(parseGuideTourValue(bad), null, bad);
+  assert.equal(parseGuideTourCookie(undefined), null);
+});
+
+test('LEARN-1 S2: a tour only returns to a same-origin shell page', () => {
+  assert.equal(safeReturnPath('/?surface=x'), '/?surface=x');
+  for (const bad of [
+    '//evil.example/?x',
+    'https://evil.example/',
+    '/\\evil',
+    '/admin',
+    null,
+  ])
+    assert.equal(safeReturnPath(bad), null, String(bad));
+  assert.equal(
+    guideTourDestination(task, 0, null),
+    `/?surface=${encodeURIComponent(task.steps[0]!.anchor.surfaceId!)}`,
+  );
+  assert.equal(guideTourDestination(task, 1, '/?surface=y'), '/?surface=y');
+  assert.equal(guideTourDestination(task, 1, null), '/');
+});
+
+test('LEARN-1 S2: the banner names the step and its real anchor, and moves without writing', () => {
+  const here = '/?surface=northstar.app%3Asurface.legal_entity_list';
+  const first = renderGuideTourBanner(
+    task,
+    { roleKey: 'admin', taskId: task.taskId, step: 0 },
+    here,
+  );
+  assert.match(first, /data-guide-tour-anchor="nav"/u);
+  assert.match(
+    first,
+    /data-guide-tour-target="northstar\.app:surface\.legal_entity_list"/u,
+  );
+  assert.match(first, /step 1 of \d+/u);
+  assert.doesNotMatch(first, />Back</u);
+  assert.match(first, /data-guide-tour-end/u);
+  assert.doesNotMatch(first, /<form|<button|method=/u);
+  const input = task.steps.findIndex((step) => step.kind === 'input');
+  const typed = renderGuideTourBanner(
+    task,
+    { roleKey: 'admin', taskId: task.taskId, step: input },
+    here,
+  );
+  assert.match(typed, /data-guide-tour-anchor="field"/u);
+  assert.match(typed, />Back</u);
+  const press = task.steps.findIndex((step) => step.kind === 'press');
+  const pressed = renderGuideTourBanner(
+    task,
+    { roleKey: 'admin', taskId: task.taskId, step: press },
+    here,
+  );
+  assert.match(
+    pressed,
+    /data-guide-tour-anchor="action" data-guide-tour-target="northstar\.app:operation\.legal_entity_create"/u,
+  );
+  const last = renderGuideTourBanner(
+    task,
+    { roleKey: 'admin', taskId: task.taskId, step: task.steps.length - 1 },
+    here,
+  );
+  assert.match(last, />Finish</u);
+  assert.ok(
+    first.includes(
+      guideTourHref(
+        { roleKey: 'admin', taskId: task.taskId, step: 1 },
+        here,
+      ).replaceAll('&', '&amp;'),
+    ),
+  );
+});
+
+test('LEARN-1 S2: the highlight script only points: no click, focus, submit or write', () => {
+  assert.equal(
+    GUIDE_TOUR_CSP_HASH,
+    `sha256-${createHash('sha256').update(GUIDE_TOUR_SCRIPT).digest('base64')}`,
+  );
+  assert.doesNotMatch(
+    GUIDE_TOUR_SCRIPT,
+    /\.click\(|\.submit\(|requestSubmit|\.focus\(|dispatchEvent|fetch\(|XMLHttpRequest|sendBeacon|\.value\s*=|location|cookie|innerHTML/u,
+  );
+  const page = withGuideTourBanner(
+    {
+      html: '<html><body class="x"><main>a</main></body></html>',
+      statusCode: 200,
+    },
+    '<aside data-guide-tour></aside>',
+  );
+  assert.equal(
+    page.html,
+    `<html><body class="x"><aside data-guide-tour></aside><main>a</main><script>${GUIDE_TOUR_SCRIPT}</script></body></html>`,
+  );
+});
+
+test('LEARN-1 S2: every task on the guide page has a "Show me" that starts its tour', () => {
+  const html = renderRoleGuidePage({
+    kind: 'guide',
+    roles: [],
+    guide,
+    pendingRoleUpdate: false,
+  }).html;
+  assert.equal(
+    (html.match(/data-guide-show-me/gu) ?? []).length,
+    guide.document.tasks.length,
+  );
+});
+
+/** The opening tag of the `<button` at `at`, `${…}` interpolations included. */
+function openingTag(source: string, at: number): string {
+  let depth = 0;
+  for (let index = at; index < source.length; index += 1) {
+    if (source.startsWith('${', index)) {
+      depth += 1;
+      index += 1;
+    } else if (depth > 0 && source[index] === '{') depth += 1;
+    else if (depth > 0 && source[index] === '}') depth -= 1;
+    else if (depth === 0 && source[index] === '>')
+      return source.slice(at, index + 1);
+  }
+  return source.slice(at);
+}
+
+/**
+ * Review item 5: the whole inventory of `<button>`s in the shell renderers.
+ * `anchored` counts those carrying `data-action-id`; every other button is
+ * listed by its opening tag (whitespace collapsed, first 72 code units). The
+ * record names which of them are data-changing commands owed an anchor. A
+ * new button, a lost anchor or a new anchor changes this map and fails.
+ */
+const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
+  'apps/web/src/component-registry.ts': {
+    '<button class="secondary-action bulk-ready" type="reset">': 1,
+    '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
+    anchored: 3,
+    // Includes separate refund preview, draft and review controls, and the
+    // same three for a staff role (ROLE-PUBLISH-SIGNED-1), three for the
+    // booked record and price rule forms (RENTAL-FORMS-1), and the preview of
+    // bookings that move stock (UNIT-STOCK-2).
+    // BUILDER-EXISTING-1: + Preview additions, on Add to a record type.
+    // AI-NEW-RECORD-1: "Fill in the form" on the Builder; it saves nothing.
+    // STARTER-INSTALL-1 adds one: Preview step on the starter app's panel.
+    // AGEING-STATEMENTS-1 adds Show, on the open accounts page.
+    '<button type="submit">': 26,
+    '<button class="secondary-action" type="submit">': 1,
+    // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
+    // data-changing command owed an anchor (listed by BATCH-248).
+    '<button type="submit" class="secondary-action">': 1,
+    '<button type="button" data-documents-more hidden>': 1,
+    '<button type="button">': 1,
+    '<button>': 5,
+    '<button type="submit" form="${form}">': 1,
+  },
+  'apps/web/src/surface-composition.ts': {
+    // DEFERRED-REVENUE-1: the review door of a reviewed Task.
+    anchored: 3,
+    '<button type="button" data-task-open>': 1,
+    '<button type="button" class="secondary-action" data-task-close hidden ar': 1,
+    '<button name="taskStage" value="requestApproval">': 1,
+    // TASKS-SURVIVE-1: the refused-journal review keeps Edit and Confirm;
+    // an unfinished Task's Finish on its record page.
+    '<button class="secondary-action" name="taskStage" value="edit">': 3,
+    '<button name="taskStage" value="confirm">': 2,
+    '<button name="taskStage" value="finish">': 1,
+    // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
+    // and its confirmation (BATCH-249B pins them; neither is anchored).
+    '<button class="secondary-action" name="taskStage" value="dismiss">': 1,
+    '<button name="taskStage" value="dismissConfirm">': 1,
+    '<button name="taskStage" value="retry">': 2,
+    '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
+    '<button type="submit" class="sr-only" name="taskStage" value="${stage}" ': 1,
+    '<button name="decision" value="APPROVED">': 1,
+    '<button name="decision" value="DECLINED">': 1,
+    '<button name="taskStage" value="${stage}">': 1,
+    '<button type="submit">': 1,
+  },
+  'apps/web/src/surface-runtime.ts': {
+    '<button>': 3,
+    '<button name="everywhere" value="true">': 1,
+    // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
+    // RENTAL-FORMS-1: one price review per price rule of the record.
+    '<button type="submit">': 3,
+    '<button name="cardRecover" value="\' + escapeHtml(r.inbox) + \'">': 1,
+    '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
+    anchored: 1,
+    '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
+    '<button class="secondary-action" name="lineFill" value="\' + escapeHtml(f': 1,
+    // Review the selected balance and amount before the separate confirmation.
+    '<button type="submit" class="primary-action">': 1,
+    // Choose a credit for review, then confirm on a separate page.
+    // TASKS-SURVIVE-1: Review again on an expired review.
+    // OWNER-REPAIR-1: + Ask for approval, on a move that needs one.
+    '<button class="primary-action" type="submit">': 4,
+    '<button name="action" value="retry">': 1,
+    '<button name="action" value="cancel">': 1,
+    '<button name="action" value="approve">': 1,
+    '<button name="action" value="decline">': 1,
+    '<button name="taskStage" value="retry">': 1,
+    '<button name="templateAction" value="${value}">': 1,
+    '<button name="${escapeHtml(name)}" value="${escapeHtml(value)}">': 1,
+    '<button formnovalidate name="more\' + i + \'" value="\' + escapeHtml(page.c': 1,
+    '<button name="showDay" value="yes" formnovalidate>': 1,
+    '<button name="review" value="yes">': 1,
+  },
+  'apps/web/src/document-editor.ts': {
+    '<button form="draft-editor-form" class="link-action draft-line__remove" ': 1,
+    '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
+    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 2,
+    '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
+    '<button form="draft-editor-form" name="draftAction" value="save">': 1,
+    '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,
+  },
+  'apps/web/src/editor-controls.ts': {
+    '<button class="link-action reference-clear" ${action(\'clear\')} data-refe': 1,
+    '<button class="secondary-action" ${action(\'search\')} data-reference-subm': 1,
+    '<button class="reference-option" role="option" id="${h(id)}-option-${pos': 1,
+    '<button class="link-action reference-more" role="option" id="${h(id)}-op': 1,
+    '<button class="reference-create" role="option" id="${h(id)}-option-creat': 1,
+    '<button type="submit" name="draftCreate" value="submit">': 1,
+    '<button type="button" class="link-action" data-task-close hidden aria-la': 1,
+    '<button type="button" class="secondary-action" data-task-open>': 1,
+    '<button type="submit" name="draftCreate" value="cancel" formnovalidate c': 1,
+  },
+  'apps/web/src/board.ts': {
+    '<button id="move-${h(r.recordId)}"${r.recordId === focusRecordId ? \' aut': 1,
+    '<button>': 2,
+  },
+  'apps/web/src/files-fields.ts': {
+    '<button type="button" class="files-tile__button" disabled aria-described': 1,
+    '<button type="button" class="files-tile__button" data-files-add hidden a': 1,
+  },
+  'apps/web/src/calendar.ts': {
+    '<button>': 2,
+  },
+  'apps/web/src/surface-launcher.ts': {
+    '<button type="submit" form="${h(launcherScanFormId(surface))}">': 1,
+  },
+  'apps/web/src/map-view.ts': {
+    '<button type="submit">': 1,
+  },
+};
+
+test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or listed (amendment 5, review item 5)', () => {
+  const found: Record<string, Record<string, number>> = {};
+  for (const path of Object.keys(BUTTON_INVENTORY)) {
+    const source = readFileSync(resolve(path), 'utf8');
+    const counts: Record<string, number> = {};
+    for (
+      let at = source.indexOf('<button');
+      at >= 0;
+      at = source.indexOf('<button', at + 1)
+    ) {
+      const tag = openingTag(source, at).replace(/\s+/gu, ' ');
+      const key = /data-action-id=/u.test(tag) ? 'anchored' : tag.slice(0, 72);
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    found[path] = counts;
+  }
+  assert.deepEqual(found, BUTTON_INVENTORY);
+  const anchored = Object.values(found).reduce(
+    (sum, counts) => sum + (counts.anchored ?? 0),
+    0,
+  );
+  // DEFERRED-REVENUE-1 adds the seventh: the review door of a reviewed Task.
+  assert.equal(
+    anchored,
+    7,
+    'the seven anchored renderer sites the records name',
+  );
+  const registry = readFileSync(
+    resolve('apps/web/src/component-registry.ts'),
+    'utf8',
+  );
+  const design = registry.slice(
+    registry.indexOf('function bookedRecordForm('),
+    registry.indexOf('function starterStepForm('),
+  );
+  assert.deepEqual(
+    [
+      ...[...design.matchAll(/<button type="submit">([^<$]+)<\/button>/gu)].map(
+        (match) => match[1],
+      ),
+      ...[...design.matchAll(/^\s+'(Save draft|Send for review)',$/gmu)].map(
+        (match) => match[1],
+      ),
+    ],
+    [
+      'Preview booking record',
+      'Preview price rule',
+      'Preview additions',
+      'Save draft',
+      'Send for review',
+    ],
+    'the Builder must list each distinct booking and price rule decision',
+  );
+  const starter = registry.slice(
+    registry.indexOf('function starterStepForm('),
+    registry.indexOf('function refundForm('),
+  );
+  assert.deepEqual(
+    [...starter.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Preview step'],
+    'the starter app adds one button; saving and sending stay the Builder’s',
+  );
+  const refund = registry.slice(
+    registry.indexOf('function refundForm('),
+    registry.indexOf('function roleForm('),
+  );
+  assert.deepEqual(
+    [...refund.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Preview refund', 'Save draft', 'Send for review'],
+    'the Builder must list three distinct refund decisions',
+  );
+  const role = registry.slice(
+    registry.indexOf('function roleForm('),
+    registry.indexOf('function renderFieldPreview('),
+  );
+  assert.deepEqual(
+    [...role.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Preview role', 'Save draft', 'Send for review'],
+    'the Builder must list three distinct staff role decisions',
+  );
+  assert.match(
+    registry,
+    /data-record-form-save\$\{operationId \? ` data-action-id=/u,
+  );
+  const runtime = readFileSync(
+    resolve('apps/web/src/surface-runtime.ts'),
+    'utf8',
+  );
+  assert.match(
+    runtime,
+    /<a href="\/\?\$\{parameters\.toString\(\)\}"\$\{current \? ' aria-current="page"' : ''\} data-nav-id=/u,
+  );
+  assert.match(runtime, /class="surface-grid"[^`]*data-surface-id=/u);
+});
+
+test('LEARN-1 S2 item 6: a non-create tour opens the list, then follows the person to the record and its button', () => {
+  const archive = guide.document.tasks.find(
+    (candidate) =>
+      candidate.operationId === 'northstar.app:operation.legal_entity_archive',
+  )!;
+  const list = '/?surface=northstar.app%3Asurface.legal_entity_list';
+  const record = `/?surface=northstar.app%3Asurface.legal_entity_detail&record=r1`;
+  assert.deepEqual(
+    archive.steps.map((step) => step.kind),
+    ['open', 'open', 'press', 'approve', 'result'],
+  );
+  assert.equal(guideTourDestination(archive, 0, null), list);
+  // The record step never invents a record: the person stays where they are.
+  assert.equal(guideTourDestination(archive, 1, list), list);
+  assert.equal(guideTourDestination(archive, 2, record), record);
+  const state = { roleKey: 'admin', taskId: archive.taskId, step: 1 };
+  const opening = renderGuideTourBanner(archive, state, list);
+  assert.match(
+    opening,
+    /data-guide-tour-anchor="surface" data-guide-tour-target="northstar\.app:surface\.legal_entity_detail"/u,
+  );
+  assert.match(opening, /Open one from the list, and the tour follows you\./u);
+  const pressing = renderGuideTourBanner(
+    archive,
+    { ...state, step: 2 },
+    record,
+  );
+  assert.match(
+    pressing,
+    /data-guide-tour-anchor="action" data-guide-tour-target="northstar\.app:operation\.legal_entity_archive"/u,
+  );
+});
+
+test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those a composition action runs', () => {
+  const definition = JSON.parse(
+    new TextDecoder().decode(
+      lineage.applications.at(-1)!.normalizedDefinitionBytes,
+    ),
+  ) as {
+    surfaces: {
+      composition?: {
+        actions?: { steps?: { operation?: { targetId: string } }[] }[];
+      };
+    }[];
+  };
+  const viaAction = new Set(
+    definition.surfaces.flatMap((surface) =>
+      (surface.composition?.actions ?? []).flatMap((action) =>
+        (action.steps ?? []).flatMap((step) =>
+          step.operation ? [step.operation.targetId] : [],
+        ),
+      ),
+    ),
+  );
+  // Their button carries the composition action's id, not the operation's,
+  // and sits on the composition's screen; the record names them as owed.
+  const unreached = guide.document.tasks.filter((candidate) =>
+    viaAction.has(candidate.operationId),
+  );
+  for (const name of [
+    'bookkeeping_books_close',
+    'bookkeeping_books_reopen',
+    'bookkeeping_intercompany_designate',
+  ]) {
+    assert.ok(
+      unreached.some(
+        (candidate) =>
+          candidate.operationId === `northstar.app:operation.${name}`,
+      ),
+      name,
+    );
+  }
+  // OWNER-SEAT-1 (owner ruling 1): the Admin role's "all" no longer includes
+  // the explicit-only "Set up stock accounting" task, so its guide has one
+  // composition-run task fewer (55, 177 before the ruling).
+  // Batch 245: DEFERRED-REVENUE-1's Recognize revenue and Reverse last
+  // recognition (2) and BANK-RECONCILIATION-1's eight bank Tasks (8), all
+  // composition-run on the company page (57, 179 before).
+  // ENGINE-GRANTS-EXPLICIT-1: intercompany post/reverse and the eight bank
+  // Tasks are explicit-only too, so Admin's guide has none of them (ten
+  // composition-run tasks fewer: 67, 189 before).
+  for (const name of [
+    'bookkeeping_intercompany_post',
+    'bookkeeping_intercompany_reverse',
+    'bookkeeping_bank_deposit',
+    'bookkeeping_bank_deposit_void',
+    'bookkeeping_bank_statement',
+    'bookkeeping_bank_match',
+    'bookkeeping_bank_line_post',
+    'bookkeeping_bank_complete',
+    'bookkeeping_bank_reopen',
+    'bookkeeping_bank_discard',
+  ])
+    assert.ok(
+      !guide.document.tasks.some(
+        (candidate) =>
+          candidate.operationId === `northstar.app:operation.${name}`,
+      ),
+      "Admin's guide offers " + name,
+    );
+  assert.deepEqual([unreached.length, guide.document.tasks.length], [57, 179]);
+});

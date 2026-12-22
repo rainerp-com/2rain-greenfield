@@ -53,6 +53,10 @@ import {
   bookkeepingModuleDefinition,
 } from '../../packages/domain/src/bookkeeping/index.js';
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/index.js';
+import {
+  INTEGRATION_HUB_NAMESPACE,
+  integrationHubModuleDefinition,
+} from '../../packages/domain/src/integrations/index.js';
 import { withoutStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import { withoutStatedTotal } from '../helpers/without-stated-total.js';
 import { purchasingModuleDefinition } from '../../packages/domain/src/purchasing/index.js';
@@ -96,6 +100,10 @@ const productModuleDefinitions = [
   { create: purchasingModuleDefinition, sourceDirectory: 'purchasing' },
   { create: salesModuleDefinition, sourceDirectory: 'sales' },
   { create: bookkeepingStandaloneIdentity, sourceDirectory: 'bookkeeping' },
+  {
+    create: () => integrationHubModuleDefinition(INTEGRATION_HUB_NAMESPACE),
+    sourceDirectory: 'integrations',
+  },
 ] as const;
 
 test('compiled production modules match the reviewed surface-grammar debt baseline', () => {
@@ -112,7 +120,7 @@ test('compiled production modules match the reviewed surface-grammar debt baseli
   );
 
   console.log(formatProductSurfaceGrammarRatchet(result));
-  assert.equal(result.modulesRead, 8);
+  assert.equal(result.modulesRead, 9);
   assert.deepEqual(
     result.observations.map((observation) => ({
       moduleId: observation.moduleId,
@@ -259,7 +267,16 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   // detail, form each); CATALOG-EXTRAS an item's aliases, contextual to the
   // Items List (list, detail, form). SALES-EXTRAS' price lists are left out
   // here (INTEGRATION, below).
-  assert.equal(flatManifest.surfaces.length, 21);
+  // The contextual field preview shares the Location read, with no new navigation entry.
+  assert.equal(flatManifest.surfaces.length, 22);
+  const preview = 'northstar.app:surface.location_detail_preview';
+  assert.deepEqual(
+    flatManifest.surfaces
+      .filter((s) => s.archetype === 'builder')
+      .map((s) => s.surfaceId),
+    [preview],
+  );
+  assert.ok(!flatCompact.navigationEntryIds.includes(preview));
   assert.equal(flatManifest.navigation, null);
   assert.equal(
     flatManifest.payloadSchemaVersion,
@@ -322,7 +339,15 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   // (one; INTEGRATION, decision I-M8(a)), + LOOP-1's Today launcher, +
   // DOCUMENT-POSTING's journal draft and its lines (six). X30 removes eight
   // legacy approval, amendment and settings surfaces.
-  assert.equal(groupedManifest.surfaces.length, 122);
+  // The same one contextual preview is present in the full application.
+  assert.equal(groupedManifest.surfaces.length, 123);
+  assert.deepEqual(
+    groupedManifest.surfaces
+      .filter((s) => s.archetype === 'builder')
+      .map((s) => s.surfaceId),
+    [preview],
+  );
+  assert.ok(!compact.navigationEntryIds.includes(preview));
   assert.equal(
     groupedManifest.payloadSchemaVersion,
     COMPOSED_SURFACE_MANIFEST_PAYLOAD_VERSION,
@@ -896,8 +921,11 @@ function compileProductSurfaceGrammarObservations(): ProductSurfaceGrammarObserv
     // Purchasing and Sales declare registered Inventory boundaries and cannot
     // compile as false standalone modules. Compile either in the real composed
     // dependency context, then select exactly its authored surface locals.
+    // Connections (INT-1a) declares nothing yet, so it compiles only beside
+    // the modules it will serve.
     const needsComposedContext = [
       'bookkeeping',
+      'integrations',
       'purchasing',
       'sales',
     ].includes(sourceDirectory);

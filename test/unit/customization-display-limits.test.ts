@@ -19,6 +19,7 @@ import { resolve } from 'node:path';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { serializeRelease } from '../../packages/customization/src/index.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // X10: link and column counts are display rules, not storage rules.
 const entity = 'northstar.app:entity.custom_work_order';
@@ -61,9 +62,7 @@ test('a record type with 10 links and 40 fields compiles and its default list sh
     unknown
   >;
   const tip = parseCompiledApplication(
-    JSON.parse(
-      readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-    ) as unknown,
+    readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
   ).application;
   const result = await compileInSandbox({
     acknowledgement: readUnboundPermissionAcknowledgementFor(

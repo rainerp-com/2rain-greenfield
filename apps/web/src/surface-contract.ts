@@ -1,3 +1,10 @@
+import {
+  heldForRelationId,
+  holdsMoney,
+  isOpenItemTargetIssue,
+  type OpenItemOperationBinding,
+  type OpenItemTypeBinding,
+} from '../../../packages/canonical-model/src/open-item.js';
 import { OpenItemAccountSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { OpenItemPopulation } from '../../../packages/canonical-model/src/open-item-detail.js';
 import {
@@ -13,6 +20,7 @@ import {
 import { CompiledPopupSchema } from '../../../packages/runtime/src/popup-actions.js';
 import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import {
+  inspectPredicateForExecution,
   RecordTemplateBindingSchema,
   type RecordTemplateBinding,
 } from '@north-star/canonical-model';
@@ -373,12 +381,17 @@ export interface CompiledSurfaceSlot {
 /**
  * The fields a Record form shows and sends: its query's fields less those it
  * declares omitted, which a declared Task of the record's page sets
- * (`surface.form.omit`, LOCATIONS). One rule for the render and the reader.
+ * (`surface.form.omit`, LOCATIONS), and less a price rule's stored proposal,
+ * which only the price forms write (PRICE-FORMS-2). One rule for the render
+ * and the reader.
  */
 export function formFieldIds(
   surface: CompiledSurfaceDefinition,
 ): readonly string[] {
-  const omitted = new Set<string>(surface.form?.omit ?? []);
+  const omitted = new Set<string>([
+    ...(surface.form?.omit ?? []),
+    ...(surface.priceProposalFieldIds ?? []),
+  ]);
   return omitted.size === 0
     ? surface.fieldIds
     : surface.fieldIds.filter((fieldId) => !omitted.has(fieldId));
@@ -405,6 +418,8 @@ export interface CompiledSurfaceDefinition {
    * records -- and the fields it leaves to a Task of the record's page.
    */
   readonly form?: SurfaceForm;
+  /** PRICE-FORMS-2: its fields that hold a price rule's stored proposal. */
+  readonly priceProposalFieldIds?: readonly string[];
   /** A launcher Task's tiles and scan box (surface floor 18). */
   readonly launcher?: SurfaceLauncher;
   readonly recordImport?: ReleasedRecordImport;
@@ -450,6 +465,38 @@ export interface CompiledNavigationTree {
 }
 
 export interface CompiledSurfaceOperationBinding {
+  /** Bound to the payment record, reachable only through its allocation form. */
+  readonly paymentApplication?: {
+    /** DEPOSIT-HOLD-1: the target holds money for a record. */
+    readonly holds?: true;
+    readonly definition: RegisteredOperationDefinition;
+    readonly item: Extract<
+      OpenItemOperationBinding,
+      { bindingVersion: 'openItem.apply/v1' }
+    >;
+    /**
+     * BUILDER-UNAPPLY-FORM-1: the one released unapply over the same
+     * application ends, person-confirmed and unconditional. Reached only
+     * from this payment's applied amounts; never a bare record command.
+     */
+    readonly unapply?: {
+      readonly definition: RegisteredOperationDefinition;
+      readonly item: Extract<
+        OpenItemOperationBinding,
+        { bindingVersion: 'openItem.unapply/v1' }
+      >;
+    };
+  };
+  /**
+   * UI-GAPS-1: a capability operation whose pinned binding moves the record
+   * out of one stated status (an open-item Issue from draft, a stock document
+   * from its ready state). Offered only from that status, as a lifecycle
+   * move is; the engine stays authoritative and still refuses on its own.
+   */
+  readonly stateGuard?: {
+    readonly stateFieldId: string;
+    readonly fromStateId: string;
+  };
   /** The pinned effect identifies a lifecycle move and its status field. */
   readonly transition?: {
     readonly stateFieldId: string;
@@ -525,6 +572,12 @@ export type EntityRelationAuthority =
 
 export interface CompiledSurfaceDataBinding {
   readonly displayFieldId: string | null;
+  /** DEPOSIT-HOLD-1: the types that hold a customer's money for this record,
+   * each with its own link to it. Record pages only; absent when none. */
+  readonly heldMoney?: readonly {
+    readonly item: OpenItemTypeBinding;
+    readonly relationId: string;
+  }[];
   readonly operations: readonly CompiledSurfaceOperationBinding[];
   readonly query: RegisteredSemanticQueryDefinition;
   /**
@@ -667,7 +720,15 @@ function bindSurfaceData(
     );
   }
 
-  if (query.queryType === 'aggregate') {
+  if (
+    surface.archetype === 'builder' &&
+    fieldPreviewPair(readCompiledSurfaceManifest(view).surfaces, surface)
+      ?.builder !== surface
+  )
+    throw invalidBinding(
+      'a preview requires one active record with the same read',
+    );
+  if (query.queryType === 'aggregate' || surface.archetype === 'builder') {
     return Object.freeze({
       displayFieldId: null,
       operations: Object.freeze([]),
@@ -698,13 +759,82 @@ function bindSurfaceData(
   const surplus = new Map<SurfaceOperationIntent, string>();
   let relationInputs: readonly CompiledSurfaceRelationInput[] | null = null;
   let authorityUnavailable = false;
+  // Apply reads back the allocation, but the reviewed command acts on a
+  // payment. Bind that action explicitly to its source record. An application
+  // paired with issue is never a separate payment-form command.
+  const paired = new Set<string>();
+  // The application types a target issue writes. Their correction is the
+  // target's void, so their unapply is never offered on the payment either.
+  const pairedApplications = new Set<string>();
+  // The apply operations of money held for a record: released here, never
+  // applied here (the hold's own issue does that).
+  const held = new Set<string>();
+  const holdTypes = new Map<string, OpenItemTypeBinding>();
+  const heldMoney: { item: OpenItemTypeBinding; relationId: string }[] = [];
+  if (surface.surfaceRole === 'record' && query.queryType === 'get') {
+    for (const op of operationCatalog) {
+      if (
+        op.lifecycle === 'active' &&
+        'openItem' in op &&
+        isOpenItemTargetIssue(op.openItem) &&
+        // DEPOSIT-HOLD-1: a hold pays nobody. Its money goes back to the
+        // credit by releasing the held amount here, then voiding the hold;
+        // a refund paid cash out, so its application stays closed.
+        holdsMoney(op.openItem)
+      ) {
+        held.add(op.openItem.applyOperationId);
+        holdTypes.set(op.openItem.issue.item.entityId, op.openItem.issue.item);
+      } else if (
+        op.lifecycle === 'active' &&
+        'openItem' in op &&
+        isOpenItemTargetIssue(op.openItem)
+      ) {
+        paired.add(op.openItem.applyOperationId);
+        pairedApplications.add(op.openItem.apply.application.entityId);
+      }
+    }
+  }
   for (const value of operationCatalog) {
     const operation = operationBinding(value);
+    const item = 'openItem' in value ? value.openItem : undefined;
+    const hold = operation.entityId && holdTypes.get(operation.entityId);
+    if (hold && operation.intent === 'create')
+      for (const relation of operation.relationInputs ?? [])
+        if (
+          relation.targetEntityId === query.sourceEntityId &&
+          // Only the hold's own "Held for": another link is not a second hold.
+          relation.relationId === heldForRelationId(hold.entityId) &&
+          !heldMoney.some(({ item }) => item.entityId === hold.entityId)
+        )
+          heldMoney.push({ item: hold, relationId: relation.relationId });
+    const paymentApplication =
+      surface.surfaceRole === 'record' &&
+      query.queryType === 'get' &&
+      !query.readModel &&
+      query.lifecycle === 'active' &&
+      query.legalEntityScope?.cardinality === 'exactlyOne' &&
+      item?.bindingVersion === 'openItem.apply/v1' &&
+      item.source.entityId === query.sourceEntityId &&
+      operation.confirmation === 'humanRequired' &&
+      // The application form has no evaluator for record predicates. Only
+      // bind operations whose precondition is unconditionally true.
+      inspectPredicateForExecution(operation.precondition).outcome ===
+        'accepted' &&
+      !paired.has(operation.operationId)
+        ? Object.freeze({
+            definition: value,
+            item,
+            ...(held.has(operation.operationId)
+              ? { holds: true as const }
+              : {}),
+            ...paymentUnapplyFor(operationCatalog, item, pairedApplications),
+          })
+        : null;
     const entityId =
       operation.entityId ??
       registeredSemanticQueryFromPinnedView(view, operation.readBackQueryId)
         ?.sourceEntityId;
-    if (entityId !== query.sourceEntityId) continue;
+    if (!paymentApplication && entityId !== query.sourceEntityId) continue;
     // Lifecycle-independent on purpose: the relations an entity carries are a
     // property of the entity, and an update form must disclose that they are
     // frozen even where the create effect has been retired.
@@ -760,9 +890,10 @@ function bindSurfaceData(
     byOperationId.set(
       operation.operationId,
       Object.freeze({
+        ...(paymentApplication ? { paymentApplication } : {}),
         ...(value.effect.kind === 'transitionStateEffect'
           ? { transition: value.effect }
-          : {}),
+          : capabilityStateGuard(value)),
         capabilityId: operation.capabilityId,
         confirmation: operation.confirmation,
         inputFields: operation.inputFields,
@@ -799,6 +930,7 @@ function bindSurfaceData(
 
   return Object.freeze({
     displayFieldId: displayFieldIdFromPinnedQueries(view, query),
+    ...(heldMoney.length ? { heldMoney: Object.freeze(heldMoney) } : {}),
     // Intent first so the four single-control intents keep the order every
     // existing expectation was written against, then operation id, which is
     // the only ordering signal the catalog carries -- `operationDefinition`
@@ -817,6 +949,46 @@ function bindSurfaceData(
         ? Object.freeze({ status: 'unavailable' as const })
         : Object.freeze({ relationInputs, status: 'known' as const }),
   });
+}
+
+/**
+ * BUILDER-UNAPPLY-FORM-1: the unapply a payment's applied amounts may offer.
+ * Exactly one active unapply whose ends are the apply's own, confirmed by a
+ * person and with an unconditionally true precondition (the form has no
+ * record-predicate evaluator); none when there are several or the application
+ * type belongs to a target issue.
+ */
+export function paymentUnapplyFor(
+  catalog: readonly RegisteredOperationDefinition[],
+  apply: Extract<
+    OpenItemOperationBinding,
+    { bindingVersion: 'openItem.apply/v1' }
+  >,
+  pairedApplications: ReadonlySet<string>,
+): Pick<
+  NonNullable<CompiledSurfaceOperationBinding['paymentApplication']>,
+  'unapply'
+> {
+  const ends = (binding: {
+    readonly application: unknown;
+    readonly source: unknown;
+    readonly target: unknown;
+  }) => JSON.stringify([binding.application, binding.source, binding.target]);
+  const expected = ends(apply);
+  const found = catalog.flatMap((value) => {
+    const item = 'openItem' in value ? value.openItem : undefined;
+    if (item?.bindingVersion !== 'openItem.unapply/v1') return [];
+    const operation = operationBinding(value);
+    return operation.lifecycle === 'active' &&
+      ends(item) === expected &&
+      !pairedApplications.has(item.application.entityId) &&
+      operation.confirmation === 'humanRequired' &&
+      inspectPredicateForExecution(operation.precondition).outcome ===
+        'accepted'
+      ? [Object.freeze({ definition: value, item })]
+      : [];
+  });
+  return found.length === 1 ? { unapply: found[0]! } : {};
 }
 
 /** Whether any active form surface in the pinned release edits this entity. */
@@ -886,6 +1058,39 @@ export function pickerEnumerationQuery(
   );
 }
 
+/**
+ * UI-GAPS-1: the one status a capability operation's own binding says it
+ * moves the record from. An Issue (open-item issue, either version) leaves
+ * draft; a stock document (receive, take, put back) leaves its stated from
+ * state. Every other binding states no single from-status and keeps no guard.
+ */
+export function capabilityStateGuard(value: RegisteredOperationDefinition): {
+  stateGuard?: { stateFieldId: string; fromStateId: string };
+} {
+  if (value.effect.kind !== 'registeredCapabilityEffect') return {};
+  const item = 'openItem' in value ? value.openItem : undefined;
+  if (
+    item?.bindingVersion === 'openItem.issue/v1' ||
+    item?.bindingVersion === 'openItem.issue/v2'
+  )
+    return {
+      stateGuard: {
+        stateFieldId: item.item.stateFieldId,
+        fromStateId: item.item.states.draft,
+      },
+    };
+  const posting =
+    'documentPosting' in value ? value.documentPosting : undefined;
+  if (posting && 'state' in posting && posting.state)
+    return {
+      stateGuard: {
+        stateFieldId: posting.state.field,
+        fromStateId: posting.state.from,
+      },
+    };
+  return {};
+}
+
 function displayFieldIdFromPinnedQueries(
   view: RuntimeViewContract.RequestRuntimeView,
   boundQuery: RegisteredQueryDefinition,
@@ -930,10 +1135,59 @@ function displayFieldIdFromPinnedQueries(
   return keys[0]?.fieldId ?? null;
 }
 
+// Contextual Builders are paired by their exact registered get, never by
+// entity alone. Multiple records or multiple Builders leave no implicit owner.
+export function fieldPreviewPair(
+  surfaces: readonly CompiledSurfaceDefinition[],
+  surface: CompiledSurfaceDefinition,
+) {
+  const active = surfaces.filter(
+    (s) =>
+      s.lifecycle === 'active' &&
+      s.dataSourceQueryId === surface.dataSourceQueryId,
+  );
+  const records = active.filter(
+    (s) => s.archetype === 'record' && s.surfaceRole === 'record',
+  );
+  const builders = active.filter((s) => s.archetype === 'builder');
+  if (records.length !== 1 || builders.length !== 1) return null;
+  const builder = builders[0]!;
+  const record = records[0]!;
+  if (
+    (surface !== record && surface !== builder) ||
+    builder.surfaceRole !== null ||
+    builder.workspace?.membership !== 'contextual' ||
+    Object.keys(builder.workspace).length !== 1 ||
+    builder.slots.map((slot) => slot.slot).join() !==
+      slotsByArchetype.builder.join() ||
+    builder.slots.some(
+      (slot, index) =>
+        slot.contentReferenceId !==
+          builder.surfaceId.split(':')[0] +
+            ':capability.standard_surface_content' ||
+        (index > 0 && builder.slots[index - 1]!.orderKey >= slot.orderKey),
+    ) ||
+    builder.documentEditor ||
+    builder.form ||
+    builder.list ||
+    builder.layouts ||
+    builder.popupActions ||
+    builder.composition ||
+    builder.openItemAccount ||
+    builder.report ||
+    builder.recordImport ||
+    builder.launcher ||
+    builder.recordTemplateBinding
+  )
+    return null;
+  return { builder, record };
+}
+
 function surfaceAcceptsQuery(
   surface: CompiledSurfaceDefinition,
   queryType: RegisteredSemanticQueryDefinition['queryType'],
 ): boolean {
+  if (surface.archetype === 'builder') return queryType === 'get';
   if (surface.archetype === 'task' && surface.recordImport)
     return queryType === 'list';
   if (surface.archetype === 'map') return !!surface.map && queryType === 'list';
@@ -1043,8 +1297,25 @@ function parseCompiledSurfaceManifest(
 
   const seenSurfaceIds = new Set<string>();
   const logical = parseLogicalFieldBindings(payload);
+  const proposals = new Set(
+    (Array.isArray(payload.billingPlans) ? payload.billingPlans : []).flatMap(
+      (plan) => {
+        const bound = isRecord(plan) ? plan.bindings : null;
+        return isRecord(bound) && typeof bound.termsFieldId === 'string'
+          ? [bound.termsFieldId]
+          : [];
+      },
+    ),
+  );
   const surfaces = payload.surfaces.map((value, index) => {
-    const surface = parseSurface(value, index, logical);
+    const parsed = parseSurface(value, index, logical);
+    const held = parsed.fieldIds.filter((id) => proposals.has(id));
+    const surface = held.length
+      ? Object.freeze({
+          ...parsed,
+          priceProposalFieldIds: Object.freeze(held),
+        })
+      : parsed;
     if (seenSurfaceIds.has(surface.surfaceId)) {
       throw new SurfaceProjectionError(
         'DUPLICATE_SURFACE_ID',

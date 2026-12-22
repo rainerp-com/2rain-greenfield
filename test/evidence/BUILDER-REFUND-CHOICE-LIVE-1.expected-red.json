@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-REFUND-CHOICE-LIVE-1",
+  "entries": [
+    {
+      "name": "refund-choice-live-generation",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "A guided refund saves only against the generation and author policy epoch its choices were offered from.",
+      "original": "              actor,\n              refund.base,",
+      "replacement": "              actor,\n              undefined,",
+      "test": {
+        "files": ["test/postgres/staff-refund-draft.test.ts"],
+        "namePattern": "drafts a listed customer refund in plain English"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-draft.test.ts",
+          "name": "a signed-in author drafts a listed customer refund in plain English, and a mid-turn revocation saves nothing",
+          "expected": "live: a guided refund saved after the author lost the credit read"
+        }
+      ]
+    },
+    {
+      "name": "refund-choice-live-reads",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Refund choices are judged by the author's live credit and customer reads.",
+      "original": "    const readable = await readableRefundReferences(\n        queries,\n        view,",
+      "replacement": "    const readable = await readableRefundReferences(\n        { previewEligibility: () => Promise.resolve('eligible' as const) },\n        view,",
+      "test": {
+        "files": ["test/postgres/staff-refund-draft.test.ts"],
+        "namePattern": "drafts a listed customer refund in plain English"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-draft.test.ts",
+          "name": "a signed-in author drafts a listed customer refund in plain English, and a mid-turn revocation saves nothing",
+          "expected": "live: a revoked credit was offered again"
+        }
+      ]
+    }
+  ]
+}

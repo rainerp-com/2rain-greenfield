@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-SUPPLIER-SELECTION-1",
+  "entries": [
+    {
+      "name": "supplier-choice-readable",
+      "file": "packages/customization/src/ai-draft.ts",
+      "claim": "Only offer supplier types on the readable list.",
+      "original": ".filter((t) => allowed.has(t.target))",
+      "replacement": ".filter(() => true)",
+      "test": {
+        "files": ["test/unit/customer-credit-refund-parity.test.ts"],
+        "namePattern": "the drafter offers the supplier selection"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund-parity.test.ts",
+          "name": "the drafter offers the supplier selection over the readable active supplier types only",
+          "expected": "parity: supplier choices ignored readability"
+        }
+      ]
+    },
+    {
+      "name": "supplier-choice-display",
+      "file": "packages/customization/src/ai-draft.ts",
+      "claim": "Do not offer two supplier types under the same displayed name.",
+      "original": "return distinctStaffReferences(visible);",
+      "replacement": "return visible;",
+      "test": {
+        "files": ["test/unit/customer-credit-refund-parity.test.ts"],
+        "namePattern": "the drafter neither offers nor accepts supplier names"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund-parity.test.ts",
+          "name": "the drafter neither offers nor accepts supplier names that collide after control removal",
+          "expected": "parity: ambiguous labels were offered"
+        }
+      ]
+    }
+  ]
+}

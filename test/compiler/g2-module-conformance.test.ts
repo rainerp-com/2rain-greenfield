@@ -2941,11 +2941,13 @@ function releaseInputsCopy(): string {
   const directory = mkdtempSync(join(tmpdir(), 'unbound-permission-release-'));
   for (const file of [
     'app.authored.json',
-    'app.compiled.json',
+    'app.compiled',
     'current-policy-bindings.json',
     'unbound-permission-acknowledgement.json',
   ]) {
-    cpSync(resolve('apps/web/release', file), join(directory, file));
+    cpSync(resolve('apps/web/release', file), join(directory, file), {
+      recursive: true,
+    });
   }
   return directory;
 }
@@ -2963,7 +2965,7 @@ function runReleaseScriptCheck(directory: string): {
       env: {
         ...process.env,
         NORTH_STAR_APP_AUTHORED_PATH: join(directory, 'app.authored.json'),
-        NORTH_STAR_APP_COMPILED_PATH: join(directory, 'app.compiled.json'),
+        NORTH_STAR_APP_COMPILED_PATH: join(directory, 'app.compiled'),
       },
       maxBuffer: 64 * 1024 * 1024,
     },

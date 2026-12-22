@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "BOM-6a",
+  "entries": [
+    {
+      "name": "bom-6a-screens-unchanged",
+      "claim": "No current item page, form, picker or List reads the lead time or preferred supplier: only the planning read selects them.",
+      "file": "packages/domain/src/catalog/definition.ts",
+      "original": "    ...withExtras([fieldIds.inventoryPolicy, fieldIds.reorderRule]),\n",
+      "replacement": "    ...withExtras([fieldIds.inventoryPolicy, fieldIds.reorderRule]),\n    ...(planning ? [fieldIds.leadTimeDays] : []),\n",
+      "test": {
+        "files": ["test/unit/catalog-planning-fields.test.ts"],
+        "namePattern": "^only the planning read selects the lead time and the preferred supplier; no other part of the app names them$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/catalog-planning-fields.test.ts",
+          "name": "only the planning read selects the lead time and the preferred supplier; no other part of the app names them",
+          "expected": "a query other than the planning read selects a planning field"
+        }
+      ]
+    },
+    {
+      "name": "bom-6a-planning-read-permission",
+      "claim": "The planning read is guarded by the item read permission, never a wider or other grant.",
+      "file": "packages/domain/src/catalog/definition.ts",
+      "original": "      `${ids.namespace}:permission.item_read`,\n",
+      "replacement": "      `${ids.namespace}:permission.tax_code_read`,\n",
+      "test": {
+        "files": ["test/unit/catalog-planning-fields.test.ts"],
+        "namePattern": "^the planning read lists items under the item read permission, with every planning field$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/catalog-planning-fields.test.ts",
+          "name": "the planning read lists items under the item read permission, with every planning field",
+          "expected": "the planning read is guarded by another permission than the item read"
+        }
+      ]
+    },
+    {
+      "name": "bom-6a-unset-lead-time-not-zero",
+      "claim": "An unset lead time is stored and read as unstated, never as zero days.",
+      "file": "packages/domain/src/catalog/definition.ts",
+      "original": "                'Lead time (days)',\n                160,\n              ),\n",
+      "replacement": "                'Lead time (days)',\n                160,\n              ),\n              defaultSemantics: 'declaredDefault',\n              defaultValue: {\n                kind: 'textValue',\n                schemaVersion: version,\n                value: '0',\n              },\n",
+      "test": {
+        "files": ["test/unit/catalog-planning-fields.test.ts"],
+        "namePattern": "^lead time is whole days and supplier a record id, both optional and unset when unset, never zero$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/catalog-planning-fields.test.ts",
+          "name": "lead time is whole days and supplier a record id, both optional and unset when unset, never zero",
+          "expected": "'declaredDefault'"
+        }
+      ]
+    },
+    {
+      "name": "bom-6a-standalone-catalog-has-no-planning-read",
+      "claim": "The standalone Catalog (planning off) mounts no planning read.",
+      "file": "packages/domain/src/catalog/definition.ts",
+      "original": "      ...(planning\n        ? [planningQuery(definitionIds, entityIds.item, planningFields)]\n        : []),\n",
+      "replacement": "      ...[planningQuery(definitionIds, entityIds.item, planningFields)],\n",
+      "test": {
+        "files": ["test/unit/catalog-planning-fields.test.ts"],
+        "namePattern": "^the standalone Catalog mounts neither field, and planning without the reorder levels is refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/catalog-planning-fields.test.ts",
+          "name": "the standalone Catalog mounts neither field, and planning without the reorder levels is refused",
+          "expected": "mounts item_planning_list"
+        }
+      ]
+    },
+    {
+      "name": "bom-6a-supplier-is-a-party-reference",
+      "claim": "The preferred supplier is declared a reference to a Party record.",
+      "file": "packages/domain/src/app/record-references.ts",
+      "original": "    'item_preferred_supplier_id',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/catalog-planning-fields.test.ts"],
+        "namePattern": "^the preferred supplier is a declared Party reference, as Preferred location is a Location one$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/catalog-planning-fields.test.ts",
+          "name": "the preferred supplier is a declared Party reference, as Preferred location is a Location one",
+          "expected": "party"
+        }
+      ]
+    }
+  ]
+}

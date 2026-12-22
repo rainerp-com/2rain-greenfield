@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "BILL-REVERSAL-PLAN-1",
+  "entries": [
+    {
+      "name": "reversal-undo-row",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "A bill with an existing undo row is already reversed.",
+      "original": "history.settlements.some((s) => s.reversalOf !== null)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses incomplete, mixed, duplicate, stale and repeated history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses incomplete, mixed, duplicate, stale and repeated history",
+          "expected": "planned a void over an existing undo row"
+        }
+      ]
+    },
+    {
+      "name": "reversal-void-claim",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "A stored void claim or disposition refuses a second void.",
+      "original": "history.claims.some((c) => c.reasonCode !== 'openItem.issue') ||\n    history.dispositions.some((d) => d.reasonCode !== 'openItem.issue') ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses incomplete, mixed, duplicate, stale and repeated history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses incomplete, mixed, duplicate, stale and repeated history",
+          "expected": "planned a second void claim"
+        }
+      ]
+    },
+    {
+      "name": "reversal-posted",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "Only a posted issue has a journal to mirror.",
+      "original": "disposition.entryId === null || disposition.notPosted !== null",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses incomplete, mixed, duplicate, stale and repeated history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses incomplete, mixed, duplicate, stale and repeated history",
+          "expected": "planned a journal void for an unposted issue"
+        }
+      ]
+    },
+    {
+      "name": "reversal-inputs",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "The journal must be the one the issue claim committed.",
+      "original": "journal.inputsDigest !== claim.inputsDigest",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses altered terms in the stored issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses altered terms in the stored issue",
+          "expected": "accepted a journal with another inputsDigest"
+        }
+      ]
+    },
+    {
+      "name": "reversal-clearing",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "Each clearing debit equals its stored splits.",
+      "original": "[...clearedBy].some(([account, cents]) => debitBy.get(account) !== cents)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses altered terms in the stored issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses altered terms in the stored issue",
+          "expected": "accepted a journal that differs from the stored splits"
+        }
+      ]
+    },
+    {
+      "name": "reversal-payable",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "The payable credit is a separate account from clearing.",
+      "original": "[...creditBy.keys()].some((account) => debitBy.has(account))",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses altered terms in the stored issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses altered terms in the stored issue",
+          "expected": "accepted a payable posted to the clearing account"
+        }
+      ]
+    },
+    {
+      "name": "reversal-exact",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "A varied line is never netted into an exact void.",
+      "original": "if (price !== 0n || tax !== 0n) fail('EXACT_REQUIRED');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses altered terms in the stored issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses altered terms in the stored issue",
+          "expected": "accepted a varied line"
+        }
+      ]
+    },
+    {
+      "name": "reversal-currency",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "A settlement in another currency is refused.",
+      "original": "if (s.currencyCode !== currencyCode) fail('CURRENCY_CHANGED');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses altered terms in the stored issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses altered terms in the stored issue",
+          "expected": "accepted a changed currency"
+        }
+      ]
+    },
+    {
+      "name": "reversal-mixed",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "Only settlements of the issue claim are reversed.",
+      "original": "s.claimId !== claim.claimId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses incomplete, mixed, duplicate, stale and repeated history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses incomplete, mixed, duplicate, stale and repeated history",
+          "expected": "accepted a split from another claim"
+        }
+      ]
+    },
+    {
+      "name": "reversal-bill-line",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "One bill line has exactly one stored split.",
+      "original": "unique(history.settlements, (s) => s.billLineId, 'SETTLEMENT_DUPLICATE');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses incomplete, mixed, duplicate, stale and repeated history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses incomplete, mixed, duplicate, stale and repeated history",
+          "expected": "accepted a repeated bill line"
+        }
+      ]
+    },
+    {
+      "name": "reversal-unreferenced",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "Every supplied receipt is referenced by a split.",
+      "original": "if (used.size !== entitlements.size) fail('ENTITLEMENT_UNAVAILABLE');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses altered terms in the stored issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses altered terms in the stored issue",
+          "expected": "accepted an unreferenced receipt"
+        }
+      ]
+    },
+    {
+      "name": "reversal-negate-cents",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "The void negates each stored split amount.",
+      "original": "clearingMinor: String(-clearing),",
+      "replacement": "clearingMinor: String(clearing),",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan mirrors the stored issue journal and negates each split exactly"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan mirrors the stored issue journal and negates each split exactly",
+          "expected": "split receipts were not negated line by line"
+        }
+      ]
+    },
+    {
+      "name": "reversal-negate-quantity",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "The void negates each stored split quantity.",
+      "original": "quantity: `-${quantity}`,",
+      "replacement": "quantity,",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan mirrors the stored issue journal and negates each split exactly"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan mirrors the stored issue journal and negates each split exactly",
+          "expected": "split receipts were not negated line by line"
+        }
+      ]
+    },
+    {
+      "name": "reversal-mirror",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "Every original leg is mirrored with the opposite side.",
+      "original": "side: line.side === 'D' ? ('C' as const) : ('D' as const),",
+      "replacement": "side: line.side,",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan mirrors the stored issue journal and negates each split exactly"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan mirrors the stored issue journal and negates each split exactly",
+          "expected": "the void lost a mirrored issue leg"
+        }
+      ]
+    },
+    {
+      "name": "reversal-stale",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "An approved plan for different history is stale.",
+      "original": "history.expectedDigest !== reversalDigest",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses incomplete, mixed, duplicate, stale and repeated history"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses incomplete, mixed, duplicate, stale and repeated history",
+          "expected": "accepted a stale approved plan"
+        }
+      ]
+    },
+    {
+      "name": "reversal-same-record",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "Every stored claim and disposition names the target bill.",
+      "original": "row.entityId === entityId && row.recordId === recordId;",
+      "replacement": "true;",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses altered terms in the stored issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses altered terms in the stored issue",
+          "expected": "accepted an issue claim for another bill"
+        }
+      ]
+    },
+    {
+      "name": "reversal-disposition-grant",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "The posting disposition belongs to the issue claim grant.",
+      "original": "disposition.grantId !== claim.grantId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses altered terms in the stored issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses altered terms in the stored issue",
+          "expected": "accepted another grant"
+        }
+      ]
+    },
+    {
+      "name": "reversal-journal-entry",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "The mirrored journal is the entry the disposition names.",
+      "original": "journal.entryId !== disposition.entryId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses altered terms in the stored issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses altered terms in the stored issue",
+          "expected": "accepted a journal with another entryId"
+        }
+      ]
+    }
+  ]
+}

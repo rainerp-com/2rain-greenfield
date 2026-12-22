@@ -1,10 +1,63 @@
 import { canonicalize } from './canonicalize.js';
 import { guardRefusesState } from './document-posting.js';
+import { headerReadingFieldIds } from './header-reads.js';
+import {
+  STOCK_RECEIVE_BINDING_VERSION,
+  STOCK_PRICED_RECEIVE_BINDING_VERSION,
+} from './document-posting-schema.js';
+import { INVENTORY_DOCUMENT_POSTING_ENGINE } from './inventory-document-posting.js';
 import { type ProgressOperation } from './progress-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 export { ProgressOperation } from './progress-schema.js';
 export const PROGRESS_OPERATION_READER = 35;
+
+/**
+ * P2P-2 PROGRESS-CHAIN (`docs/design-notes/PROCURE-TO-PAY.md` §3.1 and design
+ * read amendment 8, both on `packet/PROCURE-TO-PAY-DESIGN` until it merges): a
+ * cap that is other links' net (`cap.kind = 'link'`) and
+ * a `reduce` link. Operation family; next above the base's top, renumbered at
+ * merge. A runtime below this rung reads neither shape (its schema admits only
+ * a stored-field cap and a consuming link), so a release declaring one asks
+ * for this rung and an older reader refuses it.
+ */
+export const PROGRESS_CHAIN_OPERATION_READER = 112;
+
+// A prior reader cannot bind the identities checked at allocation.
+export const PROGRESS_REFERENCE_MATCH_OPERATION_READER = 124;
+
+export function declaresProgressReferenceMatch(value: unknown): boolean {
+  return (
+    object(value) &&
+    Array.isArray(value.progressLinks) &&
+    value.progressLinks.some(
+      (link) => object(link) && Object.hasOwn(link, 'referenceMatch'),
+    )
+  );
+}
+
+/** A revision opts into chained caps or reduce links (and nothing else does). */
+export function declaresProgressChain(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const measures = (value as { progressMeasures?: unknown }).progressMeasures;
+  const links = (value as { progressLinks?: unknown }).progressLinks;
+  return (
+    (Array.isArray(measures) &&
+      measures.some(
+        (m) =>
+          typeof m === 'object' &&
+          m !== null &&
+          (m as { cap?: { kind?: unknown } }).cap?.kind === 'link',
+      )) ||
+    (Array.isArray(links) &&
+      links.some(
+        (l) =>
+          typeof l === 'object' &&
+          l !== null &&
+          (l as { kind?: unknown }).kind === 'reduce',
+      ))
+  );
+}
 
 type Revision = VersionedNormalizedApplicationPackage;
 type Binding =
@@ -49,8 +102,12 @@ export function bindProgress(
         f.fieldId === id,
     )?.fieldType;
   // A child rollup can move when its child is edited, outside the source
-  // line operation. A monetary decimal carries an extra currency dimension.
+  // line operation; so can a value reading its header, when the header is
+  // edited (G16-LINKED-READS-S2 fix round 2, item 5: a header edit would
+  // lower a cap below its done quantity with no floor). A monetary decimal
+  // carries an extra currency dimension.
   const excludedQuantities = new Set([
+    ...headerReadingFieldIds(revision),
     ...(revision.rollups ?? []).map((r) => r.fieldId),
     ...(revision.derivedTotals ?? []).map((r) => r.fieldId),
     ...(revision.logicalFields ?? [])
@@ -109,7 +166,8 @@ export function bindProgress(
     sourceTypes.add(measure.sourceLineType);
     sourceTypes.add(parent.targetEntity.targetId);
     if (
-      !exact(measure.sourceLineType, measure.cap.fieldId) ||
+      (measure.cap.kind === 'storedField' &&
+        !exact(measure.sourceLineType, measure.cap.fieldId)) ||
       !unit(measure.sourceLineType, measure.unitField)
     )
       return problem(
@@ -136,6 +194,8 @@ export function bindProgress(
         });
     }
   }
+  const matchedCaps = new Set<string>();
+  const receiptSeats = new Set<string>();
   for (const link of links) {
     const problem = (message: string, subject = link.id) =>
       refuse('$.progressLinks', subject, message);
@@ -197,6 +257,136 @@ export function bindProgress(
         'Apply and undo must be reverse transitions between draft and counted on the target header.',
       );
     const counted = apply.toState.targetId;
+    if (link.referenceMatch) {
+      const match = link.referenceMatch;
+      // One named allocation authority per stored quantity. Reusing it
+      // through another measure would create a second independent ceiling.
+      if (
+        measure.cap.kind !== 'storedField' ||
+        link.kind === 'reduce' ||
+        links.some(
+          (other) =>
+            other !== link &&
+            (other.measureId === link.measureId ||
+              other.targetHeaderType === link.targetHeaderType ||
+              other.targetLineType === link.targetLineType),
+        )
+      )
+        return problem('Match one consuming link to a stored source quantity.');
+      const capKey = measure.sourceLineType + '|' + measure.cap.fieldId;
+      if (matchedCaps.has(capKey))
+        return problem(
+          'A source quantity already has a matched progress link.',
+        );
+      matchedCaps.add(capKey);
+
+      const parent = relation(
+        measure.sourceParentRelation,
+        measure.sourceLineType,
+        'parentScopedChild',
+      );
+      const header = relation(
+        match.headerRelation,
+        link.targetHeaderType,
+        'reference',
+      );
+      if (
+        !parent ||
+        header?.cardinality !== 'manyToOne' ||
+        header.targetEntity.targetId !== parent.targetEntity.targetId
+      )
+        return problem(
+          'The document must reference the company record that owns the source line.',
+        );
+
+      // The subject may be shared across the tenant (for example, an item).
+      const subject = (id: string, source: string) => {
+        const reference = revision.relations.find(
+          (r) =>
+            r.relationId === id &&
+            r.lifecycle === 'active' &&
+            r.required &&
+            r.cardinality === 'manyToOne' &&
+            r.ownership === 'reference' &&
+            r.sourceEntity.targetId === source,
+        );
+        if (!reference) return undefined;
+        const target = reference.targetEntity.targetId;
+        if (companyOwned(target) && scoped && !scoped(id)) return undefined;
+        return revision.entities.find(
+          (e) => e.entityId === target && e.lifecycle === 'active',
+        )?.entityId;
+      };
+      const sourceSubject = subject(
+        match.sourceReference,
+        measure.sourceLineType,
+      );
+      if (
+        !sourceSubject ||
+        match.targetReference === link.sourceRelation ||
+        subject(match.targetReference, link.targetLineType) !== sourceSubject
+      )
+        return problem(
+          'Require matching references from both lines to the same record type.',
+        );
+
+      // A stock receipt can follow the counted state without changing the
+      // allocation. Only the inverse draft move can release the hold, and
+      // neither it nor any ordinary transition can leave a posted receipt.
+      const receipts = revision.operations.filter(
+        (op) =>
+          op.lifecycle === 'active' &&
+          op.documentPosting?.header.entity === link.targetHeaderType,
+      );
+      if (receipts.length) {
+        const op = receipts[0]!;
+        const block = op.documentPosting!;
+        if (
+          receipts.length !== 1 ||
+          (block.bindingVersion !== STOCK_RECEIVE_BINDING_VERSION &&
+            block.bindingVersion !== STOCK_PRICED_RECEIVE_BINDING_VERSION) ||
+          block.engine !== INVENTORY_DOCUMENT_POSTING_ENGINE.capabilityId ||
+          op.effect.kind !== 'registeredCapabilityEffect' ||
+          op.effect.capability.targetId !== block.engine ||
+          op.confirmation !== 'humanRequired' ||
+          block.lines.relation !== link.lineParentRelation ||
+          block.roles.costObject !== match.headerRelation ||
+          block.roles.item !== match.targetReference ||
+          block.roles.quantity !== link.quantityField ||
+          block.roles.unit !== link.unitField ||
+          block.state.field !== machine.stateField.fieldId ||
+          block.state.from !== counted ||
+          block.state.to === machine.initialState.targetId ||
+          !machine.states.some(
+            (s) => s.stateId === block.state.to && s.terminal,
+          ) ||
+          machine.transitions.some(
+            (t) =>
+              t.toState.targetId === block.state.to ||
+              t.fromState.targetId === block.state.to,
+          ) ||
+          !revision.queries.some(
+            (q) =>
+              q.queryId === op.readBack.targetId &&
+              q.lifecycle === 'active' &&
+              q.queryType === 'get' &&
+              q.sourceEntity.targetId === link.targetHeaderType,
+          ) ||
+          !revision.permissions.some(
+            (p) =>
+              p.permissionId === op.permission.targetId &&
+              p.lifecycle === 'active' &&
+              p.action === 'transition' &&
+              p.resource.targetId === link.targetHeaderType,
+          )
+        )
+          return problem(
+            'Only the confirmed stock receipt for these counted lines may post from their counted state.',
+            op.operationId,
+          );
+        receiptSeats.add(op.operationId);
+      }
+    }
     if (
       machine.transitions.some(
         (t) =>
@@ -269,6 +459,100 @@ export function bindProgress(
       }
     }
   }
+  // A chained cap names consuming links of OTHER measures on the same source
+  // line, each once, with no measure reachable from itself.
+  const byId = new Map(measures.map((m) => [m.id, m]));
+  const linkById = new Map(links.map((l) => [l.id, l]));
+  const feeds = (measure: (typeof measures)[number]) =>
+    measure.cap.kind === 'link'
+      ? [...measure.cap.linkIds, ...(measure.cap.reduceLinkIds ?? [])]
+      : [];
+  for (const measure of measures) {
+    if (measure.cap.kind !== 'link') continue;
+    const named = feeds(measure);
+    if (new Set(named).size !== named.length)
+      return refuse(
+        '$.progressMeasures',
+        measure.id,
+        'A chained cap names each link once.',
+      );
+    for (const linkId of named) {
+      const fed = linkById.get(linkId);
+      const fedMeasure = fed && byId.get(fed.measureId);
+      if (
+        !fed ||
+        !fedMeasure ||
+        fed.kind === 'reduce' ||
+        !!fed.referenceMatch ||
+        fed.measureId === measure.id ||
+        fedMeasure.sourceLineType !== measure.sourceLineType ||
+        fedMeasure.sourceParentRelation !== measure.sourceParentRelation ||
+        fedMeasure.unitField !== measure.unitField
+      )
+        return refuse(
+          '$.progressMeasures',
+          measure.id,
+          'A chained cap requires consuming links of another measure on the same source line and unit.',
+        );
+    }
+    // The cap counts each named measure whole (every live row of it, reduce
+    // rows included, 0149 progress_chain_measures), so it names every
+    // consuming link of that measure, and all of them on one side.
+    const sides = new Map<string, Set<'link' | 'reduce'>>();
+    for (const [side, ids] of [
+      ['link', measure.cap.linkIds],
+      ['reduce', measure.cap.reduceLinkIds ?? []],
+    ] as const)
+      for (const linkId of ids) {
+        const fedId = linkById.get(linkId)!.measureId;
+        sides.set(fedId, (sides.get(fedId) ?? new Set()).add(side));
+      }
+    for (const [fedId, side] of sides) {
+      if (side.size > 1)
+        return refuse(
+          '$.progressMeasures',
+          measure.id,
+          'A chained cap names the links of one measure on one side.',
+        );
+      if (
+        links.some(
+          (l) =>
+            l.measureId === fedId &&
+            l.kind !== 'reduce' &&
+            !named.includes(l.id),
+        )
+      )
+        return refuse(
+          '$.progressMeasures',
+          measure.id,
+          'A chained cap names every consuming link of a measure it reads.',
+        );
+    }
+  }
+  const visiting = new Set<string>();
+  const done = new Set<string>();
+  const cyclic = (measureId: string): boolean => {
+    if (done.has(measureId)) return false;
+    if (visiting.has(measureId)) return true;
+    visiting.add(measureId);
+    const measure = byId.get(measureId);
+    const found =
+      measure !== undefined &&
+      feeds(measure).some((linkId) => {
+        const fed = linkById.get(linkId);
+        return fed !== undefined && cyclic(fed.measureId);
+      });
+    visiting.delete(measureId);
+    done.add(measureId);
+    return found;
+  };
+  for (const measure of measures)
+    if (cyclic(measure.id))
+      return refuse(
+        '$.progressMeasures',
+        measure.id,
+        'A chained cap cannot depend on itself.',
+      );
   const governedTypes = new Set([
     ...sourceTypes,
     ...links.flatMap((l) => [l.targetHeaderType, l.targetLineType]),
@@ -276,7 +560,8 @@ export function bindProgress(
   for (const op of revision.operations) {
     if (
       op.lifecycle !== 'active' ||
-      op.effect.kind !== 'registeredCapabilityEffect'
+      op.effect.kind !== 'registeredCapabilityEffect' ||
+      receiptSeats.has(op.operationId)
     )
       continue;
     const readBack = revision.queries.find(

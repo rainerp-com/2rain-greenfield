@@ -23,6 +23,7 @@ import {
   equipmentId,
   visitId,
 } from './booking-rule-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const id = (local: string) => `northstar.app:${local}`;
@@ -115,10 +116,72 @@ export function linkedStepRelease() {
   if (!fixture) {
     const authored = linkedStepAuthored();
     fixture = nextPlatformRelease(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
       authored,
       customPermissionBindings(authored),
     );
   }
   return fixture;
+}
+
+// ------------------------------------------------------------ S2 Return
+
+/**
+ * LINKED-STEP S2: a company-owned "Pickup" record type linked to its Visit,
+ * a Pickup lifecycle Open -> Completed ("Complete"), and the second linked
+ * step: completing a Pickup also does Return on the Visit's rental booking.
+ * Built beside S1's Delivery (whose Complete hands over), every piece through
+ * the Customize members.
+ */
+export const pickupId = id('entity.custom_pickup');
+export const pickupVisit = id('relation.custom_pickup_visit');
+export const pickupCompleteOp = id('operation.custom_pickup_action_complete');
+export const returnOp = id('operation.custom_visit_rental_return');
+export const returnStepId = id('linkedstep.custom_pickup_complete');
+
+/** The Pickup type, its link and lifecycle (before the step). */
+export const pickupPatches = (): CustomizationPatch[] =>
+  [
+    {
+      kind: 'addRecordType',
+      label: 'Pickup',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text' }],
+    },
+    { kind: 'addLink', entity: pickupId, label: 'Visit', target: visitId },
+    {
+      kind: 'declareLifecycle',
+      entity: pickupId,
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Completed', role: 'success' }],
+      transitions: [{ from: 'Open', to: 'Completed', label: 'Complete' }],
+    },
+  ] as CustomizationPatch[];
+
+/** The Return step, as the owner types it. */
+export const returnStep = (): CustomizationPatch =>
+  ({
+    kind: 'addLinkedStep',
+    entity: pickupId,
+    action: 'Complete',
+    link: pickupVisit,
+    operation: returnOp,
+  }) as CustomizationPatch;
+
+export function linkedReturnAuthored(): Row {
+  return linkedStepAuthored([...pickupPatches(), returnStep()]);
+}
+
+let returnFixture: ReturnType<typeof nextPlatformRelease> | undefined;
+/** The compiled release with both steps (cached per process). */
+export function linkedReturnRelease() {
+  if (!returnFixture) {
+    const authored = linkedReturnAuthored();
+    returnFixture = nextPlatformRelease(
+      readCompiledRelease('apps/web/release/app.compiled'),
+      authored,
+      customPermissionBindings(authored),
+    );
+  }
+  return returnFixture;
 }

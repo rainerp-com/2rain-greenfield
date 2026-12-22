@@ -1,10 +1,17 @@
+import {
+  orderStockLines,
+  orderReceiptOrigins,
+} from '../../canonical-model/src/order-action.js';
 import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
 import {
-  stockDocumentMembers,
+  stockReceiveMembers,
   STOCK_MOVEMENT_FAMILY,
 } from '../../canonical-model/src/inventory-document-posting.js';
-import { documentStockDependencies } from './document-stock-dependencies.js';
+import {
+  documentStockDependencies,
+  receiveMembers,
+} from './document-stock-dependencies.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
 import { createHash } from 'node:crypto';
 import {
@@ -287,6 +294,8 @@ export interface StorageTargetPayloadV1 {
     };
   };
   documentStock?: NonNullable<ReturnType<typeof documentStockDependencies>>;
+  orderReceiptOrigins?: NonNullable<ReturnType<typeof orderReceiptOrigins>>;
+  orderStockLines?: NonNullable<ReturnType<typeof orderStockLines>>;
   /**
    * TIME-CLOCK (§5.2, confirm read A3): the business's tenant-wide time
    * rules, an exact copy of the package's `timeClockRules`. SQL reads them
@@ -659,6 +668,56 @@ export function buildStorageTransitionEnvelopeFromLegacyTargets(
   };
 }
 
+// Both storage lowering and a later enum widening must see the same
+// engine-owned options. They are absent from the authored definition.
+function fieldsWithStockEffects(
+  packageRevision: NormalizedApplicationPackage,
+  stockIssue: StorageTargetPayloadV1['documentStock'],
+) {
+  const pins = stockReceiveMembers(packageRevision.package.namespace);
+  return stockIssue
+    ? packageRevision.fields.map((field) => {
+        if (field.fieldType.kind !== 'enumFieldType') return field;
+        const member = [pins.movement, pins.transaction].find(
+          (p) => p.field === field.fieldId,
+        );
+        if (!member) return field;
+        const peer = field.fieldType.options.find(
+          (o) => o.optionId === member.transfer,
+        );
+        if (!peer) return field;
+        // UNIT-STOCK-2: a unit's transfer uses the options stock already has
+        // and adds none, so a role can start and stop moving stock without a
+        // stored field gaining options it could then never lose.
+        const own = stockIssue.operations.filter(
+          (o) => o.block.effect !== 'transfer',
+        );
+        const effects: ('issue' | 'return' | 'receive')[] = receiveMembers(
+          stockIssue,
+        )
+          ? ['issue', 'return', 'receive']
+          : own.some((o) => o.block.bindingVersion !== 'documentStock/v1')
+            ? ['issue', 'return']
+            : own.length
+              ? ['issue']
+              : [];
+        const options = effects.map((effect, index) => ({
+          ...peer,
+          label: effect,
+          orderKey: peer.orderKey + 1000 + index,
+          optionId: CanonicalIdSchema.parse(member[effect]),
+        }));
+        return {
+          ...field,
+          fieldType: {
+            ...field.fieldType,
+            options: [...field.fieldType.options, ...options],
+          },
+        };
+      })
+    : packageRevision.fields;
+}
+
 /**
  * `materializedStateFields` is PASSED, not re-derived. Projection lowering
  * receives `projectionDispatchRevision(...)`, an alias whose `languageVersion`
@@ -703,35 +762,9 @@ export function lowerStorageTargetV1(
       ? declaredRevision.resolvedValues
       : undefined;
   const stockIssue = documentStockDependencies(declaredRevision);
-  const pins = stockDocumentMembers(packageRevision.package.namespace);
-  const storageFields = stockIssue
-    ? packageRevision.fields.map((field) => {
-        if (field.fieldType.kind !== 'enumFieldType') return field;
-        const member = [pins.movement, pins.transaction].find(
-          (p) => p.field === field.fieldId,
-        );
-        if (!member) return field;
-        const peer = field.fieldType.options.find(
-          (o) => o.optionId === member.transfer,
-        );
-        if (!peer) return field;
-        const effects: ('issue' | 'return')[] =
-          'members' in stockIssue ? ['issue', 'return'] : ['issue'];
-        const options = effects.map((effect, index) => ({
-          ...peer,
-          label: effect,
-          orderKey: peer.orderKey + 1000 + index,
-          optionId: CanonicalIdSchema.parse(member[effect]),
-        }));
-        return {
-          ...field,
-          fieldType: {
-            ...field.fieldType,
-            options: [...field.fieldType.options, ...options],
-          },
-        };
-      })
-    : packageRevision.fields;
+  const origins = orderReceiptOrigins(declaredRevision);
+  const lineFields = orderStockLines(declaredRevision);
+  const storageFields = fieldsWithStockEffects(packageRevision, stockIssue);
   const fieldsByEntity = groupBy(
     storageFields,
     (field) => field.entity.targetId,
@@ -1696,6 +1729,8 @@ export function lowerStorageTargetV1(
       version: BACKFILL_ADMISSIBILITY_VERSION,
     },
     ...(stockIssue ? { documentStock: stockIssue } : {}),
+    ...(origins ? { orderReceiptOrigins: origins } : {}),
+    ...(lineFields ? { orderStockLines: lineFields } : {}),
     entities,
     fieldTypeTable: POSTGRESQL_FIELD_TYPE_TABLE,
     kind: 'storageTargetPayload',
@@ -2275,6 +2310,28 @@ export function buildStorageTransitionEnvelope(
   previousDefinitionBytes?: Uint8Array,
 ): StorageTransitionEnvelope | { diagnostic: CompilerDiagnostic } {
   const dateTimeDeclarations = dateTimeDeclarationsOf(packageRevision);
+  // A remap on an existing line could reinterpret posted history. New
+  // lines may opt in when they are first introduced.
+  for (const { entityId } of previous.entities) {
+    if (
+      (previous.orderReceiptOrigins?.[entityId] ?? null) !==
+      (candidate.orderReceiptOrigins?.[entityId] ?? null)
+    )
+      return failureDiagnostic(
+        'COMPILER_STORAGE_TRANSITION_UNSUPPORTED',
+        '$.orderReceiptOrigins',
+        entityId,
+      );
+    if (
+      canonicalize(previous.orderStockLines?.[entityId] ?? null) !==
+      canonicalize(candidate.orderStockLines?.[entityId] ?? null)
+    )
+      return failureDiagnostic(
+        'COMPILER_STORAGE_TRANSITION_UNSUPPORTED',
+        '$.orderStockLines',
+        entityId,
+      );
+  }
   let previousFields: readonly Field[] | undefined;
   function enumRelabel(
     previousColumn: StorageColumnTarget,
@@ -2319,7 +2376,7 @@ export function buildStorageTransitionEnvelope(
     );
   }
   const sourceFields = new Map<string, Field>(
-    packageRevision.fields
+    fieldsWithStockEffects(packageRevision, candidate.documentStock)
       .flatMap((field) => storageFieldsWith(field, dateTimeDeclarations))
       .map((field) => [field.fieldId, field]),
   );
@@ -3626,6 +3683,15 @@ const DATE_TIME_COMPONENT_CONTRACTS: Record<
     },
   },
 };
+/** FIELD-ID-CHOICE-1 (review F1): every type a logical date-time's
+ *  component columns compile to, so a test can hold each against the
+ *  catalog's spelling. */
+export const DATE_TIME_COMPONENT_POSTGRESQL_TYPES: readonly string[] =
+  Object.freeze(
+    Object.values(DATE_TIME_COMPONENT_CONTRACTS).map(
+      (contract) => contract.postgresqlType,
+    ),
+  );
 function text(
   maximumLength: number,
 ): Omit<DateTimeComponentSpec, 'component' | 'logicalFieldId'> {

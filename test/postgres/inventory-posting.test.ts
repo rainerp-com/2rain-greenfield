@@ -4,7 +4,6 @@ import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/we
 import { activateInventoryFixture } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
@@ -124,6 +123,7 @@ import {
   receivedIdentity,
   type GoodsReceiptCommand,
 } from '../../packages/postgres-provider/src/goods-receipt.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const migrations = resolve('db/migrations');
 const applicationBuilderImport = '../../packages/domain/src/app/builder.js';
@@ -5488,8 +5488,8 @@ test('posting kernel admission: the shipped head release declares the posting ca
       }>;
     };
   };
-  const artifact = JSON.parse(
-    await readFile(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+  const artifact = readCompiledRelease(
+    resolve('apps/web/release/app.compiled'),
   ) as {
     application?: ReleaseHead;
     applications?: ReleaseHead[];

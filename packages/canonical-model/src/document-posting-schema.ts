@@ -9,11 +9,19 @@ export const DOCUMENT_POSTING_BINDING_VERSION = 'documentPosting/v1' as const;
 
 export const COST_OBJECT_BINDING_VERSION = 'documentPosting/v2' as const;
 
+/** ME-3a: one to four ledger dimension kinds, sorted by dimension ID. */
+export const LEDGER_DIMENSION_BINDING_VERSION = 'documentPosting/v3' as const;
+
 export const STOCK_ISSUE_BINDING_VERSION = 'documentStock/v1' as const;
 
 export const STOCK_RETURN_BINDING_VERSION = 'documentStock/v2' as const;
 
 export const STOCK_VALUED_BINDING_VERSION = 'documentStock/v3' as const;
+
+export const STOCK_RECEIVE_BINDING_VERSION = 'documentStock/v4' as const;
+export const STOCK_PRICED_RECEIVE_BINDING_VERSION = 'documentStock/v5' as const;
+/** UNIT-STOCK-1: a bookable unit's hand-over and return move its stock. */
+export const STOCK_TRANSFER_BINDING_VERSION = 'documentStock/v6' as const;
 
 const id = z
   .string()
@@ -35,14 +43,45 @@ const documentPosting = z.strictObject({
   roles: roleMap.refine((value) => Object.keys(value).length >= 1),
   options: roleMap,
 });
+/**
+ * UNIT-STOCK-1 (ruling K1): the header is the bookable unit itself. It has no
+ * lines and no state: the booking's confirmed hand-over (`out`) or return
+ * (`back`) is the transition, and one base unit of `item` moves between the
+ * unit's own `location` and `outLocation`. Never pressed on its own.
+ */
+const stockTransfer = z.strictObject({
+  bindingVersion: z.literal(STOCK_TRANSFER_BINDING_VERSION),
+  engine: id,
+  effect: z.literal('transfer'),
+  costing: z.literal('quantityOnly'),
+  header: z.strictObject({ entity: id }),
+  roles: z.strictObject({ item: id, location: id, outLocation: id }),
+  options: z.strictObject({}),
+  custody: z.strictObject({ slotId: id, out: id, back: id }),
+});
+export type StockTransferBinding = z.infer<typeof stockTransfer>;
 export const DocumentPostingBinding = z.union([
   documentPosting,
+  stockTransfer,
   documentPosting.extend({
     bindingVersion: z.literal(COST_OBJECT_BINDING_VERSION),
     costObject: z.strictObject({
       scope: z.enum(['header', 'line']),
       relationId: id,
     }),
+  }),
+  documentPosting.extend({
+    bindingVersion: z.literal(LEDGER_DIMENSION_BINDING_VERSION),
+    dimensions: z
+      .array(
+        z.strictObject({
+          dimensionId: roleKey,
+          scope: z.enum(['header', 'line']),
+          relationId: id,
+        }),
+      )
+      .min(1)
+      .max(4),
   }),
   documentPosting.extend({
     bindingVersion: z.enum([
@@ -62,12 +101,44 @@ export const DocumentPostingBinding = z.union([
     bindingVersion: z.literal(STOCK_VALUED_BINDING_VERSION),
     effect: z.literal('issue'),
     costing: z.enum(['quantityOnly', 'movingAverage']),
+    /** COST-OBJECT-SOURCES-1: the issue's own record link (its `costObject`
+     * role), to a declared cost-object type. When present, the stock
+     * journal's cost-of-sales line stores that record; a return mirrors it. */
+    costObjectLink: id.optional(),
   }),
   documentPosting.omit({ lines: true }).extend({
     bindingVersion: z.literal(STOCK_VALUED_BINDING_VERSION),
     effect: z.literal('return'),
     costing: z.enum(['quantityOnly', 'movingAverage']),
     issueOperation: id,
+  }),
+  // A fresh inflow is independent of any prior issue. Quantity-only is
+  // explicit and cannot carry a price, a return reference or an issue sign.
+  documentPosting.extend({
+    bindingVersion: z.literal(STOCK_RECEIVE_BINDING_VERSION),
+    effect: z.literal('receive'),
+    costing: z.literal('quantityOnly'),
+  }),
+  // Every line carries an actual price. Zero is a known cost. Unpriced
+  // receipts retain their distinct binding and do not default to zero.
+  documentPosting.extend({
+    bindingVersion: z.literal(STOCK_PRICED_RECEIVE_BINDING_VERSION),
+    effect: z.literal('receive'),
+    costing: z.literal('actual'),
+    roles: roleMap.refine(
+      (roles) =>
+        Object.keys(roles).length === 8 &&
+        [
+          'effectiveAt',
+          'quantity',
+          'unit',
+          'item',
+          'location',
+          'costObject',
+          'unitCost',
+          'currency',
+        ].every((key) => Object.hasOwn(roles, key)),
+    ),
   }),
 ]);
 export type DocumentPostingBinding = z.infer<typeof DocumentPostingBinding>;

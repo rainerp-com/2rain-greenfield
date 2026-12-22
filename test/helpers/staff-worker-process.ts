@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+
+/**
+ * OWNER-JOURNEYS-2. The deployment's staff worker, started as production
+ * starts it: `staff services` (apps/api/src/staff-main.ts) with
+ * STAFF_SERVICES=worker, a separate process holding only the worker's own
+ * database logins (the verifier login and the installer's publishing login;
+ * the supervisor withholds every other credential). Each pass applies
+ * pending passkey decisions, then prepares storage and makes independently
+ * approved designs live. The test sends it no attempt, patch or command; it
+ * only waits for what the worker stored.
+ */
+export function startStaffWorkerProcess(
+  f: BrowserStaffFixture,
+  /** GO-LIVE-WAIT-1: seconds between regular looks (a deployment has 30). */
+  intervalSeconds = 1,
+) {
+  const { review, realm } = f;
+  assert.ok(review);
+  const child = spawn(
+    process.execPath,
+    ['--import', 'tsx', 'apps/api/src/staff-main.ts', 'services'],
+    {
+      env: {
+        ...process.env,
+        STAFF_TENANT_ID: realm.tenantId,
+        STAFF_ENVIRONMENT_ID: realm.environmentId,
+        STAFF_ERP_ORIGIN: realm.erpOrigin,
+        STAFF_IDENTITY_ORIGIN: realm.identityOrigin,
+        STAFF_RP_ID: realm.rpId,
+        STAFF_ACTIVATION_DATABASE_URL: review.databaseUrl(
+          'north_star_activation_verifier',
+        ),
+        STAFF_PUBLISHING_DATABASE_URL: review.databaseUrl('postgres'),
+        STAFF_SERVICES: 'worker',
+        STAFF_WORKER_INTERVAL_SECONDS: String(intervalSeconds),
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  let output = '';
+  // Keep the tail only: a long journey prints one line a second.
+  const keep = (chunk: unknown) => {
+    output = (output + String(chunk)).slice(-20_000);
+  };
+  child.stdout.on('data', keep);
+  child.stderr.on('data', keep);
+  const exit = new Promise<number | null>((resolve) =>
+    child.once('exit', (code) => resolve(code)),
+  );
+  // OWNER-JOURNEYS-4 (OWNER-JOURNEYS-2 review M3): a stop never waits
+  // without a limit; a supervisor that does not end in 10 s is killed.
+  const stop = async () => {
+    if (child.exitCode === null && child.signalCode === null)
+      child.kill('SIGTERM');
+    let timer: NodeJS.Timeout | undefined;
+    const killed = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        resolve(null);
+      }, 10_000);
+    });
+    try {
+      return await Promise.race([exit, killed.then(() => exit)]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  review.onClose(async () => {
+    await stop();
+  });
+  return {
+    output: () => output,
+    stop,
+    /**
+     * Wait for a fact the worker stores; fails with its recent output.
+     * OWNER-JOURNEYS-4 (review M3): the wait ends at 90 s, well inside the
+     * test's limit, so the worker's output is printed; a design goes live in
+     * a few seconds at a 1 s interval. A worker child that exited (the
+     * supervisor restarts it forever) fails at once.
+     */
+    async until(fact: () => Promise<boolean>, what: string) {
+      const deadline = Date.now() + 90_000;
+      while (!(await fact())) {
+        assert.equal(
+          child.exitCode,
+          null,
+          'the staff worker process ended: ' + output,
+        );
+        assert.ok(
+          !output.includes('STAFF_SERVICE_EXITED'),
+          'the staff worker child exited: ' + output,
+        );
+        assert.ok(Date.now() < deadline, what + ': ' + output);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    },
+  };
+}
+
+export type StaffWorkerProcess = ReturnType<typeof startStaffWorkerProcess>;

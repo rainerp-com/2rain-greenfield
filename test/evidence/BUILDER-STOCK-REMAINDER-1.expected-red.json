@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STOCK-REMAINDER-1",
+  "entries": [
+    {
+      "name": "net-plan-source",
+      "claim": "The chosen stock action settles demand.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "? { kind: 'lineStock' }",
+      "replacement": "? { kind: 'none' }",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a demand plan can add a separately confirmed stock action on exactly its own lines"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a demand plan can add a separately confirmed stock action on exactly its own lines",
+          "expected": "combined demand must count confirmed stock against the plan"
+        }
+      ]
+    },
+    {
+      "name": "net-plan-reader",
+      "claim": "Require a reader that understands committed remainders.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "? SETTLED_STOCK_SURFACE_READER",
+      "replacement": "? ITEM_FLOW_SURFACE_READER",
+      "test": {
+        "files": ["test/unit/item-flow-customize.test.ts"],
+        "namePattern": "a net demand flow follows its own stock button and raises the surface reader only for this option"
+      },
+      "kills": [
+        {
+          "file": "test/unit/item-flow-customize.test.ts",
+          "name": "a net demand flow follows its own stock button and raises the surface reader only for this option",
+          "expected": "a reader could silently count confirmed demand twice"
+        }
+      ]
+    },
+    {
+      "name": "net-plan-issue",
+      "claim": "Draft issues leave the commitment in place.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "AND ${qualified(slip, stock.slipState)} = ${parameter(values, stock.taken)}::text",
+      "replacement": "AND ${parameter(values, stock.taken)}::text IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/staff-stock-planning-part-1.test.ts"],
+        "namePattern": "an owner publishes independent supply and demand plans through signed-in decisions"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stock-planning-part-1.test.ts",
+          "name": "an owner publishes independent supply and demand plans through signed-in decisions",
+          "expected": "wrong Committed on the signed-in stock list"
+        }
+      ]
+    },
+    {
+      "name": "net-plan-pending",
+      "claim": "A pending return does not restore demand.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "AND ${qualified(back, stock.backState)} = ${parameter(values, stock.returned)}::text",
+      "replacement": "AND ${parameter(values, stock.returned)}::text IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/staff-stock-planning-part-1.test.ts"],
+        "namePattern": "an owner publishes independent supply and demand plans through signed-in decisions"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stock-planning-part-1.test.ts",
+          "name": "an owner publishes independent supply and demand plans through signed-in decisions",
+          "expected": "wrong Committed on the signed-in stock list"
+        }
+      ]
+    },
+    {
+      "name": "net-plan-returned",
+      "claim": "A confirmed return restores demand.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "AND ${qualified(back, stock.backState)} = ${parameter(values, stock.returned)}::text",
+      "replacement": "AND ${parameter(values, stock.returned)}::text IS NULL",
+      "test": {
+        "files": ["test/postgres/staff-stock-planning-part-1.test.ts"],
+        "namePattern": "an owner publishes independent supply and demand plans through signed-in decisions"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stock-planning-part-1.test.ts",
+          "name": "an owner publishes independent supply and demand plans through signed-in decisions",
+          "expected": "wrong Committed on the signed-in stock list"
+        }
+      ]
+    },
+    {
+      "name": "net-plan-hidden",
+      "claim": "Withhold the remainder when a live policy hides stock movements.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "listQuery?.figures?.sums.some(",
+      "replacement": "false && listQuery?.figures?.sums.some(",
+      "test": {
+        "files": ["test/postgres/staff-stock-planning-part-1.test.ts"],
+        "namePattern": "an owner publishes independent supply and demand plans through signed-in decisions"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stock-planning-part-1.test.ts",
+          "name": "an owner publishes independent supply and demand plans through signed-in decisions",
+          "expected": "a hidden issue could change visible demand"
+        }
+      ]
+    }
+  ]
+}

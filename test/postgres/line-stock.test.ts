@@ -1,4 +1,4 @@
-// postgres-suite: postgres-63 (estimate 360 s)
+// postgres-suite: postgres-70 (estimate 241 s)
 /**
  * PARTS-FROM-STOCK slice 1 on PostgreSQL (`docs/design-notes/PARTS-FROM-STOCK.md`),
  * through the Customize service a person uses: a repair order built in
@@ -67,6 +67,27 @@ test(
   'PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms',
   { timeout: 1_500_000 },
   async (t) => {
+    // Install before the request meter binds each client. For one request
+    // only, open plain transactions at a stricter server default. PostgreSQL
+    // itself supplies the isolation reading used by the writer.
+    const query = pg.Client.prototype.query;
+    let repeatable = false;
+    let isolationReads = 0;
+    t.mock.method(
+      pg.Client.prototype,
+      'query',
+      function (this: pg.Client, ...args: unknown[]) {
+        if (repeatable && args[0] === 'BEGIN')
+          args[0] = 'BEGIN ISOLATION LEVEL REPEATABLE READ';
+        if (
+          repeatable &&
+          typeof args[0] === 'string' &&
+          args[0].includes("current_setting('transaction_isolation')")
+        )
+          isolationReads++;
+        return Reflect.apply(query, this, args);
+      },
+    );
     await withEphemeralPostgres(
       'line-stock',
       async ({ connection, pool }) => {
@@ -666,6 +687,131 @@ test(
                 made,
                 [['3', rpB.lineIds[0]]],
                 "A's slip carries only A's line, and B's slip is never named",
+              );
+            },
+          );
+
+          await t.test(
+            'a whole return follows the original slip, serializes with the host and restores outstanding quantities',
+            async () => {
+              const order = await w.order('RP-11', [
+                { description: 'First', qty: '1', item: w.item },
+                { description: 'Second', qty: '2', item: w.item },
+              ]);
+              const before = await w.onHand();
+              w.succeeded(await w.take(order.recordId));
+              const [slip] = await w.slips(order.recordId);
+              assert.ok(slip);
+              const draft = 'custom_repair_order_lines_stock_draft_put_back';
+              const confirm =
+                'northstar.app:operation.custom_repair_order_lines_stock_return_put_back';
+              const prepare = () =>
+                w.world.invoke(draft, { recordId: slip.id });
+              assert.match(
+                await rejected(prepare()),
+                /Unavailable/u,
+                'an unconfirmed slip is not a return source',
+              );
+              w.succeeded(await w.post(await w.review(slip.id)));
+              assert.equal(await w.onHand(), before - 3);
+              assert.match(
+                await rejected(
+                  w.world.invoke(draft, { recordId: slip.id, quantity: '1' }),
+                ),
+                /MALFORMED_SEMANTIC_OPERATION_REQUEST: semantic operation input contains a key outside its compiled contract/u,
+                'the requester supplied a partial return',
+              );
+              const returns = async () =>
+                (
+                  await pool.query(
+                    `SELECT record_id FROM ${w.table(ent('repair_order_lines_stock_return'))}`,
+                  )
+                ).rows;
+              const prior = await returns();
+              repeatable = true;
+              try {
+                assert.match(
+                  await rejected(prepare()),
+                  // The gateway hides the internal database guard message.
+                  /SEMANTIC_OPERATION_EXECUTION_FAILED/u,
+                  'a stale snapshot was allowed to draft a return',
+                );
+                assert.ok(
+                  isolationReads > 0,
+                  'the writer never checked isolation',
+                );
+              } finally {
+                repeatable = false;
+              }
+              assert.deepEqual(
+                await returns(),
+                prior,
+                'isolation refusal wrote a return',
+              );
+              const results = await Promise.allSettled([prepare(), prepare()]);
+              const accepted = results.flatMap((result) =>
+                result.status === 'fulfilled' &&
+                result.value.outcome === 'succeeded'
+                  ? [result.value]
+                  : [],
+              );
+              assert.equal(
+                accepted.length,
+                1,
+                'two simultaneous drafts must make one return ' +
+                  results
+                    .map((r) =>
+                      r.status === 'rejected'
+                        ? String(r.reason)
+                        : r.value.outcome,
+                    )
+                    .join(', '),
+              );
+              const back = w.succeeded(accepted[0]!);
+              assert.ok(back, 'the return must have a read-back');
+              assert.match(
+                await rejected(prepare()),
+                /stock slip is waiting/u,
+                'a second draft bypassed a Ready return',
+              );
+              assert.match(
+                await rejected(w.take(order.recordId)),
+                /is waiting/u,
+                'a waiting return did not block Take',
+              );
+              assert.equal(
+                await w.onHand(),
+                before - 3,
+                'a draft restored stock before review',
+              );
+              const review = await w.review(back.recordId, confirm);
+              assert.deepEqual(
+                review.review.rows.map((row) => row[2]).sort(),
+                ['1', '2'],
+                'review lost an issued line',
+              );
+              w.succeeded(await w.post(review, confirm));
+              assert.equal(
+                await w.onHand(),
+                before,
+                'the full return did not reconcile stock',
+              );
+              assert.match(
+                await rejected(prepare()),
+                /already been put back/u,
+                'a returned slip remained available',
+              );
+              w.succeeded(await w.take(order.recordId));
+              const next = (await w.slips(order.recordId)).find(
+                (s) => s.state === STATE.ready,
+              );
+              assert.ok(
+                next,
+                'the returned issue still reduced outstanding quantity',
+              );
+              assert.deepEqual(
+                (await w.slipLines(next.id)).map((l) => l.quantity).sort(),
+                ['1', '2'],
               );
             },
           );

@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "BUILDER-RECEIPT-PAYABLE-1",
+  "entries": [
+    {
+      "name": "builder-receipt-payable-prefix",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Use the chosen numbering prefix.",
+      "original": "choice.prefix,\n    'debit',\n    'payable',",
+      "replacement": "'BAD',\n    'debit',\n    'payable',",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "the bill lost its chosen prefix"
+        }
+      ]
+    },
+    {
+      "name": "builder-receipt-payable-account",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Require an order reference to the account type.",
+      "original": "!model.relations.some(\n      (r) =>\n        r.sourceEntity.targetId === path.orderEntityId &&",
+      "replacement": "false && !model.relations.some(\n      (r) =>\n        r.sourceEntity.targetId === path.orderEntityId &&",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "offered an account with no required order link"
+        }
+      ]
+    },
+    {
+      "name": "builder-receipt-payable-stock",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Keep the product, billed quantity and delivery bindings together.",
+      "original": "return [{ ...member, stockLines }];",
+      "replacement": "return [member];",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "the published payable lacked a comparison"
+        }
+      ]
+    }
+  ]
+}

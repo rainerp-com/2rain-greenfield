@@ -1,0 +1,87 @@
+import type {
+  ChangeKindApplyContext,
+  ChangeKindDescriptor,
+  ChangeKindName,
+} from './descriptor.js';
+import type { SingleCustomizationPatch } from '../patch.js';
+import type { Outcome, Json } from '../apply/shared.js';
+import { boardView } from './board-view.js';
+import { calendarView } from './calendar-view.js';
+import { resourceRowsView } from './resource-rows-view.js';
+import { timelineView } from './timeline-view.js';
+import { bookingSet } from './booking-set.js';
+import { labourCostKind } from './declare-labour-cost.js';
+import { permissionByNameKind } from './declare-permission-by-name.js';
+
+export * from './descriptor.js';
+export * from './builder.js';
+export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { labourCostKind } from './declare-labour-cost.js';
+export { permissionByNameKind } from './declare-permission-by-name.js';
+
+/**
+ * CHANGE-KIND-SCAFFOLD-1: every change kind declared by a descriptor, in
+ * registry order. `scripts/new-change-kind.mjs` appends a new kind here; the
+ * registries that derive from this list pick it up without an edit.
+ */
+export const CHANGE_KINDS = Object.freeze([
+  boardView,
+  calendarView,
+  resourceRowsView,
+  timelineView,
+  permissionByNameKind,
+  labourCostKind,
+  bookingSet,
+] as const);
+
+export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];
+export type DescribedPatch = Extract<
+  SingleCustomizationPatch,
+  { kind: DescribedChangeKind }
+>;
+
+const BY_KIND: ReadonlyMap<string, ChangeKindDescriptor> = new Map(
+  CHANGE_KINDS.map((d) => [d.kind, d as unknown as ChangeKindDescriptor]),
+);
+
+export function changeKindDescriptor(
+  kind: unknown,
+): ChangeKindDescriptor | undefined {
+  return typeof kind === 'string' ? BY_KIND.get(kind) : undefined;
+}
+
+export function isDescribedPatch(
+  patch: SingleCustomizationPatch,
+): patch is DescribedPatch {
+  return BY_KIND.has(patch.kind);
+}
+
+/** The descriptor kinds whose surface revision is checked like a Board. */
+export function isDescribedBoardRevision(
+  patch: SingleCustomizationPatch,
+): patch is Extract<DescribedPatch, { revisionId: string }> {
+  return BY_KIND.get(patch.kind)?.boardRevision === true;
+}
+
+/** The apply dispatch of every described kind (apply.ts applyOne). */
+export function applyDescribed(
+  authored: Json,
+  patch: DescribedPatch,
+  context: ChangeKindApplyContext,
+): Outcome | null {
+  const descriptor = BY_KIND.get(patch.kind) as ChangeKindDescriptor<
+    typeof patch.kind
+  >;
+  return descriptor.apply(authored, patch as never, context);
+}
+
+/** Board-revision supersession sets keyed by every described board kind. */
+export function describedBoardSupersession<T>(
+  superseded: () => T,
+): Partial<Record<ChangeKindName, T>> {
+  return Object.fromEntries(
+    CHANGE_KINDS.filter((d) => 'boardRevision' in d && d.boardRevision).map(
+      (d) => [d.kind, superseded()],
+    ),
+  );
+}

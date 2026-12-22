@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "packet": "JOB-PROFITABILITY-1",
+  "entries": [
+    {
+      "name": "jp1-line-keeps-link",
+      "claim": "A fresh posted line stores its dimension link.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "ELSE (set_ids->>(north_star_internal.ledger_dimension_join(a->'costObject',a->'dimensions')::text))::uuid END",
+      "replacement": "ELSE NULL::uuid END",
+      "test": {
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "revenue, cost by account group and margin tie to the ledger",
+          "expected": "a posted journal line lost its dimension link"
+        },
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "the scheduled reversal nets the record and keeps both postings",
+          "expected": "the reversal did not net the record"
+        },
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "an archived other record does not blank this record's figures",
+          "expected": "the record page does not say what its margin counts"
+        }
+      ]
+    },
+    {
+      "name": "jp1-reversal-keeps-link",
+      "claim": "A reversal line stores the original line's dimension link.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "CASE WHEN original_entry IS NOT NULL THEN (original_sets->>((a->>'n')::integer-1))::uuid",
+      "replacement": "CASE WHEN original_entry IS NOT NULL THEN NULL::uuid",
+      "test": {
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "the scheduled reversal nets the record and keeps both postings",
+          "expected": "the reversal lost the record's dimension link"
+        }
+      ]
+    },
+    {
+      "name": "jp1-report-ties",
+      "claim": "Only this record's own posted lines are read into its figures (renamed from 'report ties' by the JOB-PROFITABILITY-2 review fix; the tie to the ledger has its own controls in JOB-PROFITABILITY-2).",
+      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "original": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
+      "replacement": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members IS NOT NULL\n        AND r.role_class IN ('income','expense')",
+      "test": {
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "revenue, cost by account group and margin tie to the ledger",
+          "expected": "record breakdown differs from the ledger"
+        },
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "the scheduled reversal nets the record and keeps both postings",
+          "expected": "the reversal did not net the record"
+        }
+      ]
+    },
+    {
+      "name": "jp1-company",
+      "claim": "Only the entry company's lines reach the record.",
+      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "original": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
+      "replacement": "WHERE (l.tenant_id,l.environment_id)=(t,e) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
+      "test": {
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "another company's postings never reach the record",
+          "expected": "another company's postings reached the record"
+        }
+      ]
+    },
+    {
+      "name": "jp1-link-immutable",
+      "claim": "A posted line, and so its dimension link, cannot be updated.",
+      "file": "db/migrations/0071_ledger_journal_core.sql",
+      "original": "CREATE TRIGGER ledger_lines_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.ledger_lines",
+      "replacement": "CREATE TRIGGER ledger_lines_append_only BEFORE DELETE OR TRUNCATE ON platform.ledger_lines",
+      "test": {
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "a posted dimension link cannot be changed",
+          "expected": "Missing expected rejection: a posted dimension link was changed"
+        }
+      ]
+    }
+  ]
+}

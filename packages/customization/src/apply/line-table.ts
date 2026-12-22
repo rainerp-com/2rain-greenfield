@@ -39,6 +39,9 @@ import {
 export function addLineTable(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'addLineTable' }>,
+  // Internal storage slots inherited from a trusted price source. They are
+  // not logical decimals and their precision is never supplied by an owner.
+  priceSlots?: ReadonlyMap<string, Json>,
 ): Outcome | null {
   const entities = list(authored, 'entities');
   const parent = entities.find((entity) => entity.entityId === patch.entity);
@@ -51,6 +54,19 @@ export function addLineTable(
       'Choose a tenant record type for this line table.',
     );
 
+  // ROLLUPS-S1: line tables are one level deep (a child is never a parent,
+  // normalize.ts); say so here instead of failing at normalization.
+  if (
+    list(authored, 'relations').some(
+      (relation) =>
+        relation.ownership === 'parentScopedChild' &&
+        (relation.sourceEntity as Json).targetId === patch.entity,
+    )
+  )
+    return unsupported(
+      'line tables on a line table',
+      'A line table cannot have its own line table: make it a record type that links here, and add its lines there.',
+    );
   const namespace = namespaceOf(authored);
   const parentLocal = localOf(patch.entity);
   const childRelations = list(authored, 'relations').filter(
@@ -104,8 +120,15 @@ export function addLineTable(
     (surface) =>
       surface.surfaceId === `${namespace}:surface.${parentLocal}_detail`,
   )!;
+  // Preserve the original positions when declaring logical fields beside
+  // codes and exact decimals. Neither plain scalar has a logical binding.
+  const ordinary = patch.fields.flatMap((field, index) =>
+    field.type === 'code' || field.type === 'exactDecimal'
+      ? []
+      : [{ field, index }],
+  );
   const problem = uniqueFieldProblem(
-    patch.fields,
+    ordinary.map(({ field }) => field),
     parent.companyOwnership,
     true,
   );
@@ -141,6 +164,10 @@ export function addLineTable(
       searchable: index === nameIndex + 1 || field.type === 'currency',
     }),
   );
+  for (const field of lineFields) {
+    const slot = priceSlots?.get(String(field.fieldId));
+    if (slot) field.fieldType = structuredClone(slot);
+  }
   push(authored, 'entities', {
     ...(parent.companyOwnership === undefined
       ? {}
@@ -184,10 +211,12 @@ export function addLineTable(
   const declared = declareLogicalFields(
     authored,
     entityId,
-    patch.fields.map((field, index) => ({
-      fieldId: String(lineFields[index + 1]!.fieldId),
-      field,
-    })),
+    ordinary
+      .map(({ field, index }) => ({
+        fieldId: String(lineFields[index + 1]!.fieldId),
+        field,
+      }))
+      .filter(({ fieldId }) => !priceSlots?.has(fieldId)),
   );
   if (declared) return declared;
   addRecordOperations(

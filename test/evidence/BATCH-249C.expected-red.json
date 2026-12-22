@@ -1,0 +1,292 @@
+{
+  "version": 1,
+  "packet": "BATCH-249C",
+  "entries": [
+    {
+      "name": "prh-answer-forced-true",
+      "claim": "Wrong amount (M-3 ruling): an ended rule does not hold a record whose posting was reversed before the rule ended (posting_rule_holds answers from the kernel's own held entry).",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "  SELECT coalesce((north_star_internal.posting_rule_last_entry(company, entity, record, rule)).reason_code",
+      "replacement": "  SELECT true OR coalesce((north_star_internal.posting_rule_last_entry(company, entity, record, rule)).reason_code",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "a record whose posting was reversed before its rule ended stayed held"
+        }
+      ]
+    },
+    {
+      "name": "prh-answer-forced-false",
+      "claim": "Wrong amount (M-3 ruling): a record that really posted under a rule ended later stays held; its stored formula is not recalculated. BATCH-249C fix (review R2): also a line move under a stored Total the rule read.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "  SELECT coalesce((north_star_internal.posting_rule_last_entry(company, entity, record, rule)).reason_code",
+      "replacement": "  SELECT false AND coalesce((north_star_internal.posting_rule_last_entry(company, entity, record, rule)).reason_code",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "a stored formula of a record that really posted under an ended rule was recalculated"
+        },
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "a ticket posted under its rule keeps its stored Total against a line move, also after the rule ended, until its reverse step (review R2)",
+          "expected": "a line move rewrote the stored total of a ticket posted under a rule ended later \\(review R2\\)"
+        }
+      ]
+    },
+    {
+      "name": "prh-company-guard-removed",
+      "claim": "Crossed company boundary: posting_rule_holds asked about a record under another company answers false (the company keys the kernel's held read).",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "      AND x.company_id = company",
+      "replacement": "      AND true",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "another company's record answered that its rule holds it"
+        }
+      ]
+    },
+    {
+      "name": "prh-tenant-guard-removed",
+      "claim": "Crossed tenant boundary: posting_rule_holds under another trusted tenant answers false.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "    WHERE (x.tenant_id, x.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())",
+      "replacement": "    WHERE true",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "another tenant's record answered that its rule holds it"
+        }
+      ]
+    },
+    {
+      "name": "prh-active-rule-asks-kernel",
+      "claim": "Wrong amount: an active rule still holds a record in its posted state that posted nothing (only an ended rule asks the kernel).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (rule.postingRule !== true || rule.retired !== true) return true;",
+      "replacement": "  if (rule.postingRule !== true) return true;",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "an active rule did not hold a record that posted nothing"
+        }
+      ]
+    },
+    {
+      "name": "prs2-l2-rule-credit-mirror-stands",
+      "claim": "Wrong amount (POSTING-RULES-2 review L-2): the mirror of a posting rule that credits a fixed asset debits it, and is never registered as an asset's cost.",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "original": "  SELECT coalesce(x.entry_kind = 'posting' AND (x.reason_code = 'postingRule.reverse'",
+      "replacement": "  SELECT coalesce(x.entry_kind = 'posting' AND (false",
+      "test": {
+        "files": ["test/postgres/posting-rule-mirror-guards.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-mirror-guards.test.ts",
+          "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
+          "expected": "a rule mirror that debits a fixed asset was registered \\(review L-2\\)"
+        }
+      ]
+    },
+    {
+      "name": "r1-ended-rule-needs-replace",
+      "claim": "Silently stops posting (review R1): after its rule was ended, the form (no replace) adds a rule again for the type, and its next step posts.",
+      "file": "packages/customization/src/apply/posting-rule.ts",
+      "original": "  if (existing && existing.retired !== true && patch.replace !== true)",
+      "replacement": "  if (existing && patch.replace !== true)",
+      "test": {
+        "files": [
+          "test/unit/posting-rule.test.ts",
+          "test/unit/customize-posting-rule.test.ts",
+          "test/postgres/posting-rule-customize-form.test.ts"
+        ],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "after its end, a rule is added again with the same steps and no replace (BATCH-249C, review R1)",
+          "expected": "a rule could not be added after its end"
+        },
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a rule over one in force or ended keeps its post and reverse steps, on every road (BATCH-249C, review R3)",
+          "expected": "ending the rule and adding another in the same draft moved its step"
+        },
+        {
+          "file": "test/unit/customize-posting-rule.test.ts",
+          "name": "after its end the form adds a rule again: no replace, the same steps, drafted (BATCH-249C, review R1)",
+          "expected": "the form's rule after an end was refused"
+        },
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "the form could not add a rule again after its end \\(review R1\\)"
+        }
+      ]
+    },
+    {
+      "name": "r3-post-step-kept",
+      "claim": "Wrong amount (review R3): a rule replacing one in force keeps its post step, so a record it posted stays held in that state (refused in the apply function, which the service, the API and the assistant draft through).",
+      "file": "packages/customization/src/apply/posting-rule.ts",
+      "original": "    (existing.postStepId !== patch.postStep ||",
+      "replacement": "    (false ||",
+      "test": {
+        "files": [
+          "test/unit/posting-rule.test.ts",
+          "test/postgres/posting-rule-customize-form.test.ts"
+        ],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a rule over one in force or ended keeps its post and reverse steps, on every road (BATCH-249C, review R3)",
+          "expected": "a replacement moved the step that posts"
+        },
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "a rule over an ended one moved its step through the service"
+        }
+      ]
+    },
+    {
+      "name": "r3-reverse-step-kept",
+      "claim": "Wrong amount (review R3): a rule replacing one in force or ended keeps its reverse step (none stays none), so a record it posted keeps its one way back.",
+      "file": "packages/customization/src/apply/posting-rule.ts",
+      "original": "      existing.reverseStepId !== patch.reverseStep)",
+      "replacement": "      false)",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a rule over one in force or ended keeps its post and reverse steps, on every road (BATCH-249C, review R3)",
+          "expected": "a replacement moved the step that reverses"
+        }
+      ]
+    },
+    {
+      "name": "r3-ended-rule-kept-across-drafts",
+      "claim": "Wrong amount (review R3): End and then add again (two published drafts) cannot move the step: the ended rule still counts.",
+      "file": "packages/customization/src/apply/posting-rule.ts",
+      "original": "    existing &&\n    (existing.postStepId !== patch.postStep ||",
+      "replacement": "    existing?.retired !== true &&\n    existing &&\n    (existing.postStepId !== patch.postStep ||",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "a rule over an ended one moved its step through the service"
+        }
+      ]
+    },
+    {
+      "name": "r3-ended-rule-kept-same-draft",
+      "claim": "Wrong amount (review R3): ending the rule and adding another in the same draft (a change set) cannot move the step.",
+      "file": "packages/customization/src/apply/posting-rule.ts",
+      "original": "    existing &&\n    (existing.postStepId !== patch.postStep ||",
+      "replacement": "    existing?.retired !== true &&\n    existing &&\n    (existing.postStepId !== patch.postStep ||",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a rule over one in force or ended keeps its post and reverse steps, on every road (BATCH-249C, review R3)",
+          "expected": "ending the rule and adding another in the same draft moved its step"
+        }
+      ]
+    },
+    {
+      "name": "r3-end-keeps-the-rule",
+      "claim": "Wrong amount (review R3): ending a rule keeps it in the definition (no member removes a rule), so the step check meets every later rule for the type.",
+      "file": "packages/customization/src/apply/posting-rule.ts",
+      "original": "  authored.postingRules = rules.map((r) =>\n    r === existing\n      ? { ...r, version: Number(r.version) + 1, retired: true }\n      : r,\n  );",
+      "replacement": "  authored.postingRules = rules.filter((r) => r !== existing);",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a posting rule is in the one derivation of frozen values, active or ended (POSTING-RULES-2, review M1)",
+          "expected": "the ticket rule is ended"
+        },
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a member replaces or ends a rule through the same path; an ended rule still reverses",
+          "expected": "CANON_SCHEMA_INVALID"
+        },
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "after its end, a rule is added again with the same steps and no replace (BATCH-249C, review R1)",
+          "expected": "the ended rule was not kept in the definition"
+        },
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a rule over one in force or ended keeps its post and reverse steps, on every road (BATCH-249C, review R3)",
+          "expected": "ending the rule and adding another in the same draft moved its step"
+        },
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "no member renames or removes the step or state a rule names, or removes the rule (BATCH-249C, review R3)",
+          "expected": "a posting-rule member removes a rule"
+        }
+      ]
+    },
+    {
+      "name": "r3-lifecycle-not-redeclared",
+      "claim": "Wrong amount (review R3): a ruled type's lifecycle is not declared again, so the step and state its rule names are never renamed or removed.",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "    list(authored, 'stateMachines').some(\n      (machine) => (machine.entity as Json).targetId === patch.entity,\n    )\n  ) {\n    return unsupported(\n      'editing a declared lifecycle',",
+      "replacement": "    false\n  ) {\n    return unsupported(\n      'editing a declared lifecycle',",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "no member renames or removes the step or state a rule names, or removes the rule (BATCH-249C, review R3)",
+          "expected": "a ruled lifecycle was declared again"
+        }
+      ]
+    }
+  ]
+}

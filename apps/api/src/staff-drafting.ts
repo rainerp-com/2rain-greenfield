@@ -1,0 +1,149 @@
+import pg from 'pg';
+import { scopeIdentitiesFor } from '@north-star/postgres-provider/composed-application-runtime';
+import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
+import {
+  PostgresCustomizationService,
+  type DraftOutcome,
+} from '@north-star/postgres-provider/customization-service';
+import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
+import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
+import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
+import {
+  assertPilotDatabase,
+  check,
+  type StaffRealm,
+} from './staff-protocol.js';
+import type { readStaffRelease } from './staff-publisher.js';
+
+/** The drafting methods the ERP listener composes (STAFF-DRAFTS-1). */
+export interface StaffDrafting {
+  readonly draftStaffPreview: PostgresCustomizationService['draftStaffPreview'];
+  /** The AI drafter's channel under the same signed-in person's session. */
+  readonly draftByAi: (
+    input: unknown,
+    actor: Parameters<PostgresCustomizationService['draft']>[3],
+  ) => Promise<DraftOutcome>;
+  readonly requestStaffReview: PostgresCustomizationService['requestStaffReview'];
+  /** Review r2 R4: the sentence shown in place of "Send for review". */
+  readonly staffReviewWithheld: PostgresCustomizationService['staffReviewWithheld'];
+  readonly staffReviewRequestStatus: PostgresCustomizationService['staffReviewRequestStatus'];
+  readonly staffReviewRequestLines: PostgresCustomizationService['staffReviewRequestLines'];
+  readonly withdrawStaffReview: PostgresCustomizationService['withdrawStaffReview'];
+  readonly staffRoleHolderLosses: PostgresCustomizationService['staffRoleHolderLosses'];
+}
+
+/** Ruling 4: one draft compile at a time in the web process, a short queue. */
+export const STAFF_DRAFT_QUEUE_LIMIT = 4;
+
+const BUSY: DraftOutcome = Object.freeze({
+  status: 'refused',
+  code: 'CUSTOMIZE_DRAFT_BUSY',
+  message: 'Several changes are being previewed right now. Try again shortly.',
+});
+
+/** One task at a time; at most `limit` waiting; more are refused at once. */
+export function oneAtATime(limit: number) {
+  let tail: Promise<unknown> = Promise.resolve();
+  let waiting = 0;
+  return async <T>(task: () => Promise<T>, busy: () => T): Promise<T> => {
+    if (waiting >= limit) return busy();
+    waiting++;
+    const previous = tail;
+    let release!: () => void;
+    tail = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await previous.catch(() => undefined);
+      waiting--;
+      return await task();
+    } finally {
+      release();
+    }
+  };
+}
+
+/**
+ * STAFF_ERP_DRAFTING, what the ERP's drafting screens send for review. Unset
+ * is `on`, every change (STORAGE-ON-1: an owner's field goes live without the
+ * hosting company switching anything on). `no-storage` holds back changes that
+ * add storage, `off` leaves the drafting screens out. Anything else stops the
+ * process at start.
+ */
+export function staffDraftingSetting(
+  value: string | undefined,
+): 'no-storage' | 'off' | 'on' {
+  if (value === undefined) return 'on';
+  check(value === 'on' || value === 'no-storage' || value === 'off');
+  return value;
+}
+
+/**
+ * STAFF-DRAFTS-1 (design option B, step 1; review P1): the ERP process's own
+ * drafting service. It receives the runtime login's URL and the release files
+ * only: it takes no installer, materializer or module login, so no drafting
+ * call can reach one. It never migrates or provisions; the identities are
+ * derived from the realm. Its submit asks the staff worker for a review.
+ */
+export async function openStaffDraftingService(
+  runtimeDatabaseUrl: string,
+  realm: StaffRealm,
+  release: Awaited<ReturnType<typeof readStaffRelease>>,
+  /**
+   * STAFF-APPROVAL-MERGE-1 (orchestrator ruling 4): false leaves changes
+   * that add storage out of Send for review (`STAFF_ERP_DRAFTING=no-storage`).
+   */
+  options: { readonly storageReviews?: boolean } = {},
+): Promise<{ drafting: StaffDrafting; close(): Promise<void> }> {
+  const runtimePool = survivePoolClientErrors(
+    new pg.Pool({ connectionString: runtimeDatabaseUrl, max: 3 }),
+  );
+  try {
+    await assertPilotDatabase(runtimePool, 'north_star_runtime', realm);
+    const service = new PostgresCustomizationService(
+      {
+        draftingOnly: true,
+        identities: scopeIdentitiesFor(realm.tenantId, realm.environmentId),
+        runtimePool,
+      },
+      {
+        acknowledgement: release.acknowledgement,
+        capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+        compiledApplication: release.compiled,
+        firstPartyAuthored: release.authored,
+        providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+        writeInvariants: INVENTORY_WRITE_INVARIANTS,
+        ...(options.storageReviews === false && { storageReviewsOff: true }),
+      },
+    );
+    const compile = oneAtATime(STAFF_DRAFT_QUEUE_LIMIT);
+    const drafting: StaffDrafting = {
+      draftStaffPreview: (...args) =>
+        compile(
+          () => service.draftStaffPreview(...args),
+          () => BUSY,
+        ),
+      draftByAi: (input, actor) =>
+        compile(
+          () => service.draft(input, 'conversationalAi', undefined, actor),
+          () => BUSY,
+        ),
+      requestStaffReview: (...args) => service.requestStaffReview(...args),
+      staffReviewWithheld: (...args) => service.staffReviewWithheld(...args),
+      staffReviewRequestStatus: (...args) =>
+        service.staffReviewRequestStatus(...args),
+      staffReviewRequestLines: (...args) =>
+        service.staffReviewRequestLines(...args),
+      withdrawStaffReview: (...args) => service.withdrawStaffReview(...args),
+      staffRoleHolderLosses: (...args) =>
+        service.staffRoleHolderLosses(...args),
+    };
+    return {
+      drafting: Object.freeze(drafting),
+      close: () => runtimePool.end(),
+    };
+  } catch (error) {
+    await runtimePool.end().catch(() => undefined);
+    throw error;
+  }
+}

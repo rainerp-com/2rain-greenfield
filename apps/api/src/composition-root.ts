@@ -1,4 +1,6 @@
 import type { StagedDocumentScanner } from '../../../packages/postgres-provider/src/document-content.js';
+import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
+import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
 import { localDemoActor } from '../../../packages/runtime/src/local-demo-actor.js';
@@ -17,6 +19,8 @@ import {
   type InventoryScopeProvisioning,
 } from '@north-star/postgres-provider/composed-application-runtime';
 import { registerDiscussionInboxWork } from '@north-star/postgres-provider/personal-inbox';
+import { assertZoneDataCurrentAt } from '@north-star/postgres-provider/zone-data-guard';
+import { registerScheduledReversalWork } from '@north-star/postgres-provider/ledger-scheduled-reversals';
 import { registerBookingDueWork } from '@north-star/postgres-provider/booking-capability-executor';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -63,6 +67,7 @@ import {
   narrowAcknowledgementToDeclared,
   readUnboundPermissionAcknowledgementFor,
 } from '../../web/scripts/unbound-permission-acknowledgement.js';
+import { readCompiledRelease } from '../../web/scripts/compiled-release-files.js';
 
 export interface ComposedApplicationServerOptions {
   /**
@@ -71,6 +76,8 @@ export interface ComposedApplicationServerOptions {
    */
   readonly compiledApplication?: unknown;
   readonly databaseUrl: string;
+  /** TASKS-SURVIVE-2: `'issue'` writes rendered confirmation grants as rows. */
+  readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documentDemoScanner?: true;
   readonly stagedScanner?: StagedDocumentScanner;
   readonly host?: string;
@@ -154,6 +161,9 @@ export async function startComposedApplication(
   if (!['127.0.0.1', '::1', 'localhost'].includes(host)) {
     throw new Error('the composed demo identity may bind only to loopback');
   }
+  // TIME-ZONE-DATA-1: refuse to start on zone data older than current IANA
+  // data (Node's or PostgreSQL's), with one plain operator sentence.
+  await assertZoneDataCurrentAt(options.databaseUrl);
   const runtime = await openComposedApplicationRuntime(options);
   // The Customize screen's service opens on first use (CUSTOMIZE), so a
   // server nobody customizes holds no extra connections.
@@ -233,6 +243,7 @@ export async function startComposedApplication(
         ? createAssistantEndpoint({
             immediateEdits: firstPartyImmediateEdits(),
             runtime,
+            aiEmployees: runtime.aiEmployees,
             // The page's company, proved through the person's workspace
             // entry as the page proves it (end review X9).
             company: ({ cookie, surfaceId, search }) =>
@@ -274,7 +285,12 @@ export async function startComposedApplication(
         () => {
           process.stderr.write('WORKFLOW_SCHEDULER_POLL_FAILED\n');
         },
-        [registerBookingDueWork, registerDiscussionInboxWork],
+        [
+          registerBookingDueWork,
+          registerDiscussionInboxWork,
+          registerScheduledReversalWork,
+          registerConfirmationGrantSweep,
+        ],
         INVENTORY_WRITE_INVARIANTS,
       );
     }
@@ -327,8 +343,14 @@ export async function startComposedApplication(
         operationMediation: runtime.operationMediation,
         queryGateway: runtime.queryGateway,
         recordApprovals: runtime.recordApprovals,
+        taskInputReview: runtime.taskInputReview,
+        ratePrices: runtime.ratePrices,
+        lineStockPosition: lineStockPositionRead(runtime.queryGateway),
+        chargesSoFar: runtime.chargesSoFar,
+        taskJournal: runtime.taskJournal,
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,
+        openAccounts: runtime.openAccounts as never,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,
@@ -347,6 +369,14 @@ export async function startComposedApplication(
         ...(runtime.documents ? { documents: runtime.documents } : {}),
         ...(assistant ? { assistant } : {}),
         ...(workflows ? { workflowApprovals: workflows.worker } : {}),
+        // LEARN-1 S1: the role guide reads the Customize service's release
+        // loader, so it is served where Customize is (local demo).
+        ...(runtime.identityMode === 'LOCAL_DEMO'
+          ? {
+              roleGuide: async (actor, releaseId) =>
+                (await customize()).guideInputs(actor, releaseId as never),
+            }
+          : {}),
       },
     );
     const listener = server;
@@ -428,11 +458,8 @@ function keyFileAssistantModel() {
 
 /** The release this checkout compiled, as `pnpm dev` would install it. */
 export async function readCompiledApplication(): Promise<unknown> {
-  return JSON.parse(
-    await readFile(
-      new URL('../../web/release/app.compiled.json', import.meta.url),
-      'utf8',
-    ),
+  return readCompiledRelease(
+    new URL('../../web/release/app.compiled', import.meta.url).pathname,
   ) as unknown;
 }
 
@@ -447,6 +474,7 @@ export async function openComposedApplicationRuntime(
     ComposedApplicationServerOptions,
     | 'compiledApplication'
     | 'databaseUrl'
+    | 'confirmationGrantRows'
     | 'rollbackReleaseRoot'
     | 'tenantSlug'
     | 'documentDemoScanner'
@@ -457,6 +485,9 @@ export async function openComposedApplicationRuntime(
   let compiledApplication: unknown;
   return createComposedApplicationRuntime({
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+    ...(options.confirmationGrantRows
+      ? { confirmationGrantRows: options.confirmationGrantRows }
+      : {}),
     async loadCompiledApplication() {
       compiledApplication =
         options.compiledApplication ?? (await readCompiledApplication());
@@ -550,6 +581,10 @@ export async function openCustomizeService(
      * keeps the sandbox default.
      */
     readonly sandboxWallClockMilliseconds?: number;
+    /** Test seam: replaces the isolated child's launch (SANDBOXED-LOGIC-1). */
+    readonly sandboxLaunch?: NonNullable<
+      Parameters<typeof openCustomizationService>[0]['sandbox']
+    >['launch'];
     /**
      * The release-activation kernel Customize swaps through; tests inject one
      * on a pool of their choosing (WRITE-FENCE-1: a REPEATABLE READ default).
@@ -580,10 +615,13 @@ export async function openCustomizeService(
       String((firstPartyAuthored.package as Record<string, unknown>).packageId),
       firstPartyAuthored,
     ),
-    ...(options.sandboxWallClockMilliseconds
+    ...(options.sandboxWallClockMilliseconds || options.sandboxLaunch
       ? {
           sandbox: {
-            wallClockLimitMilliseconds: options.sandboxWallClockMilliseconds,
+            ...(options.sandboxWallClockMilliseconds && {
+              wallClockLimitMilliseconds: options.sandboxWallClockMilliseconds,
+            }),
+            ...(options.sandboxLaunch && { launch: options.sandboxLaunch }),
           },
         }
       : {}),
@@ -593,11 +631,8 @@ export async function openCustomizeService(
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
     compiledApplication:
       options.compiledApplication ??
-      (JSON.parse(
-        await readFile(
-          new URL('../../web/release/app.compiled.json', import.meta.url),
-          'utf8',
-        ),
+      (readCompiledRelease(
+        new URL('../../web/release/app.compiled', import.meta.url).pathname,
       ) as unknown),
     databaseUrl: options.databaseUrl,
     draftingModel: () => configuredDraftingModel(options.draftingProvider),

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "CI-SPEED-1",
+  "entries": [
+    {
+      "name": "prepared-template-tamper-refused",
+      "claim": "A test world is never cloned from a prepared template database that changed after it was made: every clone is fingerprinted and compared with the template's recorded fingerprint before a test receives it.",
+      "file": "test/helpers/prepared-template.ts",
+      "original": "      if (fingerprint !== prepared.fingerprint) {",
+      "replacement": "      if (fingerprint === undefined) {",
+      "test": {
+        "files": ["test/postgres/prepared-world-template.test.ts"],
+        "namePattern": "changed after it was made"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-world-template.test.ts",
+          "name": "a prepared template changed after it was made is refused, and no world is cloned from it",
+          "expected": "a world was cloned from a tampered template"
+        }
+      ]
+    },
+    {
+      "name": "prepared-template-rows-fingerprinted",
+      "claim": "The fingerprint covers the rows of every table, not only the schema catalog: one deleted row in the template is a different fingerprint.",
+      "file": "test/helpers/prepared-template.ts",
+      "original": "      hash.update(`\\0${name} ${rows.rows[0]!.n} ${rows.rows[0]!.digest ?? ''}`);",
+      "replacement": "      hash.update(`\\0${name}`);",
+      "test": {
+        "files": ["test/postgres/prepared-world-template.test.ts"],
+        "namePattern": "changed after it was made"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-world-template.test.ts",
+          "name": "a prepared template changed after it was made is refused, and no world is cloned from it",
+          "expected": "a world was cloned from a tampered template"
+        }
+      ]
+    },
+    {
+      "name": "prepared-template-migration-bytes",
+      "claim": "A changed migration never reuses a template made from the old migrations: the template key digests every migration file's bytes.",
+      "file": "test/helpers/prepared-template.ts",
+      "original": "    hash.update(readFileSync(join(directory, name)));",
+      "replacement": "    hash.update(name);",
+      "test": {
+        "files": ["test/unit/prepared-template.test.ts"],
+        "namePattern": "a changed migration"
+      },
+      "kills": [
+        {
+          "file": "test/unit/prepared-template.test.ts",
+          "name": "a changed migration gives a different template key",
+          "expected": "a changed migration kept its digest"
+        }
+      ]
+    },
+    {
+      "name": "prepared-template-application-bytes",
+      "claim": "A world over a different compiled application never reuses another application's template: the key digests the application's exact bytes.",
+      "file": "test/helpers/prepared-template.ts",
+      "original": "    .update(`prepared-template/1\\0${applicationDigest}\\0${migrations}`)",
+      "replacement": "    .update(`prepared-template/1\\0${migrations}`)",
+      "test": {
+        "files": ["test/unit/prepared-template.test.ts"],
+        "namePattern": "a different compiled application"
+      },
+      "kills": [
+        {
+          "file": "test/unit/prepared-template.test.ts",
+          "name": "a different compiled application, even in key order only, gives a different key",
+          "expected": "two different applications shared a template key"
+        }
+      ]
+    }
+  ]
+}

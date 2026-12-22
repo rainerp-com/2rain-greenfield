@@ -1,0 +1,248 @@
+{
+  "version": 1,
+  "packet": "MOVE-KIND-1",
+  "entries": [
+    {
+      "name": "move-kind-cancel-keeps-hold-apply",
+      "claim": "A move the owner declared as cancelling the record always releases its stock hold: apply adds every cancelling move to the hold's release moves, when the hold is declared and when the meaning is declared later on an existing move. The mutant adds none; the binding keeps Withdraw out of the releases, the meaning change re-derives nothing, and compile refuses the result.",
+      "file": "packages/customization/src/apply/move-meaning.ts",
+      "original": "    ...lineStockCancellingMoves(machine, operations).filter(\n",
+      "replacement": "    ...lineStockCancellingMoves(machine, operations).filter(() => Date.now() < 0).filter(\n",
+      "test": {
+        "files": ["test/unit/move-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "a cancelling move always releases: apply adds it to the releases, and the walk, the decline and the approved moves follow",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "an existing move gains the kind through an ordinary change, and the hold is derived again",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "the kind change refuses what the hold rules refuse, in plain words",
+          "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "compile accepts a lifecycle with a cancelling move and its re-derived hold",
+          "expected": "list every move that cancels the record among the moves that release the hold"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "review M1: a new action ticked as cancelling on a type that holds stock joins the releases, so apply and compile agree",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "move-kind-cancel-keeps-hold-compile",
+      "claim": "Compile refuses a stored hold whose release moves leave out a move declared as cancelling the record (lineStock.cancelKeepsHold), so a binding written by anything but apply cannot keep its hold through a cancel. The mutant skips the check; the copy without Withdraw fails only on a derived list, under the generic reason.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "        return fail(LINE_STOCK_CANCEL_KEEPS);\n",
+      "replacement": "        if (Date.now() < 0) return fail(LINE_STOCK_CANCEL_KEEPS);\n",
+      "test": {
+        "files": ["test/unit/move-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "compile refuses a hold whose releases leave out a cancelling move",
+          "expected": "- 'lineStock\\.cancelKeepsHold'"
+        }
+      ]
+    },
+    {
+      "name": "move-kind-declined-cancel-releases",
+      "claim": "A declined request for a move declared as cancelling the record never releases the hold, even when its step leads on (Withdrawn -> Revive) to a take step: the decline rule excludes it whether or not it is passed as a release. The mutant drops the exclusion; Withdraw joins the moves whose decline releases.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "            !m.cancels &&\n",
+      "replacement": "            (!m.cancels || Date.now() > 0) &&\n",
+      "test": {
+        "files": ["test/unit/move-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "the decline rule excludes a cancelling move even when it is not passed as a release",
+          "expected": "\\+   'northstar\\.app:operation\\.custom_repair_order_action_withdraw'"
+        }
+      ]
+    },
+    {
+      "name": "move-kind-label-guess",
+      "claim": "A move is cancelling only when the owner ticked it; a label that reads like a cancellation is never stored as a meaning. The mutant stores the meaning for any label containing cancel; the fixture's unticked Cancel becomes cancelling.",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "      ...(transition.cancels && { meaning: 'cancels' }),\n      orderKey: (index + 1) * 10,\n",
+      "replacement": "      ...((transition.cancels || /cancel/iu.test(transition.label)) && { meaning: 'cancels' }),\n      orderKey: (index + 1) * 10,\n",
+      "test": {
+        "files": ["test/unit/move-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "the owner’s tick, never the label, stores the meaning",
+          "expected": "Cancel has no stored meaning"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "the card says what the runtime does: a cancelling move is listed and always releases",
+          "expected": "The input did not match the regular expression /It is released at Cancel, Invoice, Withdraw"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "Customize: the box on a new move, the form for existing moves, and the suggestion",
+          "expected": "\\+   cancels: true,"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "a move without a meaning keeps its bytes",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "move-kind-stored-meaning-ignored",
+      "claim": "On PostgreSQL, after the owner marks Withdraw as cancelling through a reviewed, published change, an approved Withdraw releases the record's hold although Revive leads back to the take step. The mutant reads no cancelling move from the stored meaning (apply adds no release, compile checks none); the published Withdraw keeps the record's 3 held.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "        .filter((m) => m.cancels)\n",
+      "replacement": "        .filter((m) => m.cancels && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/postgres/move-kind-marked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/move-kind-marked.test.ts",
+          "name": "marked: an approved Withdraw releases although Revive leads back to Parts used, and only Revive holds again",
+          "expected": "'3'"
+        }
+      ]
+    },
+    {
+      "name": "move-kind-new-action-keeps-hold",
+      "claim": "Review M1: a new action ticked as cancelling the record on a type that already holds stock joins the hold's release moves and the hold facts are derived again, as on the meanings path (HOLD-EDIT-1: re-pointed; the derivation now runs in redeclareLineStock for every lifecycle change), so apply and compile agree and the cancel releases. The mutant skips the re-derivation; Void is stored as cancelling but the hold keeps it out of its releases.",
+      "file": "packages/customization/src/apply/line-stock-edit.ts",
+      "original": "    if (holds) release = releasesWithCancels(machine, operations, release);\n",
+      "replacement": "    if (holds && Date.now() < 0)\n      release = releasesWithCancels(machine, operations, release);\n",
+      "test": {
+        "files": ["test/unit/move-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "review M1: a new action ticked as cancelling on a type that holds stock joins the releases, so apply and compile agree",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "move-kind-line-table-mark-extend",
+      "claim": "Owner ruling 2 (review M2): a line table's own move cannot be marked as cancelling the record (its record's hold would not be released), whether by the meanings path or a new ticked action. The mutant lets extendLifecycle store the mark on a line table.",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "    isLineEntity(authored, patch.entity)\n",
+      "replacement": "    isLineEntity(authored, patch.entity) &&\n    Date.now() < 0\n",
+      "test": {
+        "files": ["test/unit/move-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "review M2: a line table’s own move cannot be marked as cancelling, in apply and compile, and the form leaves line tables out",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    },
+    {
+      "name": "move-kind-line-table-mark-declare",
+      "claim": "Owner ruling 2 (review M2): declaring a line table's lifecycle with a move ticked as cancelling is refused by name. The mutant lets declareLifecycle store it.",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "  if (lineHeader && patch.transitions.some((transition) => transition.cancels))\n",
+      "replacement": "  if (lineHeader && patch.transitions.some((transition) => transition.cancels) && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/move-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "review M2: a line table’s own move cannot be marked as cancelling, in apply and compile, and the form leaves line tables out",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    },
+    {
+      "name": "move-kind-line-table-mark-compile",
+      "claim": "Owner ruling 2 (review M2): compile refuses a stored cancelling mark on a line table's own move (rule transition.meaning.lineTable), however the definition was written. The mutant skips the check; the hand-marked definition compiles.",
+      "file": "packages/compiler/src/compiler.ts",
+      "original": "  if (meaningProblem)\n",
+      "replacement": "  if (meaningProblem && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/move-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "review M2: a line table’s own move cannot be marked as cancelling, in apply and compile, and the form leaves line tables out",
+          "expected": "did not match the regular expression /transition"
+        }
+      ]
+    },
+    {
+      "name": "move-kind-cannot-mark-yet",
+      "claim": "Review M3: when marking an existing move as cancelling would leave a way into a take step unheld, the refusal says which later move would have to hold and that an existing hold's moves cannot be changed yet, not advice the owner cannot follow. The mutant falls back to the generic hold sentence.",
+      "file": "packages/customization/src/apply/move-meaning.ts",
+      "original": "      added?.length &&\n",
+      "replacement": "      added?.length &&\n      Date.now() < 0 &&\n",
+      "test": {
+        "files": ["test/unit/move-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "the kind change refuses what the hold rules refuse, in plain words",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "move-kind-label-guess-extend",
+      "claim": "Review L7: on the extendLifecycle write site too, a move is cancelling only when the owner ticked it; a label that reads like a cancellation is never stored. The mutant stores the meaning for any added action whose label reads like one.",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "      ...(transition.cancels && { meaning: 'cancels' }),\n      orderKey: (transitionOrder += 10),\n",
+      "replacement": "      ...((transition.cancels || /cancel|void|withdraw|abandon/iu.test(transition.label)) && { meaning: 'cancels' }),\n      orderKey: (transitionOrder += 10),\n",
+      "test": {
+        "files": ["test/unit/move-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "the owner’s tick, never the label, stores the meaning",
+          "expected": "Withdraw has no stored meaning"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "the owner’s tick, never the label, stores the meaning on an added action too",
+          "expected": "Void has no stored meaning"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "Customize: the box on a new move, the form for existing moves, and the suggestion",
+          "expected": "html.includes\\(MOVE_KIND_SENTENCES.suggest\\('Withdraw'\\)\\)"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "the decline rule excludes a cancelling move even when it is not passed as a release",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "an existing move gains the kind through an ordinary change, and the hold is derived again",
+          "expected": "did not match the regular expression /Withdraw now cancels"
+        }
+      ]
+    }
+  ]
+}

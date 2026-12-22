@@ -1,0 +1,291 @@
+import type { z } from 'zod';
+import type { SingleCustomizationPatch } from '../patch.js';
+import type {
+  CustomizationRefusalCode,
+  Json,
+  Outcome,
+} from '../apply/shared.js';
+import type { BoardApplyProblem, BoardCheck } from '../board-revision.js';
+import type { CustomizationTargets } from '../targets.js';
+
+/**
+ * CHANGE-KIND-SCAFFOLD-1: one declarative descriptor per Customize change
+ * kind. The per-kind boilerplate that every new kind used to hand-write in
+ * eight registries (the drafter registration, the authoring rule, the
+ * repairable refusal allowlist, the upgrade admission, the builder target
+ * offer, the apply dispatch, the board-revision supersession, the replay
+ * refusal and the review label) is DERIVED from the descriptor by the
+ * helpers below. A descriptor adds no authority: the persisted member schema
+ * in `patch.ts` stays the type authority, and every patch still passes the
+ * same parse, apply, compile, review and release path.
+ */
+export type ChangeKindName = SingleCustomizationPatch['kind'];
+export type PatchOf<K extends ChangeKindName> = Extract<
+  SingleCustomizationPatch,
+  { kind: K }
+>;
+
+export interface ChangeKindApplyContext {
+  readonly previous: readonly SingleCustomizationPatch[];
+  readonly board: {
+    check: BoardCheck;
+    problem?: BoardApplyProblem | undefined;
+  };
+  /** Replay a superseded or retired declaration by identity only. */
+  readonly identityOnly: boolean;
+  /** The members of the same change set applied before this one. */
+  readonly changeSetBefore: readonly SingleCustomizationPatch[];
+}
+
+/** What the drafter hands a kind when it converts a drafted member. */
+export interface ChangeKindDraftConversion {
+  readonly input: unknown;
+  readonly req: Record<string, unknown>;
+  /** Targets on the live release. */
+  readonly base: CustomizationTargets;
+  /** Targets after the change-set members before this one. */
+  readonly local: () => CustomizationTargets;
+  /** The catalog after the members before this one, when the caller has it. */
+  readonly definitionAfter?:
+    | ((prior: readonly unknown[]) => Readonly<Record<string, unknown>> | null)
+    | undefined;
+  readonly prior: readonly unknown[];
+}
+
+/** One field of a declarative builder form (see `builder.fields`). */
+export interface ChangeKindBuilderField {
+  /** The drafter input key the field fills. */
+  readonly name: string;
+  readonly label: string;
+  readonly control: 'text' | 'select' | 'checkboxes';
+  readonly required?: boolean;
+  readonly maxLength?: number;
+  /** For select and checkboxes: the listed choices of one target offer. */
+  readonly options?: (
+    offer: unknown,
+  ) => readonly { readonly value: string; readonly label: string }[];
+}
+
+/** A target key and the offers of exactly that key's type. */
+export type ChangeKindTargets = {
+  readonly [P in keyof CustomizationTargets]-?: {
+    readonly key: P;
+    readonly offers: (
+      definition: Readonly<Record<string, unknown>>,
+    ) => NonNullable<CustomizationTargets[P]>;
+  };
+}[keyof CustomizationTargets];
+
+export interface ChangeKindDescriptor<
+  K extends ChangeKindName = ChangeKindName,
+  C extends CustomizationRefusalCode = CustomizationRefusalCode,
+> {
+  readonly kind: K;
+  /** Admitted by upgrade replay (UPGRADE_PATCH_KINDS). */
+  readonly upgrade: boolean;
+  /**
+   * A surface revision checked like a Board: by identity when superseded in
+   * the chain, structurally on a different base, else in full.
+   */
+  readonly boardRevision?: boolean;
+  /**
+   * Upgrade replay: the refusal's plain sentence ends with the blocking ID;
+   * `expected` is the revision the replay expected to land.
+   */
+  readonly replayBlockingId?: {
+    readonly expected: (patch: PatchOf<K>) => unknown;
+  };
+  /**
+   * Upgrade replay: the record type a refused member names; a retired one
+   * is a RETIRED_TARGET, a live one an INCOMPATIBLE_TYPE.
+   */
+  readonly replayEntity?: (patch: PatchOf<K>) => string;
+  readonly refusal: {
+    readonly code: C;
+    /** May the AI drafter repair a draft refused under this code? */
+    readonly repairable: boolean;
+    /** The rules stated to the drafter (AUTHORING_RULES). */
+    readonly rules: readonly string[];
+  };
+  /** The builder's listed choices for this kind (customizationTargets). */
+  readonly targets?: ChangeKindTargets;
+  readonly apply: (
+    authored: Json,
+    patch: PatchOf<K>,
+    context: ChangeKindApplyContext,
+  ) => Outcome | null;
+  /** The AI drafter's registration: the same input the builder submits. */
+  readonly drafter: {
+    readonly input: z.ZodType;
+    readonly guidance: string;
+    readonly hidden?: readonly string[];
+    /** Drafted as a choice of listed IDs (DRAFTER_SELECTION_SCHEMAS). */
+    readonly selection?: boolean;
+    /** Example drafter inputs, exercised by the descriptor parity test. */
+    readonly examples?: readonly unknown[];
+    /** Choice-shaped kinds: the drafted member as its patch member(s). */
+    readonly toMembers?: (conversion: ChangeKindDraftConversion) => unknown[];
+  };
+  readonly builder: {
+    /** The review list's line for a drafted or active patch of this kind. */
+    readonly reviewLabel: (label: string) => string;
+    /**
+     * A declarative form a new kind starts with (renderChangeKindForm). A
+     * kind with a bespoke form in the Customize screen leaves this out.
+     */
+    readonly fields?: readonly ChangeKindBuilderField[];
+    /** With `fields`: the drafter input naming the offer the form is on. */
+    readonly offerInput?: (offer: unknown) => Record<string, unknown>;
+    /** With `fields`: the offer's name in the form's heading and choice. */
+    readonly offerLabel?: (offer: unknown) => string;
+  };
+}
+
+/** Identity with a checked type, so a descriptor literal keeps its kind. */
+export function defineChangeKind<
+  K extends ChangeKindName,
+  C extends CustomizationRefusalCode,
+>(descriptor: ChangeKindDescriptor<K, C>): ChangeKindDescriptor<K, C> {
+  return Object.freeze(descriptor);
+}
+
+/**
+ * CHANGE-KIND-SCAFFOLD-1 fix: the apply stub `scripts/new-change-kind.mjs`
+ * writes accepts a member and changes nothing. The scaffold wraps it here so
+ * the descriptor gate (`unfinishedChangeKind`, run over every CHANGE_KINDS
+ * entry by change-kind-descriptors.test.ts) stays red until a person writes
+ * the real apply and removes the wrapper: an unfinished kind cannot merge.
+ */
+const UNFINISHED_APPLIES = new WeakSet<object>();
+/** The scaffold's placeholder word, spelled so this file does not carry it. */
+const TO_DO = /\bTO(?:DO)\b/u;
+export function unfinishedApply<F extends (...args: never[]) => unknown>(
+  apply: F,
+): F {
+  UNFINISHED_APPLIES.add(apply);
+  return apply;
+}
+
+/**
+ * Why a descriptor is not finished: an apply still wrapped by
+ * `unfinishedApply`, or a to-do marker (the scaffold's placeholder text) in
+ * what reaches the AI drafter's prompt
+ * (its guidance, its authoring rules, its hidden keys or examples) or the
+ * review line. Empty when the kind is finished.
+ */
+export function unfinishedChangeKind(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  descriptor: ChangeKindDescriptor<any>,
+): string[] {
+  const reasons: string[] = [];
+  if (UNFINISHED_APPLIES.has(descriptor.apply))
+    reasons.push('apply is the scaffolded stub that changes nothing');
+  const texts: [string, string][] = [
+    ['drafter guidance', descriptor.drafter.guidance],
+    ...descriptor.refusal.rules.map(
+      (rule, at) => [`authoring rule ${at + 1}`, rule] as [string, string],
+    ),
+    ['drafter hidden keys', JSON.stringify(descriptor.drafter.hidden ?? [])],
+    ['drafter examples', JSON.stringify(descriptor.drafter.examples ?? [])],
+    ['review label', descriptor.builder.reviewLabel('')],
+  ];
+  for (const [where, text] of texts)
+    if (TO_DO.test(text)) reasons.push(`${where} contains a to-do marker`);
+  return reasons;
+}
+
+/** Any descriptor, whatever its kind (the helpers read, never apply, it). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AnyChangeKindDescriptor = ChangeKindDescriptor<any>;
+type AnyDescriptor = AnyChangeKindDescriptor;
+type Kinds<D extends readonly AnyDescriptor[]> = D[number]['kind'];
+type Codes<D extends readonly AnyDescriptor[]> = D[number]['refusal']['code'];
+
+/**
+ * `first` in the registry's historical order, then every other descriptor in
+ * `all` in registry order: a migrated kind keeps its place in an
+ * order-sensitive registry (a drafter prompt, the rules text) and a new kind
+ * lands after the migrated ones without editing that registry.
+ */
+export function inRegistryOrder<D extends AnyDescriptor>(
+  all: readonly D[],
+  first: readonly D[],
+): readonly D[] {
+  return [...first, ...all.filter((d) => !first.includes(d))];
+}
+
+export function changeKindNames<D extends readonly AnyDescriptor[]>(
+  descriptors: D,
+): readonly Kinds<D>[] {
+  return descriptors.map((d) => d.kind as Kinds<D>);
+}
+
+export function upgradeKindNames<D extends readonly AnyDescriptor[]>(
+  descriptors: D,
+): readonly Kinds<D>[] {
+  return descriptors.filter((d) => d.upgrade).map((d) => d.kind as Kinds<D>);
+}
+
+/** DRAFTER_KINDS entries: the drafter input, guidance and hidden keys. */
+export function drafterKindEntries<D extends readonly AnyDescriptor[]>(
+  descriptors: D,
+): Record<
+  Kinds<D>,
+  {
+    readonly input: z.ZodType;
+    readonly guidance: string;
+    readonly hidden?: readonly string[];
+  }
+> {
+  return Object.fromEntries(
+    descriptors.map((d) => [
+      d.kind,
+      {
+        input: d.drafter.input,
+        guidance: d.drafter.guidance,
+        ...(d.drafter.hidden ? { hidden: d.drafter.hidden } : {}),
+      },
+    ]),
+  ) as never;
+}
+
+/** DRAFTER_SELECTION_SCHEMAS entries of the choice-shaped kinds. */
+export function drafterSelectionEntries<D extends readonly AnyDescriptor[]>(
+  descriptors: D,
+): Record<Kinds<D>, z.ZodType> {
+  return Object.fromEntries(
+    descriptors
+      .filter((d) => d.drafter.selection)
+      .map((d) => [d.kind, d.drafter.input]),
+  ) as never;
+}
+
+/** AUTHORING_RULES entries, keyed by each kind's refusal code. */
+export function authoringRuleEntries<D extends readonly AnyDescriptor[]>(
+  descriptors: D,
+): Record<Codes<D>, readonly string[]> {
+  return Object.fromEntries(
+    descriptors.map((d) => [d.refusal.code, d.refusal.rules]),
+  ) as Record<Codes<D>, readonly string[]>;
+}
+
+/** The refusal codes the AI drafter may repair (REPAIRABLE_REFUSAL_CODES). */
+export function repairableRefusalCodes<D extends readonly AnyDescriptor[]>(
+  descriptors: D,
+): readonly Codes<D>[] {
+  return descriptors
+    .filter((d) => d.refusal.repairable)
+    .map((d) => d.refusal.code as Codes<D>);
+}
+
+/** The builder offers of each kind with targets (customizationTargets). */
+export function changeKindTargets(
+  descriptors: readonly AnyDescriptor[],
+  definition: Readonly<Record<string, unknown>>,
+): Partial<CustomizationTargets> {
+  return Object.fromEntries(
+    descriptors.flatMap((d) =>
+      d.targets ? [[d.targets.key, d.targets.offers(definition)]] : [],
+    ),
+  ) as Partial<CustomizationTargets>;
+}

@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "packet": "BUILDER-BILL-PAYMENT-1",
+  "entries": [
+    {
+      "name": "pay-existing-hidden",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Require the supplier to be readable.",
+      "original": "const party = readable.find((r) => r.target === customer);",
+      "replacement": "const party = readable.find((r) => r.target === customer) ?? {target:customer!,label:'x'};",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "an existing receipt bill can have a separate supplier payment design"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "an existing receipt bill can have a separate supplier payment design",
+          "expected": "offered a hidden supplier or bill"
+        }
+      ]
+    },
+    {
+      "name": "pay-existing-bill",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Require the bill to be readable.",
+      "original": "const invoice = readable.find((r) => r.target === item.entityId);",
+      "replacement": "const invoice = readable.find((r) => r.target === item.entityId) ?? {target:item.entityId,label:'x'};",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "an existing receipt bill can have a separate supplier payment design"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "an existing receipt bill can have a separate supplier payment design",
+          "expected": "offered a hidden supplier or bill"
+        }
+      ]
+    },
+    {
+      "name": "pay-existing-debit",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Exclude payment records as settlement targets.",
+      "original": "item.side !== 'debit' ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "an existing receipt bill can have a separate supplier payment design"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "an existing receipt bill can have a separate supplier payment design",
+          "expected": "offered an existing credit as a bill"
+        }
+      ]
+    },
+    {
+      "name": "pay-existing-restricted",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Keep the customer-only payment builder restricted to incoming funds.",
+      "original": "requiredDirection && target.direction !== requiredDirection",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "an existing receipt bill can have a separate supplier payment design"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "an existing receipt bill can have a separate supplier payment design",
+          "expected": "customer receipt accepted a payable"
+        }
+      ]
+    },
+    {
+      "name": "pay-existing-direction",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "A payment for a payable is an outgoing credit.",
+      "original": "        target.direction,",
+      "replacement": "        'receivable',",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "an existing receipt bill can have a separate supplier payment design"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "an existing receipt bill can have a separate supplier payment design",
+          "expected": "payment did not use the payable side"
+        }
+      ]
+    },
+    {
+      "name": "pay-existing-role",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Supplier payments credit cash.",
+      "original": ": 'northstar.ledger:role.cash'",
+      "replacement": ": 'northstar.ledger:role.undeposited_funds'",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "an existing receipt bill can have a separate supplier payment design"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "an existing receipt bill can have a separate supplier payment design",
+          "expected": "outgoing payment did not credit cash"
+        }
+      ]
+    },
+    {
+      "name": "pay-existing-source",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "The application uses the payment as its source.",
+      "original": "outgoing ? 'Payment' : 'Receipt'",
+      "replacement": "'Receipt'",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "an existing receipt bill can have a separate supplier payment design"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "an existing receipt bill can have a separate supplier payment design",
+          "expected": "the source must be a payment"
+        }
+      ]
+    },
+    {
+      "name": "pay-existing-destination",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "The application targets the supplier bill.",
+      "original": "outgoing ? 'Bill' : 'Invoice'",
+      "replacement": "'Invoice'",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "an existing receipt bill can have a separate supplier payment design"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "an existing receipt bill can have a separate supplier payment design",
+          "expected": "the destination must be a bill"
+        }
+      ]
+    },
+    {
+      "name": "pay-existing-direction-label",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "Make each direction visible in a mixed list.",
+      "original": "'Pay supplier \u00b7 '",
+      "replacement": "'Receive from customer \u00b7 '",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder explains supplier payments and customer receipts by target"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder explains supplier payments and customer receipts by target",
+          "expected": "the supplier option lost its direction"
+        }
+      ]
+    },
+    {
+      "name": "pay-existing-terms",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "Show supplier posting terms in the decision.",
+      "original": "const payingSupplier = invoiceTarget?.direction === 'payable';",
+      "replacement": "const payingSupplier = false;",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder explains supplier payments and customer receipts by target"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder explains supplier payments and customer receipts by target",
+          "expected": "wrong supplier posting terms"
+        }
+      ]
+    },
+    {
+      "name": "pay-existing-stock",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "Explain the stock expense refusal on the supplier payment design.",
+      "original": "invoiceTarget.stock",
+      "replacement": "false",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder explains supplier payments and customer receipts by target"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder explains supplier payments and customer receipts by target",
+          "expected": "stock bill restriction omitted"
+        }
+      ]
+    },
+    {
+      "name": "pay-existing-visible",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "claim": "Carry stock status through the signed-in proposal.",
+      "original": "        direction,\n        stock,",
+      "replacement": "        direction,\n        stock:false,",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "missing draft bill restriction"
+        }
+      ]
+    }
+  ]
+}

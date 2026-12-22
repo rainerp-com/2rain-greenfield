@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "SIGN-SLOT-CUSTOMIZE-S2",
+  "entries": [
+    {
+      "name": "sign-slot-floor-grant",
+      "claim": "Only the Customize login (north_star_runtime) may execute the consent floor and the waiting count; never the contact login.",
+      "file": "db/migrations/0138_signature_slot_consent.sql",
+      "original": "GRANT EXECUTE ON FUNCTION platform.consent_revision_floor(text),platform.live_sign_invitation_count() TO north_star_runtime;",
+      "replacement": "GRANT EXECUTE ON FUNCTION platform.consent_revision_floor(text),platform.live_sign_invitation_count() TO north_star_runtime,north_star_contact;",
+      "test": {
+        "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-consent-floor.test.ts",
+          "name": "sign-slot-floor-grant: only the Customize login may read consent revisions and the waiting count",
+          "expected": "the contact login may read consent revisions"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-floor-tenant",
+      "claim": "The consent floor reads the session's tenant and environment only (A6) and is NULL without an identity (K10).",
+      "file": "db/migrations/0138_signature_slot_consent.sql",
+      "original": "      WHERE (x.tenant_id,x.environment_id,x.consent_id)=(i.tenant_id,i.environment_id,consent)) END",
+      "replacement": "      WHERE x.consent_id=consent) END",
+      "test": {
+        "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-consent-floor.test.ts",
+          "name": "sign-slot-floor-tenant: the floor reads the session's tenant only and is NULL without one",
+          "expected": "the floor read another tenant's consent"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-floor",
+      "claim": "A consent change is proposed at max(slot revision, stored maximum) + 1, never at a stored revision (server half, amend path; the add path is S3's sign-slot-floor-form). S3 fix round 1 (review B1): the mutation is scoped to the amend path so it kills only its own subtest.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    return consentRevisionPlan(currentRevision, floor);",
+      "replacement": "    return consentRevisionPlan(currentRevision, currentRevision > 0 ? currentRevision : floor);",
+      "test": {
+        "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-consent-floor.test.ts",
+          "name": "sign-slot-floor: the server proposes the stored maximum + 1 after a re-baseline",
+          "expected": "the form proposed a stored revision"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-retired-no-link-sql",
+      "claim": "SQL refuses Request signature on a retired slot whatever the release's links say (SQL half; the compiler half is S1's C9).",
+      "file": "db/migrations/0138_signature_slot_consent.sql",
+      "original": "  IF slot IS NULL OR slot->>'lifecycle' IS NOT NULL OR publication.version_id IS NULL",
+      "replacement": "  IF slot IS NULL OR publication.version_id IS NULL",
+      "test": {
+        "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-consent-floor.test.ts",
+          "name": "sign-slot-retired-no-link: SQL refuses a request on a retired slot whatever the release says",
+          "expected": "a request was possible on a retired signature slot"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-c12",
+      "claim": "A stored row with the slot's (consentId, revision) in any locale and other words is named at Request signature (C12), not returned as NULL.",
+      "file": "db/migrations/0138_signature_slot_consent.sql",
+      "original": "    RETURN jsonb_build_object('refusal','consent-revision-taken','revision',(slot #>> '{consent,revision}')::integer,",
+      "replacement": "    RETURN NULL; RETURN jsonb_build_object('refusal','consent-revision-taken','revision',(slot #>> '{consent,revision}')::integer,",
+      "test": {
+        "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-consent-floor.test.ts",
+          "name": "sign-slot-c12: a stored consent collision in another locale is named at Request signature",
+          "expected": "a stored consent collision was not named"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-rerequest-new-consent",
+      "claim": "After a consent change, Request signature takes the terms' consent from the active slot, so a new request carries the new consent digest.",
+      "file": "db/migrations/0138_signature_slot_consent.sql",
+      "original": "    'field',link #>> '{purpose,fieldId}','consent',slot->'consent','pointer',coalesce(o.pointer_revision,0)); END $$;",
+      "replacement": "    'field',link #>> '{purpose,fieldId}','consent',coalesce((SELECT platform.signature_json(x.canonical_bytes) FROM platform.consent_text_revisions x WHERE (x.tenant_id,x.environment_id,x.consent_digest)=(t,e,o.consent_digest)),slot->'consent'),'pointer',coalesce(o.pointer_revision,0)); END $$;",
+      "test": {
+        "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-consent-floor.test.ts",
+          "name": "sign-slot-rerequest-new-consent: after a consent change the old link ends and a new request carries the new consent",
+          "expected": "a new request carried the old consent digest"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-count-open",
+      "claim": "The publish warning counts open obligations with a live grant only; a signed grant stays live for its receipt page and is not waiting (K2).",
+      "file": "db/migrations/0138_signature_slot_consent.sql",
+      "original": "      WHERE (o.tenant_id,o.environment_id)=(i.tenant_id,i.environment_id) AND o.status='open'",
+      "replacement": "      WHERE (o.tenant_id,o.environment_id)=(i.tenant_id,i.environment_id)",
+      "test": {
+        "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-consent-floor.test.ts",
+          "name": "sign-slot-count-open: the publish warning counts open invitations only",
+          "expected": "a signed invitation was counted as waiting"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-issuer-authority",
+      "claim": "Record lines compute liveness from columns and never call contact_live_grant, which would run the rest of the read under the issuer's authority (K1).",
+      "file": "db/migrations/0138_signature_slot_consent.sql",
+      "original": "    CROSS JOIN (SELECT platform.staff_observed_time() AS at) clock\n",
+      "replacement": "    CROSS JOIN (SELECT platform.staff_observed_time() AS at) clock\n    CROSS JOIN LATERAL (SELECT count(platform.contact_live_grant(g.grant_id,g.restore_generation)) FROM platform.contact_grants g\n      WHERE (g.tenant_id,g.environment_id,g.record_id)=(i.tenant_id,i.environment_id,record_key)) issuer\n",
+      "test": {
+        "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-consent-floor.test.ts",
+          "name": "sign-slot-issuer-authority: a record line is read under the viewer's authority",
+          "expected": "a record line was read under the issuer's authority"
+        }
+      ]
+    }
+  ]
+}

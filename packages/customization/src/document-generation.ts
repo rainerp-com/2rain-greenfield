@@ -1,4 +1,10 @@
-import { CanonicalIdSchema } from '@north-star/canonical-model';
+import {
+  CanonicalIdSchema,
+  CanonicalSignedDecimalStringSchema,
+  COLLECT_LOOKUP_CAP,
+  collectPriceTermSchema,
+  TAX_CODE_PATTERN,
+} from '@north-star/canonical-model';
 import { z } from 'zod';
 
 /**
@@ -16,8 +22,9 @@ import { z } from 'zod';
  */
 const id = CanonicalIdSchema;
 const map = z.array(z.strictObject({ from: id, to: id })).max(24);
+// A catalog tax code (`TEST-GST`), never an ID: the X1 grammar.
 const tax = z.union([
-  z.strictObject({ code: id }),
+  z.strictObject({ code: z.string().regex(TAX_CODE_PATTERN) }),
   z.strictObject({ fieldId: id }),
 ]);
 const role = z.union([
@@ -42,8 +49,66 @@ const lineSource = z.discriminatedUnion('kind', [
     role: role.optional(),
     taxCode: tax.optional(),
     copy: map.optional(),
+    /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
+    lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
   }),
 ]);
+
+/**
+ * BILLABLE-SOURCES-1: one record type whose records are billable (see
+ * canonical `DocumentGenerationBillableSource`); `states` make it billable.
+ */
+/** RATED-SOURCES-1: one lookup in an owner table a calculated price reads. */
+export const collectLookup = z
+  .strictObject({
+    table: id,
+    value: id,
+    from: id.optional(),
+    on: id.optional(),
+    match: z
+      .array(z.strictObject({ table: id, record: id }))
+      .min(1)
+      .max(4)
+      .optional(),
+  })
+  .refine(
+    (lookup) => lookup.on === undefined || lookup.from !== undefined,
+    'A lookup chooses a band by a value only when it names where each band starts.',
+  );
+const billableSource = z.strictObject({
+  entity: id,
+  counterparty: id,
+  currency: z.union([
+    z.strictObject({ fieldId: id }),
+    z.strictObject({ code: z.string().regex(/^[A-Z]{3}$/u) }),
+  ]),
+  states: z.array(id).min(1).max(12),
+  earned: id,
+  quantity: z.union([
+    z.strictObject({ fieldId: id }),
+    z.strictObject({ start: id, end: id }),
+  ]),
+  price: z.union([
+    z.strictObject({ fieldId: id }),
+    z.strictObject({ via: id, fieldId: id }),
+    // RATED-SOURCES-1: a calculation in the formula language (numbers only:
+    // + - x /, min, max, round, if/else) over the record's stored numbers and
+    // the values of owner-table lookups. A lookup reads `value` of the row of
+    // `table` whose `match` keys equal the record's; with `from`, the row
+    // with the largest `from` at or below the record's `on` (absent: the
+    // quantity). The expression reads a lookup by its `value` field.
+    z.strictObject({
+      expression: collectPriceTermSchema(
+        id,
+        CanonicalSignedDecimalStringSchema,
+      ),
+      lookups: z.array(collectLookup).min(1).max(COLLECT_LOOKUP_CAP).optional(),
+    }),
+  ]),
+  roleId: id.optional(),
+  taxCode: tax.optional(),
+  copy: map.min(1).optional(),
+});
 
 export const RecordedGenerationIdsSchema = z.strictObject({
   stem: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u),
@@ -65,9 +130,27 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
     z.strictObject({
       kind: z.literal('create'),
       entity: id,
-      backLink: id,
+      /** Required on a tenant target; X5-DOCGEN-3b: optional on a built-in one. */
+      backLink: id.optional(),
       header: map,
-      lines: z.strictObject({ from: id, to: id, map: map.min(1) }).optional(),
+      lines: z
+        .strictObject({
+          from: id,
+          to: id,
+          map: map.min(1),
+          /**
+           * DOCUMENT-FROM-SOURCE-1: copy only the lines whose `needed` is
+           * more than their `have`, writing the difference `into` a field
+           * of the new line ("order only what the job is short of").
+           */
+          short: z.strictObject({ needed: id, have: id, into: id }).optional(),
+        })
+        .optional(),
+      /**
+       * X5-DOCGEN-3a: one record per live line of this source line table;
+       * the header map may then copy the line's fields and links.
+       */
+      perLine: z.strictObject({ relation: id }).optional(),
       repeat: z.enum(['once', 'eachPress']).default('once'),
     }),
     z.strictObject({
@@ -83,6 +166,14 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       fence: z.array(id).max(4).optional(),
       holdStates: z.array(id).max(12).optional(),
       gatherFrom: z.union([z.literal('self'), id]).optional(),
+    }),
+    // BILLABLE-SOURCES-1: pressed on a draft invoice (`source`), collects
+    // the open billable records of up to 8 types for its customer, currency
+    // and period, one line per record, each billed once.
+    z.strictObject({
+      kind: z.literal('collect'),
+      period: z.strictObject({ from: id, to: id }),
+      sources: z.array(billableSource).min(1).max(8),
     }),
   ]),
   /** Recorded once before the change is saved; never authored. */
@@ -108,8 +199,16 @@ export function generationStem(patch: DeclareDocumentGeneration): string {
   const to =
     patch.target.kind === 'create'
       ? patch.target.entity
-      : patch.target.document;
-  return `${local(patch.source)}_${local(to)}`.slice(0, 64).replace(/_+$/u, '');
+      : patch.target.kind === 'bill'
+        ? patch.target.document
+        : undefined;
+  return (
+    to === undefined
+      ? `${local(patch.source)}_collect`
+      : `${local(patch.source)}_${local(to)}`
+  )
+    .slice(0, 64)
+    .replace(/_+$/u, '');
 }
 
 export function deriveGenerationIds(

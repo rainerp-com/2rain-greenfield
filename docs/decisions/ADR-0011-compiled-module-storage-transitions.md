@@ -305,6 +305,57 @@ as semantic proof. The materializer alone writes its ledger. Drift evidence
 also reports outstanding tightening debt and the live roots that keep each
 object admissible.
 
+*Amended 2026-12-20 (STORAGE-RETIRE-1).* A preparation commits its inert DDL
+with its generation, and nothing drops it. The persisted receipt chain above
+therefore includes a **retired generation**: state `PREPARED` or `EXPIRED`,
+its target no accounted root of its scope, and no generation for that target
+ever entered an attempt (so none of it was ever live). Its target is loaded
+through the same verified artifact reader, and its manifest root must equal
+the root the generation recorded. Each object it explains is optional and,
+when present, must have exactly the shape that plan gives it, merged with the
+accounted roots as two live roots merge. A name an accounted root claims with
+another shape stays the accounted root's, and preparing over it is refused
+(`INERT_STORAGE_CONFLICT`) before anything is staged. Nothing is accepted by
+name pattern, and the surplus check stays on. Retired objects are accounted,
+never removed: dropping them would need the destructive statement this ADR
+refuses.
+
+*Amended 2026-12-20 (STORAGE-RETIRE-2).* Retired plans of **every** scope are
+accounted, because managed tables are shared. "Never live" also asks the
+activation history: a target that history shows was swapped in (or may have
+been) is never retired. The explained set is the retired plan's whole target,
+not only what its generation applied. A plan this code can no longer read
+explains no shape; the objects its own generation recorded as applied are not
+surplus for anyone else, a change that names one of them is compared with it,
+and it does not abort the other plans' accounting. A preparation is a live
+root unless it can never go live: no approval exists, its generation is
+EXPIRED (it can never enter an attempt) and lapsed past its own recorded
+expiry or belongs to a withdrawn or lapsed staff review, and no activation
+ever swapped its target in. The staff worker expires a review's generation
+only under the request rows' lock, after reading that no approval holds them,
+so an approval and a lapse never both commit. A refused change can be revised and go live.
+(1) An enum-domain check keeps the options only retired plans name, so a later
+widening writes the union of the live check and the target. The check accepts
+exactly that union and nothing else. No option any live root admits is ever
+dropped, and the released application alone decides what a person may choose.
+(2) A record type proposed again over a table a refused change staged
+converges to the new layout additively, but only while the table is provably
+never live and empty (`pg_relation_size` zero, read again under ACCESS
+EXCLUSIVE before any ALTER), and only over plans every generation of which is
+EXPIRED. A PREPARED generation may be another company's design between staging
+and its preparation row, so it is accepted as it is and never acted on;
+options are abandoned only from EXPIRED plans too. Missing columns are added, the
+search key is rebuilt (its generated column dropped and added again: no data,
+but a dropped column counts toward PostgreSQL's 1600), requiredness follows the
+target, and leftover columns become optional; nothing that holds data is
+dropped or retyped. Otherwise the preparation is refused with a sentence that says what
+to do. (3) The same label with another type is still the same physical name,
+so it is refused. **A refused change's relaxation stays in the database.** A
+`DROP NOT NULL` or a widened enum check that preparation applied to a live
+table before approval is the merged shape from then on, and nobody re-tightens
+it. The database is then only a second guard, and the application refuses a
+missing required value or an undeclared option on every writer.
+
 ### Complete destruction rejection
 
 The ordinary operation algebra exposes create, update, archive, and restore,
@@ -340,6 +391,22 @@ Missing entity/family coverage fails a stable diagnostic naming both.
 The runtime design remains one generic interpreter of compiled projections.
 No module-specific Q0/O0 handler, SQL, route, tool, kernel branch, or registry
 is emitted or admitted.
+
+*Amended 2026-12-22 (STORAGE-ON-1).* Two companies share the managed tables, so
+one company's plan must not stop another's. A live root that has not run its
+go-live is **pending** on what its own plan leaves to it: checks, foreign keys,
+indexes, folded columns and the search key's segments. While no root that ran
+its plan declares such an object it may be missing, for every company, in a
+preparation and in the final check of an attempt. One that is there is compared
+with its design. An object a recorded step applied, and everything of a release
+that is or was live, may never be missing. A plan that entered an attempt and
+never switched explains the columns it added, and its rules only where they
+stand on columns no live design names; every kind so admitted accepts an empty
+value. An index that is not unique enforces nothing and is explained over any
+column. A design that names such a column with other rules is refused. A rule on a
+live column and a column a backfill wrote stay unaccounted. A platform upgrade's
+generation is EXPIRED only once the live fence has moved past it. Nothing is
+dropped.
 
 ## Consequences
 

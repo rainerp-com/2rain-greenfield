@@ -19,6 +19,11 @@ import process from 'node:process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import {
+  oversizedFileProblems,
+  trackedFileSizes,
+} from './tracked-file-sizes.mjs';
+
 const FORMATTABLE = /\.(?:[cm]?[jt]sx?|json|md|ya?ml|css|html)$/u;
 const LINTABLE = /\.(?:[cm]?[jt]sx?)$/u;
 
@@ -132,6 +137,42 @@ export function steps(changed) {
     remedy,
     namedFailures: true,
   });
+  // Exercise the same fast checks as CI when the gateway, inventory or shell
+  // changes. Only the live migration replay needs a PostgreSQL instance.
+  const gateway = 'test/integration/semantic-gateways.test.ts';
+  const tables = 'test/architecture/tenant-completeness.test.ts';
+  const focused = [];
+  if (
+    changed.all.some((file) =>
+      [
+        'packages/runtime/src/semantic-operation-gateway.ts',
+        'packages/runtime/src/semantic-query-gateway.ts',
+        'packages/runtime/src/semantic-gateway-api-adapters.ts',
+        gateway,
+      ].includes(file),
+    )
+  )
+    focused.push(gateway);
+  if (
+    changed.all.some(
+      (file) =>
+        file.startsWith('db/migrations/') ||
+        [
+          'db/schema.snapshot.json',
+          'packages/dev-tooling/src/tenant-completeness.ts',
+          'test/architecture/tenant-completeness.manifest.json',
+          tables,
+        ].includes(file),
+    )
+  )
+    focused.push(tables);
+  const tour = 'test/unit/learn-tour.test.ts';
+  if (
+    changed.all.some(
+      (file) => file === tour || file.startsWith('apps/web/src/'),
+    )
+  )
+    focused.push(tour);
   return [
     {
       id: 'base',
@@ -171,6 +212,26 @@ export function steps(changed) {
       remedy: 'fix the type errors printed above (corepack pnpm typecheck)',
     },
     {
+      // A no-emit check accepts inferred public types that the declaration
+      // writer cannot name (TS2742). Use the release compiler settings and
+      // keep these outputs away from dist so a real build stays independent.
+      id: 'declarations',
+      title: 'emit portable TypeScript declarations',
+      command: [
+        'corepack',
+        'pnpm',
+        'exec',
+        'tsc',
+        '--project',
+        'tsconfig.build.json',
+        '--emitDeclarationOnly',
+        '--outDir',
+        'test-results/preflight-declarations',
+      ],
+      remedy:
+        'run corepack pnpm build and give exported values portable public types where indicated',
+    },
+    {
       id: 'language-coverage',
       title: 'language-coverage ledger digest and decisions',
       command: [node, ...tsx, 'test/helpers/preflight-language-coverage.ts'],
@@ -194,6 +255,16 @@ export function steps(changed) {
         'run the regeneration command printed in the line above (migration first, then the schema snapshot, then the replay snapshot)',
     },
     {
+      id: 'file-sizes',
+      title: 'no file approaches the size GitHub refuses',
+      check: () => {
+        const problems = oversizedFileProblems(trackedFileSizes());
+        return { ok: problems.length === 0, output: problems.join('\n') };
+      },
+      remedy:
+        'split the file named above into smaller files; do not raise the limit',
+    },
+    {
       id: 'records',
       title: 'packet records and CI tier line',
       command: ['bash', 'scripts/check-records.sh'],
@@ -205,7 +276,14 @@ export function steps(changed) {
       title: 'check:app-release',
       command: ['corepack', 'pnpm', 'check:app-release'],
       remedy:
-        'regenerate the release, never hand-merge it: corepack pnpm --filter @north-star/web build:app-release (add -- --pre-tenant-rebaseline when the lineage changes), then regenerate test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
+        'regenerate the release, never hand-merge it. In a merge first run: git checkout origin/main -- apps/web/release/app.compiled (it keeps the file your branch added; the build removes that one and prints its name). Then: corepack pnpm --filter @north-star/web build:app-release (add -- --pre-tenant-rebaseline when the lineage changes), then regenerate test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
+    },
+    {
+      id: 'release-lineage',
+      title: 'every release main recorded is still there, in order',
+      command: ['corepack', 'pnpm', 'check:release-lineage'],
+      remedy:
+        'take the directory of main, then rebuild: git checkout origin/main -- apps/web/release/app.compiled && corepack pnpm --filter @north-star/web build:app-release . If the base cannot be found: git fetch origin main . A deliberate ADR-0066 re-baseline is declared in its own commit (the refusal above says how)',
     },
     {
       id: 'expected-red',
@@ -214,6 +292,19 @@ export function steps(changed) {
       remedy:
         'commit first (the gate needs a tracked tree identical to HEAD), then fix the manifest entry whose "original" text no longer appears exactly once in its file',
     },
+    ...(focused.length
+      ? [
+          architecture(
+            'changed-contracts',
+            'gateway contracts, tenant inventory and shell buttons',
+            focused,
+            'check the gateway vocabulary, classify new tables in the tenant manifest and identify each changed button in the Learn tour inventory',
+            [
+              '--test-skip-pattern=^ADR-0011 enumeration discovers unclassified tables',
+            ],
+          ),
+        ]
+      : []),
     architecture(
       'hygiene',
       'repository hygiene: test inventories, shard lists, PostgreSQL shard coverage',

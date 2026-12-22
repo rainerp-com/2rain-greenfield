@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "BUILDER-FIELD-TYPES-1",
+  "entries": [
+    {
+      "name": "staff-types-preview",
+      "claim": "Preview each requested field type.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "previewTypeLabels[fieldType].toLowerCase()",
+      "replacement": "'text'",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps the selected field type in the preview, draft and review"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps the selected field type in the preview, draft and review",
+          "expected": "record preview lost the field type"
+        }
+      ]
+    },
+    {
+      "name": "staff-types-select",
+      "claim": "Keep the reviewed type selected on the next form.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type === fieldType ? ' selected' : ''",
+      "replacement": "type === 'text' ? ' selected' : ''",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps the selected field type in the preview, draft and review"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps the selected field type in the preview, draft and review",
+          "expected": "field selector lost the reviewed choice"
+        }
+      ]
+    },
+    {
+      "name": "staff-types-save",
+      "claim": "Send the type reviewed when saving the draft.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "name=\"previewType\" value=\"${escapeHtml(fieldType)}\"",
+      "replacement": "name=\"previewType\" value=\"text\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps the selected field type in the preview, draft and review"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps the selected field type in the preview, draft and review",
+          "expected": "wrong field type on previewSave"
+        }
+      ]
+    },
+    {
+      "name": "staff-types-submit",
+      "claim": "Send the reviewed field type when requesting approval.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "${reviewedType}<input type=\"hidden\" name=\"previewReview\"",
+      "replacement": "<input type=\"hidden\" name=\"previewReview\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps the selected field type in the preview, draft and review"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps the selected field type in the preview, draft and review",
+          "expected": "missing or repeated type on previewReview"
+        }
+      ]
+    },
+    {
+      "name": "staff-types-patch",
+      "claim": "The exact field type must reach the proposed patch before its review and persistence.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "type: fieldType,\n                            label: target.label.trim(),",
+      "replacement": "type: 'text',\n                            label: target.label.trim(),",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff save records exactly the reviewed field once across hosts without publishing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff save records exactly the reviewed field once across hosts without publishing",
+          "expected": "save accepted a changed field type"
+        }
+      ]
+    }
+  ]
+}

@@ -1,20 +1,48 @@
-import { CustomerLinkChoice } from './customer-link.js';
-import { CalendarChoicesSchema } from './calendar-revision.js';
+import { CustomerLinkDrafterInput } from './customer-link.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
+import { RecordTypeReuseListSchema } from './record-type-reuse-schema.js';
 import { ConditionPredicateSchema } from '../../canonical-model/src/schemas.js';
+import {
+  STAFF_LINE_FORMATS,
+  STAFF_LINE_VALUE_TYPES,
+  STAFF_STOCK_PLANS,
+  isStaffStockPlan,
+  type StaffLineValueType,
+} from '../../canonical-model/src/record-members.js';
+import type { LinkedDocumentChoice } from './linked-document-draft.js';
 import {
   ResourceBlockDraft,
   ResourceEligibilityDraft,
 } from './booking-rules.js';
 import { BookingClassDraft } from './booking-class.js';
-import { BookableResourceDraft, BookingSlotDraft } from './booking-slot.js';
-import { ResourceRowsDraft } from './resource-rows-revision.js';
-import { BookingSetDraft } from './booking-set.js';
+import {
+  BookableResourceDraft,
+  BookingSlotDraft,
+  BookingSlotTasksDraft,
+} from './booking-slot.js';
+import { BookingStatesDraft } from './booking-states.js';
+import { LinkedStepDraft } from './linked-step.js';
+import { LineStockDraft } from './line-stock-draft.js';
+import { BindRatePlanDraft } from './billing-binding-draft.js';
+import { DocumentGenerationDrafterInput } from './document-generation-draft.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
+import { draftId, draftName } from './change-kinds/draft-ids.js';
+import {
+  CHANGE_KINDS,
+  boardView,
+  bookingSet,
+  calendarView,
+  drafterKindEntries,
+  drafterSelectionEntries,
+  inRegistryOrder,
+  resourceRowsView,
+  timelineView,
+} from './change-kinds/index.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
+import { STRUCTURE_DRAFTER_GUIDANCE } from './structure.js';
 import {
   OpenItemPostingChoiceSchema,
   CUSTOMIZATION_CHANGE_MEMBER_KINDS,
@@ -30,6 +58,10 @@ import { ReportDraftSchema } from './report-revision.js';
 import { MeasureDraftSchema } from './measure-revision.js';
 import { VALIDATION_COMPARISONS } from './validation-draft.js';
 import { WorkflowDraftSchema } from './workflow-draft.js';
+import {
+  DocumentTemplateDraftSchema,
+  DocumentTemplateRetireDraftSchema,
+} from './document-template-draft.js';
 
 /**
  * What the AI drafter accepts for each patch kind, and the description of it
@@ -60,8 +92,20 @@ export interface DrafterException {
   readonly reason: string;
 }
 
-const id = z.string().min(1).max(180).meta({ description: 'ID' });
-const name = z.string().trim().min(1).max(80);
+const id = draftId;
+const name = draftName;
+/**
+ * Consent words, counted in code points as the server counts them
+ * (ConsentTextSchema), so a draft the server would take is never refused
+ * here, nor one it would refuse let through (fix round 1 P9).
+ */
+const consentText = z
+  .string()
+  .max(16_000)
+  .refine((text) => {
+    const count = [...text.normalize('NFC')].length;
+    return count >= 20 && count <= 4000;
+  }, 'Consent text is 20 to 4000 characters.');
 const member = (kind: string): z.ZodType => {
   const schema = CUSTOMIZATION_MEMBER_SCHEMAS[kind];
   if (!schema) throw new Error(`no patch schema for ${kind}`);
@@ -69,7 +113,33 @@ const member = (kind: string): z.ZodType => {
 };
 
 /** Drafted as choices; the drafter turns each into its patch member. */
+
+/**
+ * FAB-GAPS-3 F3 (row 1): lines cannot have their own lines. The drafter
+ * steers work with its own stages, people, hours or materials to a record
+ * type linked to its parent (ROLLUPS-S1 refuses the nested table at apply).
+ */
+export const PHASE_AS_RECORD_GUIDANCE =
+  'Work that has its own stages, people, hours, time or materials (phases, visits, tasks) is a record type linked to its parent, never a line table; put its materials as that record’s line table. A line table never gets its own line table.';
+
 export const DRAFTER_SELECTION_SCHEMAS = {
+  // BOM-1: a fill is drafted as a choice over a listed line fill offer.
+  declareLineFill: z.strictObject({
+    kind: z.literal('declareLineFill'),
+    sourceLink: id,
+    targetLines: id,
+    sourceLines: id,
+    quantity: id,
+    batch: id.optional(),
+    copy: z
+      .array(z.strictObject({ to: id, multiply: z.boolean() }))
+      .min(1)
+      .max(24),
+    states: z.array(id).min(1).max(12),
+    // BOM-2: add after existing lines; round up to whole units.
+    append: z.boolean().optional(),
+    roundUp: z.boolean().optional(),
+  }),
   addReportRevision: z.strictObject({
     kind: z.literal('addReportRevision'),
     report: ReportDraftSchema,
@@ -111,22 +181,10 @@ export const DRAFTER_SELECTION_SCHEMAS = {
       listSurfaceId: id.optional(),
     }),
   }),
-  addCalendarViewRevision: z.strictObject({
-    kind: z.literal('addCalendarViewRevision'),
-    label: name,
-    surface: id.optional(),
-    entity: id.optional(),
-    choices: CalendarChoicesSchema,
-  }),
-  addBoardViewRevision: z.strictObject({
-    kind: z.literal('addBoardViewRevision'),
-    surface: id.optional(),
-    entity: id.optional(),
-    label: name,
-    stageIds: z.array(id).min(1).max(64).optional(),
-    operationIds: z.array(id).max(64).optional(),
-    factFieldIds: z.array(id).max(3).optional(),
-  }),
+  // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
+  ...drafterSelectionEntries(
+    inRegistryOrder(CHANGE_KINDS, [calendarView, boardView]),
+  ),
   addLayoutRevision: z.strictObject({
     kind: z.literal('addLayoutRevision'),
     surface: id,
@@ -151,14 +209,51 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     sectionId: z.string().min(1).max(512).optional(),
   }),
   addMapViewRevision: MapDraftSchema,
-  addDocumentField: z.strictObject({
-    kind: z.literal('addDocumentField'),
+  addDocumentField: z.union([
+    z.strictObject({
+      kind: z.literal('addDocumentField'),
+      entity: id,
+      label: name,
+      required: z.boolean().optional(),
+      maxCount: z.number().int().min(1).max(20).optional(),
+      categories: z.array(name).max(20).optional(),
+      accepted: z.enum(['files', 'images']).optional(),
+    }),
+    // SIGN-SLOT-CUSTOMIZE S3 (§5.5): a signature slot and its sign link.
+    z.strictObject({
+      kind: z.literal('addDocumentField'),
+      type: z.literal('signature'),
+      entity: id,
+      template: id.optional(),
+      signer: id.optional(),
+      label: name.optional(),
+      signerLabel: name.optional(),
+      capacityLabel: name.optional(),
+      consentTitle: z.string().trim().min(1).max(120).optional(),
+      consentText,
+      locale: z.enum(['en-CA', 'en-US', 'fr-CA']).optional(),
+      linkLabel: name.optional(),
+    }),
+  ]),
+  amendSignatureConsent: z.strictObject({
+    kind: z.literal('amendSignatureConsent'),
+    slot: id,
+    /** The slot's record type, when two record types share a slot name. */
+    entity: id.optional(),
+    consentTitle: z.string().trim().min(1).max(120).optional(),
+    consentText,
+    locale: z.enum(['en-CA', 'en-US', 'fr-CA']).optional(),
+  }),
+  guardMove: z.strictObject({
+    kind: z.literal('guardMove'),
     entity: id,
-    label: name,
-    required: z.boolean().optional(),
-    maxCount: z.number().int().min(1).max(20).optional(),
-    categories: z.array(name).max(20).optional(),
-    accepted: z.enum(['files', 'images']).optional(),
+    /** A listed move (operation ID) of that record type. */
+    action: id,
+    /** A listed link of that record type to a record type with stages. */
+    link: id,
+    /** Listed stage IDs of the linked record type. */
+    states: z.array(id).min(1).max(12),
+    message: z.string().min(1).max(240).optional(),
   }),
   addUploadCategory: z.strictObject({
     kind: z.literal('addUploadCategory'),
@@ -173,7 +268,7 @@ export const DRAFTER_KINDS = {
   declareResourceBlock: {
     input: ResourceBlockDraft,
     guidance:
-      'Prevent new bookings of a bookable resource, or of a member of a reservable class, while its required choice field or its lifecycle state ("State") has any selected value. Use the offered resource, field and value IDs. Existing bookings keep their release and recovery commands.',
+      'Prevent new bookings of a bookable resource, or of a member of a reservable class, while its required choice field or its lifecycle state ("State") has any selected value. Use the offered resource, field and value IDs. Existing bookings keep their release and recovery commands. A named resource (one offering capacityFields and timeOffSources) can also carry a plan, alone or beside the status: calendar {days: ISO weekdays 1 (Monday) to 7 (Sunday), ascending, from and to as HH:MM, to may be 24:00} keeps every hold and confirmation inside working hours in the business time zone; timeOff {entityId, relationId, fromFieldId, toFieldId} from a listed timeOffSource refuses bookings that overlap a listed day-off record (whole days from..to); capacityFieldId names a listed whole-number field: how many bookings may overlap (blank reads 1); overbook true (needs a capacity) adds an Overbook action per role under its own permission, which no role holds until the owner grants it. To change a declared rule, retire it and declare it again in the same change.',
   },
   declareResourceEligibility: {
     input: ResourceEligibilityDraft,
@@ -193,7 +288,37 @@ export const DRAFTER_KINDS = {
   declareBookingSlot: {
     input: BookingSlotDraft,
     guidance:
-      "Let one company-owned owner record book one named resource in a role (a rental order books one unit; a visit books a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm, Cancel and Change hours; anyone who may edit the owner record may hold. fulfilment tracked means the business records each hand-over and return (a person confirms each; billing from possession needs it); scheduled (the default) means the booking simply ends. maxBackdateDays (0-31, default 0) is how many days late a hand-over or return may be recorded. When booking happens (quote, order or contract) is each business's choice; this member does not decide it. A role name and its fulfilment are permanent.",
+      "Let one company-owned owner record book one named resource in a role (a rental order books one unit; a visit books a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm, Cancel and Change hours; anyone who may edit the owner record may hold. fulfilment tracked means the business records each hand-over and return (a person confirms each; billing from possession needs it); scheduled (the default) means the booking simply ends. maxBackdateDays (0-31, default 0) is how many days late a hand-over or return may be recorded. When booking happens (quote, order or contract) is each business's choice: set it with limitBookingStates. A role name and its fulfilment are permanent.",
+  },
+  limitBookingStates: {
+    input: BookingStatesDraft,
+    guidance:
+      "Say when a listed booking role may be booked: the owner record's states (by their listed labels), for example a rental books its unit only once the rental order is Reserved, never at quote. action limit lists the states in which Hold, Confirm and Change hours are allowed; action open allows booking in every state again. Cancel is always allowed. A booking made earlier is kept when the record moves to another state, unless release is true: then the record cannot leave those states (by any action: a move, stock, posting or settlement) nor be archived while the booking is held, confirmed or in use (a cancelled record keeps no booked resource; cancel or return the booking first). release is offered only where canRelease is true. Only listed roles and states.",
+  },
+  declareDocumentGeneration: {
+    input: DocumentGenerationDrafterInput,
+    guidance:
+      "Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. To bill a record's lines onto a separate invoice draft instead, set only label and billMapping, a listed billing key copied exactly. To collect every open billable record of listed record types onto a draft invoice for its customer and period (time, parts, deliveries, rentals, trips: one line each, billed once), set only label and collect from the listed collect targets: the quantity is any listed number of the record, stored or calculated (a formula of addDerivedValue: days with a minimum, a meter reading's difference, hours), and the price is a listed number, a listed linked price, or a price formula {expression, lookups?}: an expression in the formula language's number terms (field, decimalLiteral, arithmetic, least, greatest, round, conditional, as in addDerivedValue) over listed numbers of the record and the values of up to 2 lookups in a listed rate table (rows of a record type you built): {table, value, from?, on?, match?}, value the row's price, from where each band starts (the row with the largest from at or below on, default the quantity; without from exactly one row must match), match up to 2 listed keys such as a zone or a rate sheet; the expression reads a lookup as { kind: 'field', fieldId: its value }, and a listed linked price as { kind: 'path', relationIds: [its via], fieldId } (a customer's discount, read from the customer when the button is pressed). A band, a zone, a weight break or a customer rate is a lookup, never a separate kind. The amount is quantity x price, rounded once half to even; a draft follows the rate table until it is issued, and an issued invoice never reprices.",
+  },
+  addBookingSlotTasks: {
+    input: BookingSlotTasksDraft,
+    guidance:
+      "Give a listed booking role (slotId) the Hold, Confirm and Cancel Tasks its owner's record page lacks, so a person books from the record (Hold takes effect when pressed; Confirm and Cancel are each confirmed by a person; the page also gets the 'See <Owner> bookings' read). The Tasks are offered in every state of the record until a state limit is set; limitBookingStates (BOOKING-SLOT-UI-3) is being built to limit them. Only listed roles, with action add. The same change kind says what stock a role moves, for a booked record that is also stock: action linkStock with slotId (a listed role that tracks hand-over and return), item (its listed link to an Item), location (its listed link to where it sits when it is available) and outLocation (a different listed link, to where it is when it is out). Each confirmed hand-over then moves one of that item to the out place in stock, and each return moves it back; the value of stock does not change. A role listed with a problem cannot be linked: say the problem. A listed link may be one a record can leave empty; such a record cannot be handed over. Make the links with required true in the change that creates a new booked record type; on a type that exists already a new link must be optional. Linking again with other choices replaces them; action unlinkStock removes the setting. Either is refused at publish while one of them is handed over.",
+  },
+  bindRatePlan: {
+    input: BindRatePlanDraft,
+    guidance:
+      'Bill a listed rate plan version on a listed record type you built: name its customer (a required link, or a required text field when no invoice is drafted), its currency field and its start and end date-times from the rate plan binding targets, and a time zone by its full name (such as America/Edmonton). source agreedInterval bills the agreed start to end; bookingPossession bills each hand-over to its return on a listed tracked role (slotId; no quantity then). timing sets, per plan component, when it is billed (advance or arrears). With drafts, a person-confirmed Generate charges action drafts the charges onto a listed invoice type; the customer must then be a link to the record that invoice is addressed to, and each drafted line names a listed posting role when the invoice lists roles and a tax code when it is taxed. Never supply prices or IDs that were not listed. One binding per plan; a record type already billed (it lists boundAs) takes another binding only with a new binding name (such as fees), the customer it lists as boundCustomer and, with drafts, its boundInvoice and boundCurrency: the one Generate charges action then drafts every binding onto one invoice, all or nothing. It lists what each binding bills already (bound): never bind a second plan with time beside one with time (put both rates in one plan instead, also for two different tracked roles), never bill the same meter stream twice, and never bind a fixed fee with a component ID it already bills (a different fee needs its own ID). For new billing by a quantity times a rate (any calculated quantity, a rate table with bands, a second rate sheet), draft declareDocumentGeneration with collect instead: it combines with every record type and needs no plan.',
+  },
+  declareLineStock: {
+    input: LineStockDraft,
+    guidance:
+      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip. costing is quantityOnly (the default) or withCost when the target lists it: withCost charges each slip to the record at moving average cost. When the target lists recordsCost, costObjectLink record (only with withCost) also records each take’s cost of sales on the record, so it counts in the record’s profit. Optional hold: on (listed moves, never one back to the start) holds stock for the open lines, releaseOn (listed moves) releases it; only the moves named there hold or release, so list every release explicitly: every move into a state no move leaves must be in releaseOn (suggest the moves back to the start too). Optional takeIn: listed states of the record in which Take and Put back work; the record cannot leave them while a slip waits. Every way from the start into a takeIn state must pass a hold move after its last release move (a Reopen or Resume out of a released step must itself be a hold move); otherwise it is refused naming the way. A declined approval of a move on toward a takeIn state releases the record’s hold while it waits (declining a release move such as a Cancel keeps it), and the next approved move holds again for that record only. When the record’s lifecycle has an approval, takeIn is required and every take step and hold move must be reached only through the approval, unless the owner explicitly allows it in beforeApproval (take: listed states, hold: listed moves); never add those on your own. One per lines table, and only one lines table of a record type may have a hold; a second is refused, so leave its hold out and say so. A target listing adds costObjectLink already takes stock with cost: repeat its listed choices with costing withCost and costObjectLink record, and nothing else (no hold, takeIn or beforeApproval), which is the only change it allows.',
+  },
+  addLinkedStep: {
+    input: LinkedStepDraft,
+    guidance:
+      'When a person confirms a listed move (action, by its label) on a listed record type (entity), the same confirmation also does a listed step (link and operation, such as Hand over) on the record that link names. Use only the listed linked step targets. Time is when they confirm; an empty link stops the move. A step listed with needsApproval runs only when its own approval covers the linked record; say so. One step per move; a person always confirms, never a workflow or the assistant. To take off a listed step a move does today, give entity, action and remove true, with no link or operation.',
   },
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
@@ -204,7 +329,8 @@ export const DRAFTER_KINDS = {
     input: member('addRecordType'),
     hidden: ['companyAccessIndex'],
     guidance:
-      'A new kind of record with its own list, page and form. The first field is its name and must be type "text". A choice field lists its options. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; a line field is declared with the table or added later using that table’s entity ID (see addLineTable). Use companyOwnership "entityOwned" for company-scoped documents or for links to a company-owned target. A later member of the same change set refers to it as northstar.app:entity.custom_<label in lowercase, punctuation and spaces replaced by underscores>.',
+      'A new kind of record with its own list, page and form. For a new company-owned document priced from customer lists or the catalog, set companyOwnership to entityOwned and include pricedLines: {label: "Jobs", quantityLabel: "Hours"}. It adds customer, currency, pricing date, item lookup, quantity, automatic unit price and price evidence. Do not repeat those fields or add a second table for these lines. Extra line fields go in pricedLines.fields. The first field is its name and must be type "text". A choice field lists its options. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; a line field is declared with the table or added later using that table’s entity ID (see addLineTable). Use companyOwnership "entityOwned" for company-scoped documents or for links to a company-owned target. A later member of the same change set refers to it as northstar.app:entity.custom_<label in lowercase, punctuation and spaces replaced by underscores>. ' +
+      PHASE_AS_RECORD_GUIDANCE,
   },
   addField: {
     input: member('addField'),
@@ -218,7 +344,7 @@ export const DRAFTER_KINDS = {
   },
   addLineTable: {
     input: member('addLineTable'),
-    guidance: `Add a named line table to a tenant record type. A header supports up to ${LINE_TABLE_LIMIT} distinct tables. The first table has entity ID <header ID>_lines and uses the document grid. Each further table uses <header ID>_<label slug> (lowercase words joined by underscores) and appears as a related list. Include a text field naming a row. Line fields may be decimal, money, quantity, longText or currency, like record fields; a line money field in the header currency is stored with fieldLabel naming the record (header) currency field, so every line of one record shares its currency.`,
+    guidance: `Add a named line table to a tenant record type. A header supports up to ${LINE_TABLE_LIMIT} distinct tables. The first table has entity ID <header ID>_lines and uses the document grid. Each further table uses <header ID>_<label slug> (lowercase words joined by underscores) and appears as a related list. Include a text field naming a row. Line fields may be decimal, money, quantity, longText or currency, like record fields; a line money field in the header currency is stored with fieldLabel naming the record (header) currency field, so every line of one record shares its currency. ${PHASE_AS_RECORD_GUIDANCE}`,
   },
   addLink: {
     input: member('addLink'),
@@ -228,17 +354,17 @@ export const DRAFTER_KINDS = {
   declareLifecycle: {
     input: member('declareLifecycle'),
     guidance:
-      "Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; actions change the record's own status only, and a line moves while its header is in a state with an action. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.",
+      'Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; a line moves while its header is in a state with an action. Only when asked to count linked lines, set progress on the header. Select its lines’ required sourceLink to another line table, their decimal quantity and text unit fields, and apply and undo action labels from and back to the initial state. A stored cap names the source lines’ decimal quantity and text unit. A net cap names the earlier consuming record type in from, optionally subtracting another in minus. To give quantity back use reduce with the consuming record type in of. All must use the same source lines. Roles: success, attention, blocked, inProgress. from, to and initial are state labels. On a receipt with receiveStock, enteredUnits lets each line be entered in any unit: name the optional line fields the clerk fills (quantity, unit and, on a priced receipt, unitCost per that unit); receiveStock.unit and unitCost must then be optional fields, because only the conversion writes the stock unit and the cost per stock unit. Set cancels:true on an action only when the request says that action means the record’s work will not go ahead (a cancellation); never because of its name alone. The owner sees it on the review card, which also suggests it for an unmarked action named like Cancel, Void, Withdraw or Abandon. A cancelling action always releases stock the record holds.',
   },
   extendLifecycle: {
     input: member('extendLifecycle'),
     guidance:
-      'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label. Never rename, remove or reorder an existing state or action. At most twelve states in all.',
+      'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label (cancels:true on a new action that cancels the record). Never rename, remove or reorder an existing state or action. At most twelve states in all. To say what an existing action means, send meanings alone (states and transitions empty): each names the action by its label and cancels:true when it cancels the record (its work will not go ahead), or cancels:false to take that back. Propose it only when the request says so, never from the action’s name alone. A cancelling action always releases stock the record holds, even when a later action can reopen it; declining a request for it never releases; it is refused while the record still has an open booking. On a record type whose lines take stock, say in stock (lines = the lines table’s parent relation ID) what moves do to held stock: moves lists actions by label (an existing one or one this change adds) with does holds, releases or leaves; any action not listed keeps what it does now, and a new action not listed leaves held stock as it is. A new action into a step no action leaves must release. takeIn replaces the steps (labels) where Take works; beforeApproval replaces the take steps and hold actions allowed before an approval. stock may travel with new states and actions or with meanings, so one change carries the move and its answer. Publishing holds or releases nothing: each record’s next move follows the new rule.',
   },
   requireApproval: {
     input: member('requireApproval'),
     guidance:
-      'Put the approval block on (or, with required:false, take it off) for an existing record type, first-party included. Either one lifecycle action, by its label in action: the action then runs only after a person holding the new "Approve <action>" permission approves the record as it is now, and any later change to the record, its lines or its attachments voids the approval. Use argumentFields for the field IDs whose values the requester enters for review and the approved move writes. Or the record type\'s edits, with changes:true and whileIn naming the lifecycle states (never the first one) in which an edit needs an approval: there an edit is proposed and applied only when approved. For a line table, entity is the line table and whileIn names its header\'s states. The requester cannot approve their own request unless requesterMayDecide is true.',
+      "Put the approval block on (or, with required:false, take it off) for an existing record type, first-party included. Either one lifecycle action, by its label in action: the action then runs only after a person holding the new \"Approve <action>\" permission approves the record as it is now, and any later change to the record, its lines or its attachments voids the approval. Use argumentFields for the field IDs whose values the requester enters for review and the approved move writes. Or the record type's edits, with changes:true and whileIn naming the lifecycle states (never the first one) in which an edit needs an approval: there an edit is proposed and applied only when approved. For a line table, entity is the line table and whileIn names its header's states. The requester cannot approve their own request unless requesterMayDecide is true. To name who approves, set approver: {kind:'role', roleKey} for one of the application's staff roles (to name one person, name a role assigned to them alone); only a member of that role who holds the Approve permission through it decides. That role must already hold the Approve permission, the record type's view permission and, for an approval of edits, the permission to edit them (the approved edit is applied as its approver), so put the approval on first, then save the role with those permissions, then name it: three separate changes. A record type shared between companies cannot name an approver. Use only a roleKey you were given or saved yourself. Sent again on an approval that is already on, with the same other settings, it changes only who approves.",
   },
   declareJournalCostObject: {
     input: member('declareJournalCostObject'),
@@ -248,12 +374,27 @@ export const DRAFTER_KINDS = {
   declareOpenItemPosting: {
     input: OpenItemPostingChoiceSchema,
     guidance:
-      'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. Refuse a second posting, extra amounts or additional legs.',
+      'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. For a lined invoice whose lines are earned over time (a subscription, a service term, a prepaid plan), set recognizeOverTime to endDate (each line gets a start and an end date) or periods (a start date and a number of months); for a lined credit note offered credit links, set creditsInvoiceRelationId to the offered link that names the invoice it credits; never compute schedules or amounts. Amounts, sides and taxes are calculated at issue. To record each line against the job, project or other record its lines link to, set costObjectLink to one listed line link for that type. Refuse a second posting, extra amounts or additional legs.',
+  },
+  addPostingRule: {
+    input: member('addPostingRule'),
+    guidance:
+      'Make a listed record type post to the books when it takes a named step (a deposit kept, an internal transfer approved, any document no other posting covers). Name only listed IDs: the type, its post step and optional reverse step (transition IDs of its lifecycle), its required date and currency fields, optionally its line table relation. Each leg is a side, an account role (northstar.ledger:role.<name>, one of the listed rule roles; never an account, code or number) and an amount: a stored number field of the type (field), the sum of one line field (lineSum), a line field per line (scope line) or balance (at most one leg: what the others leave). Debits and credits must read the same amounts equally often, or use one balance leg. Never customer, supplier, retained earnings, clearing, rounding, inventory, cost of sales, tax or opening balance roles; for those return unsupported. A type that already has a rule takes replace true. No linked step, customer decision or capability may take its post or reverse step or move a record into or out of the posted state (the posting would be skipped); if the request needs one, return unsupported.',
+  },
+  endPostingRule: {
+    input: member('endPostingRule'),
+    guidance:
+      'End the posting rule of a listed record type: its post step stops posting, its reverse step still reverses what it posted.',
   },
   declareCustomerLink: {
-    input: CustomerLinkChoice,
+    input: CustomerLinkDrafterInput,
     guidance:
-      'Allow one named contact to read one published update, or to approve or decline it. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours. Only when the owner asks for the customer to approve or decline, also set approveOperationId and declineOperationId to two different moves listed for that publication; otherwise omit both.',
+      'Allow one named contact to read one published update, or to approve or decline it. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours. Only when the owner asks for the customer to approve or decline, also set approveOperationId and declineOperationId to two different moves listed for that publication; otherwise omit both. To ask the contact to upload files instead, omit revisionId and the moves and set fieldId to a listed files field and categoryIds to 1 to 4 of its listed customer categories, with a recipient relation listed for it.',
+  },
+  declareDocumentMatch: {
+    input: member('declareDocumentMatch'),
+    guidance:
+      "Check a listed matchable document's prices against its order (and, for goods, its delivery) to the cent, so a price difference beyond the owner's tolerance holds the document for approval. Name only IDs listed for that document type: its line quantity, unit price and optional discount and unit fields; one order link with that order line's unit price, quantity, optional discount and unit fields, its parentRelationId and a header currency field; optionally one progress link as the delivery with a delivery unit cost and header currency field; a decider. Use priceBasis order unless a delivery unit cost is named. Never compute prices, tolerances or variances yourself. For any other record type return unsupported.",
   },
   declareDocumentTax: {
     input: member('declareDocumentTax'),
@@ -268,17 +409,27 @@ export const DRAFTER_KINDS = {
   saveListView: {
     input: member('saveListView'),
     guidance:
-      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. Use empty arrays for no sort or no filters.',
+      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. To show what each row has been charged so far (billed already and not yet billed), set chargeSoFar: true, only on a list that says Charge so far: available; it is shown only, never posted, and if it is not available say a price rule that drafts onto an invoice must be added to that record type first. Use empty arrays for no sort or no filters.',
   },
   addMetricCard: {
     input: member('addMetricCard'),
     guidance:
       'A card on Today from Metric card targets. Omit sumField to count rows; omit view for the default list view.',
   },
+  declareLineFill: {
+    input: DRAFTER_SELECTION_SCHEMAS.declareLineFill,
+    guidance:
+      "Fill a record's lines from the lines of the record one of its links names, multiplied by a quantity: a work order from its parts list, a quote from a kit, a job from a template. Choose one listed line fill offer (its link, lines and source lines), the quantity field, optionally the batch field (how many one source makes), the fields to copy (multiply: true only for a listed number) and the states where the button is offered. append: true adds after the lines a record already has (the same source once until it changes); roundUp: true rounds multiplied numbers up to whole units (bolts, sheets). A person reviews the lines before they are added; the copy does not follow later changes to the source.",
+  },
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
     guidance:
       'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. message is shown when saving. Needs its own draft.',
+  },
+  guardMove: {
+    input: DRAFTER_SELECTION_SCHEMAS.guardMove,
+    guidance:
+      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused. Omit message unless the person gave their own sentence. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,
@@ -288,6 +439,13 @@ export const DRAFTER_KINDS = {
   addDerivedValue: {
     input: member('addDerivedValue'),
     guidance: DERIVED_VALUE_DRAFTER_GUIDANCE,
+  },
+  // BOM-3a: lines can contain another list of the same record type.
+  declareStructure: {
+    input: member('declareStructure'),
+    guidance: STRUCTURE_DRAFTER_GUIDANCE,
+    // `lines` is an object in another kind's member: one key, one type.
+    hidden: ['lines', 'rollUp'],
   },
   addRecordTemplateBindingRevision: {
     input: z.strictObject({
@@ -320,26 +478,16 @@ export const DRAFTER_KINDS = {
     guidance:
       'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task.',
   },
-  addCalendarViewRevision: {
-    input: DRAFTER_SELECTION_SCHEMAS.addCalendarViewRevision,
-    guidance:
-      'Show a record collection by a date or time. Choose its List or a newly created entity, one start field, optionally a compatible end and convention, the axis zone and up to three facts.',
-  },
-  addCalendarResourceRowsRevision: {
-    input: ResourceRowsDraft,
-    guidance:
-      'Show each owner record (a job, order or visit) on a day timeline with one row per booked resource (unit, truck, person), a bar for its agreed hours. Choose the owner by entity ID; slotIds are its declared booking roles (default: all). Declare the roles earlier in the same change set or before. To show a new role, revise the existing calendar (surface) rather than adding a second. lifecycle retired removes a listed calendar. Publishing adds no bookings and no permissions.',
-  },
-  declareBookingSet: {
-    input: BookingSetDraft,
-    guidance:
-      'Book several scheduled roles of one owner record together: Hold, Confirm and Cancel all of them at once or none (a delivery needs a truck and a technician). Choose 2-20 declared named roles of the same owner, in the order the dispatcher fills them. A role that is handed over and returned (tracked) cannot join a set; book it on its own. The owner needs a resource-row calendar showing those roles; add or revise one earlier in the same change set if needed. Each of Hold, Confirm and Cancel gets its own permission; a person confirms every set action. A set name is permanent; addRoles appends roles at the end and a set never loses a role; retire stops new holds and keeps Cancel.',
-  },
-  addBoardViewRevision: {
-    input: DRAFTER_SELECTION_SCHEMAS.addBoardViewRevision,
-    guidance:
-      "A board view of a list grouped by lifecycle stage. Name a listed board collection by its list surface ID, or, inside a change set, name a record type created earlier in it (with its lifecycle declared earlier too) by its entity ID. stageIds (state IDs or state labels) default to every stage; operationIds and factFieldIds default to the builder's offer.",
-  },
+  // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
+  ...drafterKindEntries(
+    inRegistryOrder(CHANGE_KINDS, [
+      calendarView,
+      resourceRowsView,
+      timelineView,
+      bookingSet,
+      boardView,
+    ]),
+  ),
   addLayoutRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addLayoutRevision,
     guidance:
@@ -367,7 +515,22 @@ export const DRAFTER_KINDS = {
   addDocumentField: {
     input: DRAFTER_SELECTION_SCHEMAS.addDocumentField,
     guidance:
-      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories. accepted is "images" for pictures only (JPEG, PNG; shown as a photo square), default "files" (PDF, JPEG, PNG).',
+      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories. accepted is "images" for pictures only (JPEG, PNG; shown as a photo square), default "files" (PDF, JPEG, PNG). With type "signature": a signature slot on a record type listed under signature targets: the contact named on the record signs one generated document by typing their name and confirming with a passkey. template is a listed revision ID and signer a listed contact link ID of that record type (each may be left out when only one is listed); consentText is the plain-text agreement the signer accepts; write it for the business, at least 20 characters. It drafts the slot and its sign link together; the platform picks the consent revision.',
+  },
+  amendSignatureConsent: {
+    input: DRAFTER_SELECTION_SCHEMAS.amendSignatureConsent,
+    guidance:
+      'Change the consent wording of a listed signature slot (slot: its field ID or label; entity: its record type when two record types have a slot of that name); the platform picks the next revision. consentTitle and locale default to the current ones; signatures already given keep their revision.',
+  },
+  addDocumentTemplateRevision: {
+    input: DocumentTemplateDraftSchema,
+    guidance:
+      'Create or change a printable document template (quote, invoice, work order and so on) on a record type listed under document template targets. To change one, name its listed template ID in templateEdit.template and give only what changes: addFields or removeFields (or fields for the full order) from the listed header fields, heading, text, table (a listed line table and 1 to 6 of its columns; null removes it), currencyField, format, pageNumbers; everything omitted stays as it is. To create one, also give label, documentKind and identityField (the issued number). Text is plain text, never markup. A template that customer links publish is changed in Customize, not drafted.',
+  },
+  retireDocumentTemplate: {
+    input: DocumentTemplateRetireDraftSchema,
+    guidance:
+      'Stop using a listed active document template (templateId). Issued documents keep their copies. A template that customer links publish is retired in Customize, not drafted.',
   },
   addUploadCategory: {
     input: DRAFTER_SELECTION_SCHEMAS.addUploadCategory,
@@ -394,10 +557,22 @@ export const DRAFTER_KINDS = {
     guidance:
       'Remove an existing restriction for exactly a listed role key and action. Needs its own draft.',
   },
+  // ROLE-PUBLISH-SIGNED-1: the same change the signed-in Builder composes.
+  saveStaffRole: {
+    input: member('saveStaffRole'),
+    guidance:
+      'A company staff role made of listed application permission IDs (role.applicationPermissions), with a lower-case hyphenated roleKey and a label. A new roleKey adds a role; the roleKey of an existing role made of selected permissions replaces its selection. Only permissions the author holds are accepted, never staff management or all permissions. Nobody holds the role until an owner assigns it. Needs its own draft.',
+  },
   saveWorkflow: {
     input: WorkflowDraftSchema,
     guidance:
       'An automation that runs when its trigger fires (a posted goods receipt, a record of a listed type being created, moving into a listed state, reaching a date, or a condition on its own fields turning true), written as a TypeScript function body with fixtures. Only when workflow declarations are given below.',
+  },
+  // SANDBOXED-LOGIC-1: the same member the Customize form saves.
+  saveLogicBlock: {
+    input: member('saveLogicBlock'),
+    guidance:
+      "A calculation the platform has no setting for (special rates, minimum durations, customer discounts, a condition, proposed lines): declared inputs and outputs (integer, text, boolean, date, or rows of those columns; money is an integer in minor units, never a fraction), a plain-language description, a TypeScript body that is ONLY the statements inside `function compute(input: Input): Output { ... }` and returns the outputs, and one to sixteen examples (input -> expected output) that must pass. The body cannot use Date, Math.random, globalThis, Function, eval, Promise or any I/O; it can only return values. Saving the same logicBlockId again is its next version. A calculation that reads a value computed from the record's lines may not set a value the lines read, nor one a formula reads together with a linked record's value. It never reads the record's state. Once a document is issued or posted, a write whose calculation would change a value it was issued or posted from is refused.",
   },
   changeSet: {
     input: z.strictObject({
@@ -408,8 +583,11 @@ export const DRAFTER_KINDS = {
         )
         .min(2)
         .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
+      // SHARED-RECORD-TYPE-1: the same "use an existing record type" choice
+      // the Customize screen sends; resolved before drafting.
+      reuse: RecordTypeReuseListSchema.optional(),
     }),
-    guidance: `Two to ${String(MAX_CUSTOMIZATION_CHANGE_PATCHES)} members, each one of ${CUSTOMIZATION_CHANGE_MEMBER_KINDS.join(', ')}, in dependency order, reviewed and approved together. Do not nest change sets.`,
+    guidance: `Two to ${String(MAX_CUSTOMIZATION_CHANGE_PATCHES)} members, each one of ${CUSTOMIZATION_CHANGE_MEMBER_KINDS.join(', ')}, in dependency order, reviewed and approved together. Do not nest change sets. When a record type the set adds already exists under the same label, propose reuse: use the existing record type (entity is its listed ID) or keep both under another label; the owner sees the mapping in the preview.`,
   },
 } as const satisfies Partial<Record<CustomizationPatchKind, DrafterKind>>;
 
@@ -417,29 +595,17 @@ export const DRAFTER_KINDS = {
 export const DRAFTER_EXCEPTIONS: Readonly<
   Partial<Record<CustomizationPatchKind, DrafterException>>
 > = Object.freeze({
-  addDocumentTemplateRevision: {
-    since: '2026-11-21',
-    owner: 'AI-BUILD-1 slice 3',
+  declareItemFlow: {
+    since: '2026-12-11',
+    owner: 'BOM-6b PLAN-READ',
     reason:
-      'DOCS-1 slice 2 merged after the slice 2 eval. A template binds header and line queries, fields and layout by ID; it needs a choice-shaped builder over listed template targets (rule 10) so the model never invents those IDs, plus eval cases.',
+      'BOM-5 lands the member applied by hand (the typed change through the Customize service; the Customize screen has no form for it and only names it in the change list); its form and the choice draft over listed record types with lines, their Item links, number fields and lifecycle states come with the planner that reads flows, so the model never names an ID it was not offered (design §8).',
   },
-  addBookingSlotTasks: {
-    since: '2026-12-06',
-    owner: 'BOOKING-SLOT-UI slice 3',
+  declareOpenItemCarryIn: {
+    since: '2026-12-11',
+    owner: 'OO-2b',
     reason:
-      'BOOKING-SLOT-UI slice 1 lands the member, which only gives a booking.slot/v1 role its Tasks; pre-tenant no tenant holds such a role. The drafter needs each declared role listed as a target (rule 10) so the model never names a slot ID it was not offered; slice 3 adds those targets with limitBookingStates.',
-  },
-  bindRatePlan: {
-    since: '2026-12-06',
-    owner: 'BILLING-BINDINGS slice 2',
-    reason:
-      'BILLING-BINDINGS slice 1a lands the member; slice 2, chartered with 1a, adds the shared catalog in targets.ts (listed plan versions, company-owned record types, role fields, receivable invoice types, roles and tax codes) and a choice draft, so the model never names an ID it was not offered, never ids and never a price (design §11).',
-  },
-  declareLineStock: {
-    since: '2026-12-06',
-    owner: 'PARTS-FROM-STOCK slice 5',
-    reason:
-      'PARTS-FROM-STOCK slice 1 lands the member by hand (button take, quantity only); slice 5 adds the choice draft over listed record types with lines, their Item and Location links and quantity fields, so the model never names an ID it was not offered and never ids (design §10).',
+      'OO-2a lands the carry-in declaration through Customize; OO-2b adds the executor and the capability-children entry (the assistant prepares, a person confirms), and with it the choice draft over listed posted open-item types and their money fields, so the model never names an ID it was not offered (OPENING-OPEN-ITEMS design read amendment 11).',
   },
   addTimeEntries: {
     since: '2026-12-08',
@@ -458,30 +624,6 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     owner: 'TIME-CLOCK slice 3',
     reason:
       'TIME-CLOCK slice 1 lands the member through Settings -> Time rules and with the first time block; slice 3 adds the choice draft {overlap, flagOpenAfterHours, selfCorrect} with the values the compiler admits by then (design §5.5).',
-  },
-  declareDocumentGeneration: {
-    since: '2026-12-06',
-    owner: 'X5-DOCGEN slice 4',
-    reason:
-      'X5-DOCGEN slice 1 lands the member (Raise). The drafter entry is a choice draft over a catalog in targets.ts (listed company-owned record types, their back links, copyable field pairs and line tables), so the model is offered only catalog IDs and never an amount (design D13); it ships with the bill target in slice 4 so both variants share one catalog.',
-  },
-  addLinkedStep: {
-    since: '2026-12-08',
-    owner: 'LINKED-STEP slice 2',
-    reason:
-      'LINKED-STEP slice 1 lands the member by hand. The drafter needs a choice draft over listed actions, their single stored links and the linkable operations of each linked type (rule 10), so the model never names a link or operation ID it was not offered.',
-  },
-  retireDocumentTemplate: {
-    since: '2026-11-21',
-    owner: 'AI-BUILD-1 slice 3',
-    reason:
-      'Ships with the template builder above: retiring needs the listed live template and its current revision ID.',
-  },
-  amendSignatureConsent: {
-    since: '2026-12-06',
-    owner: 'SIGN-SLOT-CUSTOMIZE slice 4',
-    reason:
-      'The drafter takes fromRevision from the base and the next revision from the targets catalogue (design note 5.5), which needs the S2 stored floor and the S3 catalogue; S4 drafts it and deletes this entry.',
   },
   retireSignatureSlot: {
     since: '2026-12-06',
@@ -749,7 +891,14 @@ export function drafterToolSchema(
   kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
   /** Kinds not offered that the model may ask for instead (kind "needKinds"). */
   askable: readonly DrafterKindName[] = [],
+  /** Change-set selections with listed choices (offeredChangeSetSelections). */
+  selections: Readonly<
+    Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
+  > = {},
 ): Readonly<Record<string, unknown>> {
+  const selection = kinds.includes('changeSet')
+    ? changeSetSelectionSchema(selections)
+    : undefined;
   const schemaOf = (kind: DrafterKindName) => {
     const spec: DrafterKind = DRAFTER_KINDS[kind];
     const schema = sanitize(jsonSchema(spec.input)) as Json;
@@ -789,8 +938,10 @@ export function drafterToolSchema(
               minItems: 2,
               maxItems: MAX_CUSTOMIZATION_CHANGE_PATCHES,
             },
+            reuse: sanitize(jsonSchema(RecordTypeReuseListSchema)),
           }
         : {}),
+      ...(selection ? { selection: sanitize(jsonSchema(selection)) } : {}),
       missingCapability: { type: 'string' },
       ...(askable.length
         ? {
@@ -804,6 +955,406 @@ export function drafterToolSchema(
     },
     required: ['kind'],
   });
+}
+
+// The manual settlement builder checks length before trimming.
+const settlementName = z.string().max(80).trim().min(1);
+const numberPrefix = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+  .meta({ description: 'A number prefix in capitals, such as JOB' });
+
+/**
+ * AI-NEW-RECORD-1: every choice of the signed-in Builder's form "New record
+ * with lines", in the form's own words. The first listed choice is the record
+ * type the form was opened on; the others are the links the author may read.
+ */
+const linkedDocumentInput = ([, ...links]: readonly [string, ...string[]]) => {
+  const link = z.strictObject({
+    target: z
+      .enum(links as [string, ...string[]])
+      .meta({ description: 'A listed record type ID' }),
+    label: settlementName,
+  });
+  const linked = {
+    headerReference: link
+      .optional()
+      .meta({ description: 'A required link on each record, e.g. Customer' }),
+    reference: link
+      .optional()
+      .meta({ description: 'A required link on each line, e.g. Item' }),
+  };
+  return z.strictObject({
+    kind: z.literal('linkedDocument'),
+    label: settlementName.meta({ description: 'The new record type' }),
+    // With no readable record type the two links are not offered at all.
+    ...(links.length ? linked : ({} as typeof linked)),
+    linesLabel: settlementName.meta({ description: 'The line table' }),
+    valueLabel: settlementName.meta({
+      description: 'The main field of each line, e.g. Quantity',
+    }),
+    valueType: z.enum(STAFF_LINE_VALUE_TYPES),
+    columns: z
+      .array(
+        z.strictObject({
+          label: settlementName,
+          format: z.enum(STAFF_LINE_FORMATS),
+        }),
+      )
+      .max(3)
+      .optional()
+      .meta({ description: 'Up to three more required line fields' }),
+    timeEntries: z.boolean().optional(),
+    stock: z.enum(['take', 'valued', ...STAFF_STOCK_PLANS]).optional(),
+    enteredUnits: z.boolean().optional(),
+    stockLimitLabel: settlementName.optional(),
+    progressLabel: settlementName.optional(),
+    progressBaseUnit: z.boolean().optional(),
+    progressRateLabel: settlementName.optional(),
+    openApproval: z.boolean().optional(),
+    recordCost: z.boolean().optional(),
+    invoice: z
+      .strictObject({
+        label: settlementName,
+        amountLabel: settlementName.meta({
+          description: 'The label of one money column',
+        }),
+        prefix: numberPrefix,
+        receipt: z
+          .strictObject({
+            label: settlementName,
+            prefix: numberPrefix,
+            applicationLabel: settlementName,
+          })
+          .optional()
+          .meta({ description: 'The customer payment for this invoice' }),
+      })
+      .optional(),
+  });
+};
+
+/** AI-NEW-RECORD-1: what the form would post for the same choices. */
+export interface LinkedDocumentProposal {
+  readonly label: string;
+  readonly fieldType: StaffLineValueType;
+  readonly document: LinkedDocumentChoice;
+}
+export function linkedDocumentProposal(
+  selection: z.infer<ReturnType<typeof linkedDocumentInput>>,
+): LinkedDocumentProposal {
+  const {
+    kind: _kind,
+    label,
+    valueType,
+    stock,
+    columns,
+    timeEntries,
+    enteredUnits,
+    progressBaseUnit,
+    openApproval,
+    recordCost,
+    headerReference,
+    reference,
+    stockLimitLabel,
+    progressLabel,
+    progressRateLabel,
+    invoice,
+    ...names
+  } = selection;
+  void _kind;
+  // An unticked box or an empty control is absent, as when it is posted.
+  return {
+    label,
+    fieldType: valueType,
+    document: {
+      ...names,
+      ...(columns?.length && { columns }),
+      ...(headerReference && { headerReference }),
+      ...(reference && { reference }),
+      ...(stock === 'take' && { stock: true as const }),
+      ...(stock === 'valued' && { stock: 'withCost' as const }),
+      ...(isStaffStockPlan(stock) && { stock }),
+      ...(stockLimitLabel && { stockLimitLabel }),
+      ...(progressLabel && { progressLabel }),
+      ...(progressRateLabel && { progressRateLabel }),
+      ...(progressBaseUnit && { progressBaseUnit: true as const }),
+      ...(enteredUnits && { enteredUnits: true as const }),
+      ...(openApproval && { openApproval: true as const }),
+      ...(recordCost && { recordCost: true as const }),
+      ...(timeEntries && { timeEntries: true as const }),
+      ...(invoice && {
+        invoice: {
+          label: invoice.label,
+          amountLabel: invoice.amountLabel,
+          prefix: invoice.prefix,
+          ...(invoice.receipt && { receipt: invoice.receipt }),
+        },
+      }),
+    },
+  };
+}
+
+/**
+ * BUILDER-REFUND-CHOICE-1: a change set may be drafted as one typed
+ * selection instead of raw members. The drafter rebuilds the members from
+ * the selection with the same builder Customize uses, so the model names
+ * only a listed choice and its own words. Each entry is offered only when
+ * the caller's targets list a choice for it; add an entry to add a selection.
+ */
+const additionPrefix = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+  .meta({ description: 'A number prefix in capitals, each one different' });
+export const CHANGE_SET_SELECTIONS = {
+  customerCreditRefund: {
+    /** The listed choices this selection draws on, or none (not offered). */
+    choices: (targets: {
+      customerCreditRefunds?: readonly { credit: string }[];
+    }) => (targets.customerCreditRefunds ?? []).map((choice) => choice.credit),
+    input: (credits: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('customerCreditRefund'),
+        credit: z
+          .enum(credits)
+          .meta({ description: 'A listed refundable customer credit ID' }),
+        label: name.meta({ description: 'The new refund record type' }),
+        applicationLabel: name.meta({
+          description: 'The new record type applying the credit to the refund',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Refund number prefix in capitals, such as RF',
+          }),
+      }),
+    guidance:
+      'To refund a customer their available credit in cash, draft {kind: "changeSet", selection: {kind: "customerCreditRefund", credit, label, applicationLabel, prefix}} with no patches: credit is a listed refundable customer credit ID, label names the new refund record type, applicationLabel the record type that applies the credit to it, prefix its number prefix. Issuing a refund debits the customer’s receivable and credits cash; nothing is paid by drafting it. Never void a payment to refund it.',
+  },
+  // DEPOSIT-HOLD-1: the refund's builder with the record the money is held
+  // for. The reader checks heldFor against this author's own list.
+  customerCreditHold: {
+    choices: (targets: {
+      customerCreditRefunds?: readonly { credit: string }[];
+      heldMoneyTargets?: readonly unknown[];
+    }) =>
+      targets.heldMoneyTargets?.length
+        ? (targets.customerCreditRefunds ?? []).map((choice) => choice.credit)
+        : [],
+    input: (credits: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('customerCreditHold'),
+        credit: z.enum(credits).meta({
+          description: 'A listed customer credit ID the money is taken from',
+        }),
+        heldFor: z.string().min(1).max(180).meta({
+          description: 'A listed record type ID money can be held for',
+        }),
+        label: name.meta({ description: 'The new held-money record type' }),
+        applicationLabel: name.meta({
+          description: 'The new record type applying the credit to the hold',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Held-money number prefix in capitals, such as HM',
+          }),
+      }),
+    guidance:
+      'To hold money received from a customer against a record (a deposit owed back, never income), draft {kind: "changeSet", selection: {kind: "customerCreditHold", credit, heldFor, label, applicationLabel, prefix}} with no patches: credit is a listed customer credit ID, heldFor a listed record type ID, label names the new held-money record type, applicationLabel the record type that applies the credit to it, prefix its number prefix. Issuing a hold debits the customer’s receivable and credits a liability. To give the money back or use it on an invoice, a person releases the applied amount and voids the hold, then refunds or applies the credit. Nothing is held by drafting it.',
+  },
+  supplierSettlement: {
+    choices: (targets: {
+      supplierSettlements?: readonly { target: string }[];
+    }) => (targets.supplierSettlements ?? []).map((choice) => choice.target),
+    input: (suppliers: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('supplierSettlement'),
+        target: z
+          .enum(suppliers)
+          .meta({ description: 'A listed supplier record type ID' }),
+        label: settlementName.meta({
+          description: 'The new supplier bill record type',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({ description: 'Bill number prefix in capitals, such as SB' }),
+        paymentLabel: settlementName.meta({
+          description: 'The new supplier payment record type',
+        }),
+        paymentPrefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Payment number prefix in capitals, unlike the bill',
+          }),
+        applicationLabel: settlementName.meta({
+          description: 'The new record type applying a payment to a bill',
+        }),
+      }),
+    guidance:
+      'To set up supplier bills and payments, draft {kind: "changeSet", selection: {kind: "supplierSettlement", target, label, prefix, paymentLabel, paymentPrefix, applicationLabel}} with no patches: target is a listed supplier record type ID, label and prefix name the bill type and its number prefix, paymentLabel and paymentPrefix the payment type, applicationLabel the type that applies a payment to a bill. A bill credits the payable and a payment debits it; nothing is posted by drafting it, and no order, receipt or stock is inferred.',
+  },
+  /**
+   * BANK-RECONCILIATION-1: the customer receipt the Customize form builds
+   * (draftCustomerReceipt): received money is debited to undeposited funds,
+   * where a bank deposit (the company page's Deposit receipts) takes it.
+   */
+  customerReceipt: {
+    choices: (targets: { customerReceipts?: readonly { target: string }[] }) =>
+      (targets.customerReceipts ?? []).map((choice) => choice.target),
+    input: (invoices: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('customerReceipt'),
+        target: z
+          .enum(invoices)
+          .meta({ description: 'A listed customer invoice record type ID' }),
+        label: settlementName.meta({
+          description: 'The new customer receipt record type',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Receipt number prefix in capitals, such as RC',
+          }),
+        applicationLabel: settlementName.meta({
+          description: 'The new record type applying a receipt to an invoice',
+        }),
+      }),
+    guidance:
+      'To record customer payments that are later deposited to the bank, draft {kind: "changeSet", selection: {kind: "customerReceipt", target, label, prefix, applicationLabel}} with no patches: target is a listed customer invoice record type ID, label and prefix name the receipt type and its number prefix, applicationLabel the type that applies a receipt to an invoice. A receipt credits the receivable and debits undeposited funds; the money reaches the bank account only when a person deposits it (Deposit receipts on the company page), and is then reconciled against the bank statement. Nothing is posted or deposited by drafting it.',
+  },
+  /**
+   * BUILDER-EXISTING-1: the Customize form "Add to <record type>"
+   * (draftRecordAdditions). The reader checks the boxes against the type's
+   * own offers; the form is where the author changes and saves them.
+   */
+  recordAdditions: {
+    choices: (targets: { recordAdditions?: readonly { entityId: string }[] }) =>
+      (targets.recordAdditions ?? []).map((choice) => choice.entityId),
+    input: (types: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('recordAdditions'),
+        target: z
+          .enum(types)
+          .meta({ description: 'A listed existing record type ID' }),
+        timeEntries: z.literal(true).optional(),
+        recordCost: z.literal(true).optional(),
+        invoice: z
+          .strictObject({
+            label: settlementName.meta({
+              description: 'The new customer invoice record type',
+            }),
+            prefix: additionPrefix,
+            amount: z
+              .string()
+              .meta({ description: 'A listed amount ID of that type' }),
+            customer: z
+              .string()
+              .meta({ description: 'The customer ID listed with it' }),
+            receipt: z
+              .strictObject({
+                label: settlementName.meta({
+                  description: 'The new customer payment record type',
+                }),
+                prefix: additionPrefix,
+                applicationLabel: settlementName.meta({
+                  description:
+                    'The new record type applying a payment to an invoice',
+                }),
+              })
+              .optional(),
+          })
+          .optional(),
+      }),
+    guidance:
+      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them.',
+  },
+  /**
+   * AI-NEW-RECORD-1: the signed-in Builder's "New record with lines". Only
+   * `proposeLinkedDocument` lists choices for it, and its answer fills in the
+   * form; it is never saved from here.
+   */
+  linkedDocument: {
+    choices: (targets: {
+      linkedDocuments?: {
+        readonly parent: { readonly target: string };
+        readonly links: readonly { readonly target: string }[];
+      };
+    }) =>
+      targets.linkedDocuments
+        ? [
+            targets.linkedDocuments.parent.target,
+            ...targets.linkedDocuments.links.map((link) => link.target),
+          ]
+        : [],
+    input: linkedDocumentInput,
+    guidance: [
+      'To propose a new record type with lines, draft {kind: "changeSet", selection: {kind: "linkedDocument", label, linesLabel, valueLabel, valueType, ...}} with no patches. The answer only fills in a form a person then checks, previews and saves; nothing is saved by it.',
+      'Every record already has a required Name and a required link to the record type the form was opened on, and every line a line number and a required Description: do not add them again. A money column adds one Currency to the record.',
+      'headerReference is one more required link on the record (the customer or supplier); reference is one required link on each line (the item). Both name a listed record type ID. columns are up to three more required line fields.',
+      'stock needs reference and valueType number or exactDecimal: "take" takes the lines from stock by quantity, "valued" at moving average cost; "supply" plans incoming stock, "demand" outgoing; "demandAndTake" plans outgoing stock and takes it on confirmation, "demandAndTakeWithCost" the same at moving average cost; "receive", "receiveAgainstLines", "receiveAgainstSupply" and "receiveAgainstSupplyWithCost" receive stock and need headerReference and exactDecimal (the last three name the source record type as headerReference).',
+      'timeEntries: people clock in and out on each record. openApproval: opening a record needs an approval (supply, demand and the two demandAndTake actions only). recordCost: the cost of taken stock is recorded on each record (demandAndTakeWithCost only). enteredUnits: lines may be entered in any unit (take, valued or a receive action, exactDecimal). stockLimitLabel names an optional maximum per slip (demandAndTake actions, exactDecimal). progressLabel names a second record type that tracks partial quantities (supply or demand, exactDecimal), with optional progressBaseUnit and progressRateLabel.',
+      'invoice bills the lines: it needs headerReference (the customer), a demandAndTake action and amountLabel naming one money column; its receipt records the customer payment, with another prefix. Leave out everything the person did not ask for.',
+    ].join(' '),
+  },
+} as const;
+export type ChangeSetSelectionKind = keyof typeof CHANGE_SET_SELECTIONS;
+export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
+  Object.keys(CHANGE_SET_SELECTIONS) as ChangeSetSelectionKind[],
+);
+/** The selection kinds with at least one listed choice in these targets. */
+export function offeredChangeSetSelections(targets: {
+  customerCreditRefunds?: readonly { credit: string }[];
+  heldMoneyTargets?: readonly { target: string }[];
+  supplierSettlements?: readonly { target: string }[];
+  customerReceipts?: readonly { target: string }[];
+  recordAdditions?: readonly { entityId: string }[];
+  linkedDocuments?: {
+    readonly parent: { readonly target: string };
+    readonly links: readonly { readonly target: string }[];
+  };
+}): Readonly<
+  Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
+> {
+  const offered: Partial<
+    Record<ChangeSetSelectionKind, readonly [string, ...string[]]>
+  > = {};
+  for (const kind of CHANGE_SET_SELECTION_KINDS) {
+    const choices = CHANGE_SET_SELECTIONS[kind].choices(targets);
+    if (choices.length) offered[kind] = choices as [string, ...string[]];
+  }
+  return offered;
+}
+/** The selection a change set may carry, over exactly the offered choices. */
+export function changeSetSelectionSchema(
+  offered: Readonly<
+    Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
+  >,
+): z.ZodType | undefined {
+  const variants = CHANGE_SET_SELECTION_KINDS.flatMap((kind) => {
+    const choices = offered[kind];
+    return choices ? [CHANGE_SET_SELECTIONS[kind].input(choices)] : [];
+  });
+  if (!variants.length) return undefined;
+  return variants.length === 1
+    ? variants[0]
+    : z.discriminatedUnion(
+        'kind',
+        variants as unknown as [z.ZodObject, z.ZodObject, ...z.ZodObject[]],
+      );
+}
+/** Description lines for the offered selections only. */
+export function changeSetSelectionLines(
+  offered: Readonly<Partial<Record<ChangeSetSelectionKind, unknown>>>,
+): readonly string[] {
+  return CHANGE_SET_SELECTION_KINDS.filter((kind) => offered[kind]).map(
+    (kind) =>
+      `- changeSet selection ${kind}: ${CHANGE_SET_SELECTIONS[kind].guidance}`,
+  );
 }
 
 /** Coverage for the fail-closed test: every patch kind is drafted or excepted. */

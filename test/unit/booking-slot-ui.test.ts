@@ -20,7 +20,10 @@ import {
   bookingValue,
   bookingNotices,
   resolveInterval,
+  resolveWhen,
   shownInterval,
+  statableMove,
+  whenWords,
   type LiveBookings,
 } from '../../apps/web/src/booking-task.js';
 import {
@@ -52,6 +55,7 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -59,9 +63,7 @@ const ent = (local: string) => `${NS}:entity.custom_${local}`;
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Row;
 const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,
@@ -839,4 +841,116 @@ test("a non-booking Task's refused step keeps 'Retry same request'", () => {
   assert.equal(bookingRefusal('booking.somethingNew', 'hold', words, 0), null);
   const source = readFileSync('apps/web/src/surface-composition.ts', 'utf8');
   assert.match(source, /value="retry">Retry same request<\/button>/u);
+});
+
+test('BOOKING-TIMES-1: a stated time is one instant of the business zone, read back from that instant', () => {
+  const zone = 'Europe/Berlin';
+  const at = resolveWhen('2031-03-04T09:00', '', zone);
+  assert.deepEqual(at, { kind: 'value', instant: '2031-03-04T08:00:00.000Z' });
+  assert.equal(
+    whenWords('start', '2031-03-04T08:00:00.000Z', zone),
+    'Handed over on Tuesday 4 March 2031 at 09:00 (Europe/Berlin).',
+  );
+  // 02:30 happens twice on 26 October 2031: asked, never guessed, and the
+  // confirmation says which one was chosen.
+  const twice = resolveWhen('2031-10-26T02:30', '', zone);
+  assert.ok(twice.kind === 'problem');
+  assert.match(twice.problem, /^Which 02:30\?/u);
+  for (const [offset, instant, label] of [
+    ['7200', '2031-10-26T00:30:00.000Z', 'UTC+02:00'],
+    ['3600', '2031-10-26T01:30:00.000Z', 'UTC+01:00'],
+  ] as const) {
+    assert.deepEqual(resolveWhen('2031-10-26T02:30', offset, zone), {
+      kind: 'value',
+      instant,
+    });
+    assert.equal(
+      whenWords('return', instant, zone),
+      `Came back on Sunday 26 October 2031 at 02:30 ${label} (Europe/Berlin).`,
+    );
+  }
+  // An offset left over from such a time does not move another one.
+  assert.deepEqual(resolveWhen('2031-03-04T09:00', '7200', zone), at);
+  const gap = resolveWhen('2031-03-30T02:30', '', zone);
+  assert.ok(gap.kind === 'problem' && /does not exist/u.test(gap.problem));
+  assert.equal(resolveWhen('soon', '', zone).kind, 'problem');
+  assert.equal(resolveWhen('2031-03-04T09:00', '', null).kind, 'problem');
+  assert.deepEqual(resolveWhen('', '', zone), { kind: 'empty' });
+  assert.equal(
+    whenWords('return', null, zone),
+    'Came back at the moment this is confirmed.',
+  );
+});
+
+test('BOOKING-TIMES-1: the time is asked only where it is sent whole and shown back', () => {
+  const booking = {
+    bindingVersion: 'booking.fulfilment/v1',
+    kind: 'unit',
+    operation: 'start',
+  };
+  const step = {
+    stepId: 'one',
+    operation: { targetId: 'x:operation.out' },
+    bindings: [
+      {
+        path: ['arguments', 'reason'],
+        value: { source: 'input', inputId: 'x:input.note' },
+      },
+    ],
+  };
+  const asked = (over: Row = {}, bound: Row = {}) =>
+    statableMove({ steps: [step], ...over } as never, { ...booking, ...bound });
+  assert.deepEqual(asked(), {
+    stepId: 'one',
+    operation: 'start',
+    noteInputId: 'x:input.note',
+  });
+  assert.equal(
+    asked({}, { operation: 'return', kind: 'pool' })?.operation,
+    'return',
+  );
+  const timed = {
+    path: ['arguments', 'effectiveAt'],
+    value: { source: 'input', inputId: 'x:input.at' },
+  };
+  for (const [over, bound] of [
+    [{ steps: [step, step] }],
+    [{ steps: [{ ...step, each: 'lines' }] }],
+    [{ steps: [{ ...step, bindings: [] }] }],
+    [{ steps: [{ ...step, bindings: [...step.bindings, timed] }] }],
+    [{ presentation: { task: {} } }],
+    [{}, { kind: 'class' }],
+    [{}, { operation: 'swap' }],
+    [{}, { bindingVersion: 'booking.kit/v1' }],
+  ] as const)
+    assert.equal(asked(over, bound), null, JSON.stringify([over, bound]));
+});
+
+test('BOOKING-TIMES-1: only a refusal of a stated time returns to the field', () => {
+  const words = {
+    unit: 'U-7',
+    owner: 'visit',
+    role: 'Van',
+    zone: null,
+    pinnedDeadline: null,
+    verb: 'return',
+  };
+  const of = (code: string, stated: boolean) =>
+    bookingRefusal(code, 'return', { ...words, stated }, 0)!;
+  for (const code of [
+    'booking.effectiveTimeOutsideBound',
+    'booking.inconsistentTimeline',
+    'booking.historicalOverlap',
+    'booking.stockPeriodClosed',
+    'booking.stockShortThen',
+    'booking.beforeBooksStart',
+    'booking.invalidEffectiveTime',
+    'booking.invalidStart',
+  ]) {
+    assert.ok(of(code, true).besideTime, code);
+    assert.ok(of(code, true).returnsToEntry, code);
+    assert.equal(of(code, false).besideTime, undefined, code);
+    assert.equal(of(code, false).returnsToEntry, false, code);
+  }
+  assert.equal(of('booking.capacityTaken', true).besideTime, undefined);
 });

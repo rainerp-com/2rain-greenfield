@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "OWNER-JOURNEYS-4",
+  "entries": [
+    {
+      "name": "purchase-click-wrong-amount",
+      "file": "test/postgres/owner-clicks-purchase.test.ts",
+      "claim": "A wrong amount shown on a page is caught before it is confirmed: an arrival entered at CAD 5 shows CAD 25.00 on the Receive stock page the owner reads, and the purchase click-through fails there, before stock or money moves.",
+      "original": "          cost: '4',\n",
+      "replacement": "          cost: '5',\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-purchase.test.ts"],
+        "namePattern": "an owner alone builds and runs a purchase"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-purchase.test.ts",
+          "name": "an owner alone builds and runs a purchase by clicking",
+          "expected": "the receipt page did not show five units at the actual price"
+        }
+      ]
+    },
+    {
+      "name": "sale-click-missing-posting",
+      "file": "test/postgres/owner-clicks-sale.test.ts",
+      "claim": "A missing posting is caught: when Take from stock is never confirmed on its page, the sale click-through finds no shipment of 6 in stock.",
+      "original": "        await o.press('Confirm Take from stock');\n        assert.match(await o.text(), /Take from stock complete\\./u);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/owner-clicks-sale.test.ts"],
+        "namePattern": "an owner alone builds and runs a sale"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-sale.test.ts",
+          "name": "an owner alone builds and runs a sale by clicking",
+          "expected": "Take from stock did not post one shipment of 6 worth CAD 15"
+        }
+      ]
+    },
+    {
+      "name": "purchase-click-disabled-button",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "A disabled button is never pressed: when the record page renders its step and command buttons disabled, the purchase click-through refuses to press Open instead of submitting the form behind the page.",
+      "original": "<button type=\"submit\" data-action-id=\"${escapeHtml(operation.operationId)}\"${next ?",
+      "replacement": "<button type=\"submit\" disabled data-action-id=\"${escapeHtml(operation.operationId)}\"${next ?",
+      "test": {
+        "files": ["test/postgres/owner-clicks-purchase.test.ts"],
+        "namePattern": "an owner alone builds and runs a purchase"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-purchase.test.ts",
+          "name": "an owner alone builds and runs a purchase by clicking",
+          "expected": "\"Open\" is disabled"
+        }
+      ]
+    },
+    {
+      "name": "purchase-click-swapped-headings",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "Debit and credit cannot be swapped unnoticed: when the issue preview labels its debit column Credit and its credit column Debit, the purchase click-through fails on the bill's preview headings before it is confirmed.",
+      "original": "            `Debit ${currency}`,\n            `Credit ${currency}`,\n",
+      "replacement": "            `Credit ${currency}`,\n            `Debit ${currency}`,\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-purchase.test.ts"],
+        "namePattern": "an owner alone builds and runs a purchase"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-purchase.test.ts",
+          "name": "an owner alone builds and runs a purchase by clicking",
+          "expected": "the preview headings changed: a value could be read under the wrong heading"
+        }
+      ]
+    },
+    {
+      "name": "purchase-click-request-beside-browser",
+      "file": "test/postgres/owner-clicks-purchase.test.ts",
+      "claim": "A step sent beside the browser is caught whatever it declares: one signed-in request the test sends itself once the designs are live (the Node transport with the owner's own cookie and a browser's user agent) reaches the ERP listener and not the owner's page's own log, and the purchase fails on the one-for-one comparison.",
+      "original": "        clock.mark('designs');\n",
+      "replacement": "        clock.mark('designs');\n        await (\n          await import('../helpers/staff-preview-client.js')\n        ).transport(\n          f,\n          (await page.context().cookies(realm.erpOrigin)).find(\n            (cookie) => cookie.name === '__Host-erp-session',\n          )!.value,\n        )('/', undefined, {\n          'user-agent':\n            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',\n        });\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-purchase.test.ts"],
+        "namePattern": "an owner alone builds and runs a purchase"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-purchase.test.ts",
+          "name": "an owner alone builds and runs a purchase by clicking",
+          "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    },
+    {
+      "name": "sale-click-location-beside-browser",
+      "file": "test/postgres/owner-clicks-sale.test.ts",
+      "claim": "The first location is clicked and the request log covers it: one signed-in request the test sends itself (the Node transport with the owner's own cookie) while the owner clicks the Location form fails the sale on the one-for-one comparison.",
+      "original": "        await o.watch();\n",
+      "replacement": "        await o.watch();\n        await (\n          await import('../helpers/staff-preview-client.js')\n        ).transport(\n          f,\n          (await page.context().cookies(realm.erpOrigin)).find(\n            (cookie) => cookie.name === '__Host-erp-session',\n          )!.value,\n        )('/');\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-sale.test.ts"],
+        "namePattern": "an owner alone builds and runs a sale"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-sale.test.ts",
+          "name": "an owner alone builds and runs a sale by clicking",
+          "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    },
+    {
+      "name": "purchase-click-record-label",
+      "file": "packages/postgres-provider/src/record-labels.ts",
+      "claim": "A stock preview is read as the full label a person reads: when the page names the product and the warehouse without their codes ('Seal kit', 'North depot'), which the helper accepted before, the purchase click-through fails on the Receive stock page before it is confirmed.",
+      "original": "  if (title && code && title !== code) return `${title} (${code})`;\n",
+      "replacement": "  if (title && code && title !== code) return title;\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-purchase.test.ts"],
+        "namePattern": "an owner alone builds and runs a purchase"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-purchase.test.ts",
+          "name": "an owner alone builds and runs a purchase by clicking",
+          "expected": "the receipt page did not show five units at the actual price"
+        }
+      ]
+    },
+    {
+      "name": "purchase-click-retired-step-recorded",
+      "file": "test/helpers/staff-browser-fixture.ts",
+      "claim": "BATCH-250B (OWNER-JOURNEYS-5 review R10, renamed from purchase-click-designs-counted): what this proves is that the purchase journey's scoreboard is wired to the fixture's ledger and exact at the journey level: a retired step recorded anywhere while the owner clicks (here the test-hosted draft writer, recorded by the deployed ERP listener on every forwarded request) fails the purchase on its debts. A design sent beside the browser is caught by purchase-click-request-beside-browser, not by this entry.",
+      "original": "            deployedErp.forward(req, res);\n",
+      "replacement": "            debts?.record('fixtureHostsStaffDraftWriter');\n            deployedErp.forward(req, res);\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-purchase.test.ts"],
+        "namePattern": "an owner alone builds and runs a purchase"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-purchase.test.ts",
+          "name": "an owner alone builds and runs a purchase by clicking",
+          "expected": "the journey used a different set of operator or service steps"
+        }
+      ]
+    },
+    {
+      "name": "sale-click-receive-summary",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "claim": "The sale's Receive stock page is read before it is confirmed, its sentence included: when the page says the accrued liability is debited and inventory credited, the sale click-through fails there.",
+      "original": "'. Debit inventory and credit the accrued liability for goods received but not yet billed. This creates no supplier bill.' +",
+      "replacement": "'. Debit the accrued liability and credit inventory for goods received but not yet billed. This creates no supplier bill.' +",
+      "test": {
+        "files": ["test/postgres/owner-clicks-sale.test.ts"],
+        "namePattern": "an owner alone builds and runs a sale"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-sale.test.ts",
+          "name": "an owner alone builds and runs a sale by clicking",
+          "expected": "the receipt page did not say inventory is debited"
+        }
+      ]
+    },
+    {
+      "name": "close-in-order-throws-at-once",
+      "file": "test/helpers/close-in-order.ts",
+      "claim": "A fixture close step that throws at once (the directory removal, or a close that fails before returning a promise) is collected, so it can neither replace the journey's error nor leave the later steps unrun.",
+      "original": "    await Promise.resolve()\n      .then(step)\n",
+      "replacement": "    await Promise.resolve(step())\n",
+      "test": {
+        "files": ["test/unit/close-in-order.test.ts"],
+        "namePattern": "closeInOrder collects"
+      },
+      "kills": [
+        {
+          "file": "test/unit/close-in-order.test.ts",
+          "name": "closeInOrder collects a step that throws at once and runs the rest",
+          "expected": "closed badly at once"
+        }
+      ]
+    }
+  ]
+}

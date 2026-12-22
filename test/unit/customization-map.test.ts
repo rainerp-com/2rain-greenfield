@@ -39,6 +39,7 @@ import {
   MapDraftSchema,
 } from '../../packages/customization/src/index.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const base = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -385,7 +386,7 @@ test('a label-only upgrade compiles active and retired Map choices', async () =>
     }),
   ];
   const { application } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const tip = serializeRelease(application);
   const acknowledgement = readUnboundPermissionAcknowledgementFor(

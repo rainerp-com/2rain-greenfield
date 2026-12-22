@@ -1,0 +1,11 @@
+{
+  "packet": "DEFERRED-REVENUE-1",
+  "rationale": {
+    "unobserved": "DEFERRED-REVENUE-1 (recorded at batch 245, where COVERAGE-RECURSION-1's finite walk first reached it): an issue posting's recognition over time (`counterRole.recognition`: a start date with an end date or a number of periods, or a credit note's link to the deferred invoice) is opted into by an owner on a lined invoice or credit; no coverage sample declares one. test/postgres/ledger-recognition.test.ts declares and posts it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.openItemPostings[].counterRole.recognition.$presence",
+    "authoredLanguage:$.openItemPostings[].counterRole.recognition.endFieldId.$presence",
+    "authoredLanguage:$.openItemPostings[].counterRole.recognition.periodsFieldId.$presence"
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "POSTING-BATCH-1",
+  "entries": [
+    {
+      "name": "posting-batch-record",
+      "claim": "The posting for a newly declared document records its server-bound target.",
+      "file": "packages/customization/src/patch.ts",
+      "original": "return { ...member, shape };",
+      "replacement": "return member;",
+      "test": {
+        "files": ["test/unit/docgen-bill-customize.test.ts"],
+        "namePattern": "a new document and its posting in one change record the compiled target for replay"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-bill-customize.test.ts",
+          "name": "a new document and its posting in one change record the compiled target for replay",
+          "expected": "The stored posting lost its target"
+        }
+      ]
+    },
+    {
+      "name": "posting-batch-rebind",
+      "claim": "An existing posting pin cannot be silently rebound on a changed candidate.",
+      "file": "packages/customization/src/patch.ts",
+      "original": "(member.shape && canonicalize(member.shape) !== canonicalize(shape))",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/docgen-bill-customize.test.ts"],
+        "namePattern": "a new document and its posting in one change record the compiled target for replay"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-bill-customize.test.ts",
+          "name": "a new document and its posting in one change record the compiled target for replay",
+          "expected": "Recording silently rebound an existing posting"
+        }
+      ]
+    }
+  ]
+}

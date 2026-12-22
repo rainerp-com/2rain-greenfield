@@ -1,0 +1,764 @@
+{
+  "version": 1,
+  "packet": "SANDBOXED-LOGIC-2",
+  "entries": [
+    {
+      "name": "logic-block-host-revalidation",
+      "file": "packages/postgres-provider/src/logic-block-binding.ts",
+      "claim": "A value an approved block returns is stored only after the host re-validates it against its field (type, precision, scale, length, choices) and the use's declared bounds; the platform, not the block, decides what is stored.",
+      "original": "      const stored = logicBlockStoredValue(\n        set,\n        port,\n        target,\n        evaluation.values[set.port],\n      );\n",
+      "replacement": "      const stored = { value: String(evaluation.values[set.port]) } as\n        | { value: string }\n        | string;\n",
+      "test": {
+        "files": ["test/unit/logic-block-use.test.ts"],
+        "namePattern": "a value is stored only after the host re-validates it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-use.test.ts",
+          "name": "a value is stored only after the host re-validates it against its field and bounds",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-guard",
+      "file": "packages/postgres-provider/src/logic-block-binding.ts",
+      "claim": "A save an approved block's guard refuses is not stored.",
+      "original": "      if (evaluation.values[guard.port] !== true)\n",
+      "replacement": "      if (false)\n",
+      "test": {
+        "files": ["test/unit/logic-block-use.test.ts"],
+        "namePattern": "a false guard refuses the save"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-use.test.ts",
+          "name": "a false guard refuses the save before anything is stored",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-stored-program",
+      "file": "packages/postgres-provider/src/logic-block-verification.ts",
+      "claim": "Approval refuses a calculation whose stored program is not exactly what its reviewed code compiles to, so the code a reviewer read is the code that runs.",
+      "original": "      block.compiled?.executable !== check.executable\n",
+      "replacement": "      false\n",
+      "test": {
+        "files": ["test/unit/logic-block-use.test.ts"],
+        "namePattern": "approval refuses a stored program"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-use.test.ts",
+          "name": "approval refuses a stored program that is not what the reviewed code compiles to",
+          "expected": "a stored program that differs from its reviewed code was approved"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-review-quoting",
+      "file": "packages/customization/src/logic-block-review.ts",
+      "claim": "An author's description cannot pose as a platform line in the reviewer's view: every description line carries a quote prefix.",
+      "original": "    ...block.description.split('\\n').map((line) => `  > ${visible(line)}`),\n",
+      "replacement": "    ...block.description.split('\\n').map((line) => visible(line)),\n",
+      "test": {
+        "files": ["test/unit/logic-block-use.test.ts"],
+        "namePattern": "review text from the author cannot pose"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-use.test.ts",
+          "name": "review text from the author cannot pose as a platform line",
+          "expected": "an author line reads as the platform sentence"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-replay-scope",
+      "file": "packages/customization/src/upgrade-replay.ts",
+      "claim": "Upgrade replay skips description and examples only for saveLogicBlock; every other kind still binds IDs under those keys, so no upgrade conflict is missed.",
+      "original": "const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];\n",
+      "replacement": "const proseKeys = [\n  'label',\n  'message',\n  'text',\n  'value',\n  'bodyDigest',\n  'description',\n  'examples',\n];\n",
+      "test": {
+        "files": ["test/unit/logic-block-use.test.ts"],
+        "namePattern": "upgrade replay skips a block"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-use.test.ts",
+          "name": "upgrade replay skips a block’s prose and examples for that kind only",
+          "expected": "another kind’s description no longer counts for upgrade conflicts"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-serving-compile",
+      "file": "packages/postgres-provider/src/logic-block-runtime.ts",
+      "claim": "The serving process never compiles tenant TypeScript: the block runtime and the record save path never load the compiler half.",
+      "original": "import {\n  canonicalize,\n  logicBlockValuesProblem,\n",
+      "replacement": "import './logic-block-compile.js';\nimport {\n  canonicalize,\n  logicBlockValuesProblem,\n",
+      "test": {
+        "files": ["test/architecture/logic-block-authority.test.ts"],
+        "namePattern": "the serving process runs only the stored program"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/logic-block-authority.test.ts",
+          "name": "the serving process runs only the stored program: the save path never loads the logic block compiler",
+          "expected": "the logic block runtime loads the compiler"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-optional-null",
+      "file": "packages/postgres-provider/src/logic-block-binding.ts",
+      "claim": "Owner ruling 1: an empty field bound to an optional input gives the block null and the save goes on with the block’s declared answer for null, instead of being refused.",
+      "original": "    return port.type !== 'rows' && port.optional\n      ? { value: null }\n      : 'needs a value';\n",
+      "replacement": "    return 'needs a value';\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "an empty optional input gives the block null"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "an empty optional input gives the block null and its declared answer; an empty required input still refuses",
+          "expected": "Discount % needs a value"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-optional-example",
+      "file": "packages/canonical-model/src/logic-block.ts",
+      "claim": "Owner ruling 1: a block with an optional input must declare, in an example, what it gives when that input is empty (null), so the reviewer sees it.",
+      "original": "        !block.examples.some((example) => example.input[port.key] === null)\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "an empty optional input gives the block null"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "an empty optional input gives the block null and its declared answer; an empty required input still refuses",
+          "expected": "an optional input without a null example was accepted"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-unchanged-value",
+      "file": "packages/postgres-provider/src/logic-block-binding.ts",
+      "claim": "Review S3: a calculated value equal to what the field already stores is not added to an edit’s change, so no audit row is written for it and a field a state locks is not edited by an unrelated change.",
+      "original": "        storesSame(target, input.prior[set.fieldId], stored.value)\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a value the field already stores is not added"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a value the field already stores is not added to the change",
+          "expected": "an unchanged calculated value joined the change"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-negative-zero",
+      "file": "packages/postgres-provider/src/logic-block-isolate-worker.ts",
+      "claim": "Review S4: a block returning -0 (Math.round(-0.4), 0 * -1) gives 0 instead of refusing the save.",
+      "original": "        if (typeof value === 'number' && isInteger(value)) return is(value, -0) ? '0' : stringify(value);\n",
+      "replacement": "        if (typeof value === 'number' && isInteger(value) && !is(value, -0)) return stringify(value);\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "-0 from a block is stored as 0"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "-0 from a block is stored as 0",
+          "expected": "a block returning -0 was refused"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-use-field-check",
+      "file": "packages/customization/src/apply/workflow.ts",
+      "claim": "Review S5: a use whose port cannot meet its field (kind, decimal places against the field’s scale) is refused when the change is applied, not discovered on every save after activation.",
+      "original": "    const problem = logicBlockUseFieldProblem(patch.block, use, fieldOf);\n",
+      "replacement": "    const problem = null as string | null;\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a use whose ports cannot meet their fields"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a use whose ports cannot meet their fields is refused when it is applied",
+          "expected": "a use whose port cannot meet its field was applied"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-target-hook",
+      "file": "packages/postgres-provider/src/logic-block-binding.ts",
+      "claim": "Review S2 / owner ruling 2: the write hook refuses a block value aimed at a field the platform computes, numbers, moves or writes, before anything is stored.",
+      "original": "      const owned = input.targetProblem(set);\n",
+      "replacement": "      const owned = null as string | null;\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a field the platform computes, numbers, moves or writes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a field the platform computes, numbers, moves or writes is never a block’s target",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-target-state",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Owner ruling 2: the record’s state field is never a block’s target.",
+      "original": "        op.effect.stateFieldId === id,\n",
+      "replacement": "        false,\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a field the platform computes, numbers, moves or writes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a field the platform computes, numbers, moves or writes is never a block’s target",
+          "expected": "the state field was a target"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-target-assigned",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Owner ruling 2: an assigned (numbered) field is never a block’s target.",
+      "original": "      (op) => !!op.inputContract?.assignedFields?.some((f) => f.fieldId === id),\n",
+      "replacement": "      () => false,\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a field the platform computes, numbers, moves or writes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a field the platform computes, numbers, moves or writes is never a block’s target",
+          "expected": "an assigned number was a target"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-target-derived",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Owner ruling 2: a derived (platform-calculated) field is never a block’s target, so a stored line amount cannot hold two different values depending on which write came last.",
+      "original": "      (op) => !!op.inputContract?.derivedFields?.some((f) => f.fieldId === id),\n",
+      "replacement": "      () => false,\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a field the platform computes, numbers, moves or writes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a field the platform computes, numbers, moves or writes is never a block’s target",
+          "expected": "a derived field was a target"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-target-resolved",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Owner ruling 2: a resolved field (a price or value the platform fills in) is never a block’s target.",
+      "original": "      (op) => !!op.inputContract?.resolvedValues?.some((f) => f.fieldId === id),\n",
+      "replacement": "      () => false,\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a field the platform computes, numbers, moves or writes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a field the platform computes, numbers, moves or writes is never a block’s target",
+          "expected": "a resolved field was a target"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-target-quantity",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Owner ruling 2: a quantity-entry output is never a block’s target.",
+      "original": "        !!op.inputContract?.quantityEntries?.some((entry) =>\n          quantityOutputs(entry).includes(id),\n        ),\n",
+      "replacement": "        false,\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a field the platform computes, numbers, moves or writes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a field the platform computes, numbers, moves or writes is never a block’s target",
+          "expected": "a quantity-entry output was a target"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-target-unwritten",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Owner ruling 2: a field no create or edit action writes (a system, total or core-written column) is never a block’s target.",
+      "original": "  if (!writers.length)\n",
+      "replacement": "  if (false)\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a field the platform computes, numbers, moves or writes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a field the platform computes, numbers, moves or writes is never a block’s target",
+          "expected": "a field no action writes was a target"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-target-create-only",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Owner ruling 2: a field only a create writes is never recalculated by a block on later writes; it can only be a default.",
+      "original": "    set.when === 'always' &&\n",
+      "replacement": "    false &&\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a field the platform computes, numbers, moves or writes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a field the platform computes, numbers, moves or writes is never a block’s target",
+          "expected": "a create-only field was recalculated on later writes"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-release-examples",
+      "file": "packages/postgres-provider/src/logic-block-runtime.ts",
+      "claim": "Owner ruling 3: release verification runs every block’s stored program against each of its own examples; a block that fails one is not admitted.",
+      "original": "      else if (canonicalize(evaluation.values) !== canonicalize(example.output))\n",
+      "replacement": "      else if (false)\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a block that fails its own examples is not admitted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a block that fails its own examples is not admitted with its release",
+          "expected": "a block that fails its own example was admitted"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-instruction-budget",
+      "file": "packages/postgres-provider/src/logic-block-runtime.ts",
+      "claim": "The instruction budget itself, not the wall-clock watchdog, stops an endless loop.",
+      "original": "export const LOGIC_BLOCK_INSTRUCTION_BUDGET = 128;\n",
+      "replacement": "export const LOGIC_BLOCK_INSTRUCTION_BUDGET = 1_000_000_000;\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "the instruction budget itself stops an endless loop"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "the instruction budget itself stops an endless loop, with the watchdog far away",
+          "expected": "the endless loop ran past the instruction budget"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-tenant-cap",
+      "file": "packages/postgres-provider/src/logic-block-runtime.ts",
+      "claim": "Evaluations on records are capped per tenant: past the cap a save is refused as busy instead of starting another isolate.",
+      "original": "    options.tenant === undefined\n      ? () => undefined\n",
+      "replacement": "    true\n      ? () => undefined\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "evaluations are capped per tenant"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "evaluations are capped per tenant: a full tenant waits, then is refused; another tenant is not held back",
+          "expected": "an evaluation ran past its tenant’s cap"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-site-create-update",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on create and update; removing it leaves that writer storing a stale calculated value and skipping the guard.",
+      "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n    setFieldIds: [] as string[],\n    operations: [],\n  };\n",
+      "test": {
+        "files": ["test/postgres/logic-block-record.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-record.test.ts",
+          "name": "an assistant-drafted, independently approved calculation prices a real record, a guard refuses, and a hostile block is contained",
+          "expected": "'1\\.00' !== '400\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-site-move",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block on every writer of the move test's record; removed, the record's create already stores no calculated Charge (the move itself is proven by logic-block-move-kind).",
+      "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n    setFieldIds: [] as string[],\n    operations: [],\n  };\n",
+      "test": {
+        "files": ["test/postgres/logic-block-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-move.test.ts",
+          "name": "a move with arguments recomputes a calculated field and meets its guard (Extend sets Days to 90, 60-day guard)",
+          "expected": "null !== '300.00'"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-site-line-fill",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on line fill; removing it leaves that writer storing a stale calculated value and skipping the guard.",
+      "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n    setFieldIds: [] as string[],\n    operations: [],\n  };\n",
+      "test": {
+        "files": ["test/postgres/logic-block-line-fill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-line-fill.test.ts",
+          "name": "line fill runs the calculation and its guard on every line it creates",
+          "expected": "line fill stored a line without its calculated value"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-site-template-lines",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on template lines; removing it leaves that writer storing a stale calculated value and skipping the guard.",
+      "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n    setFieldIds: [] as string[],\n    operations: [],\n  };\n",
+      "test": {
+        "files": ["test/postgres/logic-block-template-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-template-lines.test.ts",
+          "name": "template lines run the calculation and its guard on every line a create inserts",
+          "expected": "a template line was stored without its calculated value"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-site-rederive",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1 / scenario C: header-driven line re-derivation runs the line's blocks and guard through the shared site; with blocks switched off for that writer alone, a re-derived line keeps a stale calculated value.",
+      "original": "    { ...request, definition: lineUpdate, input: { recordId, patch: {} } },\n    storage,\n    line,\n    derived.input,\n    verifying,\n",
+      "replacement": "    { ...request, definition: lineUpdate, input: { recordId, patch: {} } },\n    storage,\n    line,\n    derived.input,\n    true,\n",
+      "test": {
+        "files": ["test/postgres/logic-block-rederive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-rederive.test.ts",
+          "name": "a header edit that re-derives a line recomputes its calculated field and meets its guard",
+          "expected": "a re-derived line kept a stale calculated value"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-move-kind",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1 / scenario B: a move with arguments runs the blocks and their guard through the shared site; with moves excluded, Extend leaves Charge stale (and \"Extend sets Days to 90\" would pass the 60-day guard).",
+      "original": "    effect.kind !== 'updateRecordEffect' &&\n    effect.kind !== 'transitionStateEffect'\n  )\n    return none;\n",
+      "replacement": "    effect.kind !== 'updateRecordEffect'\n  )\n    return none;\n",
+      "test": {
+        "files": ["test/postgres/logic-block-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-move.test.ts",
+          "name": "a move with arguments recomputes a calculated field and meets its guard (Extend sets Days to 90, 60-day guard)",
+          "expected": "the move did not recompute the calculated field"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-draft-target-check",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Owner ruling 2: drafting refuses, against the compiled candidate and by the field label, a calculation that would set a field the platform computes or one only a create writes.",
+      "original": "    if (useIssues.length)\n      return {\n",
+      "replacement": "    if (false)\n      return {\n",
+      "test": {
+        "files": ["test/postgres/logic-block-targets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-targets.test.ts",
+          "name": "a calculation may not target a platform-computed or create-only field, an empty optional input is null, and an unchanged value stays out of the change",
+          "expected": "a calculation targeting a platform-computed field was drafted"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-release-admission",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "claim": "Owner ruling 3: release admission (every install and approval) refuses a release whose block fails its own examples through its stored program.",
+      "original": "  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);\n",
+      "replacement": "  void logicIssues;\n",
+      "test": {
+        "files": ["test/postgres/logic-block-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-release.test.ts",
+          "name": "a release whose calculation fails its own examples is not admitted",
+          "expected": "a release whose calculation fails its own example was admitted"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-rederive-after-block",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review N1 (orchestrator ruling): after the approved blocks of a write set their fields, the platform re-derives every formula that reads one of them, once, before any check, on every writer; without it Charge (Days x Day rate) is stored from the rate before the block (1000.00 instead of 800.00).",
+      "original": "  if (logic.setFieldIds.length) {\n",
+      "replacement": "  if (false) {\n",
+      "test": {
+        "files": ["test/postgres/logic-block-formula.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-formula.test.ts",
+          "name": "the platform re-derives its formulas after a calculation sets a field they read (create, edit, move with arguments), and refuses a calculation that reads its own result",
+          "expected": "a formula reading a field a calculation sets was not re-derived after it"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-formula-cycle",
+      "file": "packages/postgres-provider/src/logic-block-verification.ts",
+      "claim": "Review N1 (orchestrator ruling): drafting refuses, by label, a calculation that reads a value the platform calculates from a field a calculation on the same record type sets (it would read the value before re-derivation).",
+      "original": "  issues.push(\n    ...logicBlockCycleProblems(\n",
+      "replacement": "  [].push(\n    ...logicBlockCycleProblems(\n",
+      "test": {
+        "files": ["test/postgres/logic-block-formula.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-formula.test.ts",
+          "name": "the platform re-derives its formulas after a calculation sets a field they read (create, edit, move with arguments), and refuses a calculation that reads its own result",
+          "expected": "a calculation reading a value calculated from its own result was drafted"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-approval-use-check",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Review controls (missing): approval re-checks every calculation use against the candidate it would make live, before admitting or approving the release. In-process a single draft's approval reproduces exactly the candidate the drafting check passed, so the re-check guards drafts recorded by an earlier build and upgrade replays; the control removes it and the architecture test that holds its presence and order reds.",
+      "original": "      if (useIssues.length)\n        throw new CustomizationServiceRefusal(\n",
+      "replacement": "      if (false)\n        throw new CustomizationServiceRefusal(\n",
+      "test": {
+        "files": ["test/architecture/logic-block-authority.test.ts"],
+        "namePattern": "approval refuses a calculation use"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/logic-block-authority.test.ts",
+          "name": "approval refuses a calculation use the candidate cannot meet before it admits or approves the release",
+          "expected": "approval did not re-check a calculation use it would make live"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-set-classification",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review controls (missing): the audit classifies a value a block set as the actions that write its field do, although the move's own field list omits it; without it the move with arguments cannot record its change.",
+      "original": "  if (!field && logicFields.has(fieldId)) return logicFields.get(fieldId)!;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/logic-block-formula.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-formula.test.ts",
+          "name": "the platform re-derives its formulas after a calculation sets a field they read (create, edit, move with arguments), and refuses a calculation that reads its own result",
+          "expected": "pinned operation lacks canonical field classification"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-no-argument-move",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review controls (missing): a move without arguments runs no calculation when none reads the state (none can); without the branch, closing a record stored before the block re-runs its guard on the old values.",
+      "original": "    !Object.keys(input.patch).length &&\n    !bound.some(({ use }) =>\n",
+      "replacement": "    false &&\n    !bound.some(({ use }) =>\n",
+      "test": {
+        "files": ["test/postgres/logic-block-formula.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-formula.test.ts",
+          "name": "the platform re-derives its formulas after a calculation sets a field they read (create, edit, move with arguments), and refuses a calculation that reads its own result",
+          "expected": "A rental is at most 60 days."
+        }
+      ]
+    },
+    {
+      "name": "logic-block-cycle-check",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Review N1: the shared cycle check (drafting, approval and the write hook) names every calculation input calculated, through one formula or more, from a field a calculation on that record type sets.",
+      "original": "        if (origin)\n          problems.push(\n",
+      "replacement": "        if (false)\n          problems.push(\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "never read a value calculated"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a calculation may set a field a formula reads, but never read a value calculated from a calculation’s own result",
+          "expected": "a calculation reading a value calculated from its own result was accepted"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-resolved-reader",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Review N1: a field the platform's price or value lookup reads is never a block target; the lookup runs before the block and cannot be re-run from a block's value without passing it off as a manual entry, so it is refused rather than left stale.",
+      "original": "            rule.referenceFieldId === id || rule.rows?.quantityFieldId === id,\n",
+      "replacement": "            false,\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a field a price lookup reads"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a field a price lookup reads, or one an approved-change amendment does not write, is never a target",
+          "expected": "a field the price lookup reads was a target"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-change-approval-target",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Review L1 (orchestrator ruling): on a record type whose edits run through an approved-change amendment writer, a block may set only fields that writer declares, so the writer (which may post the amendment) sees every value stored.",
+      "original": "        !!op.changeApproval?.writer &&\n",
+      "replacement": "        false &&\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a field a price lookup reads"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a field a price lookup reads, or one an approved-change amendment does not write, is never a target",
+          "expected": "a calculation set a field the amendment writer does not declare"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-stored-records-line",
+      "file": "packages/customization/src/logic-block-review.ts",
+      "claim": "Review L2: the approver is told that records already stored keep their values until each is next written (a block does not recalculate them).",
+      "original": "      `  ${named(use.entityId, labels)} records already stored keep their values until each is next written.`,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "stored records keep their values"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "the reviewer is told stored records keep their values until next written",
+          "expected": "the review does not say stored records are not recalculated"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-quantity-chain",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review L-A: when a header edit re-derives a line whose quantity a calculation sets, the quantity redo keeps the values the re-derive already computed as the working values of formulas whose own operands did not change; without it Amount (Net price x entered amount) is stored from the OLD header-derived Net price (30 instead of 40).",
+      "original": "        keepPatched && Object.hasOwn(input.patch, field.fieldId)\n",
+      "replacement": "        false && Object.hasOwn(input.patch, field.fieldId)\n",
+      "test": {
+        "files": ["test/postgres/logic-block-quantity-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-quantity-entry.test.ts",
+          "name": "a calculation that sets a line quantity: the base follows it on create and edit, and a header re-derivation stores the new chain",
+          "expected": "a re-derived line stored its amount from the old header-derived net price"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-quantity-redo",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review follow-up 2: when a calculation sets a line's entered amount and unit, the quantity entry is prepared again (base quantity, base unit, conversion evidence) before any check; without that branch the line is stored with no base quantity for the block's 6 EA.",
+      "original": "    if (\n      own?.some((entry) =>\n",
+      "replacement": "    if (\n      false &&\n      own?.some((entry) =>\n",
+      "test": {
+        "files": ["test/postgres/logic-block-quantity-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-quantity-entry.test.ts",
+          "name": "a calculation that sets a line quantity: the base follows it on create and edit, and a header re-derivation stores the new chain",
+          "expected": "the base quantity did not follow the quantity a calculation set"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-quantity-carried-drop",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Fourth review (L-A remainder, both faces): when the quantity redo recomputes a derived value equal to the stored one, the value the header's re-derive carried in the write (computed from the old quantity) leaves the patch; without it a header edit to Quantity 4, Factor 4 stores Amount 80 (Net price 40 x the old 2 BOX) and the third-step Tax 8 instead of 40 and 4. (A carried value that differs from the stored one is already in the changed set, so Tax recomputes from the restored Amount; a control removing a separate re-add survived and was dropped with the redundant line.)",
+      "original": "        if (keepPatched) delete patch[field.fieldId];\n",
+      "replacement": "        if (false) delete patch[field.fieldId];\n",
+      "test": {
+        "files": ["test/postgres/logic-block-quantity-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-quantity-entry.test.ts",
+          "name": "a calculation that sets a line quantity: the base follows it on create and edit, and a header re-derivation stores the new chain",
+          "expected": "a re-derived line kept the amount its header re-derive computed from the old quantity"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-quantity-pair",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Fourth review: a block that changes the entered amount and keeps the stored unit (2 BOX -> 1 BOX) is prepared as the whole pair, the unit taken from the stored row; without it the header edit to Quantity 4, Factor 4 is refused as an incomplete measured quantity.",
+      "original": "          if (logic.setFieldIds.includes(other) && !Object.hasOwn(paired, id)) {\n",
+      "replacement": "          if (false && !Object.hasOwn(paired, id)) {\n",
+      "test": {
+        "files": ["test/postgres/logic-block-quantity-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-quantity-entry.test.ts",
+          "name": "a calculation that sets a line quantity: the base follows it on create and edit, and a header re-derivation stores the new chain",
+          "expected": "Supply the complete measured quantity"
+        }
+      ]
+    }
+  ]
+}

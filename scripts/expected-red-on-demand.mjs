@@ -240,28 +240,50 @@ function selectionSummary(selection) {
   return `${lines.join('\n')}\n`;
 }
 
+/** Where a multiline `^` or `$` may match: every line terminator. */
+const LINE_BREAK = /\r\n|[\n\r\u2028\u2029]/u;
+
+/**
+ * The count in the first line that reads `<prefix><digits><suffix>` exactly,
+ * or null when no line does.
+ */
+function markerCount(lines, prefix, suffix) {
+  for (const line of lines) {
+    if (
+      line.length > prefix.length + suffix.length &&
+      line.startsWith(prefix) &&
+      line.endsWith(suffix)
+    ) {
+      const count = line.slice(prefix.length, line.length - suffix.length);
+      if ([...count].every((digit) => digit >= '0' && digit <= '9'))
+        return count;
+    }
+  }
+  return null;
+}
+
 /** What one control job proved, read from the runner's own markers. */
 function outcome({ name, status, log, sha }) {
   const text =
     log !== undefined && existsSync(log) ? readFileSync(log, 'utf8') : '';
   const subject =
     sha === undefined ? `\`${name}\`` : `\`${name}\` at ${sha.slice(0, 12)}`;
-  // `name` is kebab-case, so it carries no pattern syntax.
-  const marker = (pattern) => new RegExp(pattern, 'mu').exec(text);
-  const killed = marker(`^MUTATION_RED ${name} (\\d+) killed$`);
-  const restored = marker(`^EXPECTED_RED_RESTORED ${name} (\\d+) passing$`);
-  const finished = marker(
-    '^expected-red: OK \\(1 expected red\\(s\\) reproduced and restored\\)$',
+  // The markers are compared as text, line by line, so no input becomes a
+  // pattern (CODE-SCAN-CLEAN-1).
+  const lines = text.split(LINE_BREAK);
+  const killed = markerCount(lines, `MUTATION_RED ${name} `, ' killed');
+  const restored = markerCount(
+    lines,
+    `EXPECTED_RED_RESTORED ${name} `,
+    ' passing',
   );
-  if (
-    status === '0' &&
-    killed !== null &&
-    restored !== null &&
-    finished !== null
-  ) {
+  const finished = lines.includes(
+    'expected-red: OK (1 expected red(s) reproduced and restored)',
+  );
+  if (status === '0' && killed !== null && restored !== null && finished) {
     return {
       passed: true,
-      line: `${subject}: killed with the declared reason (${killed[1]} declared kill(s) failed as declared) and restored green (${restored[1]} passing).`,
+      line: `${subject}: killed with the declared reason (${killed} declared kill(s) failed as declared) and restored green (${restored} passing).`,
     };
   }
   let reason;

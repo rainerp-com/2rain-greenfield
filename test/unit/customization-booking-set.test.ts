@@ -5,7 +5,6 @@
  * test/evidence/X17-S4B1.expected-red.json.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   BOOKING_EXACT_SET_OPERATION_READER,
@@ -62,6 +61,7 @@ import {
   readBase,
   slotOf,
 } from '../helpers/resource-rows-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 // Lazy, so an expected-red mutation fails only the tests that reach it.
@@ -112,9 +112,7 @@ test('set publishes from members only and compiles', () => {
   );
   const authored = structuredClone(fx().published);
   authored.package = base.package;
-  const previous = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  );
+  const previous = readCompiledRelease('apps/web/release/app.compiled');
   const release = nextPlatformRelease(
     previous,
     authored,
@@ -289,6 +287,31 @@ test('set roots carry no resourceBlocks or resourceEligibility', () => {
     const b = root.booking as Row;
     assert.equal(b.resourceBlocks, undefined);
     assert.equal(b.resourceEligibility, undefined);
+  }
+});
+
+test('set roots carry no resource plan or Overbook mark (RESOURCE-ALLOCATION-1)', () => {
+  // The first member's Hold (the roots copy its terms) carrying a plan and
+  // an Overbook mark: the roots carry neither (a plan rides unit Holds only).
+  const authored = structuredClone(fx().viewed);
+  const hold = ops(authored).find(
+    (o) =>
+      (o.booking as Row | undefined)?.slotId === TRUCK_SLOT &&
+      (o.booking as Row).operation === 'hold',
+  )!;
+  const capacity = 'northstar.app:field.custom_truck_name';
+  Object.assign(hold.booking as Row, {
+    resourcePlan: { capacityFieldId: capacity },
+    overbook: true,
+  });
+  const patch = declare(authored, [TRUCK_SLOT, TECH_SLOT]);
+  applyBookingSet(authored, patch);
+  const written = roots(authored);
+  assert.ok(written.length > 0);
+  for (const root of written) {
+    const b = root.booking as Row;
+    assert.equal(b.resourcePlan, undefined);
+    assert.equal(b.overbook, undefined);
   }
 });
 

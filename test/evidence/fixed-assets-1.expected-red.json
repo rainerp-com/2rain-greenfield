@@ -1,0 +1,223 @@
+{
+  "version": 1,
+  "packet": "FIXED-ASSETS-1",
+  "entries": [
+    {
+      "name": "fa-period-once",
+      "claim": "The database admits one live depreciation per asset and period, whatever writes it.",
+      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "original": "CREATE UNIQUE INDEX fixed_asset_depreciations_live",
+      "replacement": "CREATE INDEX fixed_asset_depreciations_live",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the database admits one live depreciation per asset and period",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the canonical schedule matches the posted history",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "fa-never-below-residual",
+      "claim": "No period takes accumulated depreciation past cost minus residual.",
+      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "original": "IF k < life THEN RETURN least(per, depreciable - least(per * (k - 1), depreciable)); END IF;",
+      "replacement": "IF k < life THEN RETURN per; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the SQL schedule and the canonical schedule agree to the minor unit",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "a small amount over many periods posts zeros and stops at residual",
+          "expected": "fixedAsset.belowResidual"
+        }
+      ]
+    },
+    {
+      "name": "fa-total-exact",
+      "claim": "The final period absorbs the remainder so the schedule totals exactly cost minus residual.",
+      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "original": "RETURN depreciable - least(per * (life - 1), depreciable);",
+      "replacement": "RETURN per;",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the SQL schedule and the canonical schedule agree to the minor unit",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the final period absorbs the remainder and nothing posts past the life",
+          "expected": "fixedAsset.previewChanged"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "a reversing run mirrors the newest period and the period can post again",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "a small amount over many periods posts zeros and stops at residual",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the canonical schedule matches the posted history",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "fa-disposal-clears",
+      "claim": "Disposal removes exactly the live accumulated depreciation, never a reversed period, so nothing is left on the asset's accounts.",
+      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "original": "count(*) FILTER (WHERE d.period_index >= k), coalesce(sum(d.amount), 0)",
+      "replacement": "count(*) FILTER (WHERE d.period_index >= k), coalesce(sum(d.amount), 0) + (SELECT coalesce(sum(r.amount), 0) FROM platform.fixed_asset_depreciations r WHERE r.asset_id = asset AND r.reversed_at IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "disposal removes cost and accumulated depreciation and books the loss",
+          "expected": "fixedAsset.previewChanged"
+        }
+      ]
+    },
+    {
+      "name": "fa-cost-line-company",
+      "claim": "The register never links an asset to a cost entry of another company, whatever writes the row (composite foreign key onto the entry's company).",
+      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "original": "FOREIGN KEY (tenant_id, environment_id, source_entry_id, company_id, currency_code)\n    REFERENCES platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code),",
+      "replacement": "FOREIGN KEY (tenant_id, environment_id, source_entry_id)\n    REFERENCES platform.ledger_entries (tenant_id, environment_id, entry_id),",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the schema refuses a cost line of another company whatever writes it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "fa-proceeds-kind",
+      "claim": "Disposal proceeds go only to a cash, undeposited-funds or currency-clearing account, never to a fixed-asset account (S1, ruling 2).",
+      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "original": "ARRAY['northstar.ledger:role.cash',\n        'northstar.ledger:role.undeposited_funds','northstar.ledger:role.currency_clearing'], NULL),",
+      "replacement": "NULL, ARRAY['asset']),",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "disposal proceeds never land on an asset account",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "fa-voided-source",
+      "claim": "A bill line whose bill was voided is not a standing cost and cannot be registered (S2a).",
+      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
+      "original": "IF coalesce(x.reason_code, '') IN ('openItem.issue','openItem.carryIn') AND EXISTS",
+      "replacement": "IF false AND EXISTS",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "a voided bill line is not a cost and cannot be registered",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "fa-reversed-source",
+      "claim": "A manual entry reversed by a scheduled reversal is not a standing cost and cannot be registered (S2a).",
+      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
+      "original": "IF EXISTS (SELECT FROM platform.ledger_entries m WHERE (m.tenant_id, m.environment_id, m.company_id, m.reverses_entry_id)",
+      "replacement": "IF false AND EXISTS (SELECT FROM platform.ledger_entries m WHERE (m.tenant_id, m.environment_id, m.company_id, m.reverses_entry_id)",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "a manual purchase reversed by a scheduled reversal cannot be registered",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "fa-source-void-guard",
+      "claim": "The source entry of an asset not yet disposed cannot be voided, so a registered cost keeps standing (S2c, ruling 3).",
+      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
+      "original": "RAISE EXCEPTION 'fixedAsset.sourceCapitalized: %', 'A fixed asset in service was registered from this entry. '\n        'Withdraw or dispose of that asset first, then undo the entry.'; END IF; END LOOP;",
+      "replacement": "NULL; END IF; END LOOP;",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the bill of an asset not yet disposed cannot be voided",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "fa-accumulated-not-cost",
+      "claim": "A debit on an accumulated-depreciation account is never registered as an asset's cost (S2b, ruling 1).",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "PERFORM north_star_internal.fixed_asset_account(company, src.account_id, ARRAY['northstar.ledger:role.fixed_asset'], NULL);",
+      "replacement": "PERFORM north_star_internal.fixed_asset_account(company, src.account_id, ARRAY['northstar.ledger:role.fixed_asset','northstar.ledger:role.accumulated_depreciation'], NULL);",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "an accumulated-depreciation line is never a cost",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "fa-explicit-permission",
+      "claim": "Each action requires its own explicit permission; depreciating does not grant registering.",
+      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "original": "'northstar.ledger:permission.' || permission,",
+      "replacement": "'northstar.ledger:permission.' || 'assets_depreciate',",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "registration links an already posted cost line and posts nothing",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

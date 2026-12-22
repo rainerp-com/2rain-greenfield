@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-PROGRESS-CHOICE-1",
+  "entries": [
+    {
+      "name": "plan-progress-cap",
+      "claim": "Confirm against the same quantity as the planning figure.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "quantity: flow.quantity,",
+      "replacement": "quantity: origin.replace(':entity.', ':field.') + '_alternate',",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "a signed-in plan replays the complete progress record and the original cap"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "a signed-in plan replays the complete progress record and the original cap",
+          "expected": "the progress cap lost its planned quantity"
+        }
+      ]
+    },
+    {
+      "name": "plan-progress-label",
+      "claim": "Retain the reviewed progress record through both decisions.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"previewProgress\" value=\"${progressName}\"",
+      "replacement": "type=\"hidden\" name=\"previewProgress\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder carries a progress record through both decisions with its unit and limits"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder carries a progress record through both decisions with its unit and limits",
+          "expected": "the decision lost the progress name"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "packet": "ORDER-FIELDS-RUNTIME-1",
+  "rationale": {
+    "unobserved": "The G2 fixtures predate orderAction/v2. The sales definition unit test verifies the storage mapping, reader requirement and rejection of altered columns. The inventory reconciliation PostgreSQL test uses six declared stock fields for receipt, reservation, shipment and reconciliation."
+  },
+  "obligationKinds": ["loweredStorage:$.orderStockLines.$presence"]
+}

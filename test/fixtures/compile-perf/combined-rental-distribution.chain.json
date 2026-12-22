@@ -1,0 +1,2521 @@
+{
+  "note": "COMPILE-PERF-3: the rental+repair discovery chain followed by the distribution discovery chain (71 record types, 431 fields, 218 screens, 370 operations, 321 queries, 421 permissions on the shipped base).",
+  "chain": [
+    {
+      "kind": "addField",
+      "entity": "northstar.app:entity.party",
+      "field": {
+        "label": "Billing terms",
+        "type": "text"
+      }
+    },
+    {
+      "kind": "addAddressField",
+      "schemaVersion": "v6",
+      "entity": "northstar.app:entity.party",
+      "fieldId": "northstar.app:field.custom_party_billing_address",
+      "label": "Billing address",
+      "required": false
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Site",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Access notes",
+              "type": "longText"
+            }
+          ],
+          "companyOwnership": "tenantShared"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_site",
+          "label": "Customer",
+          "target": "northstar.app:entity.party",
+          "required": true
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_site",
+          "label": "Site contact",
+          "target": "northstar.app:entity.party",
+          "required": false
+        },
+        {
+          "kind": "addAddressField",
+          "schemaVersion": "v6",
+          "entity": "northstar.app:entity.custom_site",
+          "fieldId": "northstar.app:field.custom_site_address",
+          "label": "Address",
+          "required": false
+        }
+      ]
+    },
+    {
+      "kind": "addLink",
+      "entity": "northstar.app:entity.custom_site",
+      "label": "Billing contact",
+      "target": "northstar.app:entity.party",
+      "required": false
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Equipment type",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addRecordType",
+          "label": "Equipment",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Serial",
+              "type": "text"
+            },
+            {
+              "label": "Status",
+              "type": "choice",
+              "required": true,
+              "options": ["Ready", "Out", "Down"]
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addRecordType",
+          "label": "Truck",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Plate",
+              "type": "text"
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addRecordType",
+          "label": "Crew",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_equipment",
+          "label": "Equipment type",
+          "target": "northstar.app:entity.custom_equipment_type",
+          "required": false
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Rental order",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Currency",
+              "type": "currency",
+              "required": true
+            },
+            {
+              "label": "Delivery notes",
+              "type": "longText"
+            },
+            {
+              "label": "Deposit",
+              "type": "money",
+              "currency": {
+                "kind": "stored",
+                "fieldLabel": "Currency"
+              }
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addDateTimeField",
+          "schemaVersion": "northstar.date-time-field/v1",
+          "target": {
+            "kind": "tenantRecordType",
+            "recordTypeId": "northstar.app:entity.custom_rental_order"
+          },
+          "fieldId": "northstar.app:field.custom_rental_order_start",
+          "label": "Start",
+          "required": false,
+          "zoneSource": {
+            "kind": "companyBusinessCalendar",
+            "version": "v1"
+          }
+        },
+        {
+          "kind": "addDateTimeField",
+          "schemaVersion": "northstar.date-time-field/v1",
+          "target": {
+            "kind": "tenantRecordType",
+            "recordTypeId": "northstar.app:entity.custom_rental_order"
+          },
+          "fieldId": "northstar.app:field.custom_rental_order_end",
+          "label": "End",
+          "required": false,
+          "zoneSource": {
+            "kind": "companyBusinessCalendar",
+            "version": "v1"
+          }
+        },
+        {
+          "kind": "addLink",
+          "recipientScope": "tenantShared",
+          "entity": "northstar.app:entity.custom_rental_order",
+          "label": "Customer",
+          "target": "northstar.app:entity.party",
+          "required": true
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_rental_order",
+          "label": "Site",
+          "target": "northstar.app:entity.custom_site",
+          "required": false
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_rental_order",
+          "label": "Technician",
+          "target": "northstar.app:entity.party",
+          "required": false
+        }
+      ]
+    },
+    {
+      "kind": "declareLifecycle",
+      "entity": "northstar.app:entity.custom_rental_order",
+      "initial": "Quote",
+      "states": [
+        {
+          "label": "Quote"
+        },
+        {
+          "label": "Sent"
+        },
+        {
+          "label": "Accepted"
+        },
+        {
+          "label": "Declined"
+        },
+        {
+          "label": "Reserved"
+        },
+        {
+          "label": "Out"
+        },
+        {
+          "label": "Returned"
+        },
+        {
+          "label": "Invoiced"
+        }
+      ],
+      "transitions": [
+        {
+          "label": "Approve",
+          "from": "Quote",
+          "to": "Sent"
+        },
+        {
+          "label": "Accept",
+          "from": "Sent",
+          "to": "Accepted"
+        },
+        {
+          "label": "Decline",
+          "from": "Sent",
+          "to": "Declined"
+        },
+        {
+          "label": "Reserve",
+          "from": "Accepted",
+          "to": "Reserved"
+        },
+        {
+          "label": "Send out",
+          "from": "Reserved",
+          "to": "Out"
+        },
+        {
+          "label": "Return",
+          "from": "Out",
+          "to": "Returned"
+        },
+        {
+          "label": "Invoice",
+          "from": "Returned",
+          "to": "Invoiced"
+        }
+      ]
+    },
+    {
+      "kind": "addLineTable",
+      "entity": "northstar.app:entity.custom_rental_order",
+      "label": "Lines",
+      "fields": [
+        {
+          "label": "Item",
+          "type": "text"
+        },
+        {
+          "label": "Quantity",
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "kind": "requireApproval",
+      "entity": "northstar.app:entity.custom_rental_order",
+      "action": "Approve"
+    },
+    {
+      "kind": "declareBookingClass",
+      "classEntity": "northstar.app:entity.custom_equipment_type",
+      "declarationRevision": "northstar.app:revision.bc_b63d8af4869869d7e54faf2733e8673eeee1357677080f64e7d56f13f42574d3",
+      "choices": {
+        "resource": {
+          "entityId": "northstar.app:entity.custom_equipment_type",
+          "queryId": "northstar.app:query.custom_equipment_type_get",
+          "readPermission": "northstar.app:permission.custom_equipment_type_read",
+          "writePermission": "northstar.app:permission.custom_equipment_type_update"
+        },
+        "member": {
+          "entityId": "northstar.app:entity.custom_equipment",
+          "queryId": "northstar.app:query.custom_equipment_get",
+          "readPermission": "northstar.app:permission.custom_equipment_read"
+        },
+        "owner": {
+          "entityId": "northstar.app:entity.custom_rental_order",
+          "queryId": "northstar.app:query.custom_rental_order_get",
+          "readPermission": "northstar.app:permission.custom_rental_order_read",
+          "writePermission": "northstar.app:permission.custom_rental_order_update"
+        },
+        "operationIds": {
+          "hold": "northstar.app:operation.custom_booking_81e134eb5abd82115b77d2b8_hold",
+          "confirm": "northstar.app:operation.custom_booking_81e134eb5abd82115b77d2b8_confirm",
+          "cancel": "northstar.app:operation.custom_booking_81e134eb5abd82115b77d2b8_cancel",
+          "changeInterval": "northstar.app:operation.custom_booking_81e134eb5abd82115b77d2b8_changeinterval",
+          "assignUnit": "northstar.app:operation.custom_booking_81e134eb5abd82115b77d2b8_assignunit",
+          "releaseUnit": "northstar.app:operation.custom_booking_81e134eb5abd82115b77d2b8_releaseunit",
+          "addMember": "northstar.app:operation.custom_booking_81e134eb5abd82115b77d2b8_addmember",
+          "removeMember": "northstar.app:operation.custom_booking_81e134eb5abd82115b77d2b8_removemember",
+          "recordOutage": "northstar.app:operation.custom_booking_81e134eb5abd82115b77d2b8_recordoutage"
+        },
+        "holdSeconds": 900
+      }
+    },
+    {
+      "kind": "declareBookingClass",
+      "classEntity": "northstar.app:entity.custom_crew",
+      "declarationRevision": "northstar.app:revision.bc_6a99d42df055ec84982f9b0215be4f75d5b18c6d31e25f9943f9f2638d8594a1",
+      "choices": {
+        "resource": {
+          "entityId": "northstar.app:entity.custom_crew",
+          "queryId": "northstar.app:query.custom_crew_get",
+          "readPermission": "northstar.app:permission.custom_crew_read",
+          "writePermission": "northstar.app:permission.custom_crew_update"
+        },
+        "member": {
+          "entityId": "northstar.app:entity.party",
+          "queryId": "northstar.app:query.party_get",
+          "readPermission": "northstar.app:permission.party_read"
+        },
+        "owner": {
+          "entityId": "northstar.app:entity.custom_rental_order",
+          "queryId": "northstar.app:query.custom_rental_order_get",
+          "readPermission": "northstar.app:permission.custom_rental_order_read",
+          "writePermission": "northstar.app:permission.custom_rental_order_update"
+        },
+        "operationIds": {
+          "hold": "northstar.app:operation.custom_booking_0d86523b9505e14d3d21a475_hold",
+          "confirm": "northstar.app:operation.custom_booking_0d86523b9505e14d3d21a475_confirm",
+          "cancel": "northstar.app:operation.custom_booking_0d86523b9505e14d3d21a475_cancel",
+          "changeInterval": "northstar.app:operation.custom_booking_0d86523b9505e14d3d21a475_changeinterval",
+          "assignUnit": "northstar.app:operation.custom_booking_0d86523b9505e14d3d21a475_assignunit",
+          "releaseUnit": "northstar.app:operation.custom_booking_0d86523b9505e14d3d21a475_releaseunit",
+          "addMember": "northstar.app:operation.custom_booking_0d86523b9505e14d3d21a475_addmember",
+          "removeMember": "northstar.app:operation.custom_booking_0d86523b9505e14d3d21a475_removemember",
+          "recordOutage": "northstar.app:operation.custom_booking_0d86523b9505e14d3d21a475_recordoutage"
+        },
+        "holdSeconds": 900
+      }
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "declareBookableResource",
+          "resourceEntity": "northstar.app:entity.custom_equipment",
+          "declarationRevision": "northstar.app:revision.br_096287f496044ba22f75f1e934cf9376e8c00d60950f667433fa9ef828715ac7",
+          "choices": {
+            "resource": {
+              "entityId": "northstar.app:entity.custom_equipment",
+              "queryId": "northstar.app:query.custom_equipment_get",
+              "readPermission": "northstar.app:permission.custom_equipment_read"
+            },
+            "availability": {
+              "queryId": "northstar.app:query.custom_equipment_availability",
+              "permissionId": "northstar.app:permission.custom_equipment_availability",
+              "metricId": "northstar.app:metric.custom_equipment_availability"
+            },
+            "kind": "unit",
+            "unit": "each",
+            "scale": 0,
+            "holdSeconds": 900
+          }
+        },
+        {
+          "kind": "declareBookingSlot",
+          "slotId": "northstar.app:slot.custom_rental_order_unit",
+          "slotRevision": "northstar.app:revision.bs_f235e32abc6de998ec0292687d167cdbadebb95cdf2108a468a7bd0f03229ab6",
+          "choices": {
+            "owner": {
+              "entityId": "northstar.app:entity.custom_rental_order",
+              "queryId": "northstar.app:query.custom_rental_order_get",
+              "readPermission": "northstar.app:permission.custom_rental_order_read",
+              "writePermission": "northstar.app:permission.custom_rental_order_update"
+            },
+            "resource": {
+              "entityId": "northstar.app:entity.custom_equipment",
+              "declarationRevision": "northstar.app:revision.br_096287f496044ba22f75f1e934cf9376e8c00d60950f667433fa9ef828715ac7",
+              "readPermission": "northstar.app:permission.custom_equipment_read"
+            },
+            "role": "unit",
+            "roleLabel": "Unit",
+            "fulfilment": "tracked",
+            "maxBackdateDays": 1,
+            "operationIds": {
+              "hold": "northstar.app:operation.custom_rental_order_unit_hold",
+              "confirm": "northstar.app:operation.custom_rental_order_unit_confirm",
+              "cancel": "northstar.app:operation.custom_rental_order_unit_cancel",
+              "changeInterval": "northstar.app:operation.custom_rental_order_unit_change_interval",
+              "start": "northstar.app:operation.custom_rental_order_unit_start",
+              "return": "northstar.app:operation.custom_rental_order_unit_return"
+            },
+            "steward": {
+              "permissionId": "northstar.app:permission.custom_rental_order_booking_steward",
+              "maxCorrectionAgeDays": 31
+            },
+            "taskIds": {
+              "hold": "northstar.app:action.custom_rental_order_unit_hold",
+              "book": null,
+              "confirm": "northstar.app:action.custom_rental_order_unit_confirm",
+              "cancel": "northstar.app:action.custom_rental_order_unit_cancel",
+              "start": "northstar.app:action.custom_rental_order_unit_start",
+              "return": "northstar.app:action.custom_rental_order_unit_return"
+            },
+            "bookings": {
+              "queryId": "northstar.app:query.custom_rental_order_bookings",
+              "permissionId": "northstar.app:permission.custom_rental_order_bookings"
+            }
+          }
+        },
+        {
+          "kind": "declareResourceBlock",
+          "targetId": "northstar.app:entity.custom_equipment",
+          "declarationRevision": "northstar.app:revision.booking_rule_647128ec5cf9479f56e3fe2cf8b673eabcf1e7065fb86ba704da4186f2730519",
+          "choices": {
+            "anchors": [
+              {
+                "operationId": "northstar.app:operation.custom_rental_order_unit_cancel",
+                "declarationRevision": "northstar.app:revision.br_096287f496044ba22f75f1e934cf9376e8c00d60950f667433fa9ef828715ac7",
+                "slotId": "northstar.app:slot.custom_rental_order_unit",
+                "slotRevision": "northstar.app:revision.bs_f235e32abc6de998ec0292687d167cdbadebb95cdf2108a468a7bd0f03229ab6",
+                "ownerEntity": "northstar.app:entity.custom_rental_order",
+                "resourceEntity": "northstar.app:entity.custom_equipment",
+                "ownerReadPermission": "northstar.app:permission.custom_rental_order_read",
+                "resourceReadPermission": "northstar.app:permission.custom_equipment_read",
+                "writePermission": "northstar.app:permission.custom_rental_order_update",
+                "ownerQueryId": "northstar.app:query.custom_rental_order_get"
+              }
+            ],
+            "availability": [
+              {
+                "queryId": "northstar.app:query.custom_equipment_availability",
+                "permissionId": "northstar.app:permission.custom_equipment_availability"
+              }
+            ],
+            "predicate": {
+              "fieldId": "northstar.app:field.custom_equipment_status",
+              "values": ["northstar.app:option.custom_equipment_status_down"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "declareBookableResource",
+          "resourceEntity": "northstar.app:entity.custom_truck",
+          "declarationRevision": "northstar.app:revision.br_16be6d1a6a7631ede926f87eb4a46724e78eed7dfcf4397d3e2bfde8f34f6174",
+          "choices": {
+            "resource": {
+              "entityId": "northstar.app:entity.custom_truck",
+              "queryId": "northstar.app:query.custom_truck_get",
+              "readPermission": "northstar.app:permission.custom_truck_read"
+            },
+            "availability": {
+              "queryId": "northstar.app:query.custom_truck_availability",
+              "permissionId": "northstar.app:permission.custom_truck_availability",
+              "metricId": "northstar.app:metric.custom_truck_availability"
+            },
+            "kind": "unit",
+            "unit": "each",
+            "scale": 0,
+            "holdSeconds": 900
+          }
+        },
+        {
+          "kind": "declareBookingSlot",
+          "slotId": "northstar.app:slot.custom_rental_order_truck",
+          "slotRevision": "northstar.app:revision.bs_27d8d330adf2b35a92867fd1ee7b355739fd7dff5cb8a7d7b91d85ffb85c298f",
+          "choices": {
+            "owner": {
+              "entityId": "northstar.app:entity.custom_rental_order",
+              "queryId": "northstar.app:query.custom_rental_order_get",
+              "readPermission": "northstar.app:permission.custom_rental_order_read",
+              "writePermission": "northstar.app:permission.custom_rental_order_update"
+            },
+            "resource": {
+              "entityId": "northstar.app:entity.custom_truck",
+              "declarationRevision": "northstar.app:revision.br_16be6d1a6a7631ede926f87eb4a46724e78eed7dfcf4397d3e2bfde8f34f6174",
+              "readPermission": "northstar.app:permission.custom_truck_read"
+            },
+            "role": "truck",
+            "roleLabel": "Truck",
+            "fulfilment": "scheduled",
+            "maxBackdateDays": 0,
+            "operationIds": {
+              "hold": "northstar.app:operation.custom_rental_order_truck_hold",
+              "confirm": "northstar.app:operation.custom_rental_order_truck_confirm",
+              "cancel": "northstar.app:operation.custom_rental_order_truck_cancel",
+              "changeInterval": "northstar.app:operation.custom_rental_order_truck_change_interval"
+            },
+            "steward": null,
+            "taskIds": {
+              "hold": "northstar.app:action.custom_rental_order_truck_hold",
+              "book": null,
+              "confirm": "northstar.app:action.custom_rental_order_truck_confirm",
+              "cancel": "northstar.app:action.custom_rental_order_truck_cancel",
+              "start": null,
+              "return": null
+            },
+            "bookings": {
+              "queryId": "northstar.app:query.custom_rental_order_bookings",
+              "permissionId": "northstar.app:permission.custom_rental_order_bookings"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "limitBookingStates",
+          "slotId": "northstar.app:slot.custom_booking_0d86523b9505e14d3d21a475_reservation",
+          "revision": "northstar.app:revision.bst_43f1e42adc3cdc9b93955b9f1ab928990fd1788eeff726c54a18438936a049f2",
+          "choices": {
+            "stateField": "northstar.app:derived_state_field.machine.custom_rental_order",
+            "states": ["northstar.app:state.custom_rental_order_reserved"]
+          }
+        },
+        {
+          "kind": "limitBookingStates",
+          "slotId": "northstar.app:slot.custom_booking_81e134eb5abd82115b77d2b8_reservation",
+          "revision": "northstar.app:revision.bst_9490ee8583cba82acc96617b5b19304722374dc44bedf02024d2e9a8d11b8ea8",
+          "choices": {
+            "stateField": "northstar.app:derived_state_field.machine.custom_rental_order",
+            "states": ["northstar.app:state.custom_rental_order_reserved"]
+          }
+        },
+        {
+          "kind": "limitBookingStates",
+          "slotId": "northstar.app:slot.custom_rental_order_truck",
+          "revision": "northstar.app:revision.bst_c4f3f9b447935f6364488feca04d961691cff98cfcbbe92da7e0827d7ff64f77",
+          "choices": {
+            "stateField": "northstar.app:derived_state_field.machine.custom_rental_order",
+            "states": ["northstar.app:state.custom_rental_order_reserved"]
+          }
+        },
+        {
+          "kind": "limitBookingStates",
+          "slotId": "northstar.app:slot.custom_rental_order_unit",
+          "revision": "northstar.app:revision.bst_a4ddb76431ec57c0b045fa4ac36797b59626d5aa2d1a694b69163bdf4a3290f0",
+          "choices": {
+            "stateField": "northstar.app:derived_state_field.machine.custom_rental_order",
+            "states": ["northstar.app:state.custom_rental_order_reserved"]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "addRatePlanVersion",
+      "schemaVersion": "v6",
+      "ratePlan": {
+        "schemaVersion": "v6",
+        "id": "unit-rental",
+        "version": "1",
+        "currency": "CAD",
+        "serviceUnit": "unit",
+        "schedule": {
+          "kind": "fixedDays",
+          "days": 7
+        },
+        "slots": [
+          {
+            "id": "daily",
+            "kind": "money",
+            "currency": "CAD",
+            "scale": 2
+          }
+        ],
+        "components": [
+          {
+            "id": "time",
+            "taxClassification": "standard",
+            "kind": "time",
+            "base": "serviceInterval",
+            "stage": "beforeMinimum",
+            "rates": {
+              "day": "daily"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Invoice",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Currency",
+              "type": "currency",
+              "required": true
+            },
+            {
+              "label": "Number",
+              "type": "text"
+            },
+            {
+              "label": "Document date",
+              "type": "date"
+            },
+            {
+              "label": "Subtotal",
+              "type": "money",
+              "currency": {
+                "kind": "stored",
+                "fieldLabel": "Currency"
+              }
+            },
+            {
+              "label": "Total",
+              "type": "money",
+              "currency": {
+                "kind": "stored",
+                "fieldLabel": "Currency"
+              }
+            },
+            {
+              "label": "Applied",
+              "type": "money",
+              "currency": {
+                "kind": "stored",
+                "fieldLabel": "Currency"
+              }
+            },
+            {
+              "label": "Balance",
+              "type": "money",
+              "currency": {
+                "kind": "stored",
+                "fieldLabel": "Currency"
+              }
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "declareLifecycle",
+          "entity": "northstar.app:entity.custom_invoice",
+          "initial": "Draft",
+          "states": [
+            {
+              "label": "Draft"
+            },
+            {
+              "label": "Open"
+            },
+            {
+              "label": "Partially settled"
+            },
+            {
+              "label": "Settled"
+            },
+            {
+              "label": "Void"
+            }
+          ],
+          "transitions": [
+            {
+              "label": "Issue",
+              "from": "Draft",
+              "to": "Open"
+            },
+            {
+              "label": "Void",
+              "from": "Open",
+              "to": "Void"
+            }
+          ]
+        },
+        {
+          "kind": "addLineTable",
+          "entity": "northstar.app:entity.custom_invoice",
+          "label": "Lines",
+          "fields": [
+            {
+              "label": "Item",
+              "type": "text"
+            },
+            {
+              "label": "Amount",
+              "type": "money",
+              "currency": {
+                "kind": "stored",
+                "fieldLabel": "Currency"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_invoice",
+          "label": "Customer",
+          "target": "northstar.app:entity.party",
+          "required": true
+        }
+      ]
+    },
+    {
+      "kind": "declareOpenItem",
+      "entity": "northstar.app:entity.custom_invoice",
+      "direction": "receivable",
+      "side": "debit",
+      "counterparty": "northstar.app:relation.custom_invoice_customer",
+      "currencyField": "northstar.app:field.custom_invoice_currency",
+      "numberField": "northstar.app:field.custom_invoice_number",
+      "documentDateField": "northstar.app:field.custom_invoice_document_date",
+      "subtotalField": "northstar.app:field.custom_invoice_subtotal",
+      "totalField": "northstar.app:field.custom_invoice_total",
+      "appliedField": "northstar.app:field.custom_invoice_applied",
+      "balanceField": "northstar.app:field.custom_invoice_balance",
+      "lines": {
+        "relation": "northstar.app:relation.custom_invoice_lines_parent",
+        "amountField": "northstar.app:field.custom_invoice_lines_amount"
+      },
+      "states": {
+        "draft": "northstar.app:state.custom_invoice_draft",
+        "open": "northstar.app:state.custom_invoice_open",
+        "partiallySettled": "northstar.app:state.custom_invoice_partially_settled",
+        "settled": "northstar.app:state.custom_invoice_settled",
+        "void": "northstar.app:state.custom_invoice_void"
+      },
+      "issue": "northstar.app:transition.custom_invoice_issue",
+      "void": "northstar.app:transition.custom_invoice_void",
+      "numbering": {
+        "prefix": "INV"
+      }
+    },
+    {
+      "kind": "declareOpenItemPosting",
+      "entity": "northstar.app:entity.custom_invoice",
+      "defaultRoleId": "northstar.ledger:role.revenue",
+      "allowedRoleIds": ["northstar.ledger:role.revenue"],
+      "lineChoosesAccount": false
+    },
+    {
+      "schemaVersion": "northstar.document-template-revision/v1",
+      "templateId": "northstar.app:template.custom_rental_quote",
+      "revisionId": "northstar.app:revision.custom_rental_quote_1",
+      "entityId": "northstar.app:entity.custom_rental_order",
+      "label": "Rental quote",
+      "documentKind": "quote",
+      "headerQueryId": "northstar.app:query.custom_rental_order_get",
+      "identityFieldId": "northstar.app:field.custom_rental_order_name",
+      "currencyFieldId": null,
+      "format": {
+        "locale": "en-CA",
+        "timeZone": "America/Edmonton",
+        "currency": "CAD",
+        "dateStyle": "medium",
+        "numberGrouping": true,
+        "pageSize": "LETTER"
+      },
+      "layout": [
+        {
+          "kind": "heading",
+          "text": "Quote"
+        },
+        {
+          "fieldId": "northstar.app:field.custom_rental_order_name",
+          "label": "Name",
+          "kind": "field"
+        }
+      ],
+      "pageNumbers": true,
+      "kind": "addDocumentTemplateRevision",
+      "previousRevisionId": null
+    },
+    {
+      "schemaVersion": "northstar.customer-link/v1",
+      "definitionId": "northstar.app:customer_link.custom_quote",
+      "label": "Quote",
+      "entityId": "northstar.app:entity.custom_rental_order",
+      "contactRelationId": "northstar.app:relation.custom_rental_order_customer",
+      "maximumLifetimeHours": 24,
+      "purpose": {
+        "kind": "view",
+        "templateId": "northstar.app:template.custom_rental_quote",
+        "revisionId": "northstar.app:revision.custom_rental_quote_1",
+        "disclosedFieldIds": ["northstar.app:field.custom_rental_order_name"],
+        "includeCompanyName": true
+      },
+      "kind": "declareCustomerLink"
+    },
+    {
+      "schemaVersion": "northstar.customer-link/v1",
+      "definitionId": "northstar.app:customer_link.custom_quote_decide",
+      "label": "Quote",
+      "entityId": "northstar.app:entity.custom_rental_order",
+      "contactRelationId": "northstar.app:relation.custom_rental_order_customer",
+      "maximumLifetimeHours": 24,
+      "purpose": {
+        "kind": "decide",
+        "templateId": "northstar.app:template.custom_rental_quote",
+        "revisionId": "northstar.app:revision.custom_rental_quote_1",
+        "disclosedFieldIds": ["northstar.app:field.custom_rental_order_name"],
+        "includeCompanyName": true,
+        "approveOperationId": "northstar.app:operation.custom_rental_order_action_accept",
+        "declineOperationId": "northstar.app:operation.custom_rental_order_action_decline"
+      },
+      "kind": "declareCustomerLink"
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "schemaVersion": "northstar.document-field/v1",
+          "type": "files",
+          "entityId": "northstar.app:entity.custom_rental_order",
+          "fieldId": "northstar.app:field.custom_rental_order_pod",
+          "label": "Proof of delivery",
+          "maxCount": 10,
+          "required": false,
+          "allowedCategoryIds": [
+            "northstar.app:category.custom_pod",
+            "northstar.app:category.custom_pod_customer"
+          ],
+          "kind": "addDocumentField"
+        },
+        {
+          "schemaVersion": "northstar.document-category/v1",
+          "categoryId": "northstar.app:category.custom_pod",
+          "entityId": "northstar.app:entity.custom_rental_order",
+          "fieldId": "northstar.app:field.custom_rental_order_pod",
+          "label": "Proof of delivery",
+          "contentTypes": ["image/jpeg", "application/pdf"],
+          "maxBytes": 5000000,
+          "maxCount": 5,
+          "required": false,
+          "retentionClass": "northstar.app:retention.standard",
+          "visibility": "internal",
+          "documentExpiryDate": null,
+          "kind": "addUploadCategory"
+        },
+        {
+          "schemaVersion": "northstar.document-category/v1",
+          "categoryId": "northstar.app:category.custom_pod_customer",
+          "entityId": "northstar.app:entity.custom_rental_order",
+          "fieldId": "northstar.app:field.custom_rental_order_pod",
+          "label": "Customer photo",
+          "contentTypes": ["image/jpeg"],
+          "maxBytes": 5000000,
+          "maxCount": 5,
+          "required": false,
+          "retentionClass": "northstar.app:retention.standard",
+          "visibility": "customer",
+          "documentExpiryDate": null,
+          "kind": "addUploadCategory"
+        }
+      ]
+    },
+    {
+      "schemaVersion": "northstar.customer-link/v1",
+      "definitionId": "northstar.app:customer_link.custom_pod_upload",
+      "label": "Quote",
+      "entityId": "northstar.app:entity.custom_rental_order",
+      "contactRelationId": "northstar.app:relation.custom_rental_order_customer",
+      "maximumLifetimeHours": 24,
+      "purpose": {
+        "kind": "submitFiles",
+        "fieldId": "northstar.app:field.custom_rental_order_pod",
+        "categoryIds": ["northstar.app:category.custom_pod_customer"]
+      },
+      "kind": "declareCustomerLink"
+    },
+    {
+      "schemaVersion": "northstar.document-field/v1",
+      "type": "signature",
+      "entityId": "northstar.app:entity.custom_rental_order",
+      "fieldId": "northstar.app:field.custom_rental_order_contract_signature",
+      "label": "Customer signature",
+      "source": {
+        "kind": "template",
+        "templateId": "northstar.app:template.custom_rental_quote"
+      },
+      "consent": {
+        "consentId": "northstar.app:consent.custom_rental_order",
+        "revision": 1,
+        "locale": "en-CA",
+        "title": "Rental contract consent",
+        "text": "By typing my name and pressing Sign I agree to the attached rental contract."
+      },
+      "order": "sequential",
+      "signers": [
+        {
+          "position": 1,
+          "roleId": "northstar.app:signer.custom_rental_order",
+          "label": "Customer",
+          "party": {
+            "kind": "contact",
+            "relationId": "northstar.app:relation.custom_rental_order_customer"
+          },
+          "capacityLabel": "Authorized representative"
+        }
+      ],
+      "completion": {
+        "kind": "none"
+      },
+      "kind": "addDocumentField"
+    },
+    {
+      "schemaVersion": "northstar.customer-link/v1",
+      "definitionId": "northstar.app:customer_link.custom_contract_sign",
+      "label": "Quote",
+      "entityId": "northstar.app:entity.custom_rental_order",
+      "contactRelationId": "northstar.app:relation.custom_rental_order_customer",
+      "maximumLifetimeHours": 24,
+      "purpose": {
+        "kind": "sign",
+        "templateId": "northstar.app:template.custom_rental_quote",
+        "revisionId": "northstar.app:revision.custom_rental_quote_1",
+        "disclosedFieldIds": ["northstar.app:field.custom_rental_order_name"],
+        "includeCompanyName": true,
+        "fieldId": "northstar.app:field.custom_rental_order_contract_signature",
+        "position": 1
+      },
+      "kind": "declareCustomerLink"
+    },
+    {
+      "revisionId": "16a38b74-d91a-4f77-8354-6f51cefa3acf",
+      "predecessor": null,
+      "body": {
+        "entityId": "northstar.app:entity.custom_rental_order",
+        "listSurfaceId": "northstar.app:surface.custom_rental_order_list",
+        "listQuery": {
+          "queryId": "northstar.app:query.custom_rental_order_list",
+          "tier": "q0",
+          "companyScope": "exactlyOne"
+        },
+        "recordSurfaceId": "northstar.app:surface.custom_rental_order_detail",
+        "getQueryId": "northstar.app:query.custom_rental_order_get",
+        "title": {
+          "fieldId": "northstar.app:field.custom_rental_order_name",
+          "fieldType": "textFieldType"
+        },
+        "facts": [],
+        "version": 1,
+        "sources": [
+          {
+            "kind": "typedPoint",
+            "fieldId": "northstar.app:field.custom_rental_order_start",
+            "granularity": "instant",
+            "expectedContract": {
+              "logicalType": "dateTime",
+              "zoneSource": {
+                "kind": "companyBusinessCalendar",
+                "version": "v1"
+              }
+            }
+          }
+        ],
+        "axis": {
+          "kind": "companyBusinessCalendar"
+        }
+      },
+      "resultDigest": "cce9f1df2a7359473f54ebb1c06a7c5128cd8404eee60bb742bb5a0a5960eb32",
+      "kind": "addCalendarViewRevision",
+      "schemaVersion": "v6",
+      "version": 1,
+      "surfaceId": "northstar.app:surface.custom_calendar_e42a328b-0a70-4a03-a7b7-d072eff24934",
+      "label": "Dispatch",
+      "lifecycle": "active"
+    },
+    {
+      "revisionId": "db5d11f2-b3d6-4057-bc37-3950414ff500",
+      "predecessor": null,
+      "body": {
+        "entityId": "northstar.app:entity.custom_rental_order",
+        "listSurfaceId": "northstar.app:surface.custom_rental_order_list",
+        "listQuery": {
+          "queryId": "northstar.app:query.custom_rental_order_list",
+          "tier": "q0",
+          "companyScope": "exactlyOne"
+        },
+        "recordSurfaceId": "northstar.app:surface.custom_rental_order_detail",
+        "getQueryId": "northstar.app:query.custom_rental_order_get",
+        "title": {
+          "fieldId": "northstar.app:field.custom_rental_order_name",
+          "fieldType": "textFieldType"
+        },
+        "facts": [],
+        "version": 1,
+        "axis": {
+          "kind": "companyBusinessCalendar"
+        },
+        "sources": [
+          {
+            "resourceEntityId": "northstar.app:entity.custom_equipment",
+            "resourceListQueryId": "northstar.app:query.custom_equipment_list",
+            "resourceGetQueryId": "northstar.app:query.custom_equipment_get",
+            "resourceTitle": {
+              "fieldId": "northstar.app:field.custom_equipment_name",
+              "fieldType": "textFieldType"
+            },
+            "kind": "bookingSlot",
+            "version": 1,
+            "slotId": "northstar.app:slot.custom_rental_order_unit",
+            "roleLabel": "Unit",
+            "windowQueryId": "northstar.app:query.custom_rental_order_custom_equipment_diary"
+          },
+          {
+            "resourceEntityId": "northstar.app:entity.custom_truck",
+            "resourceListQueryId": "northstar.app:query.custom_truck_list",
+            "resourceGetQueryId": "northstar.app:query.custom_truck_get",
+            "resourceTitle": {
+              "fieldId": "northstar.app:field.custom_truck_name",
+              "fieldType": "textFieldType"
+            },
+            "kind": "bookingSlot",
+            "version": 1,
+            "slotId": "northstar.app:slot.custom_rental_order_truck",
+            "roleLabel": "Truck",
+            "windowQueryId": "northstar.app:query.custom_rental_order_custom_truck_diary"
+          }
+        ]
+      },
+      "resultDigest": "fcef24378012696f77947b3e040dbfe0daefbf6670aa4f0dc8ca654ef0bce5b2",
+      "kind": "addCalendarResourceRowsRevision",
+      "schemaVersion": "v6",
+      "version": 1,
+      "surfaceId": "northstar.app:surface.custom_timeline_cd6fbbfa-1496-42b2-a93b-864460287ff1",
+      "label": "Dispatch rows",
+      "lifecycle": "active",
+      "minted": {
+        "detail": {
+          "queryId": "northstar.app:query.custom_rental_order_booking_detail",
+          "permissionId": "northstar.app:permission.custom_rental_order_bookings"
+        },
+        "windows": [
+          {
+            "resourceEntity": "northstar.app:entity.custom_equipment",
+            "queryId": "northstar.app:query.custom_rental_order_custom_equipment_diary",
+            "metricId": "northstar.app:metric.custom_rental_order_custom_equipment_diary"
+          },
+          {
+            "resourceEntity": "northstar.app:entity.custom_truck",
+            "queryId": "northstar.app:query.custom_rental_order_custom_truck_diary",
+            "metricId": "northstar.app:metric.custom_rental_order_custom_truck_diary"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "saveListView",
+      "surface": "northstar.app:surface.custom_rental_order_list",
+      "label": "My jobs",
+      "columns": [
+        "northstar.app:list_column.custom_rental_order_list_name",
+        "northstar.app:list_column.custom_rental_order_list_custom_rental_order_start",
+        "northstar.app:column.custom_rental_order-status"
+      ],
+      "sort": [],
+      "filters": [
+        {
+          "field": "northstar.app:relation.custom_rental_order_technician",
+          "viewer": "linkedRecord"
+        }
+      ]
+    },
+    {
+      "kind": "saveListView",
+      "surface": "northstar.app:surface.custom_rental_order_list",
+      "label": "On rent",
+      "columns": [
+        "northstar.app:list_column.custom_rental_order_list_name",
+        "northstar.app:list_column.custom_rental_order_list_custom_rental_order_start",
+        "northstar.app:column.custom_rental_order-status"
+      ],
+      "sort": [],
+      "filters": [
+        {
+          "field": "northstar.app:derived_state_field.machine.custom_rental_order",
+          "value": "Out"
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Return inspection",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Currency",
+              "type": "currency",
+              "required": true
+            },
+            {
+              "label": "Damage found",
+              "type": "yesNo"
+            },
+            {
+              "label": "Notes",
+              "type": "longText"
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_return_inspection",
+          "label": "Rental order",
+          "target": "northstar.app:entity.custom_rental_order",
+          "required": true
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_return_inspection",
+          "label": "Customer",
+          "target": "northstar.app:entity.party",
+          "required": true
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_return_inspection",
+          "label": "Take from",
+          "target": "northstar.app:entity.location",
+          "required": false
+        },
+        {
+          "kind": "addRecordType",
+          "label": "Repair order",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Currency",
+              "type": "currency"
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_repair_order",
+          "label": "Rental order",
+          "target": "northstar.app:entity.custom_rental_order",
+          "required": false
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_repair_order",
+          "label": "Customer",
+          "target": "northstar.app:entity.party",
+          "required": false
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_repair_order",
+          "label": "Return inspection",
+          "target": "northstar.app:entity.custom_return_inspection",
+          "required": false
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_repair_order",
+          "label": "Take from",
+          "target": "northstar.app:entity.location",
+          "required": false
+        },
+        {
+          "kind": "addLineTable",
+          "entity": "northstar.app:entity.custom_repair_order",
+          "label": "Lines",
+          "fields": [
+            {
+              "label": "Part",
+              "type": "text"
+            },
+            {
+              "label": "Qty",
+              "type": "decimal",
+              "scale": 2
+            },
+            {
+              "label": "Hours",
+              "type": "decimal",
+              "scale": 2
+            },
+            {
+              "label": "Amount",
+              "type": "money",
+              "currency": {
+                "kind": "stored",
+                "fieldLabel": "Currency"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_repair_order_lines",
+          "label": "Item",
+          "target": "northstar.app:entity.item",
+          "required": false
+        }
+      ]
+    },
+    {
+      "kind": "declareDocumentGeneration",
+      "schemaVersion": "v6",
+      "label": "Raise repair order",
+      "source": "northstar.app:entity.custom_return_inspection",
+      "target": {
+        "kind": "create",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "backLink": "northstar.app:relation.custom_repair_order_return_inspection",
+        "header": [
+          {
+            "from": "northstar.app:field.custom_return_inspection_name",
+            "to": "northstar.app:field.custom_repair_order_name"
+          },
+          {
+            "from": "northstar.app:field.custom_return_inspection_currency",
+            "to": "northstar.app:field.custom_repair_order_currency"
+          },
+          {
+            "from": "northstar.app:relation.custom_return_inspection_rental_order",
+            "to": "northstar.app:relation.custom_repair_order_rental_order"
+          },
+          {
+            "from": "northstar.app:relation.custom_return_inspection_customer",
+            "to": "northstar.app:relation.custom_repair_order_customer"
+          },
+          {
+            "from": "northstar.app:relation.custom_return_inspection_take_from",
+            "to": "northstar.app:relation.custom_repair_order_take_from"
+          }
+        ],
+        "repeat": "once"
+      }
+    },
+    {
+      "kind": "declareDocumentGeneration",
+      "schemaVersion": "v6",
+      "label": "Bill repair lines",
+      "source": "northstar.app:entity.custom_repair_order",
+      "target": {
+        "kind": "bill",
+        "document": "northstar.app:entity.custom_invoice",
+        "counterparty": "northstar.app:relation.custom_repair_order_customer",
+        "currency": {
+          "fieldId": "northstar.app:field.custom_repair_order_currency"
+        },
+        "lines": {
+          "kind": "relation",
+          "relation": "northstar.app:relation.custom_repair_order_lines_parent",
+          "amount": "northstar.app:field.custom_repair_order_lines_amount"
+        },
+        "earned": {
+          "kind": "pressDay"
+        }
+      }
+    },
+    {
+      "kind": "declareLineStock",
+      "schemaVersion": "v6",
+      "recordType": "northstar.app:entity.custom_repair_order",
+      "lines": "northstar.app:relation.custom_repair_order_lines_parent",
+      "noun": "parts",
+      "item": "northstar.app:relation.custom_repair_order_lines_item",
+      "quantity": "northstar.app:field.custom_repair_order_lines_qty",
+      "location": {
+        "on": "header",
+        "link": "northstar.app:relation.custom_repair_order_take_from"
+      },
+      "take": {
+        "when": "button"
+      },
+      "putBackOn": [],
+      "costing": "quantityOnly"
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addTimeEntries",
+          "entityId": "northstar.app:entity.custom_repair_order",
+          "blockId": "northstar.app:time.custom_repair_order",
+          "revision": "northstar.app:revision.te_7efe434eb138dc6eb63110b85282ca53ba484fc737cff4696f1afd989116b6a8",
+          "choices": {
+            "label": "Time",
+            "operationIds": {
+              "clockIn": "northstar.app:operation.custom_repair_order_clock_in",
+              "clockOut": "northstar.app:operation.custom_repair_order_clock_out",
+              "correct": null
+            },
+            "taskIds": {
+              "clockIn": "northstar.app:action.custom_repair_order_clock_in",
+              "clockOut": "northstar.app:action.custom_repair_order_clock_out",
+              "correct": null
+            },
+            "entries": {
+              "queryId": "northstar.app:query.custom_repair_order_time_entries",
+              "readPermission": "northstar.app:permission.custom_repair_order_time_entries"
+            },
+            "permissions": {
+              "clock": "northstar.app:permission.custom_repair_order_clock",
+              "correct": null
+            }
+          }
+        },
+        {
+          "kind": "setTimeClockRules",
+          "revision": "northstar.app:revision.tcr_fd42b7f6684d3e0d65f8187166d2ab9cf9a7939267a1e23d2756ee83f3db1dc1",
+          "choices": {
+            "overlap": "refuse",
+            "flagOpenAfterHours": 12,
+            "selfCorrect": "none"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "addWorkLog",
+      "entityId": "northstar.app:entity.custom_repair_order",
+      "blockId": "northstar.app:worklog.custom_repair_order",
+      "revision": "northstar.app:revision.wl_b4b78593471ea7f2d064ca34299e5cc2560ec279e8aec0f6c698843d58212aa5",
+      "choices": {
+        "label": "Work log",
+        "operationIds": {
+          "add": "northstar.app:operation.custom_repair_order_log_add",
+          "correct": null
+        },
+        "taskIds": {
+          "add": "northstar.app:action.custom_repair_order_log_add",
+          "correct": null,
+          "withdraw": null
+        },
+        "entries": {
+          "queryId": "northstar.app:query.custom_repair_order_work_log",
+          "readPermission": "northstar.app:permission.custom_repair_order_work_log"
+        },
+        "permissions": {
+          "write": "northstar.app:permission.custom_repair_order_log_write",
+          "correct": null
+        },
+        "rules": {
+          "categories": {
+            "required": true,
+            "options": [
+              {
+                "categoryId": "northstar.app:category.custom_repair_order_found",
+                "label": "Found",
+                "retired": false
+              },
+              {
+                "categoryId": "northstar.app:category.custom_repair_order_did",
+                "label": "Did",
+                "retired": false
+              },
+              {
+                "categoryId": "northstar.app:category.custom_repair_order_next",
+                "label": "Next",
+                "retired": false
+              }
+            ]
+          },
+          "writers": "permitted",
+          "corrections": null,
+          "photos": null
+        }
+      }
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Delivery work order",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_delivery_work_order",
+          "label": "Rental order",
+          "target": "northstar.app:entity.custom_rental_order",
+          "required": false
+        },
+        {
+          "kind": "declareLifecycle",
+          "entity": "northstar.app:entity.custom_delivery_work_order",
+          "initial": "Open",
+          "states": [
+            {
+              "label": "Open"
+            },
+            {
+              "label": "Completed",
+              "role": "success"
+            },
+            {
+              "label": "Checked in",
+              "role": "success"
+            }
+          ],
+          "transitions": [
+            {
+              "label": "Complete",
+              "from": "Open",
+              "to": "Completed"
+            },
+            {
+              "label": "Check in",
+              "from": "Completed",
+              "to": "Checked in"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "addLinkedStep",
+      "entity": "northstar.app:entity.custom_delivery_work_order",
+      "action": "Complete",
+      "link": "northstar.app:relation.custom_delivery_work_order_rental_order",
+      "operation": "northstar.app:operation.custom_rental_order_unit_start"
+    },
+    {
+      "kind": "addLinkedStep",
+      "entity": "northstar.app:entity.custom_delivery_work_order",
+      "action": "Check in",
+      "link": "northstar.app:relation.custom_delivery_work_order_rental_order",
+      "operation": "northstar.app:operation.custom_rental_order_unit_return"
+    },
+    {
+      "kind": "bindRatePlan",
+      "schemaVersion": "v6",
+      "plan": {
+        "id": "unit-rental",
+        "version": "1"
+      },
+      "billedType": "northstar.app:entity.custom_rental_order",
+      "roles": {
+        "customer": "northstar.app:relation.custom_rental_order_customer",
+        "currency": "northstar.app:field.custom_rental_order_currency",
+        "start": "northstar.app:field.custom_rental_order_start",
+        "end": "northstar.app:field.custom_rental_order_end",
+        "zone": "America/Edmonton"
+      },
+      "source": {
+        "kind": "agreedInterval"
+      },
+      "drafts": {
+        "documentType": "northstar.app:entity.custom_invoice"
+      }
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addField",
+          "entity": "northstar.app:entity.item",
+          "field": {
+            "label": "Pack size",
+            "type": "number"
+          }
+        },
+        {
+          "kind": "addField",
+          "entity": "northstar.app:entity.item",
+          "field": {
+            "label": "Hazmat",
+            "type": "yesNo"
+          }
+        },
+        {
+          "kind": "addField",
+          "entity": "northstar.app:entity.item",
+          "field": {
+            "label": "Tracking",
+            "type": "choice",
+            "options": ["None", "Lot", "Serial"]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addField",
+          "entity": "northstar.app:entity.party",
+          "field": {
+            "label": "Account type",
+            "type": "choice",
+            "options": ["Contract", "Walk-in"]
+          }
+        },
+        {
+          "kind": "addField",
+          "entity": "northstar.app:entity.party",
+          "field": {
+            "label": "Tax exempt",
+            "type": "yesNo"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "addField",
+      "entity": "northstar.app:entity.location",
+      "field": {
+        "label": "Aisle",
+        "type": "text"
+      }
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Bin",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Pick sequence",
+              "type": "number"
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_bin",
+          "label": "Warehouse",
+          "target": "northstar.app:entity.location",
+          "required": true
+        }
+      ]
+    },
+    {
+      "kind": "addField",
+      "entity": "northstar.app:entity.item",
+      "field": {
+        "label": "Each per case",
+        "type": "number"
+      }
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Lot",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Expiry",
+              "type": "date"
+            },
+            {
+              "label": "Quantity received",
+              "type": "decimal",
+              "required": true,
+              "scale": 3
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_lot",
+          "label": "Item",
+          "target": "northstar.app:entity.item",
+          "required": true
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Agreement",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Currency",
+              "type": "currency",
+              "required": true
+            },
+            {
+              "label": "Valid from",
+              "type": "date"
+            },
+            {
+              "label": "Valid to",
+              "type": "date"
+            },
+            {
+              "label": "Terms",
+              "type": "longText"
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "recipientScope": "tenantShared",
+          "entity": "northstar.app:entity.custom_agreement",
+          "label": "Customer",
+          "target": "northstar.app:entity.party",
+          "required": true
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_agreement",
+          "label": "Price list",
+          "target": "northstar.app:entity.price_list",
+          "required": false
+        },
+        {
+          "kind": "addLineTable",
+          "entity": "northstar.app:entity.custom_agreement",
+          "label": "Lines",
+          "fields": [
+            {
+              "label": "Description",
+              "type": "text"
+            },
+            {
+              "label": "Committed quantity",
+              "type": "decimal",
+              "required": true,
+              "scale": 3
+            },
+            {
+              "label": "Agreed price",
+              "type": "decimal",
+              "required": true,
+              "scale": 2
+            },
+            {
+              "label": "Line value",
+              "type": "decimal",
+              "scale": 2
+            }
+          ]
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_agreement_lines",
+          "label": "Item",
+          "target": "northstar.app:entity.item",
+          "required": true
+        },
+        {
+          "kind": "declareLifecycle",
+          "entity": "northstar.app:entity.custom_agreement",
+          "initial": "Draft",
+          "states": [
+            {
+              "label": "Draft"
+            },
+            {
+              "label": "Proposed"
+            },
+            {
+              "label": "Active"
+            },
+            {
+              "label": "Declined"
+            },
+            {
+              "label": "Expired"
+            },
+            {
+              "label": "Cancelled"
+            }
+          ],
+          "transitions": [
+            {
+              "label": "Propose",
+              "from": "Draft",
+              "to": "Proposed"
+            },
+            {
+              "label": "Accept",
+              "from": "Proposed",
+              "to": "Active"
+            },
+            {
+              "label": "Decline",
+              "from": "Proposed",
+              "to": "Declined"
+            },
+            {
+              "label": "Expire",
+              "from": "Active",
+              "to": "Expired"
+            },
+            {
+              "label": "Cancel",
+              "from": "Active",
+              "to": "Cancelled"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "requireApproval",
+      "entity": "northstar.app:entity.custom_agreement",
+      "action": "Propose"
+    },
+    {
+      "kind": "addDerivedValue",
+      "schemaVersion": "v6",
+      "entity": "northstar.app:entity.custom_agreement_lines",
+      "value": {
+        "kind": "derived",
+        "fieldId": "northstar.app:field.custom_agreement_lines_line_value",
+        "expression": {
+          "kind": "arithmetic",
+          "operator": "multiply",
+          "left": {
+            "kind": "field",
+            "fieldId": "northstar.app:field.custom_agreement_lines_committed_quantity"
+          },
+          "right": {
+            "kind": "field",
+            "fieldId": "northstar.app:field.custom_agreement_lines_agreed_price"
+          }
+        }
+      }
+    },
+    {
+      "kind": "addDerivedValue",
+      "schemaVersion": "v6",
+      "entity": "northstar.app:entity.custom_agreement",
+      "value": {
+        "kind": "total",
+        "label": "Committed value",
+        "relationId": "northstar.app:relation.custom_agreement_lines_parent",
+        "operator": "sum",
+        "aggregandFieldId": "northstar.app:field.custom_agreement_lines_line_value"
+      }
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Release",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Order number",
+              "type": "text"
+            },
+            {
+              "label": "Quantity",
+              "type": "decimal",
+              "required": true,
+              "scale": 3
+            },
+            {
+              "label": "Value",
+              "type": "decimal",
+              "required": true,
+              "scale": 2
+            },
+            {
+              "label": "Value in money",
+              "type": "money",
+              "required": true,
+              "currency": {
+                "kind": "stored",
+                "fieldLabel": "Currency"
+              }
+            },
+            {
+              "label": "Currency",
+              "type": "currency",
+              "required": true
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_release",
+          "label": "Agreement",
+          "target": "northstar.app:entity.custom_agreement",
+          "required": true
+        },
+        {
+          "kind": "declareLifecycle",
+          "entity": "northstar.app:entity.custom_release",
+          "initial": "Planned",
+          "states": [
+            {
+              "label": "Planned"
+            },
+            {
+              "label": "Shipped"
+            },
+            {
+              "label": "Cancelled"
+            }
+          ],
+          "transitions": [
+            {
+              "label": "Ship",
+              "from": "Planned",
+              "to": "Shipped"
+            },
+            {
+              "label": "Cancel",
+              "from": "Planned",
+              "to": "Cancelled"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "addDerivedValue",
+      "schemaVersion": "v6",
+      "entity": "northstar.app:entity.custom_agreement",
+      "value": {
+        "kind": "total",
+        "label": "Released value",
+        "relationId": "northstar.app:relation.custom_release_agreement",
+        "operator": "sum",
+        "aggregandFieldId": "northstar.app:field.custom_release_value"
+      }
+    },
+    {
+      "kind": "addDerivedValue",
+      "schemaVersion": "v6",
+      "entity": "northstar.app:entity.custom_agreement",
+      "value": {
+        "kind": "derivedTotal",
+        "label": "Remaining",
+        "expression": {
+          "kind": "arithmetic",
+          "operator": "subtract",
+          "left": {
+            "kind": "value",
+            "label": "Committed value"
+          },
+          "right": {
+            "kind": "value",
+            "label": "Released value"
+          }
+        },
+        "scale": 2
+      }
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addField",
+          "entity": "northstar.app:entity.sales_order",
+          "field": {
+            "label": "Customer PO number",
+            "type": "text"
+          }
+        },
+        {
+          "kind": "addField",
+          "entity": "northstar.app:entity.sales_order",
+          "field": {
+            "label": "Ship via",
+            "type": "text"
+          }
+        },
+        {
+          "kind": "addField",
+          "entity": "northstar.app:entity.sales_order",
+          "field": {
+            "label": "Drop ship",
+            "type": "yesNo"
+          }
+        },
+        {
+          "kind": "addField",
+          "entity": "northstar.app:entity.sales_order",
+          "field": {
+            "label": "Special order",
+            "type": "yesNo"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Customer return",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Original order",
+              "type": "text"
+            },
+            {
+              "label": "Reason",
+              "type": "longText"
+            },
+            {
+              "label": "Restock",
+              "type": "yesNo"
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_customer_return",
+          "label": "Customer",
+          "target": "northstar.app:entity.party",
+          "required": true
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_customer_return",
+          "label": "Return to",
+          "target": "northstar.app:entity.location",
+          "required": false
+        },
+        {
+          "kind": "addLineTable",
+          "entity": "northstar.app:entity.custom_customer_return",
+          "label": "Lines",
+          "fields": [
+            {
+              "label": "Description",
+              "type": "text"
+            },
+            {
+              "label": "Quantity",
+              "type": "decimal",
+              "required": true,
+              "scale": 3
+            },
+            {
+              "label": "Condition",
+              "type": "choice",
+              "options": ["Resalable", "Damaged"]
+            }
+          ]
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_customer_return_lines",
+          "label": "Item",
+          "target": "northstar.app:entity.item",
+          "required": true
+        },
+        {
+          "kind": "declareLifecycle",
+          "entity": "northstar.app:entity.custom_customer_return",
+          "initial": "Requested",
+          "states": [
+            {
+              "label": "Requested"
+            },
+            {
+              "label": "Approved"
+            },
+            {
+              "label": "Received"
+            },
+            {
+              "label": "Credited"
+            },
+            {
+              "label": "Rejected"
+            }
+          ],
+          "transitions": [
+            {
+              "label": "Approve",
+              "from": "Requested",
+              "to": "Approved"
+            },
+            {
+              "label": "Reject",
+              "from": "Requested",
+              "to": "Rejected"
+            },
+            {
+              "label": "Receive",
+              "from": "Approved",
+              "to": "Received"
+            },
+            {
+              "label": "Credit",
+              "from": "Received",
+              "to": "Credited"
+            }
+          ]
+        },
+        {
+          "kind": "requireApproval",
+          "entity": "northstar.app:entity.custom_customer_return",
+          "action": "Approve"
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addField",
+          "entity": "northstar.app:entity.purchase_order",
+          "field": {
+            "label": "Ship via",
+            "type": "text"
+          }
+        },
+        {
+          "kind": "addField",
+          "entity": "northstar.app:entity.purchase_order",
+          "field": {
+            "label": "Confirmed ETA",
+            "type": "date"
+          }
+        },
+        {
+          "kind": "addField",
+          "entity": "northstar.app:entity.purchase_order",
+          "field": {
+            "label": "Supplier acknowledged",
+            "type": "yesNo"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Supplier agreement",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Valid to",
+              "type": "date"
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_supplier_agreement",
+          "label": "Supplier",
+          "target": "northstar.app:entity.party",
+          "required": true
+        },
+        {
+          "kind": "addLineTable",
+          "entity": "northstar.app:entity.custom_supplier_agreement",
+          "label": "Lines",
+          "fields": [
+            {
+              "label": "Description",
+              "type": "text"
+            },
+            {
+              "label": "Committed quantity",
+              "type": "decimal",
+              "required": true,
+              "scale": 3
+            },
+            {
+              "label": "Agreed cost",
+              "type": "decimal",
+              "required": true,
+              "scale": 2
+            }
+          ]
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_supplier_agreement_lines",
+          "label": "Item",
+          "target": "northstar.app:entity.item",
+          "required": true
+        },
+        {
+          "kind": "addRecordType",
+          "label": "Supplier release",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Quantity",
+              "type": "decimal",
+              "required": true,
+              "scale": 3
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_supplier_release",
+          "label": "Supplier agreement",
+          "target": "northstar.app:entity.custom_supplier_agreement",
+          "required": true
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_supplier_release",
+          "label": "Purchase order",
+          "target": "northstar.app:entity.purchase_order",
+          "required": false
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Receiving exception",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Kind",
+              "type": "choice",
+              "options": ["Short", "Damaged", "Wrong item"]
+            },
+            {
+              "label": "Quantity",
+              "type": "decimal",
+              "required": true,
+              "scale": 3
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_receiving_exception",
+          "label": "Goods receipt",
+          "target": "northstar.app:entity.goods_receipt",
+          "required": true
+        },
+        {
+          "kind": "declareLifecycle",
+          "entity": "northstar.app:entity.custom_receiving_exception",
+          "initial": "Open",
+          "states": [
+            {
+              "label": "Open"
+            },
+            {
+              "label": "Claimed"
+            },
+            {
+              "label": "Closed"
+            }
+          ],
+          "transitions": [
+            {
+              "label": "Claim",
+              "from": "Open",
+              "to": "Claimed"
+            },
+            {
+              "label": "Close",
+              "from": "Claimed",
+              "to": "Closed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Count schedule",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Every (days)",
+              "type": "number"
+            },
+            {
+              "label": "Next due",
+              "type": "date"
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_count_schedule",
+          "label": "Warehouse",
+          "target": "northstar.app:entity.location",
+          "required": true
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Transfer request",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_transfer_request",
+          "label": "From",
+          "target": "northstar.app:entity.location",
+          "required": true
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_transfer_request",
+          "label": "To",
+          "target": "northstar.app:entity.location",
+          "required": true
+        },
+        {
+          "kind": "addLineTable",
+          "entity": "northstar.app:entity.custom_transfer_request",
+          "label": "Lines",
+          "fields": [
+            {
+              "label": "Description",
+              "type": "text"
+            },
+            {
+              "label": "Quantity",
+              "type": "decimal",
+              "required": true,
+              "scale": 3
+            }
+          ]
+        },
+        {
+          "kind": "addLink",
+          "entity": "northstar.app:entity.custom_transfer_request_lines",
+          "label": "Item",
+          "target": "northstar.app:entity.item",
+          "required": true
+        },
+        {
+          "kind": "declareLifecycle",
+          "entity": "northstar.app:entity.custom_transfer_request",
+          "initial": "Requested",
+          "states": [
+            {
+              "label": "Requested"
+            },
+            {
+              "label": "Approved"
+            },
+            {
+              "label": "Moved"
+            }
+          ],
+          "transitions": [
+            {
+              "label": "Approve",
+              "from": "Requested",
+              "to": "Approved"
+            },
+            {
+              "label": "Move",
+              "from": "Approved",
+              "to": "Moved"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "changeSet",
+      "patches": [
+        {
+          "kind": "addRecordType",
+          "label": "Till session",
+          "fields": [
+            {
+              "label": "Name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "label": "Opening float",
+              "type": "decimal",
+              "required": true,
+              "scale": 2
+            },
+            {
+              "label": "Counted cash",
+              "type": "decimal",
+              "required": true,
+              "scale": 2
+            },
+            {
+              "label": "Expected cash",
+              "type": "decimal",
+              "required": true,
+              "scale": 2
+            }
+          ],
+          "companyOwnership": "entityOwned"
+        },
+        {
+          "kind": "declareLifecycle",
+          "entity": "northstar.app:entity.custom_till_session",
+          "initial": "Open",
+          "states": [
+            {
+              "label": "Open"
+            },
+            {
+              "label": "Closed"
+            }
+          ],
+          "transitions": [
+            {
+              "label": "Close",
+              "from": "Open",
+              "to": "Closed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "schemaVersion": "northstar.document-template-revision/v1",
+      "templateId": "northstar.app:template.custom_agreement",
+      "revisionId": "northstar.app:revision.custom_agreement_1",
+      "entityId": "northstar.app:entity.custom_agreement",
+      "label": "Agreement",
+      "documentKind": "contract",
+      "headerQueryId": "northstar.app:query.custom_agreement_get",
+      "identityFieldId": "northstar.app:field.custom_agreement_name",
+      "currencyFieldId": null,
+      "format": {
+        "locale": "en-CA",
+        "timeZone": "America/Edmonton",
+        "currency": "CAD",
+        "dateStyle": "medium",
+        "numberGrouping": true,
+        "pageSize": "LETTER"
+      },
+      "layout": [
+        {
+          "kind": "heading",
+          "text": "Agreement"
+        },
+        {
+          "fieldId": "northstar.app:field.custom_agreement_name",
+          "label": "Name",
+          "kind": "field"
+        }
+      ],
+      "pageNumbers": true,
+      "kind": "addDocumentTemplateRevision",
+      "previousRevisionId": null
+    },
+    {
+      "schemaVersion": "northstar.customer-link/v1",
+      "definitionId": "northstar.app:customer_link.custom_agreement_decide",
+      "label": "Agreement",
+      "entityId": "northstar.app:entity.custom_agreement",
+      "contactRelationId": "northstar.app:relation.custom_agreement_customer",
+      "maximumLifetimeHours": 24,
+      "purpose": {
+        "kind": "decide",
+        "templateId": "northstar.app:template.custom_agreement",
+        "revisionId": "northstar.app:revision.custom_agreement_1",
+        "disclosedFieldIds": ["northstar.app:field.custom_agreement_name"],
+        "includeCompanyName": true,
+        "approveOperationId": "northstar.app:operation.custom_agreement_action_accept",
+        "declineOperationId": "northstar.app:operation.custom_agreement_action_decline"
+      },
+      "kind": "declareCustomerLink"
+    },
+    {
+      "schemaVersion": "northstar.customer-link/v1",
+      "definitionId": "northstar.app:customer_link.custom_agreement_view",
+      "label": "Agreement status",
+      "entityId": "northstar.app:entity.custom_agreement",
+      "contactRelationId": "northstar.app:relation.custom_agreement_customer",
+      "maximumLifetimeHours": 24,
+      "purpose": {
+        "kind": "view",
+        "templateId": "northstar.app:template.custom_agreement",
+        "revisionId": "northstar.app:revision.custom_agreement_1",
+        "disclosedFieldIds": ["northstar.app:field.custom_agreement_name"],
+        "includeCompanyName": true
+      },
+      "kind": "declareCustomerLink"
+    }
+  ]
+}

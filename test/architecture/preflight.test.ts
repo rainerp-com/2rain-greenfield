@@ -67,12 +67,14 @@ test('a release or migration change without the replay snapshot warns with the r
   const snapshot =
     'test/postgres/fresh-tenant-full-replay-schema.snapshot.json';
   assert.match(
-    replaySnapshotWarning(changed('apps/web/release/app.compiled.json')) ?? '',
+    replaySnapshotWarning(
+      changed('apps/web/release/app.compiled/index.json'),
+    ) ?? '',
     /generate-fresh-tenant-full-replay-schema/u,
   );
   assert.equal(
     replaySnapshotWarning(
-      changed('apps/web/release/app.compiled.json', snapshot),
+      changed('apps/web/release/app.compiled/index.json', snapshot),
     ),
     undefined,
   );
@@ -88,6 +90,53 @@ test('failing test names are read from TAP output', () => {
   );
 });
 
+test('preflight checks gateway, tenant inventory and shell inputs only when they change', () => {
+  const gateway = 'test/integration/semantic-gateways.test.ts';
+  const tables = 'test/architecture/tenant-completeness.test.ts';
+  const command = (...paths: string[]) =>
+    plan(paths).find((item) => item.id === 'changed-contracts')?.command;
+  assert.equal(command('docs/notes.md'), undefined);
+  for (const file of [
+    'packages/runtime/src/semantic-operation-gateway.ts',
+    'packages/runtime/src/semantic-query-gateway.ts',
+    'packages/runtime/src/semantic-gateway-api-adapters.ts',
+    gateway,
+  ]) {
+    assert.deepEqual(command(file)?.slice(-1), [gateway], file);
+    assert.ok(!command(file)?.includes(tables));
+  }
+  for (const file of [
+    'db/schema.snapshot.json',
+    'db/migrations/1234_new.sql',
+    'packages/dev-tooling/src/tenant-completeness.ts',
+    'test/architecture/tenant-completeness.manifest.json',
+    tables,
+  ]) {
+    assert.deepEqual(command(file)?.slice(-1), [tables], file);
+    assert.ok(!command(file)?.includes(gateway));
+  }
+  const tour = 'test/unit/learn-tour.test.ts';
+  for (const file of [
+    'apps/web/src/surface-runtime.ts',
+    'apps/web/src/component-registry.ts',
+    tour,
+  ]) {
+    assert.deepEqual(command(file)?.slice(-1), [tour], file);
+  }
+  assert.deepEqual(command(gateway, tables, tour)?.slice(-3), [
+    gateway,
+    tables,
+    tour,
+  ]);
+  const both = command(gateway, tables);
+  assert.deepEqual(both?.slice(-2), [gateway, tables]);
+  assert.ok(
+    both?.includes(
+      '--test-skip-pattern=^ADR-0011 enumeration discovers unclassified tables',
+    ),
+  );
+});
+
 test('preflight runs every check the lanes keep failing on, each with a remedy', () => {
   const list = plan(['a.ts'], ['a.ts']);
   assert.deepEqual(
@@ -97,10 +146,13 @@ test('preflight runs every check the lanes keep failing on, each with a remedy',
       'format',
       'lint',
       'typecheck',
+      'declarations',
       'language-coverage',
       'schema-snapshot',
+      'file-sizes',
       'records',
       'app-release',
+      'release-lineage',
       'expected-red',
       'hygiene',
       'reachability',
@@ -121,6 +173,10 @@ test('preflight runs every check the lanes keep failing on, each with a remedy',
   );
   assert.match(commands.get('records') ?? '', /scripts\/check-records\.sh$/u);
   assert.match(commands.get('app-release') ?? '', /check:app-release$/u);
+  assert.match(
+    commands.get('release-lineage') ?? '',
+    /check:release-lineage$/u,
+  );
   assert.match(
     commands.get('expected-red') ?? '',
     /scripts\/check-expected-red\.sh$/u,
@@ -146,6 +202,27 @@ test('preflight runs every check the lanes keep failing on, each with a remedy',
   const commandOf = (id: string) => commands.get(id) ?? '';
   assert.match(commandOf('format'), /prettier --check a\.ts$/u);
   assert.match(commandOf('typecheck'), /pnpm typecheck$/u);
+  const declarations = list.find((step) => step.id === 'declarations');
+  assert.notEqual(
+    declarations?.skip,
+    true,
+    'preflight skipped declaration emission',
+  );
+  assert.deepEqual(
+    declarations?.command,
+    [
+      'corepack',
+      'pnpm',
+      'exec',
+      'tsc',
+      '--project',
+      'tsconfig.build.json',
+      '--emitDeclarationOnly',
+      '--outDir',
+      'test-results/preflight-declarations',
+    ],
+    'preflight must emit public declarations with the build configuration',
+  );
   assert.match(
     commandOf('lock-observability'),
     /test-lock-observability\.test\.ts/u,
@@ -330,7 +407,7 @@ test('the schema-snapshot step fails on a migration alone and only warns on a re
   const migration = run(['db/migrations/0042_x.sql']);
   assert.equal(migration.ok, false);
   assert.match(migration.output, /db\/schema\.snapshot\.json did not/u);
-  const release = run(['apps/web/release/app.compiled.json']);
+  const release = run(['apps/web/release/app.compiled/index.json']);
   assert.equal(release.ok, true);
   assert.match(release.output, /^WARNING: /u);
   assert.deepEqual(run(['README.md']), { ok: true, output: '' });

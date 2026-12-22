@@ -10,6 +10,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const id = (local: string) => 'northstar.app:' + local;
 export const equipmentId = id('entity.custom_equipment');
@@ -152,7 +153,7 @@ export function bookingRuleRelease() {
       JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
     );
     fixture = nextPlatformRelease(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
       authored,
       customPermissionBindings(authored),
     );

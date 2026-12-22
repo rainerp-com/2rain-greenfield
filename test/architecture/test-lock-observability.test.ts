@@ -24,6 +24,12 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 
+import {
+  inventoryShardNumbers,
+  postgresAggregate,
+  readGeneralShards,
+} from '../../scripts/postgres-shards.mjs';
+
 import { postgresSuiteFiles } from '../helpers/postgres-suites.js';
 
 const lockRunnerPath = 'scripts/run-with-test-lock.mjs';
@@ -1164,13 +1170,24 @@ function governedScripts(): readonly (readonly [string, string])[] {
   };
   // Like the root aggregate, the local PostgreSQL entry point delegates to
   // individually leased, CI-invoked scripts. Its outer lease spans their children.
-  assert.equal(
-    manifest.scripts?.['test:postgres'],
-    "node scripts/run-with-test-lock.mjs exclusive -- bash -c 'corepack pnpm test:postgres:1 && corepack pnpm test:postgres:2 && corepack pnpm test:postgres:3 && corepack pnpm test:postgres:4 && corepack pnpm test:postgres:5 && corepack pnpm test:postgres:6 && corepack pnpm test:postgres:7 && corepack pnpm test:postgres:8 && corepack pnpm test:postgres:9 && corepack pnpm test:postgres:10 && corepack pnpm test:postgres:11 && corepack pnpm test:postgres:12 && corepack pnpm test:postgres:13 && corepack pnpm test:postgres:14 && corepack pnpm test:postgres:15 && corepack pnpm test:postgres:16 && corepack pnpm test:postgres:17 && corepack pnpm test:postgres:18 && corepack pnpm test:postgres:19 && corepack pnpm test:postgres:20 && corepack pnpm test:postgres:21 && corepack pnpm test:postgres:22 && corepack pnpm test:postgres:23 && corepack pnpm test:postgres:24 && corepack pnpm test:postgres:25 && corepack pnpm test:postgres:26 && corepack pnpm test:postgres:27 && corepack pnpm test:postgres:28 && corepack pnpm test:postgres:29 && corepack pnpm test:postgres:30 && corepack pnpm test:postgres:31 && corepack pnpm test:postgres:32 && corepack pnpm test:postgres:33 && corepack pnpm test:postgres:34 && corepack pnpm test:postgres:35 && corepack pnpm test:postgres:36 && corepack pnpm test:postgres:37 && corepack pnpm test:postgres:38 && corepack pnpm test:postgres:39 && corepack pnpm test:postgres:40 && corepack pnpm test:postgres:41 && corepack pnpm test:postgres:42 && corepack pnpm test:postgres:43 && corepack pnpm test:postgres:44 && corepack pnpm test:postgres:45 && corepack pnpm test:postgres:46 && corepack pnpm test:postgres:47 && corepack pnpm test:postgres:48 && corepack pnpm test:postgres:49 && corepack pnpm test:postgres:50 && corepack pnpm test:postgres:51 && corepack pnpm test:postgres:52 && corepack pnpm test:postgres:53 && corepack pnpm test:postgres:54 && corepack pnpm test:postgres:56 && corepack pnpm test:postgres:57 && corepack pnpm test:postgres:58 && corepack pnpm test:postgres:59 && corepack pnpm test:postgres:60 && corepack pnpm test:postgres:61 && corepack pnpm test:postgres:62 && corepack pnpm test:postgres:63 && corepack pnpm test:postgres:64 && corepack pnpm test:postgres:65 && corepack pnpm test:postgres:66 && corepack pnpm test:postgres:68 && corepack pnpm test:postgres:69 && corepack pnpm test:postgres:70 && corepack pnpm test:postgres:71 && corepack pnpm test:postgres:72 && corepack pnpm test:postgres:73 && corepack pnpm test:postgres:74 && corepack pnpm test:postgres:75 && corepack pnpm test:postgres:76'",
+  // CI-SPEED-1: both aggregates are derived from the tags (one leased
+  // `corepack pnpm test:postgres:<n>` per general shard, in number order;
+  // scripts/postgres-shards.mjs) and compared whole.
+  const shards = readGeneralShards(process.cwd());
+  assert.ok(
+    shards.length > 100,
+    `only ${String(shards.length)} general shards`,
   );
   assert.equal(
+    manifest.scripts?.['test:postgres'],
+    `node scripts/run-with-test-lock.mjs exclusive -- bash -c '${shards.map(({ number }) => `corepack pnpm test:postgres:${String(number)}`).join(' && ')}'`,
+  );
+  assert.equal(manifest.scripts?.['test:postgres'], postgresAggregate(shards));
+  const inventory = inventoryShardNumbers(shards);
+  assert.equal(inventory.length > 0, true, 'no inventory general shard');
+  assert.equal(
     manifest.scripts?.['test:postgres:inventory'],
-    "node scripts/run-with-test-lock.mjs exclusive -- bash -c 'corepack pnpm test:postgres:inventory:balances && corepack pnpm test:postgres:inventory:counts && corepack pnpm test:postgres:inventory:posting'",
+    `node scripts/run-with-test-lock.mjs exclusive -- bash -c 'corepack pnpm test:postgres:inventory:balances && corepack pnpm test:postgres:inventory:counts && corepack pnpm test:postgres:inventory:posting${inventory.map((n) => ` && corepack pnpm test:postgres:${String(n)}`).join('')}'`,
   );
   return Object.entries(manifest.scripts ?? {}).filter(
     ([script]) =>

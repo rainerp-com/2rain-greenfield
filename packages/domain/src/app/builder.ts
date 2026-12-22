@@ -13,6 +13,7 @@ import {
 import { journalInquiryQueries } from '../bookkeeping/reports.js';
 import { bookkeepingModuleDefinition } from '../bookkeeping/definition.js';
 import { bookkeepingCompanyWorkspace } from '../bookkeeping/workspace.js';
+import { integrationHubModuleDefinition } from '../integrations/definition.js';
 import { catalogModuleDefinition } from '../catalog/definition.js';
 import { priceListWorkspace } from '../catalog/workspace.js';
 import { inventoryModuleDefinition } from '../inventory/definition.js';
@@ -115,10 +116,12 @@ const MODULE_REGISTRY = Object.freeze([
   }),
   Object.freeze({
     // Reorder points, a preferred location and standard costs (REPLENISHMENT);
-    // aliases, an inventory policy and a reorder rule (CATALOG-EXTRAS).
+    // aliases, an inventory policy and a reorder rule (CATALOG-EXTRAS);
+    // lead time and preferred supplier for planning (BOM-6a).
     create: (namespace: string) =>
       catalogModuleDefinition(namespace, {
         catalogExtras: true,
+        planning: true,
         replenishment: true,
         sellingPrices: true,
       }),
@@ -143,6 +146,12 @@ const MODULE_REGISTRY = Object.freeze([
       }),
     moduleName: 'bookkeeping',
   }),
+  Object.freeze({
+    // The one Connections module (INT-1a, INTEGRATIONS design read amendment
+    // 2), mounted empty: later INT packets declare its screens one at a time.
+    create: (namespace: string) => integrationHubModuleDefinition(namespace),
+    moduleName: 'integration_hub',
+  }),
 ] as const);
 
 /**
@@ -155,6 +164,7 @@ const COMPOSED_MODULE_LABELS: Readonly<Record<string, string>> = Object.freeze({
   party: 'Contacts',
   // A one-destination group is shown as that destination: its plain name.
   location: 'Locations',
+  integration_hub: 'Connections',
 });
 
 /** Each menu group's icon (LOOK-1), from the language's closed icon set. */
@@ -166,6 +176,7 @@ const COMPOSED_MODULE_ICONS: Readonly<Record<string, string>> = Object.freeze({
   catalog: 'box',
   location: 'location',
   bookkeeping: 'calculator',
+  integration_hub: 'settings',
 });
 
 /**
@@ -543,11 +554,57 @@ export function composedApplicationDefinition(): Record<string, unknown> {
     ...application,
     surfaces: [
       ...application.surfaces,
+      fieldPreviewSurface(application.surfaces, 'location_detail'),
       warehouseSurface(APPLICATION_NAMESPACE),
       // The landing page (LOOP-1): the day's work in the loop.
       todaySurface(APPLICATION_NAMESPACE),
     ].map(withDestinationPresentation),
   });
+}
+
+// Mount a contextual Builder over the exact same registered read as its
+// record. Its slots use the standard content capability and carry no writes.
+function fieldPreviewSurface(
+  surfaces: readonly Record<string, unknown>[],
+  record: string,
+): Record<string, unknown> {
+  const owner = surfaces.find(
+    (surface) =>
+      surface.surfaceId === APPLICATION_NAMESPACE + ':surface.' + record,
+  );
+  if (owner?.surfaceRole !== 'record')
+    throw new TypeError('Missing preview record');
+  const name = record + '_preview';
+  return {
+    archetype: 'builder',
+    dataSource: owner.dataSource,
+    kind: 'surfaceDefinition',
+    label: 'Customize',
+    module: owner.module,
+    schemaVersion: version,
+    statusRoles: [],
+    surfaceId: APPLICATION_NAMESPACE + ':surface.' + name,
+    workspace: { membership: 'contextual' },
+    slots: [
+      'modeSwitch',
+      'selection',
+      'properties',
+      'draftBanner',
+      'publishDiff',
+    ].map((slot, index) => ({
+      kind: 'surfaceSlot',
+      schemaVersion: version,
+      slot,
+      slotId: APPLICATION_NAMESPACE + ':slot.' + name + '_' + index,
+      orderKey: (index + 1) * 10,
+      content: {
+        kind: 'opaqueSurfaceContentReference',
+        schemaVersion: version,
+        targetId:
+          APPLICATION_NAMESPACE + ':capability.standard_surface_content',
+      },
+    })),
+  };
 }
 
 /** A composed destination's declared icon, by its surface's local id (LOOK-1). */

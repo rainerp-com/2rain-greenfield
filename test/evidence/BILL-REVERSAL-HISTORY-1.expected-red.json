@@ -1,0 +1,384 @@
+{
+  "version": 1,
+  "packet": "BILL-REVERSAL-HISTORY-1",
+  "entries": [
+    {
+      "name": "history-scope-c",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The statement text scopes its bill_clearing_claims read (c) to the trusted tenant, environment and company.",
+      "original": "(c.tenant_id,c.environment_id,c.company_id)=(ctx.t,ctx.e,$1::uuid)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "every table in the history read is scoped to the trusted tenant, environment and company"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "every table in the history read is scoped to the trusted tenant, environment and company",
+          "expected": "an unscoped read of bill_clearing_claims"
+        }
+      ]
+    },
+    {
+      "name": "history-scope-d",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The statement text scopes its open_item_post_dispositions read (d) to the trusted tenant, environment and company.",
+      "original": "(d.tenant_id,d.environment_id,d.company_id)=(ctx.t,ctx.e,$1::uuid)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "every table in the history read is scoped to the trusted tenant, environment and company"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "every table in the history read is scoped to the trusted tenant, environment and company",
+          "expected": "an unscoped read of open_item_post_dispositions"
+        }
+      ]
+    },
+    {
+      "name": "history-scope-x",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The statement text scopes its ledger_entries read (x) to the trusted tenant, environment and company.",
+      "original": "(x.tenant_id,x.environment_id,x.company_id)=(ctx.t,ctx.e,$1::uuid)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "every table in the history read is scoped to the trusted tenant, environment and company"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "every table in the history read is scoped to the trusted tenant, environment and company",
+          "expected": "an unscoped read of ledger_entries"
+        }
+      ]
+    },
+    {
+      "name": "history-scope-l",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The statement text scopes its ledger_lines read (l) to the trusted tenant, environment and company.",
+      "original": "(l.tenant_id,l.environment_id,l.company_id)=(ctx.t,ctx.e,$1::uuid)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "every table in the history read is scoped to the trusted tenant, environment and company"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "every table in the history read is scoped to the trusted tenant, environment and company",
+          "expected": "an unscoped read of ledger_lines"
+        }
+      ]
+    },
+    {
+      "name": "history-scope-v",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The statement text scopes its ledger_entries read (v) to the trusted tenant, environment and company.",
+      "original": "(v.tenant_id,v.environment_id,v.company_id)=(ctx.t,ctx.e,$1::uuid)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "every table in the history read is scoped to the trusted tenant, environment and company"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "every table in the history read is scoped to the trusted tenant, environment and company",
+          "expected": "an unscoped read of ledger_entries"
+        }
+      ]
+    },
+    {
+      "name": "history-scope-s",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The statement text scopes its bill_clearing_settlements read (s) to the trusted tenant, environment and company.",
+      "original": "(s.tenant_id,s.environment_id,s.company_id)=(ctx.t,ctx.e,$1::uuid)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "every table in the history read is scoped to the trusted tenant, environment and company"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "every table in the history read is scoped to the trusted tenant, environment and company",
+          "expected": "an unscoped read of bill_clearing_settlements"
+        }
+      ]
+    },
+    {
+      "name": "history-scope-o",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The statement text scopes its bill_clearing_settlements read (o) to the trusted tenant, environment and company.",
+      "original": "(o.tenant_id,o.environment_id,o.company_id)=(ctx.t,ctx.e,$1::uuid)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "every table in the history read is scoped to the trusted tenant, environment and company"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "every table in the history read is scoped to the trusted tenant, environment and company",
+          "expected": "an unscoped read of bill_clearing_settlements"
+        }
+      ]
+    },
+    {
+      "name": "history-scope-r",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The statement text scopes its stock_clearing_entitlements read (r) to the trusted tenant, environment and company.",
+      "original": "(r.tenant_id,r.environment_id,r.company_id)=(ctx.t,ctx.e,$1::uuid)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "every table in the history read is scoped to the trusted tenant, environment and company"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "every table in the history read is scoped to the trusted tenant, environment and company",
+          "expected": "an unscoped read of stock_clearing_entitlements"
+        }
+      ]
+    },
+    {
+      "name": "history-undo-branch",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The statement reads undo rows under any claim by reversal_of.",
+      "original": "s.reversal_of IN (",
+      "replacement": "s.settlement_id IN (",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "every table in the history read is scoped to the trusted tenant, environment and company"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "every table in the history read is scoped to the trusted tenant, environment and company",
+          "expected": "an undo row under another claim was not read"
+        }
+      ]
+    },
+    {
+      "name": "history-void-journal",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The statement reads a posted void journal for the bill.",
+      "original": "($2::text,$3::uuid,'openItem.void')",
+      "replacement": "($2::text,$3::uuid,'openItem.issue')",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "every table in the history read is scoped to the trusted tenant, environment and company"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "every table in the history read is scoped to the trusted tenant, environment and company",
+          "expected": "a posted void journal was not read"
+        }
+      ]
+    },
+    {
+      "name": "history-isolation-read",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The statement reads the session isolation level.",
+      "original": "SELECT current_setting('transaction_isolation') AS isolation,",
+      "replacement": "SELECT 'read committed' AS isolation,",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "every table in the history read is scoped to the trusted tenant, environment and company"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "every table in the history read is scoped to the trusted tenant, environment and company",
+          "expected": "the isolation level was not read from the session"
+        }
+      ]
+    },
+    {
+      "name": "history-fresh-read",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "History is never read from a snapshot older than the lock wait.",
+      "original": "if (row.isolation !== 'read committed') fail('FRESH_READ_REQUIRED');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "the history read refuses previous voids, missing and ambiguous identities and defaults"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "the history read refuses previous voids, missing and ambiguous identities and defaults",
+          "expected": "read history from a snapshot older than the lock"
+        }
+      ]
+    },
+    {
+      "name": "history-void-entry",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "A posted void journal refuses the plan.",
+      "original": "if (row.voided !== 0) fail('ALREADY_REVERSED');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "the history read refuses previous voids, missing and ambiguous identities and defaults"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "the history read refuses previous voids, missing and ambiguous identities and defaults",
+          "expected": "planned over a posted void journal"
+        }
+      ]
+    },
+    {
+      "name": "history-void-claim",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "A stored void claim refuses the plan as already reversed.",
+      "original": "claims.some((c) => c.reasonCode !== 'openItem.issue') ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "the history read refuses previous voids, missing and ambiguous identities and defaults"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "the history read refuses previous voids, missing and ambiguous identities and defaults",
+          "expected": "planned over a void claim"
+        }
+      ]
+    },
+    {
+      "name": "history-undo-row",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "An undo row under another claim refuses the plan.",
+      "original": "if (settlements.some((s) => s.reversalOf !== null))",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "the history read refuses previous voids, missing and ambiguous identities and defaults"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "the history read refuses previous voids, missing and ambiguous identities and defaults",
+          "expected": "planned over an undo row under another claim"
+        }
+      ]
+    },
+    {
+      "name": "history-single-issue",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The reader never chooses between two issue claims.",
+      "original": "if (claims.length !== 1 || dispositions.length !== 1) fail('AMBIGUOUS');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "the history read refuses previous voids, missing and ambiguous identities and defaults"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "the history read refuses previous voids, missing and ambiguous identities and defaults",
+          "expected": "chose between two issue claims"
+        }
+      ]
+    },
+    {
+      "name": "history-single-journal",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The reader never chooses between two journals.",
+      "original": "if (entries.length !== 1) fail('AMBIGUOUS');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "the history read refuses previous voids, missing and ambiguous identities and defaults"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "the history read refuses previous voids, missing and ambiguous identities and defaults",
+          "expected": "chose between two journals"
+        }
+      ]
+    },
+    {
+      "name": "history-line-entry",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "Every journal line belongs to the issue entry.",
+      "original": "text(l, 'entryId') !== entryId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "the history read refuses previous voids, missing and ambiguous identities and defaults"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "the history read refuses previous voids, missing and ambiguous identities and defaults",
+          "expected": "mixed lines of another journal"
+        }
+      ]
+    },
+    {
+      "name": "history-entitlement-set",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "Each referenced movement has exactly one entitlement.",
+      "original": "entitlements.some((r) => !movements.delete(r.movementId))",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "the history read refuses previous voids, missing and ambiguous identities and defaults"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "the history read refuses previous voids, missing and ambiguous identities and defaults",
+          "expected": "accepted a repeated receipt entitlement"
+        }
+      ]
+    },
+    {
+      "name": "history-identity",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "An invalid identity sends no query.",
+      "original": "!UUID.test(target.recordId) ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "the history read refuses previous voids, missing and ambiguous identities and defaults"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "the history read refuses previous voids, missing and ambiguous identities and defaults",
+          "expected": "queried with an invalid identity"
+        }
+      ]
+    },
+    {
+      "name": "history-digest",
+      "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
+      "claim": "The approved digest reaches the planner.",
+      "original": "expectedDigest === undefined ? history : { ...history, expectedDigest }",
+      "replacement": "history",
+      "test": {
+        "files": ["test/unit/receipt-reversal-history.test.ts"],
+        "namePattern": "the stored history feeds the planner with exactly the scoped rows"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-history.test.ts",
+          "name": "the stored history feeds the planner with exactly the scoped rows",
+          "expected": "ignored the approved digest"
+        }
+      ]
+    }
+  ]
+}

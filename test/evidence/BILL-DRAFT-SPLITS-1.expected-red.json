@@ -1,0 +1,258 @@
+{
+  "version": 1,
+  "packet": "BILL-DRAFT-SPLITS-1",
+  "entries": [
+    {
+      "name": "draft-split-movementid",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "The review agrees with the saved split on movementId.",
+      "original": "line.movementId !== split.movementId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "SQL and comparison must identify every cleared bill line exactly once"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "SQL and comparison must identify every cleared bill line exactly once",
+          "expected": "accepted changed split movementId"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-units",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "The review agrees with the saved split on quantity.",
+      "original": "line.quantity !== split.quantity",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "SQL and comparison must identify every cleared bill line exactly once"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "SQL and comparison must identify every cleared bill line exactly once",
+          "expected": "accepted changed split quantity"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-amountminor",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "The review agrees with the saved split on amountMinor.",
+      "original": "line.amountMinor !== split.amountMinor",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "SQL and comparison must identify every cleared bill line exactly once"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "SQL and comparison must identify every cleared bill line exactly once",
+          "expected": "accepted changed split amountMinor"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-clearingaccountid",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "The review agrees with the saved split on clearingAccountId.",
+      "original": "line.clearingAccountId !== split.clearingAccountId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "SQL and comparison must identify every cleared bill line exactly once"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "SQL and comparison must identify every cleared bill line exactly once",
+          "expected": "accepted changed split clearingAccountId"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-originalentryid",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "The review agrees with the saved split on originalEntryId.",
+      "original": "line.originalEntryId !== split.originalEntryId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "SQL and comparison must identify every cleared bill line exactly once"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "SQL and comparison must identify every cleared bill line exactly once",
+          "expected": "accepted changed split originalEntryId"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-originalline",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "The review agrees with the saved split on originalLine.",
+      "original": "line.originalLine !== split.originalLine",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "SQL and comparison must identify every cleared bill line exactly once"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "SQL and comparison must identify every cleared bill line exactly once",
+          "expected": "accepted changed split originalLine"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-coverage",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Every proposed line has a database allocation.",
+      "original": "if (remaining.size) throw new Error('RECEIPT_ISSUE_SPLITS_CHANGED');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "SQL and comparison must identify every cleared bill line exactly once"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "SQL and comparison must identify every cleared bill line exactly once",
+          "expected": "accepted a different line set"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-repetition",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Every split must be used only once.",
+      "original": "const line = remaining.get(split.lineId);",
+      "replacement": "const line = remaining.get(split.lineId); if (!line) continue;",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "SQL and comparison must identify every cleared bill line exactly once"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "SQL and comparison must identify every cleared bill line exactly once",
+          "expected": "accepted a different line set"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-invalid",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "An empty or duplicated comparison never qualifies.",
+      "original": "!lines.length || remaining.size !== lines.length",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "SQL and comparison must identify every cleared bill line exactly once"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "SQL and comparison must identify every cleared bill line exactly once",
+          "expected": "accepted an invalid comparison"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-access",
+      "file": "db/migrations/0177_bill_draft_splits.sql",
+      "claim": "The split reader remains private.",
+      "original": "FROM PUBLIC,north_star_runtime,north_star_module_runtime;",
+      "replacement": "FROM PUBLIC,north_star_runtime,north_star_module_runtime;\nGRANT EXECUTE ON FUNCTION north_star_internal.bill_draft_splits(uuid,text,uuid,uuid,bigint) TO north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "a runtime role could call the private split reader"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-version",
+      "file": "db/migrations/0177_bill_draft_splits.sql",
+      "claim": "Only the expected draft revision can be read.",
+      "original": "(facts->>'revision')::bigint IS DISTINCT FROM expected_revision",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "accepted a stale bill revision"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-amount",
+      "file": "db/migrations/0177_bill_draft_splits.sql",
+      "claim": "Opposite price differences on two lines cannot cancel.",
+      "original": "share.clearing_minor IS DISTINCT FROM share.cents OR ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "accepted offsetting differences in saved amounts"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-quantity",
+      "file": "db/migrations/0177_bill_draft_splits.sql",
+      "claim": "The database derives quantities from saved lines.",
+      "original": "quantity:=quantities->>(share.bill_line_id::text);",
+      "replacement": "quantity:='5';",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "saved quantities did not split one original receipt"
+        }
+      ]
+    },
+    {
+      "name": "draft-split-proof",
+      "file": "db/migrations/0177_bill_draft_splits.sql",
+      "claim": "The issue review checks the actual SQL split for each line.",
+      "original": "original_line_number:=share.original_line_number;",
+      "replacement": "original_line_number:=share.original_line_number+2;",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "RECEIPT_ISSUE_SPLITS_CHANGED"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "ENGINE-GRANTS-EXPLICIT-1",
+  "entries": [
+    {
+      "name": "intercompany-explicit-only",
+      "claim": "Wider grant: the shipped all-permissions Admin role receives no intercompany authority. Without 0201 flagging the intercompany post and reverse engine grant rows explicit-only, staff_selected_grants' \"all\" gives Admin the post and reverse permissions and intercompany_post, and an Admin holder posts across companies.",
+      "file": "db/migrations/0201_explicit_intercompany_bank_grants.sql",
+      "original": "  UPDATE platform.capability_engine_grants SET explicit_only = true\n   WHERE binding = '' AND NOT explicit_only AND capability_id IN (\n     'northstar.ledger:capability.ledger_intercompany_post',",
+      "replacement": "  UPDATE platform.capability_engine_grants SET explicit_only = false\n   WHERE binding = '' AND NOT explicit_only AND capability_id IN (\n     'northstar.ledger:capability.ledger_intercompany_post',",
+      "test": {
+        "files": ["test/postgres/engine-grants-explicit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/engine-grants-explicit.test.ts",
+          "name": "an Admin holder is refused intercompany post and reverse, and nothing is written",
+          "expected": "Admin received intercompany authority through \"all\""
+        }
+      ]
+    },
+    {
+      "name": "bank-explicit-only",
+      "claim": "Wider grant: the shipped all-permissions Admin role receives no bank authority. Without 0201 flagging the eight bank engine grant rows explicit-only, staff_selected_grants' \"all\" gives Admin deposit, reconcile and un-reconcile with their engine grants, and an Admin holder deposits and reconciles.",
+      "file": "db/migrations/0201_explicit_intercompany_bank_grants.sql",
+      "original": "  UPDATE platform.capability_engine_grants SET explicit_only = true\n   WHERE binding = '' AND NOT explicit_only AND capability_id IN (\n     'northstar.ledger:capability.bank_deposit',",
+      "replacement": "  UPDATE platform.capability_engine_grants SET explicit_only = false\n   WHERE binding = '' AND NOT explicit_only AND capability_id IN (\n     'northstar.ledger:capability.bank_deposit',",
+      "test": {
+        "files": ["test/postgres/engine-grants-explicit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/engine-grants-explicit.test.ts",
+          "name": "an Admin holder is refused the eight bank steps, and nothing is written",
+          "expected": "Admin received bank authority through \"all\""
+        }
+      ]
+    }
+  ]
+}

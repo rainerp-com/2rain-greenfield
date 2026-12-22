@@ -15,8 +15,23 @@
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
 import {
+  CUSTOMER_DECISION_STOCK_REFUSAL,
+  customerDecisionStaffOnly,
+  lineStockApprovalGate,
+  lineStockCancellingMoves,
+  lineStockEndingMoves,
+  lineStockLeaveMoves,
+  lineStockUnheldTakePath,
+} from '../../../canonical-model/src/line-stock.js';
+import {
+  MOVE_KIND_SENTENCES,
+  derivedHold,
+  releasesWithCancels,
+} from './move-meaning.js';
+import {
   LINE_STOCK_DRAFT_CAPABILITY,
   deriveLineStockIds,
+  hasStockCostInputs,
   lineEntityOfRelation,
   type DeclareLineStock,
   type RecordedLineStockIds,
@@ -27,6 +42,7 @@ import {
   recordComposition,
   statePrecondition,
 } from './editor.js';
+import { declareEnteredUnits } from './entered-units.js';
 import { declareLifecycle } from './lifecycle.js';
 import { addLineTable } from './line-table.js';
 import { addLink } from './link.js';
@@ -72,6 +88,8 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   lines: 'Choose a lines table of this record type.',
   item: 'Choose a link on these lines to an Item.',
   quantity: 'Choose a number field on these lines for how many are used.',
+  limitPerSlip:
+    'Choose a separate required decimal on these lines for the maximum per slip. It must fit the quantity precision.',
   location:
     'Choose a link to a Location on the lines or on the record, for where stock comes from.',
   unit: 'Choose a text or choice field on these lines for the unit.',
@@ -81,13 +99,41 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
     `${record} needs a title field before it can carry stock costs.`,
   unguardable: (record: string, block: string) =>
     `${record}'s lifecycle is also moved by ${block}, so stock cannot be kept in step with it. Remove that, or choose another record type.`,
-  // Slice 1 builds the button take, quantity only (design §10).
+  // Only the explicit button action is available.
   takeLater:
     'Taking stock on a move or per line is coming soon; choose a button for now.',
-  costLater: 'Stock with cost is coming soon; choose quantity only for now.',
+  costReads:
+    'Include the stock cost records in this release before choosing moving average cost.',
+  costObjectLink: (record: string) =>
+    `To record part costs on each ${record}, take stock with cost and mark ${record} as a cost object first.`,
   movesLater:
     'Moves that wait for stock are coming soon; leave them out for now.',
   catalog: 'The recorded stock IDs do not match this record type.',
+  takeIn: (record: string) =>
+    `Choose states of ${record}'s lifecycle in which the button prepares a slip.`,
+  // APPROVAL-COMPOSES-1 (review fix): with an approval, stock waits for it.
+  approvalSteps: (record: string) =>
+    `${record}'s lifecycle has an approval. Choose the steps in which Take works; a step reached only through the approval takes nothing before it.`,
+  takeBeforeApproval: (step: string, how: string | null) =>
+    `Take at ${step} could run before the approval: ${how === null ? 'every new record starts there' : `the move ${how} reaches it without one`}. Choose other steps, or allow Take before the approval at ${step}.`,
+  holdBeforeApproval: (move: string) =>
+    `The hold on ${move} would run before the approval. Choose another move, or allow the hold before the approval on ${move}.`,
+  notBeforeApproval: (what: string) =>
+    `${what} is reached only through the approval; leave it out of "before the approval".`,
+  noApproval: (record: string) =>
+    `${record}'s lifecycle has no approval; leave out "before the approval".`,
+  holdLifecycle:
+    'Give this record type a lifecycle first; stock is held when the record moves.',
+  holdMoves:
+    'Choose moves of this record type for holding and releasing stock. A move cannot do both, and a move back to the start cannot hold.',
+  // APPROVAL-COMPOSES-1 (review round 4, rule B(iii)).
+  holdEnding: (record: string, moves: readonly string[]) =>
+    `${moves.join(', ')} ${moves.length === 1 ? 'ends' : 'end'} the ${record}: no move leaves that step. Name ${moves.length === 1 ? 'it' : 'each'} as a move that releases the hold.`,
+  // Rule B(i): the way, by move labels, that reaches a take step unheld.
+  holdUnheldTake: MOVE_KIND_SENTENCES.unheldTake,
+  // APPROVAL-COMPOSES-1 (review round 5, ruling 1).
+  secondHold: (record: string, held: string, lines: string) =>
+    `${record} already holds stock for its ${held}. For now a record type holds stock for one lines table only, so ${lines} cannot hold stock too; leave the hold out for ${lines}.`,
   tooManyActions: (record: string) =>
     `The ${record} page already shows the most actions it can; taking stock needs one more.`,
 });
@@ -137,6 +183,14 @@ export function declareLineStock(
   const lineEntity = entities.find((e) => e.entityId === lineEntityId);
   if (!active(lineEntity) || lineEntityOfRelation(patch.lines) !== lineEntityId)
     return invalid(LINE_STOCK_SENTENCES.lines);
+  // COST-OBJECT-SOURCES-2 (review L5): these lines already take stock. The
+  // same member, repeating every recorded choice, may only add the record's
+  // cost link to an issue taken with cost; anything else stays refused below.
+  const recorded = recordedLineStock(authored, patch.lines);
+  if (recorded) {
+    const edit = addCostObjectLink(authored, patch, recorded, recordLabel);
+    if (edit !== undefined) return edit;
+  }
   // ---- L3
   const link = (relationId: string, source: string, family: string) => {
     const relation = relations.find((r) => r.relationId === relationId);
@@ -167,6 +221,19 @@ export function declareLineStock(
     quantityType.kind === 'exactDecimalFieldType'
       ? Number(quantityType.scale)
       : 0;
+  if (patch.limitPerSlip !== undefined) {
+    const limit = fields.find((f) => f.fieldId === patch.limitPerSlip);
+    const type = limit?.fieldType as Json | undefined;
+    if (
+      patch.limitPerSlip === patch.quantity ||
+      !active(limit) ||
+      limit.presence !== 'required' ||
+      targetOf(limit.entity) !== lineEntityId ||
+      type?.kind !== 'exactDecimalFieldType' ||
+      !(Number(type.scale) <= scale)
+    )
+      return invalid(LINE_STOCK_SENTENCES.limitPerSlip);
+  }
   // ---- L5
   if (
     !link(
@@ -187,13 +254,21 @@ export function declareLineStock(
     )
       return invalid(LINE_STOCK_SENTENCES.unit);
   }
-  // ---- slice 1: the button take, quantity only
+  // ---- the button take
   if (patch.take.when !== 'button')
     return invalid(LINE_STOCK_SENTENCES.takeLater);
-  if (patch.costing !== 'quantityOnly')
-    return invalid(LINE_STOCK_SENTENCES.costLater);
   if ((patch.settledOn?.length ?? 0) > 0 || patch.putBackOn.length > 0)
     return invalid(LINE_STOCK_SENTENCES.movesLater);
+  if (patch.costing === 'withCost' && !hasStockCostInputs(authored))
+    return invalid(LINE_STOCK_SENTENCES.costReads);
+  if (
+    patch.costObjectLink !== undefined &&
+    (patch.costing !== 'withCost' ||
+      !((authored.costObjects ?? []) as Json[]).some(
+        (c) => c.entityId === patch.recordType,
+      ))
+  )
+    return invalid(LINE_STOCK_SENTENCES.costObjectLink(recordLabel));
   // ---- L8: one block per line table
   if (
     previous.some(
@@ -215,6 +290,110 @@ export function declareLineStock(
     const mover = foreignMover(authored, machine);
     if (mover)
       return invalid(LINE_STOCK_SENTENCES.unguardable(recordLabel, mover));
+  }
+  // ---- APPROVAL-COMPOSES-1: the take states are the record's own states
+  const takeStates = patch.take.when === 'button' ? patch.take.inStates : [];
+  if (takeStates !== undefined && takeStates.length > 0) {
+    const known = new Set(
+      ((machine?.states as Json[] | undefined) ?? []).map((st) =>
+        String(st.stateId),
+      ),
+    );
+    if (
+      !machine ||
+      new Set(takeStates).size !== takeStates.length ||
+      takeStates.some((st) => !known.has(st))
+    )
+      return invalid(LINE_STOCK_SENTENCES.takeIn(recordLabel));
+  }
+  // ---- CUSTOM-RESERVATION-SOURCE-1: the hold moves are the record's own.
+  // APPROVAL-COMPOSES-1 (review round 4, rule A): both lists are exactly
+  // what the owner declared; nothing is guessed into either. MOVE-KIND-1:
+  // the moves the owner declared as cancelling the record join the releases
+  // (a stored fact, never a label).
+  if (patch.hold) {
+    const held = heldLinesLabel(authored, patch.recordType, patch.lines);
+    if (held !== undefined)
+      return invalid(
+        LINE_STOCK_SENTENCES.secondHold(
+          recordLabel,
+          held,
+          String(lineEntity.label),
+        ),
+      );
+    if (!machine) return invalid(LINE_STOCK_SENTENCES.holdLifecycle);
+    const moves = recordMoves(authored, machine);
+    const releaseOn = patch.hold.releaseOn ?? [];
+    const all = [...patch.hold.on, ...releaseOn];
+    // MOVE-KIND-1: a move the owner declared as cancelling the record
+    // releases; it cannot hold.
+    const cancelling = lineStockCancellingMoves(
+      machine,
+      list(authored, 'operations'),
+    );
+    const holdsAndCancels = patch.hold.on.find((m) => cancelling.includes(m));
+    if (holdsAndCancels !== undefined)
+      return invalid(
+        MOVE_KIND_SENTENCES.holdsAndCancels(
+          moveLabelOf(authored, holdsAndCancels),
+        ),
+      );
+    if (
+      new Set(all).size !== all.length ||
+      all.some((m) => !moves.has(m)) ||
+      patch.hold.on.some((m) => moves.get(m) === targetOf(machine.initialState))
+    )
+      return invalid(LINE_STOCK_SENTENCES.holdMoves);
+    // Rule B(iii): every move that ends the record releases, by name (a
+    // cancelling move releases by its meaning).
+    const unreleased = lineStockEndingMoves(
+      machine,
+      list(authored, 'operations'),
+    ).filter(
+      (m) =>
+        !(releaseOn as readonly string[]).includes(m) &&
+        !cancelling.includes(m),
+    );
+    if (unreleased.length)
+      return invalid(
+        LINE_STOCK_SENTENCES.holdEnding(
+          recordLabel,
+          unreleased.map((m) => moveLabelOf(authored, m)),
+        ),
+      );
+  }
+  // ---- APPROVAL-COMPOSES-1 (review fix; rule B(ii)): an approval gates
+  // the stock
+  const early = approvalGateProblem(authored, machine, patch, recordLabel);
+  if (early) return invalid(early);
+  // ---- Rule B(i): no way reaches a take step holding nothing.
+  if (patch.hold && machine) {
+    const takeStates =
+      patch.take.when === 'button' ? (patch.take.inStates ?? []) : [];
+    const unheld = lineStockUnheldTakePath(
+      machine,
+      list(authored, 'operations'),
+      patch.hold.on,
+      releasesWithCancels(
+        machine,
+        list(authored, 'operations'),
+        patch.hold.releaseOn ?? [],
+      ),
+      takeStates,
+    );
+    if (unheld)
+      return invalid(
+        LINE_STOCK_SENTENCES.holdUnheldTake(
+          String(
+            (
+              (machine.states as Json[]).find(
+                (st) => st.stateId === unheld.state,
+              ) ?? {}
+            ).label ?? unheld.state,
+          ),
+          unheld.moves.map((m) => moveLabelOf(authored, m)),
+        ),
+      );
   }
   // ---- recorded IDs
   const ids = patch.ids ?? deriveLineStockIds(lineEntityId);
@@ -246,6 +425,22 @@ export function declareLineStock(
     return refusal('CUSTOMIZE_DUPLICATE_LABEL', `${collision} already exists.`);
 
   const work = structuredClone(authored);
+  // INVENTORY-FOR-CUSTOM-APPS-1: a line entered in any unit stores the stock
+  // quantity in the item's own base unit, which is all a slip copies.
+  if (patch.enteredUnits) {
+    if (patch.unit === undefined)
+      return invalid(
+        'Choose an optional unit field on these lines for the stock unit the conversion writes.',
+      );
+    const entered = declareEnteredUnits(
+      work,
+      namespace,
+      lineEntityId,
+      { item: patch.item, quantity: patch.quantity, unit: patch.unit },
+      patch.enteredUnits,
+    );
+    if (entered) return entered;
+  }
   const outcome = mint(work, patch, ids, {
     lineEntityId,
     noun,
@@ -254,14 +449,236 @@ export function declareLineStock(
     hostLineLabel: String(lineEntity.label),
   });
   if (outcome) return outcome;
+  // HOLD-WRITERS-1 (review, lower): a customer decision link already makes
+  // a move this binding now holds, releases or leaves a take step on. Said
+  // here, when the hold is saved, with the sentence compile would give.
+  for (const link of work.customerLinks ? list(work, 'customerLinks') : []) {
+    const purpose = (link.purpose ?? {}) as Json;
+    if (purpose.kind !== 'decide' || link.entityId !== patch.recordType)
+      continue;
+    if (
+      [purpose.approveOperationId, purpose.declineOperationId].some(
+        (operationId) =>
+          customerDecisionStaffOnly(
+            work,
+            patch.recordType,
+            String(operationId),
+          ) === 'stock',
+      )
+    )
+      return invalid(
+        `${String(link.label)} lets a customer make one of these moves. ${CUSTOMER_DECISION_STOCK_REFUSAL} Choose other moves, or change that link first.`,
+      );
+  }
   for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
 
-/** The first thing other than the record's own generic moves that moves its machine. */
+/**
+ * Review round 5, ruling 1: the label of another lines table of this record
+ * type that already holds stock, read from the stored bindings (so one
+ * published earlier counts too).
+ */
+export function heldLinesLabel(
+  authored: Readonly<Record<string, unknown>>,
+  recordType: string,
+  lines: string,
+): string | undefined {
+  // Read the stored hosts as they are, without parsing the whole binding:
+  // the Customize catalog calls this for every lines table, and a binding
+  // that does not parse is compile's to refuse, not the catalog's to throw.
+  const other = list(authored as Json, 'operations')
+    .filter((o) => o.lifecycle !== 'retired')
+    .map((o) => (o.lineStock as Json | undefined)?.host as Json | undefined)
+    .find(
+      (host) =>
+        host !== undefined &&
+        host !== null &&
+        typeof host === 'object' &&
+        Object.hasOwn(host, 'hold') &&
+        host.entity === recordType &&
+        host.lines !== lines,
+    )?.lineEntity;
+  return other === undefined
+    ? undefined
+    : String(
+        list(authored as Json, 'entities').find((e) => e.entityId === other)
+          ?.label ?? other,
+      );
+}
+
+/**
+ * APPROVAL-COMPOSES-1 (review fix): when the record's lifecycle has an
+ * approval, every take step and hold move runs after it unless the owner
+ * named it in `beforeApproval`, and every name there really runs before it.
+ * The sentence, or null.
+ */
+function approvalGateProblem(
+  authored: Readonly<Json>,
+  machine: Json | undefined,
+  patch: DeclareLineStock,
+  recordLabel: string,
+): string | null {
+  return stockGateProblem(
+    authored,
+    machine,
+    patch.take.when === 'button' ? patch.take.inStates : [],
+    patch.hold?.on ?? [],
+    patch.beforeApproval,
+    recordLabel,
+  );
+}
+
+/**
+ * The approval check on the take steps, hold moves and the names the owner
+ * allowed before the approval (HOLD-EDIT-1: shared by a fresh declaration
+ * and an edit of an existing one). The sentence, or null.
+ */
+export function stockGateProblem(
+  authored: Readonly<Json>,
+  machine: Json | undefined,
+  inStates: readonly string[] | undefined,
+  holdOn: readonly string[],
+  named:
+    | {
+        readonly take?: readonly string[] | undefined;
+        readonly hold?: readonly string[] | undefined;
+      }
+    | undefined,
+  recordLabel: string,
+): string | null {
+  const operations = list(authored, 'operations');
+  const gate = lineStockApprovalGate(operations, machine, inStates, holdOn);
+  if (!gate.approval)
+    return named?.take?.length || named?.hold?.length
+      ? LINE_STOCK_SENTENCES.noApproval(recordLabel)
+      : null;
+  if (!inStates?.length) return LINE_STOCK_SENTENCES.approvalSteps(recordLabel);
+  const stateLabel = (stateId: string) =>
+    String(
+      ((machine!.states as Json[]).find((st) => st.stateId === stateId) ?? {})
+        .label ?? stateId,
+    );
+  const moveLabel = (operationId: string) =>
+    String(
+      operations.find((o) => o.operationId === operationId)?.label ??
+        operationId,
+    );
+  const take: readonly string[] = named?.take ?? [];
+  const hold: readonly string[] = named?.hold ?? [];
+  const missingTake = gate.takeStates.find((st) => !take.includes(st));
+  if (missingTake)
+    return LINE_STOCK_SENTENCES.takeBeforeApproval(
+      stateLabel(missingTake),
+      gate.reach.get(missingTake) ?? null,
+    );
+  const missingHold = gate.holdMoves.find((m) => !hold.includes(m));
+  if (missingHold)
+    return LINE_STOCK_SENTENCES.holdBeforeApproval(moveLabel(missingHold));
+  const extraTake = take.find((st) => !gate.takeStates.includes(st));
+  if (extraTake)
+    return LINE_STOCK_SENTENCES.notBeforeApproval(
+      `Take at ${stateLabel(extraTake)}`,
+    );
+  const extraHold = hold.find((m) => !gate.holdMoves.includes(m));
+  if (extraHold)
+    return LINE_STOCK_SENTENCES.notBeforeApproval(
+      `The hold on ${moveLabel(extraHold)}`,
+    );
+  return null;
+}
+
+/** The take operation and issue already minted for these lines, if any. */
+export function recordedLineStock(
+  authored: Readonly<Json>,
+  lines: string,
+): { take: Json; issue: Json } | undefined {
+  const operations = list(authored, 'operations');
+  const take = operations.find(
+    (o) =>
+      active(o) &&
+      ((o.lineStock as Json | undefined)?.host as Json | undefined)?.lines ===
+        lines,
+  );
+  if (!take) return undefined;
+  // A stored binding that does not parse (no slip) has no recorded issue.
+  const issueId = ((take.lineStock as Json).slip as Json | undefined)
+    ?.issueOperation;
+  if (issueId === undefined) return undefined;
+  const issue = operations.find((o) => o.operationId === issueId);
+  return issue?.documentPosting ? { take, issue } : undefined;
+}
+
+/**
+ * Review L5: "Lines take stock" declared without the cost link gains it by
+ * the same member, every recorded choice repeated and `costObjectLink` added.
+ * Only the issue's binding changes; slips already taken keep the posting the
+ * release they were reviewed under gave them (COST-OBJECT-SOURCES-1 decision
+ * 2). `undefined` means this is not such an edit.
+ */
+function addCostObjectLink(
+  authored: Json,
+  patch: DeclareLineStock,
+  recorded: { take: Json; issue: Json },
+  recordLabel: string,
+): Outcome | null | undefined {
+  const host = (recorded.take.lineStock as Json).host as Json;
+  const binding = recorded.issue.documentPosting as Json;
+  const location = host.location as Json;
+  const same =
+    host.entity === patch.recordType &&
+    host.item === patch.item &&
+    host.quantity === patch.quantity &&
+    host.unit === patch.unit &&
+    host.limitPerSlip === patch.limitPerSlip &&
+    location.on === patch.location.on &&
+    location.relation === patch.location.link &&
+    (patch.noun === undefined ||
+      patch.noun.trim().toLowerCase() ===
+        String((recorded.take.lineStock as Json).noun)) &&
+    patch.enteredUnits === undefined &&
+    // Review C2: the edit adds the link and nothing else. A member that also
+    // asks for a hold, a take step, an approval exception, a return panel or
+    // settle/put-back moves is not this edit; it falls through to the
+    // "already take stock" refusal instead of being accepted with them ignored.
+    patch.take.when === 'button' &&
+    patch.take.inStates === undefined &&
+    patch.hold === undefined &&
+    patch.beforeApproval === undefined &&
+    patch.returnPanel === undefined &&
+    (patch.settledOn?.length ?? 0) === 0 &&
+    patch.putBackOn.length === 0 &&
+    (patch.ids === undefined ||
+      patch.ids.issueOperationId === recorded.issue.operationId);
+  if (!same || patch.costObjectLink === undefined) return undefined;
+  if (binding.costObjectLink !== undefined)
+    return invalid(LINE_STOCK_SENTENCES.duplicate);
+  if (
+    patch.costing !== 'withCost' ||
+    binding.costing !== 'movingAverage' ||
+    !((authored.costObjects ?? []) as Json[]).some(
+      (c) => c.entityId === patch.recordType,
+    )
+  )
+    return invalid(LINE_STOCK_SENTENCES.costObjectLink(recordLabel));
+  const work = structuredClone(authored);
+  const issue = list(work, 'operations').find(
+    (o) => o.operationId === recorded.issue.operationId,
+  )!;
+  const posting = issue.documentPosting as Json;
+  posting.costObjectLink = (posting.roles as Json).costObject;
+  for (const key of Object.keys(work)) authored[key] = work[key];
+  return null;
+}
+
+/**
+ * The first thing other than the record's own generic moves that moves its
+ * machine. APPROVAL-COMPOSES-1: an approval is not one. It gates a generic
+ * move, which the generic writer still performs: the "nothing waiting"
+ * check, the hold and the decision's consumption all run in that move's one
+ * transaction, under the record's row lock.
+ */
 function foreignMover(authored: Readonly<Json>, machine: Json): string | null {
-  const transitions = (machine.transitions as Json[] | undefined) ?? [];
-  if (transitions.some((t) => t.approval !== undefined)) return 'an approval';
   const operations = list(authored, 'operations');
   for (const operation of operations) {
     if (operation.lifecycle === 'retired') continue;
@@ -398,7 +815,9 @@ function mint(
     fields: [
       {
         label: 'Quantity',
-        type: 'decimal',
+        ...(patch.limitPerSlip === undefined
+          ? { type: 'decimal' as const }
+          : { type: 'exactDecimal' as const, precision: 20 + context.scale }),
         scale: context.scale,
         required: true,
       },
@@ -523,6 +942,10 @@ function mint(
       workspace.ownerSurfaceId = hostList;
   }
 
+  // One fixed method for both operations. A return restores the same
+  // components that were frozen by its issue.
+  const costing =
+    patch.costing === 'withCost' ? 'movingAverage' : 'quantityOnly';
   // ---- the engine's two operations, each confirmed by a person
   const slipModule = id('module', slipLocal);
   const returnModule = id('module', returnLocal);
@@ -611,7 +1034,8 @@ function mint(
         },
         options: {},
         effect: 'issue',
-        costing: 'quantityOnly',
+        costing,
+        ...(patch.costObjectLink ? { costObjectLink: slipHost } : {}),
       },
     ),
     engineOperation(
@@ -632,7 +1056,7 @@ function mint(
         roles: { effectiveAt: returnedAt, originalIssue: returnSlip },
         options: {},
         effect: 'return',
-        costing: 'quantityOnly',
+        costing,
         issueOperation: ids.issueOperationId,
       },
     ),
@@ -676,9 +1100,15 @@ function mint(
         lines: patch.lines,
         item: patch.item,
         quantity: patch.quantity,
+        ...(patch.limitPerSlip !== undefined && {
+          limitPerSlip: patch.limitPerSlip,
+        }),
         ...(patch.unit === undefined ? {} : { unit: patch.unit }),
         location: { on: patch.location.on, relation: patch.location.link },
         reopenMoves: reopenMoves(work, patch.recordType),
+        ...takeInBinding(work, patch),
+        ...(patch.hold && holdBinding(work, { ...patch, hold: patch.hold })),
+        ...beforeApprovalBinding(work, patch),
       },
       slip: {
         issueOperation: ids.issueOperationId,
@@ -688,8 +1118,7 @@ function mint(
       return: { returnOperation: ids.returnOperationId, host: returnHost },
     },
   });
-  // Put back drafts a return from slice 2; slice 1 mints it so the return
-  // has its own writer and refuses it at run time.
+  // The return draft has its own writer and reads back the resulting return.
   push(work, 'operations', {
     confirmation: 'none',
     effect: {
@@ -719,6 +1148,13 @@ function mint(
   const actions = composition.actions as Json[];
   if (actions.length + 2 > RECORD_ACTION_DISPLAY_LIMIT)
     return invalid(LINE_STOCK_SENTENCES.tooManyActions(recordLabel));
+  const draftStep = (operationId: string) => ({
+    stepId: operationId.replace(':operation.', ':step.'),
+    operation: ref('operationReference', operationId),
+    bindings: [
+      { path: ['recordId'], value: { source: 'record', field: 'recordId' } },
+    ],
+  });
   actions.push({
     actionId: ids.takeOperationId.replace(':operation.', ':action.'),
     label: sentenceCase(`take ${noun} from stock`),
@@ -726,67 +1162,102 @@ function mint(
     orderKey: nextOrder(actions),
     conditions: [],
     inputs: [],
-    steps: [
-      {
-        stepId: ids.takeOperationId.replace(':operation.', ':step.'),
-        operation: ref('operationReference', ids.takeOperationId),
-        bindings: [
-          {
-            path: ['recordId'],
-            value: { source: 'record', field: 'recordId' },
-          },
-        ],
+    steps: [draftStep(ids.takeOperationId)],
+  });
+  // Both panels list the documents that point to the current record. A
+  // row opens the selected document for review, never the parent record.
+  const addPanel = (parent: Json, kind: 'slip' | 'return') => {
+    const isReturn = kind === 'return';
+    const local = isReturn ? returnLocal : slipLocal;
+    const actions = parent.actions as Json[];
+    const children = (parent.children ??= []) as Json[];
+    const datasetId = id('dataset', `${local}_panel`);
+    actions.push({
+      actionId: id('action', `${local}_open`),
+      presentation: { placement: 'row' },
+      label: isReturn ? 'Open return' : sentenceCase(`open ${noun} slip`),
+      description: isReturn
+        ? 'Open the return to review, confirm or discard it.'
+        : 'Open the slip to take it from stock or discard it.',
+      orderKey: nextOrder(actions),
+      datasetId,
+      conditions: [],
+      inputs: [],
+      steps: [],
+      navigate: {
+        surface: ref('surfaceReference', id('surface', `${local}_detail`)),
+        query: ref('queryReference', id('query', `${local}_get`)),
+        record: { source: 'selected', field: 'recordId' },
       },
-    ],
-  });
-  // Each slip row opens the slip's page, where a person confirms it.
-  actions.push({
-    actionId: id('action', `${slipLocal}_open`),
-    presentation: { placement: 'row' },
-    label: sentenceCase(`open ${noun} slip`),
-    description: `Open the slip to take it from stock or discard it.`,
-    orderKey: nextOrder(actions),
-    datasetId: id('dataset', `${slipLocal}_panel`),
-    conditions: [],
-    inputs: [],
-    steps: [],
-    navigate: {
-      surface: ref('surfaceReference', id('surface', `${slipLocal}_detail`)),
-      query: ref('queryReference', id('query', `${slipLocal}_get`)),
-      record: { source: 'selected', field: 'recordId' },
-    },
-  });
-  const children = (composition.children ??= []) as Json[];
-  const column = (
-    suffix: string,
-    label: string,
-    field: string,
-    role: string,
-    priority: number,
-  ) => ({
-    columnId: id('column', `${slipLocal}_panel_${suffix}`),
-    label,
-    orderKey: priority,
-    field,
-    presentation: { role, priority },
-  });
-  children.push({
-    datasetId: id('dataset', `${slipLocal}_panel`),
-    label: sentenceCase(`${noun} from stock`),
-    orderKey: nextOrder(children),
-    query: ref('queryReference', id('query', `${slipLocal}_list`)),
-    parent: {
-      relationId: slipHost,
-      value: { source: 'record', field: 'recordId' },
-      ownership: 'reference',
-    },
-    presentation: { selection: 'none', compact: 'scrollTable' },
-    columns: [
-      column('name', 'Slip', id('field', `${slipLocal}_name`), 'primary', 10),
-      column('state', 'State', stateField(slipLocal), 'secondary', 20),
-      column('taken_at', 'Prepared', takenAt, 'detail', 30),
-    ],
-  });
+    });
+    const column = (
+      suffix: string,
+      label: string,
+      field: string,
+      role: string,
+      priority: number,
+    ) => ({
+      columnId: id('column', `${local}_panel_${suffix}`),
+      label,
+      orderKey: priority,
+      field,
+      presentation: { role, priority },
+    });
+    children.push({
+      datasetId,
+      label: isReturn ? 'Returns' : sentenceCase(`${noun} from stock`),
+      orderKey: nextOrder(children),
+      query: ref('queryReference', id('query', `${local}_list`)),
+      parent: {
+        relationId: isReturn ? returnSlip : slipHost,
+        value: { source: 'record', field: 'recordId' },
+        ownership: 'reference',
+      },
+      presentation: { selection: 'none', compact: 'scrollTable' },
+      columns: [
+        column(
+          'name',
+          isReturn ? 'Return' : 'Slip',
+          id('field', `${local}_name`),
+          'primary',
+          10,
+        ),
+        column('state', 'State', stateField(local), 'secondary', 20),
+        isReturn
+          ? column('returned_at', 'Prepared', returnedAt, 'detail', 30)
+          : column('taken_at', 'Prepared', takenAt, 'detail', 30),
+      ],
+    });
+  };
+  addPanel(composition, 'slip');
+  if (patch.returnPanel) {
+    const slipDetail = list(work, 'surfaces').find(
+      (s) => s.surfaceId === id('surface', `${slipLocal}_detail`),
+    );
+    if (!slipDetail || slipDetail.surfaceRole !== 'record')
+      return invalid(LINE_STOCK_SENTENCES.catalog);
+    const slip = recordComposition(work, slipDetail, ids.slipEntityId);
+    const slipActions = slip.actions as Json[];
+    if (slipActions.length + 2 > RECORD_ACTION_DISPLAY_LIMIT)
+      return invalid(LINE_STOCK_SENTENCES.tooManyActions(slipLabel));
+    slipActions.push({
+      actionId: ids.putBackOperationId.replace(':operation.', ':action.'),
+      label: 'Prepare return',
+      description:
+        'Prepare a return for every item on this slip. Stock changes only after you confirm the return.',
+      orderKey: nextOrder(slipActions),
+      conditions: [
+        {
+          value: { source: 'record', field: stateField(slipLocal) },
+          operator: 'equals',
+          compare: state(slipLocal, 'taken'),
+        },
+      ],
+      inputs: [],
+      steps: [draftStep(ids.putBackOperationId)],
+    });
+    addPanel(slip, 'return');
+  }
   const requirements = list(work, 'capabilityRequirements');
   if (!requirements.some((r) => r.capabilityId === LINE_STOCK_DRAFT_CAPABILITY))
     push(work, 'capabilityRequirements', {
@@ -810,8 +1281,119 @@ function mint(
   return null;
 }
 
+/** The record's live moves, each with the state it enters. */
+export function recordMoves(
+  work: Readonly<Json>,
+  machine: Json,
+): Map<string, string> {
+  const into = new Map(
+    ((machine.transitions as Json[] | undefined) ?? []).map((t) => [
+      String(t.transitionId),
+      String(targetOf(t.toState)),
+    ]),
+  );
+  const moves = new Map<string, string>();
+  for (const o of list(work, 'operations')) {
+    const effect = o.effect as Json;
+    const to = into.get(String(targetOf(effect.transition)));
+    if (
+      o.lifecycle !== 'retired' &&
+      effect.kind === 'transitionStateEffect' &&
+      to !== undefined
+    )
+      moves.set(String(o.operationId), to);
+  }
+  return moves;
+}
+
+/** An operation's label, for a plain sentence. */
+export function moveLabelOf(
+  authored: Readonly<Json>,
+  operationId: string,
+): string {
+  return String(
+    list(authored, 'operations').find((o) => o.operationId === operationId)
+      ?.label ?? operationId,
+  );
+}
+
+/**
+ * CUSTOM-RESERVATION-SOURCE-1: the hold block. APPROVAL-COMPOSES-1 (review
+ * round 4): the declared moves exactly (rule A; MOVE-KIND-1: plus every
+ * move declared as cancelling the record, as a release), and the facts the runtime
+ * reads, derived from them by the same functions compile re-derives them
+ * with: the states that hold on every way in (put-back), the steps where a
+ * declined approval releases, and the approved moves that hold again only
+ * after a decline (rule C).
+ */
+function holdBinding(
+  work: Json,
+  patch: DeclareLineStock & { hold: NonNullable<DeclareLineStock['hold']> },
+) {
+  const machine = list(work, 'stateMachines').find(
+    (m) => targetOf(m.entity) === patch.recordType && m.lifecycle !== 'retired',
+  );
+  const operations = list(work, 'operations');
+  return {
+    hold: derivedHold(
+      machine,
+      operations,
+      [...patch.hold.on],
+      // MOVE-KIND-1: every move declared as cancelling the record releases.
+      releasesWithCancels(machine, operations, patch.hold.releaseOn ?? []),
+      patch.take.when === 'button' ? (patch.take.inStates ?? []) : [],
+    ),
+  };
+}
+
+/** APPROVAL-COMPOSES-1: the take states and every move out of them. */
+function takeInBinding(work: Json, patch: DeclareLineStock) {
+  const states = patch.take.when === 'button' ? patch.take.inStates : undefined;
+  if (!states?.length) return {};
+  const machine = list(work, 'stateMachines').find(
+    (m) => targetOf(m.entity) === patch.recordType && m.lifecycle !== 'retired',
+  )!;
+  return {
+    takeIn: {
+      field: String(machine.machineId).replace(':', ':derived_state_field.'),
+      states: [...states],
+      leaveMoves: lineStockLeaveMoves(
+        list(work, 'operations'),
+        machine,
+        states,
+        reopenMoves(work, patch.recordType),
+      ),
+    },
+  };
+}
+
+/**
+ * APPROVAL-COMPOSES-1 (review fix): with an approval on the lifecycle, the
+ * take steps and hold moves that run before it, exactly (apply has checked
+ * they are the ones the owner named).
+ */
+function beforeApprovalBinding(work: Json, patch: DeclareLineStock) {
+  const machine = list(work, 'stateMachines').find(
+    (m) => targetOf(m.entity) === patch.recordType && m.lifecycle !== 'retired',
+  );
+  const gate = lineStockApprovalGate(
+    list(work, 'operations'),
+    machine,
+    patch.take.when === 'button' ? patch.take.inStates : undefined,
+    patch.hold?.on ?? [],
+  );
+  return gate.approval
+    ? {
+        beforeApproval: {
+          takeStates: gate.takeStates,
+          holdMoves: gate.holdMoves,
+        },
+      }
+    : {};
+}
+
 /** Every active move into the record's initial state (the reopen moves). */
-function reopenMoves(work: Json, entityId: string): string[] {
+export function reopenMoves(work: Json, entityId: string): string[] {
   const machine = list(work, 'stateMachines').find(
     (m) => targetOf(m.entity) === entityId && m.lifecycle !== 'retired',
   );

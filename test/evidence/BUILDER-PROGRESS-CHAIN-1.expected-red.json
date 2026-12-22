@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "BUILDER-PROGRESS-CHAIN-1",
+  "entries": [
+    {
+      "name": "plan-chain-source",
+      "claim": "Require access to the original plan.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "const plan = readable.find((r) => r.target === source);",
+      "replacement": "const plan = {label:\"Incoming requests\"};",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed progress chain counts only net quantities on the original plan line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed progress chain counts only net quantities on the original plan line",
+          "expected": "a progress chain was offered without its source read"
+        }
+      ]
+    },
+    {
+      "name": "plan-chain-progress",
+      "claim": "Require access to the selected count.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "const progress = readable.find((r) => r.target === target);",
+      "replacement": "const progress = {label:\"Intake\"};",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed progress chain counts only net quantities on the original plan line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed progress chain counts only net quantities on the original plan line",
+          "expected": "a progress chain was offered without its progress read"
+        }
+      ]
+    },
+    {
+      "name": "plan-chain-duplicate",
+      "claim": "Refuse a new chain on an already used count.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "m.cap.kind === 'link' &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed progress chain counts only net quantities on the original plan line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed progress chain counts only net quantities on the original plan line",
+          "expected": "a second chain was offered on the same progress"
+        }
+      ]
+    },
+    {
+      "name": "plan-chain-names",
+      "claim": "Prevent two names creating the same record type.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "back === next ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed progress chain counts only net quantities on the original plan line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed progress chain counts only net quantities on the original plan line",
+          "expected": "the progress chain accepted colliding labels"
+        }
+      ]
+    },
+    {
+      "name": "plan-chain-subtract",
+      "claim": "Cap the final quantity at confirmed progress less give-backs.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "minus: back,",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed progress chain counts only net quantities on the original plan line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed progress chain counts only net quantities on the original plan line",
+          "expected": "the next cap omitted the give-back"
+        }
+      ]
+    },
+    {
+      "name": "plan-chain-approval",
+      "claim": "Rebuild all eight members before approval.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "isDeepStrictEqual(preparePatchForRecording(rebuilt.patch), patch)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed progress chain counts only net quantities on the original plan line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed progress chain counts only net quantities on the original plan line",
+          "expected": "approval accepted a missing subtraction"
+        }
+      ]
+    },
+    {
+      "name": "plan-chain-target",
+      "claim": "Keep the reviewed progress ID in both decisions.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"previewChainTarget\" value=\"${escapeHtml(chain.target)}\"",
+      "replacement": "type=\"hidden\" name=\"previewChainTarget\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "follow-up quantities preserve both names and the selected progress through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "follow-up quantities preserve both names and the selected progress through both decisions",
+          "expected": "the decision lost the chosen progress type"
+        }
+      ]
+    },
+    {
+      "name": "plan-chain-label",
+      "claim": "Send both chosen names on save and submission.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"previewChainNext\" value=\"${nextName}\"",
+      "replacement": "type=\"hidden\" name=\"previewChainNext\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "follow-up quantities preserve both names and the selected progress through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "follow-up quantities preserve both names and the selected progress through both decisions",
+          "expected": "the decision lost the next record name"
+        }
+      ]
+    },
+    {
+      "name": "plan-chain-distinct",
+      "claim": "Reject matching names in the follow-up form.",
+      "file": "apps/web/src/app-server.ts",
+      "original": "label.normalize('NFC').toLowerCase() ===",
+      "replacement": "false && label.normalize('NFC').toLowerCase() ===",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "signed-in Builder admits receipts and payables only as separate complete proposals"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "signed-in Builder admits receipts and payables only as separate complete proposals",
+          "expected": "mixed or incomplete follow-up proposal accepted"
+        }
+      ]
+    },
+    {
+      "name": "plan-chain-read",
+      "claim": "Check line access as well as header access.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "for (const query of pick.queries)",
+      "replacement": "for (const query of [])",
+      "test": {
+        "files": ["test/postgres/staff-stock-planning-part-1.test.ts"],
+        "namePattern": "an owner publishes independent supply and demand plans through signed-in decisions"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stock-planning-part-1.test.ts",
+          "name": "an owner publishes independent supply and demand plans through signed-in decisions",
+          "expected": "a progress chain was offered without its entry read grant"
+        }
+      ]
+    }
+  ]
+}

@@ -15,6 +15,7 @@ import {
 } from '../../canonical-model/src/move-approval.js';
 import {
   documentPostingReleaseProblem,
+  ledgerDimensionCatalogOf,
   storageRelationCarriesCompany,
 } from './document-posting-admission.js';
 import {
@@ -49,6 +50,13 @@ import {
   LineFillRefusal,
 } from '../../canonical-model/src/line-fill.js';
 import {
+  LINE_STOCK_CANCEL_KEEPS,
+  LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
+  LINE_STOCK_SECOND_HOLD,
+  LINE_STOCK_SECOND_HOLD_ALTERNATIVE,
+  moveMeaningProblem,
+} from '../../canonical-model/src/line-stock.js';
+import {
   hasRecordInquiries,
   RECORD_INQUIRY_QUERY_READER,
 } from '../../canonical-model/src/read-model-dependencies.js';
@@ -57,6 +65,7 @@ import {
   dateTimeComponentId,
   addressColumnId,
   addressComponents,
+  COMPILE_WORK,
 } from '@north-star/canonical-model';
 import {
   hasTransitionGuards,
@@ -105,7 +114,8 @@ import {
   languageHasMaterializedStateFields,
   languageHasV3Features,
   canonicalize,
-  canonicalizeAndHash,
+  canonicalizeNormalized,
+  canonicalTextAndHash,
   parseNormalizedApplicationPackageJson,
   type CanonicalDiagnostic,
   type NormalizedApplicationPackage,
@@ -117,6 +127,7 @@ import {
 } from '@north-star/canonical-model';
 
 import {
+  resolveLegalEntityFamily,
   validateModuleConformance,
   validateUnboundPermissionAcknowledgement,
 } from './conformance.js';
@@ -144,6 +155,8 @@ import {
   DATE_MATHS_OPERATION_READER,
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
+  NESTED_AGGREGATE_QUERY_READER,
+  TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -162,6 +175,7 @@ import {
   bindProgress,
   progressCatalogMatches,
 } from '../../canonical-model/src/progress.js';
+import { bindDocumentMatches } from '../../canonical-model/src/document-match.js';
 import {
   PROGRESS_QUERY_READER,
   declaresProgressReader,
@@ -179,7 +193,16 @@ import {
   ledgerCostObjectCatalog,
   COST_OBJECT_QUERY_READER,
 } from '../../canonical-model/src/ledger-cost-object.js';
-import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import {
+  hasLedgerDimensions,
+  LEDGER_DIMENSION_QUERY_READER,
+} from '../../canonical-model/src/ledger-dimension.js';
+import {
+  hasPostingRules,
+  postingRuleCatalog,
+  POSTING_RULE_QUERY_READER,
+} from '../../canonical-model/src/posting-rule.js';
+import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
 import { linkedStepProblem } from './linked-step-admission.js';
@@ -489,6 +512,7 @@ function compileApplicationInternal(
   // parameter is refused instead of silently ungoverning the release.
   permissionGovernance: 'required' | 'callerSupplied',
 ): CompileResult {
+  COMPILE_WORK.compiles += 1;
   const maximumDiagnostics = validDiagnosticLimit(input?.limits)
     ? input.limits.maximumDiagnostics
     : DEFAULT_COMPILER_LIMITS.maximumDiagnostics;
@@ -665,6 +689,44 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // X5-DOCGEN-3b: only a first-party module admits its own create as a
+  // Raise target, and only on a company-owned record type (the target lands
+  // in the source's company, I4); a tenant type carrying it is refused here.
+  const admissionProblem =
+    packageRevision.languageVersion === 'v6'
+      ? packageRevision.operations.find((op) => {
+          if (!('generationTarget' in op) || !op.generationTarget) return false;
+          const entity = packageRevision.entities.find(
+            (e) =>
+              op.effect.kind === 'createRecordEffect' &&
+              e.entityId === op.effect.entity.targetId,
+          );
+          const family =
+            entity &&
+            resolveLegalEntityFamily(packageRevision.package.packageId, entity);
+          return (
+            !entity ||
+            /:entity\.custom_/u.test(entity.entityId) ||
+            family?.status !== 'classified' ||
+            family.classification !== 'entityOwned'
+          );
+        })
+      : undefined;
+  if (admissionProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations',
+            admissionProblem.operationId,
+          ),
+          rule: "Only a built-in, company-owned record type's own create can be offered to a button.",
+        },
+      ],
+      maximumDiagnostics,
+    );
   // X5-DOCGEN: the same binder Customize apply calls (D11).
   const generationProblem = documentGenerationProblems(packageRevision)[0];
   if (generationProblem)
@@ -783,6 +845,21 @@ function compileApplicationInternal(
     );
     return failure(
       [{ ...diagnostic, rule: progress.message }],
+      maximumDiagnostics,
+    );
+  }
+
+  // P2P-1: a match rule is checked at compile; it binds nothing into a release.
+  const documentMatches = bindDocumentMatches(packageRevision);
+  if (documentMatches.status === 'refused') {
+    const diagnostic = compilerDiagnostic(
+      'COMPILER_TYPE_INVALID',
+      'typeCheck',
+      documentMatches.path,
+      documentMatches.subjectId,
+    );
+    return failure(
+      [{ ...diagnostic, rule: documentMatches.message }],
       maximumDiagnostics,
     );
   }
@@ -942,6 +1019,23 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // MOVE-KIND-1 (owner ruling 2): a line table's own move cannot cancel yet.
+  const meaningProblem = moveMeaningProblem(packageRevision);
+  if (meaningProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions.meaning',
+            meaningProblem.subject,
+          ),
+          rule: meaningProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // LINKED-STEP S1 (note §2): a step binds by its admission rules, each
   // refused by its own sentence.
   const stepProblem = linkedStepProblem(
@@ -949,6 +1043,12 @@ function compileApplicationInternal(
     basePlans.find(
       (plan) => plan.familyId === PROJECTION_FAMILY_IDS.storageTarget,
     )?.payload as StorageTargetPayloadV1 | undefined,
+    {
+      progressOperationIds: new Set(
+        progress.status === 'bound' ? progress.operations.keys() : [],
+      ),
+      revision: packageRevision,
+    },
   );
   if (stepProblem)
     return failure(
@@ -1435,7 +1535,9 @@ function decodeNormalizedPackage(bytes: Uint8Array):
   | { diagnostics: CompilerDiagnostic[] } {
   try {
     const packageRevision = parseNormalizedApplicationPackageJson(bytes);
-    const canonical = canonicalizeAndHash(packageRevision);
+    const canonical = canonicalTextAndHash(
+      canonicalizeNormalized(packageRevision),
+    );
     if (!equalBytes(bytes, canonical.bytes)) {
       return {
         diagnostics: [
@@ -2005,6 +2107,9 @@ function decorateV3ProjectionPlans(
   return plans.map((plan) => {
     if (plan.familyId === PROJECTION_FAMILY_IDS.queryCatalog) {
       const costObjects = ledgerCostObjectCatalog(packageRevision);
+      const dimensions = ledgerDimensionCatalogOf(packageRevision);
+      // POSTING-RULES-1: the rules the posting kernel reads (migration 0210).
+      const postingRules = postingRuleCatalog(packageRevision);
       const hasListSums = packageRevision.queries.some(
         (query) => 'listSumFields' in query && query.listSumFields,
       );
@@ -2021,8 +2126,13 @@ function decorateV3ProjectionPlans(
       };
       // ADR-0094: each active get of a totalled record carries its on-read
       // totals; emitted only when declared.
-      const { rollups, derivedTotals, filteredAggregates } =
-        lineTotalsOf(packageRevision);
+      const {
+        rollups,
+        derivedTotals,
+        filteredAggregates,
+        nestedAggregates,
+        timeAggregates,
+      } = lineTotalsOf(packageRevision);
       const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
         const declared = readsRollups(query)
           ? rollups.get(query.sourceEntity.targetId)
@@ -2040,7 +2150,12 @@ function decorateV3ProjectionPlans(
       };
       return {
         ...plan,
-        ...(costObjects || hasReadModels || hasListSums || rollups.size > 0
+        ...(costObjects ||
+        dimensions ||
+        postingRules ||
+        hasReadModels ||
+        hasListSums ||
+        rollups.size > 0
           ? {
               requiredRuntimeCapability: {
                 capabilityId: 'northstar.runtime:capability.query-catalog',
@@ -2054,6 +2169,8 @@ function decorateV3ProjectionPlans(
                     ? RECORD_INQUIRY_QUERY_READER
                     : 0,
                   costObjects ? COST_OBJECT_QUERY_READER : 0,
+                  dimensions ? LEDGER_DIMENSION_QUERY_READER : 0,
+                  postingRules ? POSTING_RULE_QUERY_READER : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
@@ -2069,6 +2186,8 @@ function decorateV3ProjectionPlans(
                   rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
                   derivedTotals.size > 0 ? DERIVED_TOTAL_QUERY_READER : 0,
                   filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
+                  nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
+                  timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
                 ),
               },
             }
@@ -2076,6 +2195,8 @@ function decorateV3ProjectionPlans(
         payload: {
           ...payload,
           ...(costObjects && { ledgerCostObjects: costObjects }),
+          ...(dimensions && { ledgerDimensions: dimensions }),
+          ...(postingRules && { postingRules }),
           queries: packageRevision.queries
             .map((query) =>
               query.queryType === 'aggregate'
@@ -2773,9 +2894,15 @@ function verifyCompleteness(
     imports ? RECORD_IMPORT_QUERY_READER : 0,
     hasRecordInquiries(packageRevision) ? RECORD_INQUIRY_QUERY_READER : 0,
     ledgerCostObjectCatalog(packageRevision) ? COST_OBJECT_QUERY_READER : 0,
+    hasLedgerDimensions(packageRevision) ? LEDGER_DIMENSION_QUERY_READER : 0,
+    hasPostingRules(packageRevision) ? POSTING_RULE_QUERY_READER : 0,
     lineTotalsOf(packageRevision).filteredAggregates
       ? FILTERED_AGGREGATE_QUERY_READER
       : 0,
+    lineTotalsOf(packageRevision).nestedAggregates
+      ? NESTED_AGGREGATE_QUERY_READER
+      : 0,
+    lineTotalsOf(packageRevision).timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
     lineTotalsOf(packageRevision).derivedTotals.size > 0
       ? DERIVED_TOTAL_QUERY_READER
       : 0,
@@ -2828,17 +2955,16 @@ function verifyCompleteness(
                                         : lineFloors?.chained
                                           ? DERIVED_CHAIN_OPERATION_READER
                                           : 0;
-  const highFloors = postingOperationReaderFloors(
+  const postingMatch = postingReaderMatches(
     packageRevision,
     concurrentFloor,
+    operationFloor,
   );
   if (
     ruleProjection.length !==
       Number(Boolean(declaredRules || declaredDisplays)) ||
-    (highFloors.length > 0
-      ? concurrentFloor === QUANTITY_ENTRY_OPERATION_READER
-        ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
-        : !highFloors.includes(operationFloor)
+    (postingMatch !== undefined
+      ? !postingMatch
       : declaresDocumentTaxes(packageRevision)
         ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
         : lineTransitionGuards(packageRevision).size > 0
@@ -3024,6 +3150,12 @@ function verifyCompleteness(
           packageRevision.package.packageId,
       ),
       rule: documentPostingProblem?.reason ?? 'catalog',
+      ...(documentPostingProblem?.reason === LINE_STOCK_SECOND_HOLD && {
+        acceptedAlternative: LINE_STOCK_SECOND_HOLD_ALTERNATIVE,
+      }),
+      ...(documentPostingProblem?.reason === LINE_STOCK_CANCEL_KEEPS && {
+        acceptedAlternative: LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
+      }),
     });
   }
   const storageFieldIds = isStorageTargetV1(emittedStorage)

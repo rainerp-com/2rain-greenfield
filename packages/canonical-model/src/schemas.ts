@@ -24,7 +24,9 @@ import { SurfaceCalendarSchema } from './calendar-view.js';
 import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking-binding-schema.js';
 import { StockAccountingBinding } from './stock-accounting.js';
+import { OrderActionBinding } from './order-action.js';
 import { LineStockBinding } from './line-stock.js';
+import { StructureBinding } from './structure.js';
 import {
   TIME_CLOCK_VALUE_FIELDS,
   TimeClockOperationBinding,
@@ -43,6 +45,7 @@ import {
   ContactTaskSchema,
 } from './document-template-schema.js';
 import { WORKFLOW_PAYLOAD_VERSION } from './workflows.js';
+import { LogicBlocksSchema } from './logic-block.js';
 
 import {
   CANONICALIZATION_PROFILE_VERSION,
@@ -69,6 +72,8 @@ import {
 import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
+import { documentMatchSchemas } from './document-match-schema.js';
+import { postingRuleSchemas } from './posting-rule-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
@@ -745,9 +750,24 @@ const stateDefinition = z.strictObject({
 const authoredStateDefinition = stateDefinition.extend({
   terminal: z.boolean().optional(),
 });
+/** MOVE-KIND-1: the declared meanings a lifecycle move can carry. */
+export const TRANSITION_MEANINGS = ['cancels'] as const;
+export type TransitionMeaning = (typeof TRANSITION_MEANINGS)[number];
+// OWNER-APPROVER-1: the approver the owner names for an approval: one of the
+// staff roles the definition declares (a role the owner made; one person is
+// named by a role assigned to that person alone, since a release never carries
+// a principal identity). It narrows the decider permission (a holder of the
+// permission outside the named role cannot decide); it never grants it.
+// Absent, every holder decides, as before.
+export const ApprovalApproverSchema = z.strictObject({
+  kind: z.literal('role'),
+  roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
+});
+export type ApprovalApprover = z.infer<typeof ApprovalApproverSchema>;
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.
 const moveApprovalDefinition = z.strictObject({
+  approver: ApprovalApproverSchema.optional(),
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   decider: CanonicalReferenceSchema,
   kind: z.literal('moveApproval'),
@@ -767,6 +787,11 @@ const transitionDefinition = z.strictObject({
     .min(1)
     .max(1)
     .optional(),
+  // MOVE-KIND-1: what the move means, declared by the owner, never read from
+  // its label. `cancels`: the record's work will not go ahead. Absent stays
+  // absent, so every existing transition keeps its bytes; more kinds join
+  // the enum later.
+  meaning: z.enum(TRANSITION_MEANINGS).optional(),
   orderKey: boundedOrderKey,
   permission: CanonicalReferenceSchema,
   schemaVersion: nodeVersion,
@@ -1752,6 +1777,15 @@ const listColumn = z.strictObject({
    * key (ADR-0047 §7).
    */
   overdue: z.strictObject({ view: CanonicalIdSchema }).optional(),
+  /**
+   * RUNNING-CHARGE: the cell is the running charge (before tax) that a bound
+   * rate plan's quote query reads for the row's record, under the viewer's
+   * own grants, after paging. Its `field` is that query's explanation result.
+   * Optional v6 key (ADR-0047 §7).
+   */
+  charge: z
+    .strictObject({ query: compositionReference('queryReference') })
+    .optional(),
 });
 const listFieldValue = z.strictObject({
   field: CanonicalIdSchema,
@@ -1766,6 +1800,15 @@ const listFigureRows = z.strictObject({
   query: compositionReference('queryReference'),
   match: CanonicalIdSchema,
   quantity: CanonicalIdSchema.optional(),
+});
+/**
+ * A figure sum's rows. `relation`: `match` names the rows' many-to-one link
+ * to the listed entity instead of a text field -- a line of a record type
+ * built in Customize holds its item through a link (BOM-5 item flow).
+ * Optional v6 key; absence preserves bytes.
+ */
+const listFigureSumRows = listFigureRows.extend({
+  relation: z.literal(true).optional(),
 });
 /**
  * Only rows whose parent -- through the rows' relation to it -- holds one of
@@ -1923,9 +1966,17 @@ const listRowAction = z.strictObject({
  */
 const listFigureSum = z.strictObject({
   figureId: CanonicalIdSchema,
-  rows: listFigureRows,
+  rows: listFigureSumRows,
   within: listFigureWithin.optional(),
   related: listFigureRelated.optional(),
+  /**
+   * With `remaining` and no `related`: each row's quantity less this number
+   * of its own, never below zero per row -- what a line still has open when
+   * it records what is done itself (BOM-5 item flow). Optional v6 key.
+   */
+  settled: CanonicalIdSchema.optional(),
+  /** A line-stock draft operation identifies the issue and its full return. */
+  settledStock: CanonicalIdSchema.optional(),
   sum: z.enum(['rows', 'related', 'remaining']),
 });
 /** A figure declared before, or an exact decimal the List's own query selects. */
@@ -2052,9 +2103,11 @@ const listFigureChoice = z.strictObject({
  * `choices` is an optional v6 key of its own (CATALOG-EXTRAS).
  */
 const listFigures = z.strictObject({
-  sums: z.array(listFigureSum).min(1).max(8),
+  // BOM-5: up to four item flows add a sum each, and Committed and On order
+  // add a total each, beside the Buying worklist's own.
+  sums: z.array(listFigureSum).min(1).max(12),
   choices: z.array(listFigureChoice).max(2).optional(),
-  totals: z.array(listFigureTotal).max(6).optional(),
+  totals: z.array(listFigureTotal).max(8).optional(),
   bands: z.array(listFigureBand).max(2).optional(),
   latest: z.array(listFigureLatest).max(2).optional(),
 });
@@ -2454,6 +2507,23 @@ const reportMeasureV2 = z.discriminatedUnion('kind', [
     contractDigest: z.string().regex(/^[a-f0-9]{64}$/u),
   }),
 ]);
+// RB-1 (REPORT-BUILDER §2.1): one finite dimension laid out as columns.
+// Which fields qualify (a choice, a yes/no, age bands, or calendar months
+// inside the report's date range) is checked when choices are resolved.
+export const ReportColumnAxisSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('direct'), ...fieldPath }),
+  z.strictObject({
+    kind: z.literal('calendar'),
+    fieldId: CanonicalIdSchema,
+    unit: z.literal('month'),
+  }),
+  z.strictObject({
+    kind: z.literal('age'),
+    ...fieldPath,
+    bands: z.array(ReportAgeBandSchema).min(2).max(12),
+    absentLabel: LabelSchema,
+  }),
+]);
 /** Author choices. A slice-1 shape resolves to its byte-identical v1 body. */
 export const ReportChoicesSchema = z.strictObject({
   grain: z.enum(['record', 'line']).optional(),
@@ -2461,6 +2531,8 @@ export const ReportChoicesSchema = z.strictObject({
   filters: z.array(ReportFilterV2Schema).max(16),
   measures: z.array(reportMeasureV2).min(1).max(8),
   outputs: reportOutputs,
+  columns: ReportColumnAxisSchema.optional(),
+  subtotals: z.literal('firstDimension').optional(),
 });
 export const ReportLinkSchema = z.strictObject({
   via: ReportViaSchema,
@@ -2498,10 +2570,18 @@ export const ReportBodyV3Schema = ReportBodyV2Schema.extend({
   version: z.literal('grouped-report/v3'),
   dimensions: z.array(ReportDimensionSchema).min(1).max(4),
 });
+// RB-1: a pivot column axis and first-dimension subtotals. Row dimensions
+// plus the column axis are at most four group keys.
+export const ReportBodyV4Schema = ReportBodyV3Schema.extend({
+  version: z.literal('grouped-report/v4'),
+  columns: ReportColumnAxisSchema.optional(),
+  subtotals: z.literal('firstDimension').optional(),
+});
 export const ReportBodySchema = z.discriminatedUnion('version', [
   ReportBodyV1Schema,
   ReportBodyV2Schema,
   ReportBodyV3Schema,
+  ReportBodyV4Schema,
 ]);
 export const ReportRevisionSchema = z.strictObject({
   reportId: CanonicalIdSchema,
@@ -2529,7 +2609,9 @@ export type MeasureRevision = z.infer<typeof MeasureRevisionSchema>;
 export type ReportBodyV1 = z.infer<typeof ReportBodyV1Schema>;
 export type ReportBodyV2 = z.infer<typeof ReportBodyV2Schema>;
 export type ReportBodyV3 = z.infer<typeof ReportBodyV3Schema>;
-export type LinkedReportBody = ReportBodyV2 | ReportBodyV3;
+export type ReportBodyV4 = z.infer<typeof ReportBodyV4Schema>;
+export type ReportColumnAxis = z.infer<typeof ReportColumnAxisSchema>;
+export type LinkedReportBody = ReportBodyV2 | ReportBodyV3 | ReportBodyV4;
 export type ReportDimension = z.infer<typeof ReportDimensionSchema>;
 export type ReportOperator = z.infer<typeof ReportOperatorSchema>;
 export type ReportLink = z.infer<typeof ReportLinkSchema>;
@@ -2945,6 +3027,11 @@ const normalizedPermissionDefinition = z.strictObject({
   permissionId: CanonicalIdSchema,
   resource: CanonicalReferenceSchema,
   schemaVersion: nodeVersion,
+  /**
+   * LABOUR-COST-1: given by name only. Never part of a role's "all"; the
+   * owner seat and a role naming it hold it (permission-by-name.ts).
+   */
+  byNameOnly: z.literal(true).optional(),
 });
 const authoredPermissionDefinition = normalizedPermissionDefinition.extend({
   lifecycle: z.enum(['active', 'retired']).optional(),
@@ -3156,11 +3243,48 @@ const operationLabel = LabelSchema.optional();
 // header's lifecycle is in one of `whileIn`, is applied only by a decision on
 // the staged operation. Absent stays absent, so no existing byte moves.
 const changeApprovalDefinition = z.strictObject({
+  approver: ApprovalApproverSchema.optional(),
   decider: CanonicalReferenceSchema,
   kind: z.literal('changeApproval'),
   requesterMayDecide: z.boolean().optional(),
   schemaVersion: nodeVersion,
   whileIn: z.array(CanonicalReferenceSchema).min(1).max(32),
+});
+// X5-DOCGEN-3b: a first-party module admits its own create as a Raise target
+// by declaring, on that create, the header and line fields a button may fill
+// (an allow-list) and the fields the server stamps with the press instant.
+// Read by the document-generation binder only; never projected.
+// BUILTIN-LINKS-2 (review S1): a line table's quantity, the item it counts
+// and the unit it is counted in: a stored unit field of the line, or the
+// item's own (base) unit read from the item. A button never copies the
+// number without its unit (document-generation.ts `lineQuantityProblem`).
+const lineQuantity = z.strictObject({
+  fieldId: CanonicalIdSchema,
+  itemFieldId: CanonicalIdSchema,
+  unit: z.union([
+    z.strictObject({ fieldId: CanonicalIdSchema }),
+    z.strictObject({ itemBaseUnitFieldId: CanonicalIdSchema }),
+  ]),
+});
+const generationTarget = z.strictObject({
+  fields: z.array(CanonicalIdSchema).min(1).max(32),
+  lines: z
+    .strictObject({
+      relation: CanonicalIdSchema,
+      fields: z.array(CanonicalIdSchema).min(1).max(32),
+      quantity: lineQuantity.optional(),
+    })
+    .optional(),
+  stamp: z.array(CanonicalIdSchema).min(1).max(4).optional(),
+});
+// BUILTIN-LINKS-2 (review S1): a first-party module admits its record type
+// as the SOURCE of a Raise by declaring, on its own get, what a button must
+// know to read its lines: the line table and its quantity. Read by the
+// document-generation binder only; never projected.
+const generationSource = z.strictObject({
+  lines: z
+    .strictObject({ relation: CanonicalIdSchema, quantity: lineQuantity })
+    .optional(),
 });
 // One posting binding per operation. The strict authored and normalized schemas
 // must reject a second writer binding, including on retained document posts.
@@ -3175,10 +3299,14 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   documentPosting: DocumentPostingBinding.optional(),
   // PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft.
   lineStock: LineStockBinding.optional(),
+  orderAction: OrderActionBinding.optional(),
+  // BOM-3a: "Lines can contain another list" on the lines' create.
+  structure: StructureBinding.optional(),
   // TIME-CLOCK: a Clock in or Clock out of one time block.
   timeClock: TimeClockOperationBinding.optional(),
   // WORK-LOG: the Add log entry of one work-log block.
   workLog: WorkLogOperationBinding.optional(),
+  generationTarget: generationTarget.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
@@ -3190,10 +3318,14 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   documentPosting: DocumentPostingBinding.optional(),
   // PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft.
   lineStock: LineStockBinding.optional(),
+  orderAction: OrderActionBinding.optional(),
+  // BOM-3a: "Lines can contain another list" on the lines' create.
+  structure: StructureBinding.optional(),
   // TIME-CLOCK: a Clock in or Clock out of one time block.
   timeClock: TimeClockOperationBinding.optional(),
   // WORK-LOG: the Add log entry of one work-log block.
   workLog: WorkLogOperationBinding.optional(),
+  generationTarget: generationTarget.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
 const assistantConfirmation = {
@@ -3292,6 +3424,7 @@ const normalizedV6QueryDefinition = z.union([
     readModel: QueryReadModelSchema.optional(),
     exportMaximumResultCount,
     listSumFields,
+    generationSource: generationSource.optional(),
   }),
   normalizedV4AggregateQueryDefinition,
 ]);
@@ -3301,6 +3434,7 @@ const authoredV6QueryDefinition = z.union([
     readModel: QueryReadModelSchema.optional(),
     exportMaximumResultCount,
     listSumFields,
+    generationSource: generationSource.optional(),
   }),
   authoredV4AggregateQueryDefinition,
 ]);
@@ -3371,11 +3505,35 @@ const costObjects = z
   .min(1)
   .max(64)
   .optional();
+// ME-3a: tenant-declared ledger dimension kinds beside X21's cost objects.
+// At most four kinds per release, the cost-object kind included.
+const ledgerDimensions = z
+  .array(
+    z.strictObject({
+      dimensionId: z
+        .string()
+        .regex(/^[a-z][A-Za-z0-9]{0,63}$/u)
+        .refine((id) => id !== 'costObject'),
+      entityId: CanonicalIdSchema,
+    }),
+  )
+  .min(1)
+  .max(3)
+  // Two kinds never share one dimension ID (the writer keys a kind on both).
+  .refine(
+    (kinds) => new Set(kinds.map((k) => k.dimensionId)).size === kinds.length,
+    { message: 'ledgerDimensions: one kind per dimension ID' },
+  )
+  .optional();
 const openItems = openItemSchemas(CanonicalIdSchema);
 // TAX-2: document tax on a type with an issuing role.
 const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
+// P2P-1: how an issued document's lines match its order and delivery lines.
+const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
+// POSTING-RULES-1: universal posting rules for owner-built documents.
+const postingRules = postingRuleSchemas(CanonicalIdSchema);
 
 const formulaRules = z
   .array(FormulaValidationRuleDefinitionSchema)
@@ -3820,6 +3978,8 @@ const v6NormalizedShape = {
   documentTemplatePointers,
   customerLinks,
   workflows,
+  // SANDBOXED-LOGIC-1: owner-authored pure calculations (logic-block.ts).
+  logicBlocks: LogicBlocksSchema,
   formulaRules,
   calculatedDisplayFields,
   lineFills: z
@@ -3836,8 +3996,11 @@ const v6NormalizedShape = {
   ...openItems,
   ...progressDeclarations,
   costObjects,
+  ledgerDimensions,
   ...documentTaxes,
+  ...documentMatches,
   ...documentGenerations,
+  ...postingRules,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(normalizedV6QueryDefinition),
@@ -3866,10 +4029,14 @@ function collectMixedNodeVersions(
   path: (string | number)[],
   found: { path: (string | number)[] }[],
 ): void {
+  // `path` is one stack pushed and popped around each child; a finding takes
+  // a copy of it.
   if (Array.isArray(value)) {
-    value.forEach((entry, index) =>
-      collectMixedNodeVersions(entry, languageVersion, [...path, index], found),
-    );
+    for (let index = 0; index < value.length; index += 1) {
+      path.push(index);
+      collectMixedNodeVersions(value[index], languageVersion, path, found);
+      path.pop();
+    }
     return;
   }
   if (typeof value !== 'object' || value === null) return;
@@ -3880,9 +4047,14 @@ function collectMixedNodeVersions(
   ) {
     found.push({ path: [...path, 'schemaVersion'] });
   }
-  for (const [key, entry] of Object.entries(record)) {
+  // Own keys in the order `Object.entries` gives them, without a pair each.
+  const keys = Object.keys(record);
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index]!;
     if (key === 'schemaVersion') continue;
-    collectMixedNodeVersions(entry, languageVersion, [...path, key], found);
+    path.push(key);
+    collectMixedNodeVersions(record[key], languageVersion, path, found);
+    path.pop();
   }
 }
 
@@ -3994,6 +4166,8 @@ const v6AuthoredShape = {
   documentTemplatePointers,
   customerLinks,
   workflows,
+  // SANDBOXED-LOGIC-1: owner-authored pure calculations (logic-block.ts).
+  logicBlocks: LogicBlocksSchema,
   formulaRules,
   calculatedDisplayFields,
   lineFills: z
@@ -4010,8 +4184,11 @@ const v6AuthoredShape = {
   ...openItems,
   ...progressDeclarations,
   costObjects,
+  ledgerDimensions,
   ...documentTaxes,
+  ...documentMatches,
   ...documentGenerations,
+  ...postingRules,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(authoredV6QueryDefinition),

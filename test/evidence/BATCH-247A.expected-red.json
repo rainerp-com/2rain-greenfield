@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BATCH-247A",
+  "entries": [
+    {
+      "name": "reuse-reversed-rule-already-there",
+      "claim": "Review F1 of SHARED-RECORD-TYPE-1 (a control believed present that is off): an incoming rule identical to an earlier existing rule of the same name that a later change took off is never reported as already there and dropped. Without the last-of-its-name check the approval that was taken off is reported 'same' and the incoming approval is silently not applied.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "    if (identical && inForce && inForce.comparable !== mine) {\n",
+      "replacement": "    if (identical && inForce && false) {\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "F1 (BATCH-247A): a rule later taken off the existing type is not reported as already there",
+          "expected": "an approval that was taken off was reported as already there and dropped"
+        }
+      ]
+    }
+  ]
+}

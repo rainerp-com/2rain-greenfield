@@ -2,6 +2,8 @@ import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediat
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import test from 'node:test';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import {
   ASSISTANT_AFFIRMATIVE,
@@ -830,6 +832,13 @@ test('X15: the suggested customize command quotes the request as one shell word;
       "export const checkTerminalRelease=()=>({kind:'match'}), compiledReleaseRoot=()=>'';",
     './composition-root.js':
       'export const COMPOSED_APPLICATION_INVENTORY_SCOPE={},openComposedApplicationRuntime=()=>({close(){}}),readCompiledApplication=()=>({});',
+    // TIME-ZONE-DATA-1: the real Node zone-data check; the database half is
+    // stubbed with the runtime it guards (no database in this test).
+    '@north-star/postgres-provider/zone-data-guard': `export { refuseStaleNodeZoneData } from ${JSON.stringify(
+      pathToFileURL(
+        resolve('packages/postgres-provider/src/zone-data-guard.ts'),
+      ).href,
+    )}; export const refuseStaleZoneDataAt=async()=>{};`,
   };
   const hooks = `import {registerHooks} from 'node:module'; const modules=${JSON.stringify(modules)}; registerHooks({resolve(id,ctx,next){if(ctx.parentURL?.endsWith('/agent-cli.ts') && Object.hasOwn(modules,id))return {url:'data:text/javascript,'+encodeURIComponent(modules[id]),shortCircuit:true};return next(id,ctx);}});`;
   const output = execFileSync(
@@ -1162,6 +1171,69 @@ test('X13: idle conversations are dropped, and a person holds a bounded number',
     const kept = ids.at(-1)!;
     clock += ASSISTANT_CONVERSATION_LIMITS.idleMs + 1;
     assert.notEqual(await ask(kept), kept);
+  } finally {
+    server.close();
+  }
+});
+
+test('AI-EMPLOYEE-S1: a dropped AI-employee conversation ends its issuance, and a failed end is reported', async () => {
+  let clock = 1_000_000;
+  const ended: string[] = [];
+  const failed: string[] = [];
+  let failEnd = false;
+  const log: string[] = [];
+  const runtime = fakeRuntime(log) as unknown as { entry: unknown };
+  const directory = {
+    open: (_request: unknown, principalId: string, companyId: string) =>
+      Promise.resolve({
+        principalId,
+        issuanceId: `issuance-${String(ended.length + failed.length)}`,
+        humanId: 'person',
+        companyId,
+        entry: runtime.entry,
+        settings: () => Promise.reject(new Error('not read')),
+        end() {
+          if (failEnd) return Promise.reject(new Error('session expired'));
+          ended.push(this.issuanceId);
+          return Promise.resolve();
+        },
+      }),
+  };
+  const { url, server } = await serve(
+    scriptedModel(Array.from({ length: 4 }, () => () => ({ text: 'Hello.' }))),
+    log,
+    undefined,
+    undefined,
+    undefined,
+    {
+      now: () => clock,
+      aiEmployees: directory as never,
+      issuanceEndFailed: (issuanceId) => failed.push(issuanceId),
+    },
+  );
+  const ask = async (conversation?: string) =>
+    String(
+      (
+        await events(
+          await fetch(`${url}/?assistant=ask`, {
+            method: 'POST',
+            headers: headers('buyer', url),
+            body: JSON.stringify({ text: 'Hi', conversation, employee: 'rae' }),
+          }),
+        )
+      ).find((event) => event.type === 'conversation')!.id,
+    );
+  try {
+    const first = await ask();
+    clock += ASSISTANT_CONVERSATION_LIMITS.idleMs + 1;
+    await ask(first);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(ended, ['issuance-0'], 'the dropped issuance was ended');
+    failEnd = true;
+    clock += ASSISTANT_CONVERSATION_LIMITS.idleMs + 1;
+    await ask();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(failed, ['issuance-1'], 'a failed end was not reported');
   } finally {
     server.close();
   }
@@ -1559,6 +1631,71 @@ test('AI-RELY-1: a follow-up on the same release replays the earlier reasoning b
     // The endpoint kept the prompt the first turn ran under, so the
     // unchanged prompt replays the block (a changed one would drop it).
     assert.deepEqual(replayed, [[], ['thinking', 'text']]);
+  } finally {
+    server.close();
+  }
+});
+
+test('employee administration rejects malformed scopes before any grant, revocation or default change', async () => {
+  const calls: unknown[][] = [];
+  const record = (_asker: unknown, ...args: unknown[]) => {
+    calls.push(args);
+    return Promise.resolve('recorded');
+  };
+  const { url, server } = await serve(
+    scriptedModel([]),
+    [],
+    undefined,
+    undefined,
+    undefined,
+    {
+      aiEmployees: {
+        assignRole: record,
+        revokeRole: record,
+        setSettings: record,
+      } as never,
+    },
+  );
+  const submit = async (body: Record<string, unknown>) =>
+    fetch(url + '/?assistant=employee-admin', {
+      method: 'POST',
+      headers: headers('manager', url),
+      body: JSON.stringify(body),
+    });
+  try {
+    const role = { employee: 'rae', roleKey: 'staff' };
+    for (const op of ['assignRole', 'revokeRole']) {
+      for (const companyId of [['company-a'], { id: 'company-a' }, 1, false]) {
+        const response = await submit({ ...role, op, companyId });
+        assert.equal(
+          response.status,
+          400,
+          'malformed company widened an employee grant',
+        );
+      }
+    }
+    const settings = await submit({
+      op: 'settings',
+      preset: 'default',
+      employee: ['rae'],
+    });
+    assert.equal(
+      settings.status,
+      400,
+      'malformed employee changed default settings',
+    );
+    assert.deepEqual(calls, []);
+    for (const scope of [{ companyId: 'company-a' }, { companyId: null }, {}]) {
+      assert.equal(
+        (await submit({ ...role, op: 'assignRole', ...scope })).status,
+        200,
+      );
+    }
+    assert.deepEqual(calls, [
+      ['rae', 'staff', 'company-a'],
+      ['rae', 'staff', null],
+      ['rae', 'staff', null],
+    ]);
   } finally {
     server.close();
   }

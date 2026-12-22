@@ -1,0 +1,21 @@
+Asset #,Description,Category,Serial,Daily,Weekly,Status,Hour meter,Last service
+T-101,Plate compactor 20in,Compaction,PC20-118823,85.00,255.00,Available,412.5,09/14/2026
+T-102,Jumping jack rammer,Compaction,JJ-55021,95.00,285.00,On rent,1022.0,08/02/2026
+T-110,Scissor lift 19ft,Aerial,SL19-7740,175.00,525.00,On rent,2210.8,10/23/2026
+T-111,Boom lift 45ft,Aerial,BL45-1206,395.00,1185.00,In shop,3307.1,07/11/2026
+T-120,Mini excavator 3.5t,Earthmoving,MX35-90412,325.00,975.00,On rent,1876.4,09/30/2026
+T-121,Compact track loader,Earthmoving,CTL-44187,360.00,1080.00,Available,2954.0,10/05/2026
+T-130,Concrete mixer 9cf,Concrete,CM9-2290,75.00,225.00,Available,640.2,06/18/2026
+T-131,Power trowel 36in,Concrete,PT36-5512,110.00,330.00,On rent,388.9,08/27/2026
+T-140,Generator 7kW,Power,GN7-33019,90.00,270.00,On rent,1450.6,10/12/2026
+T-141,Light tower,Power,LT-80441,120.00,360.00,Retired,6120.0,03/09/2025
+T-150,Trash pump 3in,Pumps,TP3-61178,65.00,195.00,Available,275.3,10/01/2026
+T-103,Walk-behind roller,Compaction,WR-20871,140.00,420.00,On rent,933.4,09/02/2026
+T-112,Towable boom 34ft,Aerial,TB34-6620,285.00,855.00,On rent,1544.0,08/19/2026
+T-122,Mini skid steer,Earthmoving,MSS-30715,245.00,735.00,On rent,1210.7,10/08/2026
+T-123,Trencher 24in,Earthmoving,TR24-4418,195.00,585.00,On rent,702.9,09/25/2026
+T-132,Concrete saw 14in,Concrete,CS14-8803,70.00,210.00,On rent,318.6,10/16/2026
+T-142,Generator 3kW,Power,GN3-21194,55.00,165.00,On rent,890.3,07/29/2026
+T-151,Submersible pump 2in,Pumps,SP2-77420,45.00,135.00,On rent,164.8,10/20/2026
+T-152,Diaphragm pump 3in,Pumps,DP3-30956,80.00,240.00,On rent,421.2,09/11/2026
+T-133,Rebar cutter,Concrete,RC-11873,60.00,180.00,On rent,255.0,08/13/2026

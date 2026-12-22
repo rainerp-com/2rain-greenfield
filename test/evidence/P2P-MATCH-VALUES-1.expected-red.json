@@ -1,0 +1,366 @@
+{
+  "version": 1,
+  "packet": "P2P-MATCH-VALUES-1",
+  "entries": [
+    {
+      "name": "charge-read-duplicate",
+      "claim": "The value reader refuses a misplaced or inconsistent duplicate input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "byId.has(row.recordId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted duplicate order lines"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-type",
+      "claim": "The value reader refuses a misplaced or inconsistent type input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "row.entityId !== entityId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted another source type"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-charge",
+      "claim": "The value reader refuses a misplaced or inconsistent charge input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "charge.entityId !== rule.entityId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted another charge type"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-line",
+      "claim": "The value reader refuses a misplaced or inconsistent line input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "row.entityId !== link.targetLineType",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted another line type"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-scale",
+      "claim": "The value reader refuses a misplaced or inconsistent scale input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "receipt.minorScale !== moneyScale",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted another receipt scale"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-link",
+      "claim": "The value reader refuses a misplaced or inconsistent link input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "receipt.linkId !== source.linkId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted another allocation link"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-measure",
+      "claim": "The value reader refuses a misplaced or inconsistent measure input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "receipt.measureId !== source.measureId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted another allocation measure"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-setting",
+      "claim": "The value reader refuses a misplaced or inconsistent setting input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "read.toleranceSettingId !== rule.toleranceSettingId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted another tolerance setting"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-parent",
+      "claim": "The value reader refuses a misplaced or inconsistent parent input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "cell(row, link.lineParentRelation) !== charge.recordId",
+      "replacement": "cell(row, link.lineParentRelation) === null",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted another bill parent"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-order",
+      "claim": "The value reader refuses a misplaced or inconsistent order input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "cell(row, rule.order.relationId)",
+      "replacement": "read.orderLines[0]?.recordId",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted missing northstar.app:relation.custom_supplier_bill_lines_request"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-delivery",
+      "claim": "The value reader refuses a misplaced or inconsistent delivery input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "cell(row, link.sourceRelation)",
+      "replacement": "sources[0]?.deliveryLineId",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted missing northstar.app:relation.custom_supplier_bill_lines_delivery"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-header",
+      "claim": "The value reader refuses a misplaced or inconsistent header input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "cell(entry, source.orderParentRelationId) !== receipt.orderId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted missing northstar.app:relation.custom_incoming_requests_lines_parent"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-rate",
+      "claim": "The value reader refuses a misplaced or inconsistent rate input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "!orderRate ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted missing northstar.app:field.custom_incoming_requests_lines_unit_rate"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-quantity",
+      "claim": "The value reader refuses a misplaced or inconsistent quantity input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "!ordered ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted missing northstar.app:field.custom_incoming_requests_lines_expected"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-unit",
+      "claim": "The value reader refuses a misplaced or inconsistent unit input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "const orderUnit = cell(entry, source.orderUnitFieldId);",
+      "replacement": "const orderUnit = cell(row, link.unitField);",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted missing northstar.app:field.custom_incoming_requests_lines_unit"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-currency",
+      "claim": "The value reader refuses a misplaced or inconsistent currency input.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "order && cell(order, rule.order.currencyFieldId)",
+      "replacement": "order && currency",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted missing northstar.app:field.custom_incoming_requests_currency"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-cost",
+      "claim": "Price holds use the posted price, independent of the entered price.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "unitCost: receipt.unitCost,",
+      "replacement": "unitCost: unitPrice,",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "admitted a higher bill price"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-fraction",
+      "claim": "Never truncate between minor units.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "if (digits.length > scale) return null;",
+      "replacement": "if (digits.length > scale) return BigInt(parts[1]! + digits.slice(0,scale));",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "rounded a fractional cent"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-settled",
+      "claim": "A settled quantity cannot be charged again.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "    sources,",
+      "replacement": "    sources.map(s=>({...s, settlements:[]})),",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "reused a settled receipt quantity"
+        }
+      ]
+    },
+    {
+      "name": "charge-read-amount",
+      "claim": "The matcher preserves the cents in the stored amount when checking the arithmetic.",
+      "file": "packages/canonical-model/src/posted-charge-values.ts",
+      "original": "minor(cell(row, preview.amountFieldId), moneyScale)",
+      "replacement": "minor(cell(row, preview.amountFieldId)?.split('.')[0] ?? null, moneyScale)",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a proposed charge reads the stored cells of the selected order and bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a proposed charge reads the stored cells of the selected order and bill",
+          "expected": "accepted a stale stored amount"
+        }
+      ]
+    }
+  ]
+}

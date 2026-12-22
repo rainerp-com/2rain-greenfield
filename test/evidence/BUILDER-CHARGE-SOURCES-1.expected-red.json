@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "BUILDER-CHARGE-SOURCES-1",
+  "entries": [
+    {
+      "name": "builder-source-account",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Withhold the comparison if several links could name the account.",
+      "original": "accounts.length !== 1",
+      "replacement": "accounts.length === 0",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "saved price view guessed between different accounts"
+        }
+      ]
+    },
+    {
+      "name": "builder-source-rate",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Withhold the comparison with multiple order rates.",
+      "original": "rates.length !== 1",
+      "replacement": "rates.length === 0",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "saved price view guessed between different rates"
+        }
+      ]
+    },
+    {
+      "file": "apps/web/src/component-registry.ts",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the saved price comparison keeps each linked quantity, unit and currency separate"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the saved price comparison keeps each linked quantity, unit and currency separate",
+          "expected": "comparison lost receipt precision or currency"
+        }
+      ],
+      "name": "builder-source-precision",
+      "claim": "Preserve the exact saved price even beyond numeric precision.",
+      "original": "canonicalStoredDecimal(item.price)",
+      "replacement": "String(Number(item.price))"
+    },
+    {
+      "file": "apps/web/src/component-registry.ts",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the saved price comparison keeps each linked quantity, unit and currency separate"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the saved price comparison keeps each linked quantity, unit and currency separate",
+          "expected": "comparison changed charge terms"
+        }
+      ],
+      "name": "builder-source-charge",
+      "claim": "Keep the charge price and currency independent of the receipt.",
+      "original": "row('Charge', sources.charge)",
+      "replacement": "row('Charge', sources.receipt)"
+    },
+    {
+      "file": "apps/web/src/component-registry.ts",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the saved price comparison keeps each linked quantity, unit and currency separate"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the saved price comparison keeps each linked quantity, unit and currency separate",
+          "expected": "raw request text appeared in the comparison"
+        }
+      ],
+      "name": "builder-source-labels",
+      "claim": "Escape text supplied by the saved order.",
+      "original": "escapeHtml(sources.order.unit)",
+      "replacement": "sources.order.unit"
+    },
+    {
+      "file": "apps/web/src/component-registry.ts",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the saved price comparison keeps each linked quantity, unit and currency separate"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the saved price comparison keeps each linked quantity, unit and currency separate",
+          "expected": "comparison omitted the limits of the saved prices"
+        }
+      ],
+      "name": "builder-source-limits",
+      "claim": "Distinguish saved values from approval or remaining stock.",
+      "original": "These saved values do not confirm posting, remaining quantity or approval.",
+      "replacement": "Saved prices."
+    },
+    {
+      "name": "builder-source-access",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "A receipt line grant cannot replace the receipt header grant.",
+      "original": "const delivery = await get(\n      source.deliveryEntityId,\n      reference(receipt, source.deliveryParentRelationId),\n      [requestRelationId],\n    );",
+      "replacement": "const delivery = {...charge,relationLabels:{[requestRelationId]:{recordId:order.recordId,label:null}},values:{[source.deliveryCurrencyFieldId]:value(charge,terms.currencyFieldId)}};",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "receipt details survived loss of the header grant"
+        }
+      ]
+    },
+    {
+      "name": "builder-source-owner",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "Only show the comparison for the same account.",
+      "original": "reference(order, account.order) !== reference(charge, account.charge)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "compared a receipt for another account"
+        }
+      ]
+    },
+    {
+      "name": "builder-source-selection",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "Never choose the first of several charge lines automatically.",
+      "original": "choices.length === 0 && lines.rows.length === 1",
+      "replacement": "choices.length === 0",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "comparison guessed a line on a multi-line charge"
+        }
+      ]
+    },
+    {
+      "name": "builder-source-parent",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "Check both request references on an unconfirmed receipt.",
+      "original": "reference(delivery, requestRelationId) !== order.recordId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "comparison used a receipt belonging to another request"
+        }
+      ]
+    },
+    {
+      "name": "builder-source-stale",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "Withhold a stale explicit line selection.",
+      "original": "? page.selections[lines.definition.datasetId]",
+      "replacement": "? page.selections[lines.definition.datasetId] ?? lines.rows[0]!.record",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "comparison replaced a stale selection with the only visible line"
+        }
+      ]
+    }
+  ]
+}

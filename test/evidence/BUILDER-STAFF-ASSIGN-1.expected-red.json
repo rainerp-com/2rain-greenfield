@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STAFF-ASSIGN-1",
+  "entries": [
+    {
+      "name": "staff-assign-owner-eligibility",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "claim": "A staff owner without a release approver eligibility cannot list or review company role assignments, even with a real passkey session.",
+      "original": "RETURN kind='revoke' OR COALESCE((SELECT eligible FROM platform.release_approver_eligibility_events",
+      "replacement": "RETURN true OR COALESCE((SELECT eligible FROM platform.release_approver_eligibility_events",
+      "test": {
+        "files": ["test/postgres/staff-published-assignment-part-1.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-published-assignment-part-1.test.ts",
+          "name": "a signed-in owner seated at install assigns the role that covers a published stock action, never to themself",
+          "expected": "the owner was offered company roles without grant authority"
+        }
+      ]
+    },
+    {
+      "name": "staff-assign-verified-revoke",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "claim": "A verified, passkey-signed revocation ends the member's company assignment, so the published stock action is no longer available to them.",
+      "original": "AND (proof.outcome='revoke' OR role_id<>version);",
+      "replacement": "AND (false AND role_id<>version);",
+      "test": {
+        "files": ["test/postgres/staff-published-assignment-part-1.test.ts"],
+        "namePattern": "a signed-in owner seated at install"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-published-assignment-part-1.test.ts",
+          "name": "a signed-in owner seated at install assigns the role that covers a published stock action, never to themself",
+          "expected": "the verified revocation left the company assignment"
+        }
+      ]
+    }
+  ]
+}

@@ -325,6 +325,7 @@ test('one auto-discovered guard covers every definition-backed product module', 
   assert.deepEqual(result.moduleDirectories, [
     'bookkeeping',
     'catalog',
+    'integrations',
     'inventory',
     'location',
     'party',
@@ -332,7 +333,7 @@ test('one auto-discovered guard covers every definition-backed product module', 
     'purchasing',
     'sales',
   ]);
-  assert.equal(result.modulesRead, 8);
+  assert.equal(result.modulesRead, 9);
   assert.ok(
     result.productionFilesRead > 0,
     'press-law guard read zero production files',

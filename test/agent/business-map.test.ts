@@ -22,7 +22,14 @@ import {
   matchId,
   pinnedCatalog,
 } from '../../packages/operations-agent/src/catalog.js';
-import { operationRisk } from '../../packages/operations-agent/src/risk.js';
+import {
+  BULK_PLAN_STEPS,
+  confirmationClassOf,
+  operationRisk,
+  planConfirmationClass,
+  settingsRunPlan,
+  type ConfirmationSettings,
+} from '../../packages/operations-agent/src/risk.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 
@@ -259,6 +266,104 @@ test('the risk class comes from contract facts: only eligible O0 updates are rev
   assert.equal(
     operationRisk(catalog, strange, [], FIRST).riskClass,
     'needsYes',
+  );
+});
+
+test('AI-EMPLOYEE-S1: the confirmation class comes from the compiled operation; a plan takes its riskiest step', () => {
+  const catalog = pinnedCatalog(compiledAppView());
+  const klass = (local: string, fields: readonly string[] = []) => {
+    const operation = catalog.operation(local)!;
+    return confirmationClassOf(
+      operation,
+      operationRisk(catalog, operation, fields, FIRST),
+    );
+  };
+  assert.equal(klass('party_create'), 'createUpdate');
+  assert.equal(
+    klass('sales_order_update', [`${NS}:field.sales_order_notes`]),
+    'reversibleEdit',
+  );
+  assert.equal(klass('party_archive'), 'deleteRetire');
+  // Moving stock or money, or settling a document for good (o1), and any
+  // operation the host cannot class are money-moving.
+  for (const local of ['goods_receipt_post', 'customer_payment_post'])
+    assert.equal(klass(local), 'moneyMoving', local);
+  // A document status move inside the app is an update.
+  assert.equal(klass('purchase_order_release'), 'createUpdate');
+  const strange = {
+    ...catalog.operation('party_create')!,
+    tier: 'o9',
+  } as never;
+  assert.equal(
+    confirmationClassOf(strange, operationRisk(catalog, strange, [], FIRST)),
+    'moneyMoving',
+  );
+  const sending = {
+    ...catalog.operation('party_create')!,
+    effect: {
+      kind: 'registeredCapabilityEffect',
+      capability: { targetId: 'northstar.comms:capability.email_send' },
+    },
+  } as never;
+  assert.equal(
+    confirmationClassOf(sending, operationRisk(catalog, sending, [], FIRST)),
+    'outwardSend',
+  );
+  assert.equal(
+    planConfirmationClass(['createUpdate', 'moneyMoving', 'reversibleEdit']),
+    'moneyMoving',
+  );
+  assert.equal(
+    planConfirmationClass(
+      Array.from(
+        { length: BULK_PLAN_STEPS + 1 },
+        () => 'createUpdate' as const,
+      ),
+    ),
+    'bulk',
+  );
+  assert.equal(
+    planConfirmationClass(
+      Array.from({ length: BULK_PLAN_STEPS }, () => 'createUpdate' as const),
+    ),
+    'createUpdate',
+  );
+});
+
+test('AI-EMPLOYEE-S1 fix 2: a plan asks when any class it touches is set to ask, even if a riskier one runs', () => {
+  const settings = (
+    overrides: Partial<ConfirmationSettings>,
+  ): ConfirmationSettings => ({
+    read: 'run',
+    reversibleEdit: 'runWithUndo',
+    createUpdate: 'run',
+    bulk: 'run',
+    deleteRetire: 'run',
+    customize: 'ask',
+    permissions: 'ask',
+    signForBusiness: 'ask',
+    outwardSend: 'ask',
+    moneyMoving: 'ask',
+    ...overrides,
+  });
+  // Not monotone: create/update asks, money runs.
+  const mixed = settings({ createUpdate: 'ask', moneyMoving: 'run' });
+  assert.equal(
+    settingsRunPlan(mixed, ['moneyMoving', 'createUpdate']),
+    false,
+    'an ask on a lower class was skipped',
+  );
+  assert.equal(settingsRunPlan(mixed, ['moneyMoving']), true);
+  assert.equal(settingsRunPlan(settings({}), ['createUpdate']), true);
+  assert.equal(
+    settingsRunPlan(
+      settings({ bulk: 'ask' }),
+      Array.from(
+        { length: BULK_PLAN_STEPS + 1 },
+        () => 'createUpdate' as const,
+      ),
+    ),
+    false,
   );
 });
 

@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "packet": "PUBLISH-SPEED-1",
+  "entries": [
+    {
+      "name": "publish-speed-meter-counts-merged-statements",
+      "file": "packages/postgres-provider/src/request-work-meter.ts",
+      "claim": "The page statement budget is not loosened by merging round trips: the meter counts each merged envelope query as the statements the server runs, so every page reads what it read before.",
+      "original": "    const merged = mergedEnvelopeStatements(text);",
+      "replacement": "    const merged = null as readonly string[] | null;",
+      "test": {
+        "files": ["test/unit/request-work-meter.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/request-work-meter.test.ts",
+          "name": "SPEED-1 meter: a transaction is a BEGIN, never the cleanup after its COMMIT",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/request-work-meter.test.ts",
+          "name": "PUBLISH-SPEED-1 meter: a merged envelope query counts as the statements the server runs, exactly as when they were sent apart",
+          "expected": "a merged envelope query was not counted as the statements the server runs"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-module-role-switch",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Module DML never runs under the wider trusted runtime login: the role read sent in the same round trip as the switch is still checked, so a switch that does not take effect is refused.",
+      "original": "  const assumed = await roleFacts(\n    client,\n    'SET LOCAL ROLE north_star_module_runtime',\n  );",
+      "replacement": "  const assumed = await roleFacts(\n    client,\n    'RESET ROLE',\n  );",
+      "test": {
+        "files": ["test/postgres/publish-speed-envelope.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/publish-speed-envelope.test.ts",
+          "name": "one reused connection: a session setting never reaches the next borrower, and module DML runs as the module role",
+          "expected": "module DML role assumption violated least privilege"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-module-role-reset",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Evidence writes after module DML run as the trusted runtime login again: the reset's role read, sent with the reset, is still checked.",
+      "original": "  const reset = await roleFacts(client, 'RESET ROLE');",
+      "replacement": "  const reset = await roleFacts(client);",
+      "test": {
+        "files": ["test/postgres/publish-speed-envelope.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/publish-speed-envelope.test.ts",
+          "name": "one reused connection: a session setting never reaches the next borrower, and module DML runs as the module role",
+          "expected": "trusted runtime role was not restored before evidence writes"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-connection-reset",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "claim": "A pooled connection returns with no session setting from the request that used it, so one tenant's session state never reaches the next borrower.",
+      "original": "    await client.query('RESET ROLE; RESET ALL');",
+      "replacement": "    await client.query('RESET ROLE');",
+      "test": {
+        "files": ["test/postgres/publish-speed-envelope.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/publish-speed-envelope.test.ts",
+          "name": "one reused connection: a session setting never reaches the next borrower, and module DML runs as the module role",
+          "expected": "a session setting survived the connection's return to the pool"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-connection-reset-role",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "claim": "A pooled connection returns as the trusted runtime login even when the request left a session-level role: the RESET ROLE half of the merged cleanup is what removes it (RESET ALL does not reset the role).",
+      "original": "    await client.query('RESET ROLE; RESET ALL');",
+      "replacement": "    await client.query('RESET ALL');",
+      "test": {
+        "files": ["test/postgres/publish-speed-envelope.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/publish-speed-envelope.test.ts",
+          "name": "one reused connection: a session setting never reaches the next borrower, and module DML runs as the module role",
+          "expected": "a session-level role survived the connection's return to the pool"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-archive-restrict-one-statement",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A record with a live dependent on any restricting relation is not archived: the one-statement dependents check is what refuses it, and without it release verification's archive-restriction probe refuses the release.",
+      "original": "    if (first !== -1) throw restricted(checks[first]!.relation);",
+      "replacement": "    if (first === -2) throw restricted(checks[first]!.relation);",
+      "test": {
+        "files": ["test/postgres/catalog-extras.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/catalog-extras.test.ts",
+          "name": "CATALOG-EXTRAS: an alias finds its item, stays unique and keeps its item from being archived, a duplicate merges by retiring it, and the stock Lists judge the company rule and the inventory policy",
+          "expected": "verification negative probe unexpectedly succeeded"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-parent-guards-memo-frozen-only",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "A parent-aggregate guard list is reused only for a frozen catalog: an operation list changed in place is read again, so a write is never judged by a stale guard list.",
+      "original": "  if (Object.isFrozen(operations))\n    parentGuardsByCatalog.set(operations, guards);",
+      "replacement": "  parentGuardsByCatalog.set(operations, guards);",
+      "test": {
+        "files": ["test/unit/publish-speed-memos.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-speed-memos.test.ts",
+          "name": "PUBLISH-SPEED-1 memos: two frozen catalogs give two answers, the same frozen catalog the same object, and an unfrozen one is never stored",
+          "expected": "an unfrozen operation list mutated in place is read again"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-line-stock-memo-frozen-only",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "claim": "The line-stock bindings are reused only for a frozen payload: a payload changed in place is read again, so the waiting-slip check is never skipped on a stale empty answer.",
+      "original": "    catalog === null ||\n    !Object.isFrozen(catalog)\n  )",
+      "replacement": "    catalog === null\n  )",
+      "test": {
+        "files": ["test/unit/publish-speed-memos.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-speed-memos.test.ts",
+          "name": "PUBLISH-SPEED-1 memos: two frozen catalogs give two answers, the same frozen catalog the same object, and an unfrozen one is never stored",
+          "expected": "an unfrozen payload mutated in place is read again"
+        }
+      ]
+    }
+  ]
+}

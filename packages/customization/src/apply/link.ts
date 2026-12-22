@@ -1,7 +1,5 @@
-/**
- * Customize patch application, link (APPLY-SPLIT: moved verbatim from
- * apply.ts; apply.ts dispatches each member here).
- */
+import { changeMemberTitle } from '../change-member.js';
+import { recordLink } from '../../../canonical-model/src/record-expansion.js';
 import {
   MAXIMUM_LINE_RELATIONS,
   type LayoutDefinition,
@@ -39,6 +37,8 @@ import {
   recordTypeEntityId,
   refusal,
   slug,
+  TENANT_LOCAL_PREFIX,
+  tierBoundary,
   version,
 } from './shared.js';
 
@@ -50,9 +50,45 @@ export const REQUIRED_LINK_LATER_CAPABILITY =
 export function addLinkLaterRefusal(): UnsupportedCustomization {
   return unsupported(
     ADD_LINK_LATER_CAPABILITY,
-    'A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not supported yet',
+    'A link can be added when a record type is first created, or later to a record type or line table you built, or to a company document such as a sales or purchase order (optional only, to a record type you built)',
   );
 }
+
+/**
+ * BUILTIN-LINKS-1: a built-in header the owner may link FROM. Admitted by
+ * shape, never by name: a first-party type Customize already extends
+ * (`tierBoundary` passes), not a line, read in exactly one company (its get
+ * carries a company scope), with its own create form, record page and list.
+ * Today that is the sales order and the purchase order. The built-in
+ * definition stays untouched; the link is a tenant relation whose column
+ * lives on the tenant's own table, nullable, and the compiler carries the
+ * company on both sides of its foreign key, as for any owner link.
+ */
+export function linkableBuiltInHeader(
+  authored: Readonly<Json>,
+  entityId: string,
+): boolean {
+  if (isTenantId(entityId) || tierBoundary(entityId)) return false;
+  if (lineTableHeader(authored as Json, entityId)) return false;
+  const namespace = namespaceOf(authored as Json);
+  const local = localOf(entityId);
+  const get = list(authored as Json, 'queries').find(
+    (q) => q.queryId === `${namespace}:query.${local}_get`,
+  );
+  if (!get?.legalEntityScope) return false;
+  const surfaces = new Set(
+    list(authored as Json, 'surfaces').map((s) => String(s.surfaceId)),
+  );
+  return ['form', 'detail', 'list'].every((role) =>
+    surfaces.has(`${namespace}:surface.${local}_${role}`),
+  );
+}
+
+/** The local part every tenant-made ID on a built-in header starts with. */
+const linkLocal = (entityId: string) =>
+  isTenantId(entityId)
+    ? localOf(entityId)
+    : `${TENANT_LOCAL_PREFIX}${localOf(entityId)}`;
 
 /**
  * CUSTOMIZE-LINK-LATER: a link added after its record type was published must
@@ -70,9 +106,9 @@ export function requiredLinkLaterRefusal(): UnsupportedCustomization {
 
 /**
  * A link starts from a record type created in the same change: a new record
- * type, or a new line table (LINE-ROWS-1). A link on a published line table
- * stays refused. A link on a published tenant record type (`laterTypes`) is
- * allowed when optional (CUSTOMIZE-LINK-LATER).
+ * type, or a new line table (LINE-ROWS-1). A link on a published tenant
+ * record type or line table (`laterTypes`) is allowed when optional
+ * (CUSTOMIZE-LINK-LATER; line tables FAB-GAPS-2).
  */
 export function checkCreateTimeLinks(
   change: CustomizationPatch,
@@ -82,9 +118,10 @@ export function checkCreateTimeLinks(
   const members = change.kind === 'changeSet' ? change.patches : [change];
   const headers = new Set(existingLineHeaders);
   const newTypes = new Set<string>();
-  const newLabels = new Set<string>();
-  for (const member of members) {
-    if (member.kind === 'addRecordType') newLabels.add(member.label);
+  const newLabels = new Set<readonly [string, string | undefined]>();
+  for (const [memberIndex, member] of members.entries()) {
+    if (member.kind === 'addRecordType')
+      newLabels.add([member.label, member.key]);
     if (member.kind === 'addLineTable') {
       newTypes.add(
         lineTableEntityId(
@@ -98,13 +135,19 @@ export function checkCreateTimeLinks(
       member.kind === 'addLink' &&
       !newTypes.has(member.entity) &&
       ![...newLabels].some(
-        (label) =>
-          recordTypeEntityId(member.entity.split(':', 1)[0]!, label) ===
+        ([label, key]) =>
+          recordTypeEntityId(member.entity.split(':', 1)[0]!, label, key) ===
           member.entity,
       )
     ) {
-      if (!laterTypes.has(member.entity)) return addLinkLaterRefusal();
-      if (member.required) return requiredLinkLaterRefusal();
+      // PUBLISH-SET-1 review M4: the refusal names the link member.
+      const named =
+        change.kind === 'changeSet'
+          ? { memberIndex, memberTitle: changeMemberTitle(member) }
+          : {};
+      if (!laterTypes.has(member.entity))
+        return { ...addLinkLaterRefusal(), ...named };
+      if (member.required) return { ...requiredLinkLaterRefusal(), ...named };
     }
   }
   return null;
@@ -124,6 +167,7 @@ export function addLink(
     );
   const namespace = namespaceOf(authored);
   const local = localOf(patch.entity);
+  const builtIn = !isTenantId(patch.entity);
   const header = lineTableHeader(authored, patch.entity);
   if (header && patch.recipientScope)
     return unsupported(
@@ -140,10 +184,23 @@ export function addLink(
   const form = surface('form');
   const detail = surface('detail');
   const listing = surface('list')?.list as Json | undefined;
-  if (!isTenantId(patch.entity) || !form || !detail || !listing)
+  if (
+    (builtIn && !linkableBuiltInHeader(authored, patch.entity)) ||
+    !form ||
+    !detail ||
+    !listing
+  )
     return unsupported(
       'links on this source record type',
       'Choose a tenant record type with its own list and record page.',
+    );
+  // BUILTIN-LINKS-1: a built-in header links only to a record type the owner
+  // built, optionally. A built-in to built-in link would reach into another
+  // module's engine; a required one would refuse that module's own creates.
+  if (builtIn && (!isTenantId(patch.target) || patch.required))
+    return unsupported(
+      'this link on a built-in record type',
+      `A link on ${String(source.label)} is optional and points to a record type you built.`,
     );
   if (patch.required && patch.entity === patch.target)
     return unsupported(
@@ -160,7 +217,8 @@ export function addLink(
   const existing = relations.filter(
     (relation) => (relation.sourceEntity as Json).targetId === patch.entity,
   );
-  const relationId = `${namespace}:relation.${local}_${slug(patch.label)}`;
+  const idLocal = linkLocal(patch.entity);
+  const relationId = `${namespace}:relation.${idLocal}_${slug(patch.label)}`;
   if (relations.some((relation) => relation.relationId === relationId))
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
@@ -171,32 +229,15 @@ export function addLink(
   // at most LIST_COLUMN_DISPLAY_LIMIT columns and the record page at most
   // RECORD_FIELD_DISPLAY_LIMIT entries by default; a link past either stays
   // stored, queryable and available to Arrange, just not shown by default.
-  push(authored, 'relations', {
-    archiveBehavior: 'restrict',
-    cardinality: 'manyToOne',
-    joinEligibility: 'query',
-    kind: 'relationDefinition',
-    orderKey: nextOrder(existing),
-    ownership: 'reference',
-    relationId,
-    required: patch.required ?? false,
-    ...(patch.recipientScope ? { recipientScope: patch.recipientScope } : {}),
-    schemaVersion: version,
-    sourceEntity: {
-      kind: 'entityReference',
-      schemaVersion: version,
-      targetId: patch.entity,
-    },
-    targetEntity: {
-      kind: 'entityReference',
-      schemaVersion: version,
-      targetId: patch.target,
-    },
-  });
+  push(
+    authored,
+    'relations',
+    recordLink(patch, relationId, nextOrder(existing)),
+  );
   const composition = recordComposition(authored, detail, patch.entity);
   const fields = composition.fields as Json[];
   const column = {
-    columnId: `${namespace}:column.${local}_link_${slug(patch.label)}`,
+    columnId: `${namespace}:column.${idLocal}_link_${slug(patch.label)}`,
     field: relationId,
     label: patch.label,
     orderKey: nextOrder(fields),
@@ -225,7 +266,7 @@ export function addLink(
     fields.push({ ...column, reference: reference(targetLabel.getQueryId) });
   if (showOnPage && actions.length < RECORD_ACTION_DISPLAY_LIMIT)
     actions.push({
-      actionId: `${namespace}:action.${local}_open_${slug(patch.label)}`,
+      actionId: `${namespace}:action.${idLocal}_open_${slug(patch.label)}`,
       label: `Open ${patch.label}`,
       description: `Open the linked ${patch.label}.`,
       orderKey: nextOrder(actions),
@@ -380,14 +421,20 @@ function addLineLink(
   return null;
 }
 
-/** Published tenant record types (not line tables) that accept a later link. */
+/**
+ * Published tenant record types that accept a later (optional) link. FAB-GAPS-2:
+ * the lines of a line table the owner built do too, by the same rule: the new
+ * reference column is nullable, lines saved before it keep it empty, and it
+ * is chosen when a line is added (`addLineLink`). A line table is a tenant
+ * type only on a tenant header, so built-in lines stay refused.
+ */
 export function linkableLaterTypes(authored: Json): Set<string> {
   return new Set(
     list(authored, 'entities')
       .map((entity) => String(entity.entityId))
       .filter(
         (entityId) =>
-          isTenantId(entityId) && !lineTableHeader(authored, entityId),
+          isTenantId(entityId) || linkableBuiltInHeader(authored, entityId),
       ),
   );
 }

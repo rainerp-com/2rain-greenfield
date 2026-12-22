@@ -79,8 +79,8 @@
       "name": "open-item-s2-currency-missing",
       "claim": "Two items with no stored currency never settle each other as one currency.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "        return refused('openItem.currencyMissing');",
-      "replacement": "        void 0;",
+      "original": "      if (typeof sourceCurrency !== 'string' || sourceCurrency === '')\n        return refused('openItem.currencyMissing');",
+      "replacement": "      if (typeof sourceCurrency !== 'string' || sourceCurrency === '')\n        void 0;",
       "test": {
         "files": ["test/postgres/open-items.test.ts"]
       },

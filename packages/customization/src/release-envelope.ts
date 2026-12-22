@@ -7,7 +7,7 @@ import type { CompiledCustomization } from './candidate.js';
 
 /**
  * One compiled release as JSON-safe data: the same envelope
- * `apps/web/release/app.compiled.json` records per lineage entry, so the
+ * `apps/web/release/app.compiled/` records per lineage entry, so the
  * isolated worker and its caller exchange releases in the shape the composed
  * runtime already parses.
  */

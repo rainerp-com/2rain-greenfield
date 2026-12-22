@@ -1,5 +1,13 @@
+import {
+  CanonicalModelError,
+  HELD_MONEY_ROLE,
+  postedDeliveryPath,
+} from '@north-star/canonical-model';
+import { catalogDefinition } from '../document-generation-draft.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
+  postingCostObjectLinks,
+  creditInvoiceLinks,
   postingRoleLabel,
   postingRoles,
   postingPin,
@@ -15,9 +23,144 @@ import {
   tierBoundary,
 } from './shared.js';
 
+type PostingPatch = Extract<
+  SingleCustomizationPatch,
+  { kind: 'declareOpenItemPosting' }
+>;
+
+// The expense guard reads real line links. Do not let an unrelated
+// reference or an arbitrary price masquerade as a receipt or its quantity.
+function stockLineMatches(
+  authored: Json,
+  line: string,
+  stock: NonNullable<PostingPatch['stockLines']>,
+) {
+  let model;
+  try {
+    model = catalogDefinition(authored);
+  } catch (error) {
+    if (error instanceof CanonicalModelError) return false;
+    throw error;
+  }
+  if (model.languageVersion !== 'v6') return false;
+  const link = (id: string) =>
+    model.relations.find(
+      (r) =>
+        r.relationId === id &&
+        r.sourceEntity.targetId === line &&
+        r.lifecycle === 'active' &&
+        r.required &&
+        r.ownership === 'reference' &&
+        r.cardinality === 'manyToOne',
+    );
+  const receipt = link(stock.receiptLink);
+  const item = link(stock.itemFieldId);
+  if (!receipt || !item || receipt === item) return false;
+  const path = postedDeliveryPath(model, receipt.targetEntity.targetId);
+  if (!path) return false;
+  const product = model.relations.find(
+    (r) => r.relationId === path.deliveryItemRelationId,
+  );
+  if (product?.targetEntity.targetId !== item.targetEntity.targetId)
+    return false;
+  const quantity = model.fields.find(
+    (f) =>
+      f.fieldId === stock.quantityFieldId &&
+      f.entity.targetId === line &&
+      f.lifecycle === 'active' &&
+      f.presence === 'required',
+  )?.fieldType;
+  return (
+    quantity?.kind === 'exactDecimalFieldType' &&
+    quantity.precision === 29 &&
+    quantity.scale === 9 &&
+    !model.derivedDecimals?.some((d) => d.fieldId === stock.quantityFieldId) &&
+    !model.rollups?.some((d) => d.fieldId === stock.quantityFieldId) &&
+    !model.derivedTotals?.some((d) => d.fieldId === stock.quantityFieldId)
+  );
+}
+
+const CASH = 'northstar.ledger:role.cash';
+const targetOf = (value: unknown) => (value as Json | undefined)?.targetId;
+
+/**
+ * BUILDER-CUSTOMER-REFUND-1: the one place a receivable debit may credit
+ * cash. The poster books a receivable debit Dr receivable / Cr counter, so
+ * a cash counter pays the customer: a refund. Admitted only for a line-less
+ * (hence untaxable: document tax needs lines), untaxed receivable debit
+ * asking for cash alone, that some application already declared names as
+ * its target, every such application drawing on a posted receivable credit
+ * whose customer link names the same record type as the refund's. Every
+ * other receivable debit keeps income roles only.
+ * DEPOSIT-HOLD-1: the held-money liability alone, under the same rule and
+ * only where every such application is a target issue, so money is never
+ * shown as held without the credit that funds it.
+ */
+function creditRefund(
+  authored: Json,
+  patch: PostingPatch,
+  shape: NonNullable<ReturnType<typeof targetPostingShape>>,
+): boolean {
+  if (
+    shape.direction !== 'receivable' ||
+    shape.side === 'credit' ||
+    shape.lineEntityId !== null ||
+    patch.lineChoosesAccount ||
+    patch.stockLines ||
+    patch.receiptComparison ||
+    (patch.defaultRoleId !== CASH && patch.defaultRoleId !== HELD_MONEY_ROLE) ||
+    patch.allowedRoleIds.length !== 1 ||
+    ((authored.documentTaxes ?? []) as Json[]).some(
+      (tax) => tax.entityId === patch.entity,
+    )
+  )
+    return false;
+  const items = (authored.openItems ?? []) as Json[];
+  const relation = (id: unknown) =>
+    list(authored, 'relations').find(
+      (r) => r.relationId === id && r.lifecycle !== 'retired',
+    );
+  const party = (item: Json | undefined) =>
+    targetOf(relation(item?.counterpartyRelationId)?.targetEntity);
+  const refund = items.find((i) => i.entityId === patch.entity);
+  const customer = party(refund);
+  if (!refund || refund.lines || !refund.amountFieldId || !customer)
+    return false;
+  const end = (application: Json, id: unknown) => {
+    const link = relation(id);
+    return link?.required === true &&
+      targetOf(link.sourceEntity) === application.entityId
+      ? targetOf(link.targetEntity)
+      : undefined;
+  };
+  const applications = ((authored.openItemApplications ?? []) as Json[]).filter(
+    (a) => end(a, a.targetRelationId) === patch.entity,
+  );
+  const posted = (entityId: unknown) =>
+    ((authored.openItemPostings ?? []) as Json[]).some(
+      (rule) => rule.openItemEntityId === entityId,
+    );
+  return (
+    applications.length > 0 &&
+    applications.every((application) => {
+      const credit = items.find(
+        (i) => i.entityId === end(application, application.sourceRelationId),
+      );
+      return (
+        credit !== undefined &&
+        credit.direction === 'receivable' &&
+        credit.side === 'credit' &&
+        posted(credit.entityId) &&
+        party(credit) === customer &&
+        (patch.defaultRoleId === CASH || application.targetIssue !== undefined)
+      );
+    })
+  );
+}
+
 export function declareOpenItemPosting(
   authored: Json,
-  patch: Extract<SingleCustomizationPatch, { kind: 'declareOpenItemPosting' }>,
+  patch: PostingPatch,
   previous: readonly SingleCustomizationPatch[],
 ): Outcome | null {
   const entity = patch.entity;
@@ -39,10 +182,18 @@ export function declareOpenItemPosting(
   )
     return reject('The direction, side or line type changed.');
   const { defaultRoleId, allowedRoleIds, lineChoosesAccount } = patch;
+  const creditUse = creditRefund(authored, patch, shape);
+  // DEPOSIT-HOLD-1: the same rule admits the held-money liability, alone.
+  const held = creditUse && defaultRoleId === HELD_MONEY_ROLE;
+  const roles = held
+    ? [HELD_MONEY_ROLE]
+    : creditUse
+      ? [...postingRoles(shape), CASH]
+      : postingRoles(shape);
   if (
     !allowedRoleIds.includes(defaultRoleId) ||
     new Set(allowedRoleIds).size !== allowedRoleIds.length ||
-    allowedRoleIds.some((id) => !postingRoles(shape).includes(id))
+    allowedRoleIds.some((id) => !roles.includes(id))
   )
     return reject(
       'A counter role is unavailable for this type: ' +
@@ -55,6 +206,60 @@ export function declareOpenItemPosting(
   )
     return reject(
       'Use only the default role unless lines choose among at least two roles.',
+    );
+  if (patch.receiptComparison && !patch.stockLines)
+    return reject(
+      'A comparison requires stock lines linked to a priced receipt.',
+    );
+  if (patch.stockLines) {
+    if (
+      shape.direction !== 'payable' ||
+      shape.side !== 'debit' ||
+      !shape.lineEntityId ||
+      defaultRoleId !== 'northstar.ledger:role.expense' ||
+      lineChoosesAccount
+    )
+      return reject(
+        'Stock lines require a payable bill with a single Expense role.',
+      );
+    if (!stockLineMatches(authored, shape.lineEntityId, patch.stockLines))
+      return reject(
+        'Choose the required product and receipt links and a stored quantity on these bill lines.',
+      );
+  }
+  if (
+    patch.costObjectLink &&
+    !postingCostObjectLinks(
+      authored as Parameters<typeof postingCostObjectLinks>[0],
+      shape.lineEntityId,
+    ).some((l) => l.relationId === patch.costObjectLink)
+  )
+    return reject(
+      'Choose a link from these lines to a record type marked as a cost object.',
+    );
+  if (
+    patch.recognizeOverTime &&
+    (shape.direction !== 'receivable' ||
+      shape.side !== 'debit' ||
+      !shape.lineEntityId ||
+      patch.stockLines ||
+      patch.receiptComparison)
+  )
+    return reject(
+      'Recognition over time needs a lined invoice (a receivable charge).',
+    );
+  if (
+    patch.creditsInvoiceRelationId &&
+    (patch.recognizeOverTime ||
+      patch.stockLines ||
+      patch.receiptComparison ||
+      !creditInvoiceLinks(
+        authored as Parameters<typeof creditInvoiceLinks>[0],
+        entity,
+      ).some((link) => link.relationId === patch.creditsInvoiceRelationId))
+  )
+    return reject(
+      'A credit note names its deferred invoice through a link from this lined credit to an invoice type that recognizes lines over time.',
     );
   const rules = (authored.openItemPostings ?? []) as Json[];
   const id = postingRuleId(patch);
@@ -71,9 +276,6 @@ export function declareOpenItemPosting(
       (op) =>
         ((op.documentPosting as Json | undefined)?.header as Json | undefined)
           ?.entity === entity,
-    ) ||
-    ((authored.postingRules ?? []) as Json[]).some(
-      (r) => r.sourceTypeId === entity,
     )
   )
     return reject('This type already declares a posting.');
@@ -111,16 +313,66 @@ export function declareOpenItemPosting(
         };
     }
   }
+  let recognition: Json | undefined;
+  if (patch.recognizeOverTime && shape.lineEntityId) {
+    // The line dates the ledger reads: added here, found by label, so a
+    // label already on the lines refuses as any field collision does.
+    const lineEntity = shape.lineEntityId;
+    const dated: readonly {
+      key: string;
+      type: 'date' | 'number';
+      label: string;
+    }[] = [
+      { key: 'startFieldId', type: 'date', label: 'Recognize from' },
+      patch.recognizeOverTime === 'endDate'
+        ? { key: 'endFieldId', type: 'date', label: 'Recognize until' }
+        : {
+            key: 'periodsFieldId',
+            type: 'number',
+            label: 'Recognition periods',
+          },
+    ];
+    recognition = {};
+    for (const { key, type, label } of dated) {
+      const result = addField(
+        authored,
+        { kind: 'addField', entity: lineEntity, field: { type, label } },
+        previous,
+      );
+      if (result) return result;
+      recognition[key] = String(
+        list(authored, 'fields').find(
+          (f) =>
+            (f.entity as Json).targetId === lineEntity && f.label === label,
+        )!.fieldId,
+      );
+    }
+  }
   authored.openItemPostings = [
     ...rules,
     {
       id,
       version: 1,
       openItemEntityId: entity,
+      ...(patch.receiptComparison && {
+        receiptComparison: { ...patch.receiptComparison },
+      }),
       counterRole: {
         defaultRoleId,
         allowedRoleIds: [...allowedRoleIds].sort(),
         ...(lineRoleFieldId ? { lineRoleFieldId } : {}),
+        ...(patch.stockLines ? { stockLines: { ...patch.stockLines } } : {}),
+        ...(patch.costObjectLink
+          ? { costObjectLink: patch.costObjectLink }
+          : {}),
+        ...(recognition ? { recognition } : {}),
+        ...(patch.creditsInvoiceRelationId
+          ? {
+              recognition: {
+                creditsRelationId: patch.creditsInvoiceRelationId,
+              },
+            }
+          : {}),
       },
     },
   ];

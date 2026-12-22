@@ -1,0 +1,358 @@
+{
+  "version": 1,
+  "packet": "SCHED-1",
+  "entries": [
+    {
+      "name": "sched-1-c8-civil-date-key",
+      "claim": "C8: an occurrence is keyed by its civil date, so a DST fold fires once and a worker resumes from the key it fired.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "key: civilDateText(day)!,",
+      "replacement": "key: new Date(dueAt).toISOString(),",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^C8: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "C8: the 2027-11-07 fold fires once, keyed by its civil date, at the earlier 01:30 (EDT)",
+          "expected": "occurrence keys are civil dates, not instants"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-c9-dst-gap",
+      "claim": "C9: a wall time in a DST gap fires at the first valid instant after it, never before its time.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "const dueAt = localWallInstant(wall, version.zone);",
+      "replacement": "const dueAt = wall - zoneOffsetSeconds(version.zone, wall + DAY_MS) * 1000;",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^C9: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "C9: 2027-03-14 02:30 in the spring gap fires at 03:00 EDT, never before its time",
+          "expected": "a gap time fires at the first valid instant after it"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-c10-day-clamp",
+      "claim": "C10: monthly day 29-31 falls on the month's last day in a shorter month; it never skips the month or rolls into the next.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "wanted === 'last' ? last : Math.min(wanted, last),",
+      "replacement": "wanted === 'last' ? last : wanted,",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^C10: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "C10: monthly day 31 falls on the last day of shorter months, never skipping or rolling over",
+          "expected": "February 2027 lands on the 28th"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-f1-parity-by-scope",
+      "claim": "F1(a): everyWeeks parity is anchored by the governing version object itself, so a company override numbered v1 like the tenant default never moves a running biweekly schedule.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "return (governing?.governing ?? versions[versions.length - 1]!).weekStart;",
+      "replacement": "return (versions.find((entry) => entry.version === governing?.governing.version) ?? versions[versions.length - 1]!).weekStart;",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:everyWeeks counts weeks from the start in the calendar week_start \\(amendment 6\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "everyWeeks counts weeks from the start in the calendar week_start (amendment 6)",
+          "expected": "a future override numbered v1 never shifts the running parity"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-f1-preview-hour",
+      "claim": "F1(b): the preview prints each occurrence in its governing version's zone, never a same-numbered version of another calendar.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "const zone = occurrence.governing.zone;",
+      "replacement": "const zone = versions.find((entry) => entry.version === occurrence.governing.version)!.zone;",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:words: the rule in a line, the preview and the refusal sentences)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "words: the rule in a line, the preview and the refusal sentences",
+          "expected": "the preview shows the governing version\u2019s wall time"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-f1-repeated-version",
+      "claim": "F1(c): a calendar version is identified by (calendarId, version); a repeated pair is refused calendar.invalid.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "if (seen.has(identity)) return 'calendar.invalid';",
+      "replacement": "seen.has(identity);",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:F1: a repeated \\(calendarId, version\\) is refused; the same number in two calendars is not)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "F1: a repeated (calendarId, version) is refused; the same number in two calendars is not",
+          "expected": "a calendar version is identified by \\(calendarId, version\\)"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-f1-occurrence-calendar-id",
+      "claim": "F1(c): each occurrence names its governing calendarId, so default v1 and override v1 are told apart downstream.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "calendarId: occurrence.governing.calendarId,",
+      "replacement": "calendarId: versions[0]!.calendarId,",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:a calendar version change mid-range moves the zone from that version on, and each occurrence names its version)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "a calendar version change mid-range moves the zone from that version on, and each occurrence names its version",
+          "expected": "each occurrence names its governing \\(calendarId, version\\)"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-f2-import-not-text",
+      "claim": "F2: the no-caller guard (claim 8) matches an import of the module, not its name in text, so SCHED-2a's parameter and comments do not red it.",
+      "file": "test/unit/calendar-recurrence.test.ts",
+      "original": "function importsCalendarRecurrence(source: string): boolean {",
+      "replacement": "function importsCalendarRecurrence(source: string): boolean {\n  if (/calendarRecurrence|calendar-recurrence/u.test(source)) return true;",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:nothing running reads the rule yet: no production source outside canonical-model imports it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "nothing running reads the rule yet: no production source outside canonical-model imports it",
+          "expected": "a parameter named calendarRecurrence is not an import"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-f3-fractional-boundary",
+      "claim": "F3: a business-day boundary in PostgreSQL time form with a fraction (06:00:00.5) is accepted, not refused.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "(?::([0-5]\\d)(?:\\.(\\d{1,6}))?)?$/u;",
+      "replacement": "(?::([0-5]\\d))?$/u;",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:F3: calendar rows read from PostgreSQL are accepted; a malformed row is calendar\\.invalid, never calendar\\.undeclared)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "F3: calendar rows read from PostgreSQL are accepted; a malformed row is calendar.invalid, never calendar.undeclared",
+          "expected": "a fractional time boundary \\(0073 column type time\\) is accepted"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-f3-invalid-not-undeclared",
+      "claim": "F3: a malformed calendar row refuses calendar.invalid, never calendar.undeclared (which tells a company with a calendar to set its time zone).",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "      entry.weekStart > 7\n    )\n      return 'calendar.invalid';",
+      "replacement": "      entry.weekStart > 7\n    )\n      return 'calendar.undeclared';",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:F3: calendar rows read from PostgreSQL are accepted; a malformed row is calendar\\.invalid, never calendar\\.undeclared|words: the rule in a line, the preview and the refusal sentences)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "F3: calendar rows read from PostgreSQL are accepted; a malformed row is calendar.invalid, never calendar.undeclared",
+          "expected": "a malformed calendar row is calendar.invalid"
+        },
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "words: the rule in a line, the preview and the refusal sentences",
+          "expected": "Check your company's calendar settings before scheduling"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-f4-preview-agrees",
+      "claim": "F4: the preview refuses with the time-zone sentence whenever calendarRecurrence refuses a day before every version; it never promises runs the worker refuses.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "if (first.value === 'undeclared') return UNDECLARED_SENTENCE;",
+      "replacement": "void first;",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:F4: the preview refuses exactly when calendarRecurrence would: a day before every version)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "F4: the preview refuses exactly when calendarRecurrence would: a day before every version",
+          "expected": "the preview promises no runs the worker refuses \\(now 2026-06-05"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-f5-year-0050",
+      "claim": "F5: monthly days are built with utcWallMs, so years 0001-0099 are never read as 1900-1999.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "return utcWallMs(year, monthIndex, dayOfMonth) / DAY_MS;",
+      "replacement": "return Date.UTC(year, monthIndex, dayOfMonth) / DAY_MS;",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:F5: monthly rules read years 0001-0099 as themselves, never as 1900-1999)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "F5: monthly rules read years 0001-0099 as themselves, never as 1900-1999",
+          "expected": "a monthly rule in year 50 stays in year 50"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-f6-impossible-through",
+      "claim": "F6: an instant naming an impossible date (2027-02-30) is refused, never rolled into March by Date.parse.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "if (!match || civilDayNumber(match[1]!) === null) return null;",
+      "replacement": "if (!match) return null;",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:F6: an impossible through instant is refused|F3: calendar rows read from PostgreSQL are accepted; a malformed row is calendar\\.invalid, never calendar\\.undeclared)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "F6: an impossible through instant is refused",
+          "expected": "through 2027-02-30 is not rolled into March"
+        },
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "F3: calendar rows read from PostgreSQL are accepted; a malformed row is calendar.invalid, never calendar.undeclared",
+          "expected": "a malformed calendar row is calendar.invalid"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-f6-preview-count",
+      "claim": "F6: the preview count is clamped to 1-10, so count 0 never prints No more runs. for a live rule.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "? Math.min(CALENDAR_RECURRENCE_PREVIEW_MAX, Math.max(1, Math.trunc(count)))",
+      "replacement": "? Math.trunc(count)",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:F6: the preview count is clamped to 1-10)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "F6: the preview count is clamped to 1-10",
+          "expected": "count 0 shows one run, never \"No more runs\\.\""
+        }
+      ]
+    },
+    {
+      "name": "sched-1-f7-caller-cut-contract",
+      "claim": "F7: the CalendarVersion contract states that the caller cuts the tenant default at the override's first version (0073 business_calendar_at).",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": " * THE CALLER CUTS THE LIST (0073 `business_calendar_at`). The governing",
+      "replacement": " * The governing",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:F7: the caller cuts the tenant default at the override \\(0073 business_calendar_at\\); the list is taken as given)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "F7: the caller cuts the tenant default at the override (0073 business_calendar_at); the list is taken as given",
+          "expected": "the CalendarVersion contract states the caller\u2019s cut"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-fu-namespace-import",
+      "claim": "Follow-up: the no-caller guard (claim 8) catches a namespace import of the package.",
+      "file": "test/unit/calendar-recurrence.test.ts",
+      "original": "if (outside.startsWith('*')) return true; // namespace",
+      "replacement": "if (outside.startsWith('\\u0000')) return true; // namespace",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:import guard: a namespace import of the package is an import)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "import guard: a namespace import of the package is an import",
+          "expected": "import \\* as model from '@north-star/canonical-model';"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-fu-default-plus-named",
+      "claim": "Follow-up: the no-caller guard catches a default import, alone or with named imports, of the package.",
+      "file": "test/unit/calendar-recurrence.test.ts",
+      "original": "if (/^[\\w$]/u.test(outside)) return true; // default, alone or with named",
+      "replacement": "if (/^\\u0000/u.test(outside)) return true; // default, alone or with named",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:import guard: a default plus named import of the package is an import)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "import guard: a default plus named import of the package is an import",
+          "expected": "import model, \\{ Money \\} from '@north-star/canonical-model';"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-fu-require",
+      "claim": "Follow-up: the no-caller guard catches require() of the module or the package.",
+      "file": "test/unit/calendar-recurrence.test.ts",
+      "original": "if (requireSpecifier !== undefined)",
+      "replacement": "if (requireSpecifier === 'never')",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:import guard: require\\(\\) of the module or the package is an import)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "import guard: require() of the module or the package is an import",
+          "expected": "const m = require\\('@north-star/canonical-model'\\);"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-fu-type-only-allowed",
+      "claim": "Follow-up: the guard allows a type-only import of CalendarVersion (SCHED-2a needs it).",
+      "file": "test/unit/calendar-recurrence.test.ts",
+      "original": "typeOnly && TYPE_ONLY_NAMES.has(name);",
+      "replacement": "typeOnly && TYPE_ONLY_NAMES.has(name) && name === '';",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:import guard: a type-only import of CalendarVersion is allowed, any other use is not)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "import guard: a type-only import of CalendarVersion is allowed, any other use is not",
+          "expected": "import type \\{ CalendarVersion \\} from '@north-star/canonical-model';"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "packet": "INTERCOMPANY-2",
+  "entries": [
+    {
+      "name": "intercompany-2-post-unaudited",
+      "claim": "A1: an intercompany post commits only with the person's single-use grant consumed, whose invocation the commit check binds to a SUCCEEDED trust invocation and change document (the audit row); the entries carry that invocation as their receipt.",
+      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "original": "invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.ledger_intercompany_post',\n    released, expected_fence, operation, request_key, input, channel);",
+      "replacement": "invocation := gen_random_uuid();",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany-gateway.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany-gateway.test.ts",
+          "name": "preview, then confirm with the preview code: both companies post once, with the audit row as receipt",
+          "expected": "the post left no audit row"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-2-archived-company-posts",
+      "claim": "A2: the engine refuses a step when either company is not a live legal-entity record (archived or inactive), whoever calls it.",
+      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "original": "  PERFORM north_star_internal.ledger_intercompany_live(from_company, to_company);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "liveness: an archived company, a stale release or a stale policy epoch refuses",
+          "expected": "a step posted into an archived company"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-2-consolidation-liveness",
+      "claim": "A2: the consolidated read applies the report reads' access per selected company: the pinned active release, the current policy epoch and a live company, not only journal read.",
+      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "original": "IF platform.ledger_report_access(c, released, pinned_fence, epoch) IS NOT TRUE THEN",
+      "replacement": "IF north_star_internal.ledger_may_read(c) IS NOT TRUE THEN",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "liveness: an archived company, a stale release or a stale policy epoch refuses",
+          "expected": "the consolidated read admitted a release that is not the pinned active one"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-2-difference-nets-directions",
+      "claim": "A3: 'matched' is per direction: two mismatches in opposite directions between the same companies each show their own difference line and never net to zero.",
+      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "original": "    SELECT 'difference', x.owed, x.owing, NULL::uuid, -sum(x.amount)::bigint\n      FROM eliminated x GROUP BY x.owed, x.owing)",
+      "replacement": "    SELECT 'difference', least(x.owed, x.owing), greatest(x.owed, x.owing), NULL::uuid, -sum(x.amount)::bigint\n      FROM eliminated x GROUP BY least(x.owed, x.owing), greatest(x.owed, x.owing))",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "R4 per direction: opposite mismatches between two companies never net to zero",
+          "expected": "R4 offsetting mismatches netted to zero across the pair"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-2-reverse-one-company",
+      "claim": "A4 (review L5): reversing a step needs intercompany_post in BOTH companies; a member of only one cannot reverse the pair.",
+      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "original": "  IF NOT FOUND OR NOT north_star_internal.ledger_may_intercompany(x.from_company_id)\n     OR NOT north_star_internal.ledger_may_intercompany(x.to_company_id) THEN",
+      "replacement": "  IF NOT FOUND OR NOT (north_star_internal.ledger_may_intercompany(x.from_company_id)\n     OR north_star_internal.ledger_may_intercompany(x.to_company_id)) THEN",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "C3: a member of only one company cannot create the pair",
+          "expected": "C3 a member of only one company reversed the pair"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-2-preview-unchecked",
+      "claim": "A5: a post commits only the lines the person previewed: a confirmed amount, account, date or partner other than the previewed one refuses.",
+      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "original": "IS DISTINCT FROM args->>'previewDigest' THEN RAISE EXCEPTION 'ledger.previewChanged'",
+      "replacement": "IS NULL THEN RAISE EXCEPTION 'ledger.previewChanged'",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany-gateway.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany-gateway.test.ts",
+          "name": "a confirmation of anything but the previewed lines refuses and writes nothing",
+          "expected": "a step posted with an amount other than the one previewed"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-2-wider-grant",
+      "claim": "A6: the intercompany permission (app post/reverse and the ledger's intercompany_post) is granted by default to no role but the owner's. Re-pointed by ENGINE-GRANTS-EXPLICIT-1: the local demo's full role now withholds it through the post executor's explicitRoleOnly flag (the regex it replaced is gone).",
+      "file": "packages/postgres-provider/src/ledger-capability-executor.ts",
+      "original": "  // INTERCOMPANY-2 ruling 5: the owner's until the owner names it on a role\n  // (ENGINE-GRANTS-EXPLICIT-1, migration 0201).\n  explicitRoleOnly: true,\n",
+      "replacement": "  // INTERCOMPANY-2 ruling 5: the owner's until the owner names it on a role\n  // (ENGINE-GRANTS-EXPLICIT-1, migration 0201).\n",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany-gateway.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany-gateway.test.ts",
+          "name": "the engine permission reaches the owner only: the full role holds no intercompany_post grant",
+          "expected": "a role other than the owner holds the intercompany permission"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-2-reversal-before-original",
+      "claim": "A7 (review L4): a step is never reversed on a day before it was posted.",
+      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "original": "THEN RAISE EXCEPTION 'ledger.reversalBeforeOriginal'; END IF;",
+      "replacement": "AND false THEN RAISE EXCEPTION 'ledger.reversalBeforeOriginal'; END IF;",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "C1: a reversal mirrors both sides together or not at all, once",
+          "expected": "a step was reversed on a day before it was posted"
+        }
+      ]
+    }
+  ]
+}

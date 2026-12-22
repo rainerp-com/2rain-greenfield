@@ -1,9 +1,13 @@
 import { statementIssuePermission } from '../../canonical-model/src/customer-statement.js';
+import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
-import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
+import {
+  type RecordApprovalGateway,
+  withoutHiddenValues,
+} from '../../runtime/src/record-approvals.js';
 import { PostgresMoveApprovalService } from './move-approval-service.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
@@ -34,6 +38,10 @@ import {
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
+import {
+  createOpenAccountsGateway,
+  type OpenAccountsRelease,
+} from './open-accounts.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -55,6 +63,9 @@ import {
 import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
 import type pg from 'pg';
+import { createHash } from 'node:crypto';
+import { releaseReportOffers } from '../../canonical-model/src/release-report-offers.js';
+import type { ReportCatalogSource } from '../../canonical-model/src/declared-report.js';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
   SUPPORTED_STORAGE_TARGET_PAYLOAD_VERSIONS,
@@ -66,7 +77,10 @@ import {
 import type { ObservabilityMetrics } from '@north-star/observability';
 import { monotonicMilliseconds } from '@north-star/observability';
 import type { MintedUuid } from '@north-star/platform-runtime';
-import type { TrustedRequestContext } from '@north-star/runtime';
+import {
+  agentDelegationOf,
+  type TrustedRequestContext,
+} from '@north-star/runtime';
 import {
   type RequestRuntimeView,
   RequestRuntimeViewRefusalError,
@@ -155,6 +169,13 @@ export function composeServingGateways(
      * configuration says it narrows nothing.
      */
     readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway | 'none';
+    /**
+     * TASKS-SURVIVE-2 (ruling 13): every server accepts stored (`g2.`)
+     * confirmation grants. `'issue'` (S2b, a later deploy) also writes the
+     * grants a page renders as rows; it needs the approval issuer pool.
+     * Default `'accept'`: rendered grants stay process HMAC tokens.
+     */
+    readonly confirmationGrantRows?: 'accept' | 'issue';
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -162,8 +183,16 @@ export function composeServingGateways(
   },
 ) {
   const actorIssuer = humanActorIssuer();
+  if (options.confirmationGrantRows === 'issue' && !options.approvalPool)
+    throw new Error(
+      'issuing confirmation grant rows needs the approval issuer login',
+    );
   const operationMediation = capabilityMediationAuthority(
     options.capabilityOperationExecutorFactories ?? [],
+    {
+      store: postgresConfirmationGrantStore(runtimePool, options.approvalPool),
+      issue: options.confirmationGrantRows === 'issue',
+    },
   );
   const interpreter: PostgresModuleRuntimeInterpreter =
     new PostgresModuleRuntimeInterpreter(
@@ -278,7 +307,7 @@ export function composeServingGateways(
       runtimePool,
       commercialReadModelWithInventoryCost,
     ),
-    [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel,
+    [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel(runtimePool),
     // A receipt's lines with what each can still reverse (ORDER-PARITY).
     [RECEIVING_CAPABILITY_ID]: receivingReadModel,
     [INVENTORY_POSTING_CAPABILITY_ID]: inventoryCountReadModel,
@@ -336,11 +365,13 @@ export function composeServingGateways(
         ...(options.approvalPool ? { approvalPool: options.approvalPool } : {}),
         projection: release.projection,
         queryGateway: routed.queryGateway ?? queryGateway,
+        unfilteredQueries: options.queryPolicyNarrowing === 'none',
         releaseContentHash: release.releaseRoot,
         releaseId: release.releaseId,
         raisedCreate: interpreter.executeRaisedCreate.bind(interpreter),
       }),
     );
+    let openItems: OpenAccountsRelease | undefined;
     return Object.freeze({
       operationGateway: new SemanticOperationGateway(
         policy,
@@ -353,6 +384,14 @@ export function composeServingGateways(
       ),
       policy,
       queryGateway,
+      openItems: () =>
+        (openItems ??= {
+          definition: parseNormalizedApplicationPackageJson(
+            release.normalizedDefinitionBytes,
+          ),
+          storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
+            .payload as unknown as StorageTargetPayloadV1,
+        }),
       documentFields: documentOptions
         ? new Map(
             parseNormalizedApplicationPackageJson(
@@ -426,18 +465,24 @@ export function composeServingGateways(
         ...(companyId ? { companyId } : {}),
       });
     },
-    worklist(view) {
-      return approvals.worklist(
-        view,
-        trustedContextForRequestRuntimeView(view),
-      );
+    // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
+    // the staged values of a record that person may not read.
+    async worklist(view) {
+      return (
+        await approvals.worklist(
+          view,
+          trustedContextForRequestRuntimeView(view),
+        )
+      ).map(withoutHiddenValues);
     },
-    history(view, record) {
-      return approvals.worklist(
-        view,
-        trustedContextForRequestRuntimeView(view),
-        record,
-      );
+    async history(view, record) {
+      return (
+        await approvals.worklist(
+          view,
+          trustedContextForRequestRuntimeView(view),
+          record,
+        )
+      ).map(withoutHiddenValues);
     },
     async decide(view, approvalId, decision, reason) {
       const context = trustedContextForRequestRuntimeView(view);
@@ -445,6 +490,13 @@ export function composeServingGateways(
         (request) => request.approvalId === approvalId,
       );
       if (!item) return 'notDecidable';
+      // BATCH-250A (review M2, ruling): approving what you may not read
+      // defeats the approval. Closed code, for changes and moves alike,
+      // before anything is applied as the approver.
+      if (decision === 'APPROVED' && item.valuesHidden)
+        return item.readRefused === 'policy'
+          ? 'readRequired'
+          : 'readUnavailable';
       if (item.kind === 'change' && decision === 'APPROVED') {
         const confirmed =
           parsePinnedOperationCatalog(view.projections.operation.payload).find(
@@ -529,11 +581,17 @@ export function composeServingGateways(
     queryGateway,
   });
   const viewer = createViewerGateway(runtimePool);
+  const openAccounts = createOpenAccountsGateway({
+    pool: runtimePool,
+    queryGateway,
+    release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+  });
   return {
     companyCivilDays,
     policy,
     timeClock,
     viewer,
+    openAccounts,
     operationGateway,
     queryGateway,
     recordApprovals,
@@ -555,6 +613,7 @@ export interface ServingRelease {
 interface ReleaseServing {
   readonly documentFields: ReadonlyMap<string, DocumentFieldAuthority> | null;
   readonly storage: StorageTargetPayloadV1 | null;
+  readonly openItems: () => OpenAccountsRelease;
   readonly operationGateway: SemanticOperationGateway;
   readonly policy: PostgresCurrentPolicyGateway;
   readonly queryGateway: SemanticQueryGateway;
@@ -746,11 +805,23 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['previewReport']> {
     return (await this.#gateway(args[0])).previewReport(...args);
   }
+  override async authorizeReportBody(
+    ...args: Parameters<SemanticQueryGateway['authorizeReportBody']>
+  ): ReturnType<SemanticQueryGateway['authorizeReportBody']> {
+    return (await this.#gateway(args[0])).authorizeReportBody(...args);
+  }
   override async authorizeOpenItemDetail(
     ...args: Parameters<SemanticQueryGateway['authorizeOpenItemDetail']>
   ): ReturnType<SemanticQueryGateway['authorizeOpenItemDetail']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.authorizeOpenItemDetail(...args));
+  }
+
+  override async authorizeOpenItemLedger(
+    ...args: Parameters<SemanticQueryGateway['authorizeOpenItemLedger']>
+  ): ReturnType<SemanticQueryGateway['authorizeOpenItemLedger']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.authorizeOpenItemLedger(...args));
   }
 
   override async invokeOpenItemDetail(
@@ -835,6 +906,23 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['previewLineFill']>
   ) {
     return (await this.#gateway(args[0])).previewLineFill(...args);
+  }
+
+  /** UNIT-STOCK-2: a review read, live like an issue's (never a page snapshot). */
+  override async previewUnitStock(
+    ...args: Parameters<SemanticOperationGateway['previewUnitStock']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewUnitStock(...args));
+  }
+
+  // RENTAL-FORMS-1: a preview runs a step's own write path and rolls it back,
+  // so, as an invocation, it runs outside the page's read snapshot.
+  override async previewTaskStep(
+    ...args: Parameters<SemanticOperationGateway['previewTaskStep']>
+  ): ReturnType<SemanticOperationGateway['previewTaskStep']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewTaskStep(...args));
   }
 
   override async previewTaskEligibility(
@@ -941,6 +1029,26 @@ export function requiredProjection(compiled: CompileSuccess, familyId: string) {
 function humanActorIssuer(): TrustedActorEnvelopeIssuer {
   return new TrustedActorEnvelopeIssuer({
     async resolve(context) {
+      // AI-EMPLOYEE-S1: an AI employee acting for the person who asked is
+      // recorded as itself (AGENT), with that person as initiating human and
+      // delegator and the issuance as the delegation; SQL re-checks all of it
+      // and the off switch at the write (0156 ai_attribution_guard).
+      const agent = agentDelegationOf(context);
+      if (agent)
+        return {
+          approvingHumanId: agent.approvingHumanId,
+          delegation: {
+            delegationId: agent.issuanceId,
+            delegatingPrincipal: { kind: 'HUMAN', principalId: agent.humanId },
+            delegatedTo: { kind: 'AGENT', principalId: context.principalId },
+          },
+          executionPrincipal: {
+            kind: 'AGENT',
+            principalId: context.principalId,
+          },
+          initiatingHumanId: agent.humanId,
+          subject: null,
+        };
       return {
         approvingHumanId: null,
         delegation: null,
@@ -1045,7 +1153,21 @@ export function releasePolicyBindings(
           },
         ]
       : []),
-    ...[...new Set(aggregates.flatMap((a) => a.fields))].map((fieldId) => ({
+    // RB-3a: a report field permission exists for every field a released
+    // report reads AND every field any report source offers, so a report not
+    // yet released (saved, ad hoc) has a permission to check. A binding is not
+    // a grant: who holds it is decided by the grants, unchanged here.
+    ...[
+      ...new Set([
+        ...aggregates.flatMap((a) => a.fields),
+        ...(definition.languageVersion === 'v6'
+          ? releaseReportOffers(
+              definition as unknown as ReportCatalogSource,
+              createHash('sha256').update(definitionBytes).digest('hex'),
+            ).fieldIds
+          : []),
+      ]),
+    ].map((fieldId) => ({
       action: 'read',
       permissionId: reportColumnPermission(fieldId),
       resourceId: fieldId,

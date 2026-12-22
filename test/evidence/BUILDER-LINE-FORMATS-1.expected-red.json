@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "BUILDER-LINE-FORMATS-1",
+  "entries": [
+    {
+      "name": "line-columns-length",
+      "claim": "Preserve the chosen length through storage lowering.",
+      "file": "packages/canonical-model/src/record-field.ts",
+      "original": "maximumLength: field.maximumLength,",
+      "replacement": "maximumLength: 240,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "line formats preserve selected codes and precision through stock column binding"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "line formats preserve selected codes and precision through stock column binding",
+          "expected": "the configured codes and decimal must bind to the selected stock roles"
+        }
+      ]
+    },
+    {
+      "name": "line-columns-precision",
+      "claim": "Preserve the chosen precision through storage lowering.",
+      "file": "packages/canonical-model/src/record-field.ts",
+      "original": "precision: field.precision,",
+      "replacement": "precision: 18,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "line formats preserve selected codes and precision through stock column binding"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "line formats preserve selected codes and precision through stock column binding",
+          "expected": "the configured codes and decimal must bind to the selected stock roles"
+        }
+      ]
+    },
+    {
+      "name": "line-columns-scale",
+      "claim": "Reject more decimal places than the precision.",
+      "file": "packages/canonical-model/src/record-members.ts",
+      "original": "field.scale <= field.precision",
+      "replacement": "field.scale <= 18",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "line formats reject invalid bounds and keep existing line constraints"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "line formats reject invalid bounds and keep existing line constraints",
+          "expected": "scale exceeds precision"
+        }
+      ]
+    },
+    {
+      "name": "line-columns-limit",
+      "claim": "Reject an unoffered fourth required field.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "columns.length > 3",
+      "replacement": "columns.length > 4",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked document refuses required columns outside the offered formats"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked document refuses required columns outside the offered formats",
+          "expected": "Builder accepted a fourth required column"
+        }
+      ]
+    },
+    {
+      "name": "line-columns-shape",
+      "claim": "Use the offered code type when generating the linked document.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "maximumLength: 80",
+      "replacement": "maximumLength: 79",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked document binds its chosen required columns after storage lowering"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked document binds its chosen required columns after storage lowering",
+          "expected": "Builder columns must bind to all three stock roles"
+        }
+      ]
+    },
+    {
+      "name": "line-columns-form",
+      "claim": "Send the selected line format when saving a preview.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "name=\"previewFormat${index + 1}\" value=\"${column.format}\"",
+      "replacement": "name=\"previewFormat${index + 1}\" value=\"shortCode\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder preserves required line field names and formats through review"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder preserves required line field names and formats through review",
+          "expected": "wrong previewFormat1 on previewSave"
+        }
+      ]
+    }
+  ]
+}

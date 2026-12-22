@@ -417,6 +417,125 @@ test('an address field and its map draft from a record type and a label', async 
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
 });
 
+test('a file or record draft keeps the relevant choices without unrelated action catalogs', async () => {
+  const item = NS + ':entity.item';
+  const seen: Seen[] = [];
+  const result = await draftPatchFromRequest(
+    scripted(
+      [
+        { kind: 'addDocumentField', entity: item, label: 'Photos' },
+        equipment,
+        { kind: 'addLink' },
+      ],
+      seen,
+    ),
+    'Add a file and link to a new type',
+    {
+      ...targets,
+      permissionRoleKeys: ['independentRole'],
+      permissionActions: [
+        { id: 'independentAction', label: 'Unrelated operation' },
+      ],
+      linkTargets: [
+        { entityId: item, label: 'Linkable product', companyOwned: true },
+      ],
+      documentTargets: [{ entityId: item, label: 'Product files' }],
+    },
+  );
+  assert.equal(result.status, 'parsed');
+  assert.equal(seen.length, 1);
+  assert.match(seen[0]!.system, /Linkable product/u);
+  assert.match(seen[0]!.system, /Product files/u);
+  assert.ok(
+    !seen[0]!.system.includes('independentAction'),
+    'included unrelated permissions',
+  );
+});
+
+test('mixed drafts include saved view choices only when the kind is offered', async () => {
+  const prompt = async (extra: string) => {
+    const seen: Seen[] = [];
+    const result = await draftPatchFromRequest(
+      scripted([equipment, { kind: extra }], seen),
+      'Add a record and another change',
+      {
+        ...targets,
+        lists: [
+          {
+            surfaceId: 'currentList',
+            label: 'Current list',
+            columns: [],
+            savedView: {
+              columns: [
+                {
+                  columnId: 'viewOnlyColumn',
+                  label: 'View column',
+                  title: false,
+                  sortable: true,
+                },
+              ],
+              filters: [],
+            },
+          },
+        ],
+      },
+    );
+    assert.equal(result.status, 'parsed');
+    return seen[0]!.system;
+  };
+  const layout = await prompt('arrangeLayout');
+  assert.match(layout, /currentList/u);
+  assert.ok(
+    !layout.includes('viewOnlyColumn'),
+    'included an unrelated saved view',
+  );
+  assert.match(await prompt('saveListView'), /viewOnlyColumn/u);
+});
+
+test('a document-only draft can still choose the signature template and signer', async () => {
+  const item = NS + ':entity.item';
+  const seen: Seen[] = [];
+  await draftPatchFromRequest(
+    scripted(
+      [{ kind: 'addDocumentField', entity: item, label: 'Files' }],
+      seen,
+    ),
+    'Add a signature',
+    {
+      ...targets,
+      signatureTargets: [
+        {
+          entityId: item,
+          label: 'Products',
+          templates: [
+            {
+              templateId: 'handoff',
+              revisionId: 'handoff_revision',
+              label: 'Handoff',
+              locale: 'en',
+            },
+          ],
+          signers: [
+            {
+              relationId: 'recipient_link',
+              label: 'Recipient',
+              contactLabel: 'Contact',
+            },
+          ],
+        },
+      ],
+    },
+  );
+  assert.ok(
+    seen[0]!.system.includes('handoff_revision'),
+    'missing template revision',
+  );
+  assert.ok(
+    seen[0]!.system.includes('recipient_link'),
+    'missing signer relation',
+  );
+});
+
 test('a files field drafts with its categories as one change', async () => {
   const item = `${NS}:entity.item`;
   const patch = await parsedChange({
@@ -455,7 +574,7 @@ test('capability buckets match whole words (the baseline refusal texts)', () => 
   );
   assert.deepEqual(
     buckets(
-      'links on a published record type A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not supported yet',
+      'links on a published record type A link can be added when a record type is first created, or later to a record type or line table you built, or to a company document such as a sales or purchase order (optional only, to a record type you built)',
     ),
     ['linkLater'],
   );

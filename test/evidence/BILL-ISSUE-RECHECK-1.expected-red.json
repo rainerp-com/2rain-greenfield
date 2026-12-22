@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "BILL-ISSUE-RECHECK-1",
+  "entries": [
+    {
+      "name": "recheck-digest-required",
+      "file": "packages/postgres-provider/src/receipt-issue-stage.ts",
+      "claim": "Require an approved review digest before reviewing.",
+      "original": "!DIGEST.test(expectedReviewDigest)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-stage.test.ts"],
+        "namePattern": "a missing or altered review digest stages nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-stage.test.ts",
+          "name": "a missing or altered review digest stages nothing",
+          "expected": "reviewed without a required digest"
+        }
+      ]
+    },
+    {
+      "name": "recheck-digest-match",
+      "file": "packages/postgres-provider/src/receipt-issue-stage.ts",
+      "claim": "Stage only the plan whose digest the approver saw.",
+      "original": "plan.reviewDigest !== expectedReviewDigest",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-stage.test.ts"],
+        "namePattern": "a missing or altered review digest stages nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-stage.test.ts",
+          "name": "a missing or altered review digest stages nothing",
+          "expected": "staged a plan whose digest drifted from the approval"
+        }
+      ]
+    },
+    {
+      "name": "recheck-plan-draft",
+      "file": "packages/postgres-provider/src/receipt-issue-stage.ts",
+      "claim": "Stage only a review of the requested draft.",
+      "original": "plan.recordId !== rest.recordId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-issue-stage.test.ts"],
+        "namePattern": "a missing or altered review digest stages nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-stage.test.ts",
+          "name": "a missing or altered review digest stages nothing",
+          "expected": "staged a review of a different draft"
+        }
+      ]
+    },
+    {
+      "name": "recheck-claim-transaction",
+      "file": "packages/postgres-provider/src/receipt-issue-stage.ts",
+      "claim": "Require a claim inserted by this transaction.",
+      "original": "claim.current !== true",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-stage.test.ts"],
+        "namePattern": "a claim that differs from the reviewed bill stages nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-stage.test.ts",
+          "name": "a claim that differs from the reviewed bill stages nothing",
+          "expected": "staged a claim from another transaction"
+        }
+      ]
+    },
+    {
+      "name": "recheck-claim-fresh",
+      "file": "packages/postgres-provider/src/receipt-issue-stage.ts",
+      "claim": "Refuse a claim that already has settlements.",
+      "original": "claim.staged !== false",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-stage.test.ts"],
+        "namePattern": "a claim that differs from the reviewed bill stages nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-stage.test.ts",
+          "name": "a claim that differs from the reviewed bill stages nothing",
+          "expected": "staged a claim twice"
+        }
+      ]
+    },
+    {
+      "name": "recheck-claim-reason",
+      "file": "packages/postgres-provider/src/receipt-issue-stage.ts",
+      "claim": "Refuse a void claim.",
+      "original": "claim.reason_code !== 'openItem.issue' ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-issue-stage.test.ts"],
+        "namePattern": "a claim that differs from the reviewed bill stages nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-stage.test.ts",
+          "name": "a claim that differs from the reviewed bill stages nothing",
+          "expected": "staged a void claim as an issue"
+        }
+      ]
+    },
+    {
+      "name": "recheck-claim-release",
+      "file": "packages/postgres-provider/src/receipt-issue-stage.ts",
+      "claim": "Require the claim release to match the review.",
+      "original": "claim.release_id !== plan.releaseId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-stage.test.ts"],
+        "namePattern": "a claim that differs from the reviewed bill stages nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-stage.test.ts",
+          "name": "a claim that differs from the reviewed bill stages nothing",
+          "expected": "staged a claim from another release"
+        }
+      ]
+    },
+    {
+      "name": "recheck-claim-draft",
+      "file": "packages/postgres-provider/src/receipt-issue-stage.ts",
+      "claim": "Require the claim draft to match the review.",
+      "original": "claim.record_id !== plan.recordId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-stage.test.ts"],
+        "namePattern": "a claim that differs from the reviewed bill stages nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-stage.test.ts",
+          "name": "a claim that differs from the reviewed bill stages nothing",
+          "expected": "staged a claim for another draft"
+        }
+      ]
+    },
+    {
+      "name": "recheck-claim-approval",
+      "file": "packages/postgres-provider/src/receipt-issue-stage.ts",
+      "claim": "Require the caller approval grant on the claim.",
+      "original": "claim.grant_id !== grantId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-stage.test.ts"],
+        "namePattern": "a claim that differs from the reviewed bill stages nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-stage.test.ts",
+          "name": "a claim that differs from the reviewed bill stages nothing",
+          "expected": "staged a claim under another approval"
+        }
+      ]
+    },
+    {
+      "name": "recheck-stage-count",
+      "file": "packages/postgres-provider/src/receipt-issue-stage.ts",
+      "claim": "Require exactly one staged settlement per reviewed line.",
+      "original": "staged.rows[0]?.staged !== plan.lines.length",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-issue-stage.test.ts"],
+        "namePattern": "a failed or miscounted staging is refused"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-stage.test.ts",
+          "name": "a failed or miscounted staging is refused",
+          "expected": "accepted a staged count other than the reviewed lines"
+        }
+      ]
+    }
+  ]
+}

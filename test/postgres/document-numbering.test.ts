@@ -1,4 +1,4 @@
-// postgres-suite: postgres-36 (estimate 95 s)
+// postgres-suite: postgres-63 (estimate 184 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -40,6 +40,7 @@ import {
   releaseVerificationBinding,
 } from '../../packages/postgres-provider/src/release-verification-service.js';
 import { TrustedActorEnvelopeIssuer } from '../../packages/postgres-provider/src/trust/trusted-actor-envelope.js';
+import { verificationCleanupFault } from '../../packages/postgres-provider/src/verification-cleanup-order.js';
 import {
   compilePartyFixture,
   projectionPayload,
@@ -1371,6 +1372,71 @@ test(
   },
 );
 
+// PUBLISH-RETRY-1 (review M2 of PUBLISH-SPEED-3-CLEANUP): batch 246's
+// revision read refuses an unreadable record during the scenarios, so the
+// test above no longer shows that a record unreadable only at cleanup refuses
+// the release. Here `party_get` answers like every other get until the
+// cleanup starts (`verificationCleanupFault` marks the first archive), then
+// `unsupported`, with no record: the scenarios pass and the release is still
+// refused, by name.
+test(
+  'a probe record readable during the scenarios but unreadable only at cleanup refuses the release by name',
+  { timeout: 300_000 },
+  async () => {
+    await withRealPartyRuntime(
+      'verification-unreadable-at-cleanup',
+      async (runtime) => {
+        const executor = new CleanupOnlyUnsupportedGetExecutor(
+          runtime,
+          partyGet,
+        );
+        const staged = await stagedInTenantA(runtime);
+        let outcome: unknown = null;
+        try {
+          outcome = await verificationCleanupFault.run(
+            () => {
+              executor.atCleanup = true;
+            },
+            () =>
+              new PostgresReleaseVerificationService(
+                runtime.runtimePool,
+              ).executeSemanticCandidateWithExecutor(
+                runtime.contexts.a,
+                staged,
+                executor,
+              ),
+          );
+        } catch (error) {
+          outcome = error;
+        }
+        assert.ok(executor.atCleanup, 'the cleanup did not start');
+        assert.ok(
+          executor.unsupportedAnswers > 0,
+          'no get was answered unsupported at cleanup',
+        );
+        assert.equal(
+          (outcome as { code?: unknown } | null)?.code,
+          'VERIFICATION_PROBE_RECORD_UNREADABLE',
+          `a record unreadable only at cleanup did not refuse the release: ${String(outcome instanceof Error ? outcome.message : JSON.stringify(outcome)).slice(0, 400)}`,
+        );
+        // The scenarios passed: the refusal is the cleanup's own.
+        assert.equal(
+          (outcome as { cleanupError?: unknown }).cleanupError,
+          undefined,
+        );
+        assert.match(
+          String((outcome as Error).message),
+          new RegExp(
+            `of ${PARTY_IDS.entityIds.party.replace(/[.]/gu, '\\.')} through ${partyGet.replace(/[.]/gu, '\\.')} \\(unsupported`,
+            'u',
+          ),
+        );
+      },
+      q1WitnessPartyDefinition(),
+    );
+  },
+);
+
 // Review round 8 (a): a literal-true search capped to one result returns the
 // first match by record id, so for a value other records share it can return
 // another record. Every arranged party takes the common bucket; R0 has the
@@ -1635,6 +1701,50 @@ async function stagedInTenantA(runtime: RealPartyRuntime) {
     evidenceId: staged.rows[0]!.verification_evidence_id,
     releaseId: staged.rows[0]!.release_id,
   };
+}
+
+/** Answers one get `unsupported` only once `atCleanup` is set. */
+class CleanupOnlyUnsupportedGetExecutor
+  implements SemanticOperationExecutor, SemanticQueryExecutor
+{
+  atCleanup = false;
+  unsupportedAnswers = 0;
+  readonly #interpreter: PostgresModuleRuntimeInterpreter;
+
+  constructor(
+    runtime: RealPartyRuntime,
+    private readonly unsupportedQueryId: string,
+  ) {
+    this.#interpreter = PostgresModuleRuntimeInterpreter.forReleaseVerification(
+      runtime.runtimePool,
+      humanActorIssuer(),
+    );
+  }
+
+  execute(
+    request: SemanticQueryExecutionRequest,
+  ): Promise<SemanticQueryResultEnvelope>;
+  execute(
+    request: SemanticOperationExecutionRequest,
+  ): Promise<SemanticOperationResultEnvelope>;
+  execute(
+    request: SemanticOperationExecutionRequest | SemanticQueryExecutionRequest,
+  ): Promise<SemanticOperationResultEnvelope | SemanticQueryResultEnvelope> {
+    if (
+      !('arguments' in request) ||
+      !this.atCleanup ||
+      request.definition.queryId !== this.unsupportedQueryId
+    )
+      return this.#interpreter.execute(request as never);
+    this.unsupportedAnswers++;
+    const { infrastructure, ...definition } = request.definition;
+    void infrastructure;
+    return this.#interpreter.execute({ ...request, definition });
+  }
+
+  recordNonAccepted(request: SemanticOperationNonAcceptedRequest) {
+    return this.#interpreter.recordNonAccepted(request);
+  }
 }
 
 /**

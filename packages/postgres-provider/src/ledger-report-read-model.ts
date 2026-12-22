@@ -33,6 +33,7 @@ import {
   setTransactionDeadline,
 } from './request-context.js';
 import { LEDGER_JOURNAL_READ_GRANT } from './ledger-capability-executor.js';
+import { statementPage, statementTables } from './ledger-statement-read.js';
 
 const inquiryArgs = z.strictObject({
   asOf: z.iso.date().optional(),
@@ -44,6 +45,8 @@ const inquiryArgs = z.strictObject({
     .optional(),
   showZero: z.literal('yes').optional(),
   basis: z.enum(['ordinary', 'fiscal', 'earnings']).optional(),
+  // JOB-PROFITABILITY-2: the income statement's record filter.
+  record: z.uuid().optional(),
   cursor: z.string().max(32768).optional(),
   pageSize: z.int().min(1).max(50).optional(),
 });
@@ -241,9 +244,19 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       return hidden;
     const owner = model.queries.inquiryOwner?.targetId;
     const detail = !!model.resultFields.generalLedger;
+    // JOB-PROFITABILITY-2: two more outputs of the same read model.
+    const statement = model.resultFields.incomeStatement
+      ? ('income' as const)
+      : model.resultFields.balanceSheet
+        ? ('balance' as const)
+        : null;
     const field = detail
       ? model.resultFields.generalLedger
-      : model.resultFields.trialBalance;
+      : statement === 'income'
+        ? model.resultFields.incomeStatement
+        : statement === 'balance'
+          ? model.resultFields.balanceSheet
+          : model.resultFields.trialBalance;
     if (!field || !owner || Object.keys(model.resultFields).length !== 1)
       return hidden;
     const parsedAsk = inquiryArgs.safeParse(args.inquiry ?? {});
@@ -251,7 +264,14 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
     const ask = parsedAsk.data;
     if (
       (ask.from && ask.asOf && ask.from > ask.asOf) ||
-      (detail ? ask.showZero : ask.account || ask.from || ask.basis) ||
+      (statement
+        ? ask.account ||
+          ask.showZero ||
+          ask.basis ||
+          ask.cursor ||
+          (ask.record && statement !== 'income')
+        : ask.record ||
+          (detail ? ask.showZero : ask.account || ask.from || ask.basis)) ||
       (ask.showZero && !ask.currency)
     )
       return hidden;
@@ -276,7 +296,13 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       return Math.min(REPORT_READER_POLICY.statementMs, ms);
     };
     const output: RecordInquiry = {
-      title: detail ? 'General ledger detail' : 'Trial balance',
+      title: detail
+        ? 'General ledger detail'
+        : statement === 'income'
+          ? 'Income statement'
+          : statement === 'balance'
+            ? 'Balance sheet'
+            : 'Trial balance',
       inputs: [],
       tables: [],
       notes: [],
@@ -307,11 +333,30 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       output.next = null;
       return emit();
     };
-    form('asOf', detail ? 'Through' : 'As of', 'date', ask.asOf ?? '');
-    if (detail) form('from', 'From', 'date', ask.from ?? '');
+    form(
+      'asOf',
+      detail || statement === 'income'
+        ? 'Through'
+        : statement === 'balance'
+          ? 'As at'
+          : 'As of',
+      'date',
+      ask.asOf ?? '',
+    );
+    if (detail || statement === 'income')
+      form('from', 'From', 'date', ask.from ?? '');
+    if (statement === 'balance')
+      form('from', 'Compare with the day before', 'date', ask.from ?? '');
     form('currency', 'Currency', 'text', ask.currency ?? '');
     if (detail) form('account', 'Account ID', 'text', ask.account ?? '');
-    else
+    else if (statement === 'income')
+      form(
+        'record',
+        'Only postings naming record ID',
+        'text',
+        ask.record ?? '',
+      );
+    else if (!statement)
       form(
         'showZero',
         'Show zero balances in selected currency',
@@ -350,6 +395,51 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         throw error;
       }
       if (args.describe === true) return emit();
+      if (statement) {
+        const answer = await withTrustedRequestRead(
+          pool,
+          ctx,
+          async (client) => {
+            await setTransactionDeadline(client, remaining);
+            return (
+              await client.query<{ answer: unknown }>(
+                'SELECT platform.ledger_statement_page($1,$2,$3,$4,$5,$6,$7,$8,$9) AS answer',
+                [
+                  ...access,
+                  statement,
+                  ask.asOf ?? null,
+                  ask.from ?? null,
+                  ask.currency ?? null,
+                  ask.record ?? null,
+                ],
+              )
+            ).rows[0]?.answer;
+          },
+        );
+        if (!answer) return hidden;
+        if (z.object({ kind: z.literal('narrow') }).safeParse(answer).success)
+          return narrow();
+        const parsed = statementPage.safeParse(answer);
+        if (!parsed.success || parsed.data.meta.company !== company)
+          return hidden;
+        output.inputs[0]!.value = parsed.data.meta.through;
+        output.inputs[1]!.value = parsed.data.meta.from;
+        const target = recordInquiries(view, owner).find(
+          (q) =>
+            q.readModel?.binding === model.binding &&
+            q.readModel.resultFields.generalLedger,
+        );
+        const laid = statementTables(parsed.data, target?.queryId);
+        output.notes.push(...laid.notes);
+        output.tables.push(...laid.tables);
+        facts = parsed.data as unknown as ImmutableJsonValue;
+        if (
+          Buffer.byteLength(JSON.stringify({ output, facts })) >
+          REPORT_READER_POLICY.bytes
+        )
+          return narrow();
+        return emit();
+      }
       const stale = () => {
         output.notes.push('The report changed. Run it again.');
         return emit();
@@ -470,7 +560,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       output.notes.push(
         'Company ' + company,
         'Books start ' + meta.booksStart,
-        'Accounting closed through ' + (meta.closedThrough ?? 'open'),
+        'Books closed through ' + (meta.closedThrough ?? 'open'),
         periodBoundaryLabel(
           view.projections.surface.payload,
           boundaryQuery,

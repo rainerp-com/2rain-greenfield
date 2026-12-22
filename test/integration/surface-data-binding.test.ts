@@ -1,4 +1,11 @@
+import {
+  APPLY,
+  type Authored,
+  compileOpenItems,
+  openItemAuthored,
+} from '../helpers/open-item-fixture.js';
 import { utcCivilDays } from '../../packages/runtime/src/civil-date.js';
+import { visibleText } from '../helpers/visible-text.js';
 import {
   inventoryValuationReadModel,
   commercialReadModelWithInventoryCost,
@@ -6,12 +13,18 @@ import {
 import type { SurfaceComposition } from '../../packages/canonical-model/src/index.js';
 import { documentEditor } from '../../apps/web/src/document-editor.js';
 import { boardSlots } from '../../apps/web/src/board.js';
+import {
+  launcherDigest,
+  renderLauncherDigest,
+} from '../../apps/web/src/surface-launcher.js';
 import { readMapSlots } from '../../apps/web/src/map-view.js';
 import {
   resolveWorkspaceEntry,
   workspaceSearch,
 } from '../../apps/web/src/workspace-entry.js';
+import { isDateOnlyField } from '../../apps/web/src/field-value-format.js';
 import {
+  isQuietFigure,
   loadSurfaceComposition,
   submitCompositionAction,
   renderCompositionFields,
@@ -22,9 +35,14 @@ import {
 import assert from 'node:assert/strict';
 import { CanonicalModelError } from '@north-star/canonical-model';
 import { randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
 import type { Server } from 'node:http';
 import test from 'node:test';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
+import {
+  InventoryPostingError,
+  STOCK_ACTION_NOT_ENABLED_SENTENCE,
+} from '../../packages/postgres-provider/src/inventory-posting-error.js';
 
 import {
   canonicalize,
@@ -122,6 +140,7 @@ import {
   EVERY_KIND_FIELD_IDS,
   everyFieldKindModule,
 } from '../fixtures/g2/module-conformance/field-kinds.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const tenantA = 'a1000000-0000-4000-8000-000000000001';
 const tenantB = 'b1000000-0000-4000-8000-000000000001';
@@ -1512,7 +1531,7 @@ test('hasMore refuses a relation picker while truncation alone does not', async 
   );
   assert.match(
     complete.html,
-    /<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save>Save<\/button>(?:<a class="secondary-action" data-form-cancel href="[^"]+">Cancel<\/a>)?<span class="command-bar__status" role="status" data-form-status><\/span><\/div>/u,
+    /<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save(?: data-action-id="[^"]+")?>Save<\/button>(?:<a class="secondary-action" data-form-cancel href="[^"]+">Cancel<\/a>)?<span class="command-bar__status" role="status" data-form-status><\/span><\/div>/u,
   );
 
   const incomplete = await renderWithCoverage(true, false);
@@ -2064,6 +2083,104 @@ test('an inactive legal-entity refusal keeps its provider subject at the web bou
   );
   assert.equal(executor.operationCalls.length, 0);
 });
+
+// UI-GAPS-1: a refusal the provider already words reaches the page in those
+// words; anything else keeps the ordinary diagnostic and shows no message.
+for (const [name, failure, shown] of [
+  [
+    'a Task engine sentence (Bill lines with nothing new)',
+    Object.assign(new Error('Nothing new to bill on Job 7.'), {
+      code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    }),
+    'Nothing new to bill on Job 7.',
+  ],
+  [
+    'a stock posting refusal from the fixed sentence table',
+    new InventoryPostingError(
+      'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+      'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted.',
+    ),
+    'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted.',
+  ],
+  [
+    'a stock action nobody enabled (STOCK-BOOKS-CARRY-2)',
+    new InventoryPostingError(
+      'INVENTORY_STOCK_ACTION_NOT_ENABLED',
+      STOCK_ACTION_NOT_ENABLED_SENTENCE,
+    ),
+    'Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to open the company page and use Set up stock accounting.',
+  ],
+  [
+    // POSTED-FREEZE-1: the freeze of an issued value says its sentence.
+    'the freeze of an issued value',
+    Object.assign(
+      new Error(
+        '“Amount” was issued and cannot change. To correct it, void it and issue it again, or issue a credit.',
+      ),
+      {
+        name: 'ModuleRuntimeInterpreterError',
+        code: 'MODULE_POSTED_VALUE_FROZEN',
+      },
+    ),
+    '“Amount” was issued and cannot change. To correct it, void it and issue it again, or issue a credit.',
+  ],
+  [
+    'another interpreter refusal in words',
+    Object.assign(new Error('Another record already uses this.'), {
+      name: 'ModuleRuntimeInterpreterError',
+      code: 'MODULE_UNIQUE_VIOLATION',
+    }),
+    null,
+  ],
+  [
+    'a refusal named only by a key',
+    Object.assign(new Error('booking.endpointUnavailable'), {
+      code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    }),
+    null,
+  ],
+  [
+    'a stock refusal whose code has no sentence table',
+    new InventoryPostingError(
+      'INVENTORY_STOCK_NEGATIVE',
+      'Item 4f2c held 3.00 at Bin 9.',
+    ),
+    null,
+  ],
+] as const) {
+  test(`UI-GAPS-1: ${name} on the page`, async () => {
+    const compiled = compileFixture();
+    const policy = new RecordingPolicy('ALLOW');
+    const executor = new InMemoryGenericExecutor(failure);
+    const view = await issuedView(
+      runtimeEntry(compiled, policy, {
+        a: identity(tenantA, environmentA, principalA),
+      }),
+      'a',
+    );
+    const response = await submitSurfaceRuntimeIntent(
+      view,
+      `/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`,
+      {
+        idempotencyKey: randomUUID(),
+        operationId: `${FIXTURE_IDS.namespace}:operation.master_create`,
+        recordId: randomUUID(),
+        [`value:${FIXTURE_IDS.fieldIds.parentName}`]: 'Refused',
+      },
+      semanticGateways(policy, executor),
+    );
+    assert.equal(response.statusCode, 422, response.html.slice(0, 800));
+    if (shown) {
+      assert.match(response.html, /data-plain-refusal/u);
+      assert.ok(response.html.includes(`<p>${shown}</p>`), response.html);
+      assert.doesNotMatch(response.html, /Save unavailable|plain language/u);
+    } else {
+      assert.doesNotMatch(response.html, /data-plain-refusal/u);
+      assert.ok(!response.html.includes(failure.message), response.html);
+      assert.doesNotMatch(response.html, /Bin 9|4f2c/u);
+    }
+  });
+}
 
 test('an unscoped create refuses a supplied URL operand beside its admitted twin', async () => {
   const compiled = compileFixture();
@@ -3693,9 +3810,222 @@ test('the merged command bar renders both halves on the same two transition form
   // on the binding: the two controls must be separately pressable, not merely
   // separately addressable.
   const labels = forms.map(
-    (form) => /<button type="submit">([^<]+)<\/button>/.exec(form)?.[1],
+    (form) => /<button type="submit"[^>]*>([^<]+)<\/button>/.exec(form)?.[1],
   );
   assert.deepEqual(labels, ['Release', 'Cancel']);
+});
+
+/**
+ * OWNER-REPAIR-1: a move that needs an approval, pressed on the record page.
+ * Without one the page offers to ask; while one waits it says so; with one it
+ * is the ordinary confirmation. A request or an approval of an earlier version
+ * never blocks or misdescribes asking again. Asking submits exactly this move
+ * of this version and invokes no operation.
+ */
+test('a move that needs an approval is asked for, waited for, and never run without it', async () => {
+  const namespace = FIXTURE_IDS.namespace;
+  const definition = JSON.parse(
+    JSON.stringify(twoTransitionPackage())
+      .replaceAll('"v5"', '"v6"')
+      .replaceAll(
+        /northstar\.normalization\/v\d/gu,
+        'northstar.normalization/v6',
+      ),
+  ) as Record<string, unknown>;
+  const reference = (kind: string, targetId: string) => ({
+    kind,
+    schemaVersion: 'v6',
+    targetId,
+  });
+  const [machine] = definition.stateMachines as Record<string, unknown>[];
+  const [release] = machine!.transitions as Record<string, unknown>[];
+  const approve = `${namespace}:permission.master_approve_release`;
+  (definition.permissions as unknown[]).push({
+    action: 'transition',
+    kind: 'permissionDefinition',
+    label: 'Approve release',
+    permissionId: approve,
+    resource: reference('entityReference', FIXTURE_IDS.entityIds.parent),
+    schemaVersion: 'v6',
+  });
+  release!.approval = {
+    decider: reference('permissionReference', approve),
+    kind: 'moveApproval',
+    schemaVersion: 'v6',
+  };
+  for (const operation of definition.operations as Record<string, unknown>[])
+    if (String(operation.operationId).endsWith('master_release'))
+      operation.confirmation = 'humanRequired';
+  const policy = new RecordingPolicy('ALLOW');
+  const view = await issuedView(
+    runtimeEntry(compileFixture(definition), policy, {
+      a: identity(tenantA, environmentA, principalA),
+    }),
+    'a',
+  );
+  const record: SemanticRecordDto = {
+    archived: false,
+    entityId: FIXTURE_IDS.entityIds.parent,
+    recordId: randomUUID(),
+    revision: 3,
+    values: {},
+  };
+  let invoked = 0;
+  const submitted: unknown[][] = [];
+  // Oldest first, as the engine lists them. `live` is a request for exactly
+  // this version of the record, whoever made it: the engine keeps only one.
+  let history: { status: string; decisionReason?: string }[] = [];
+  let live = false;
+  const operationMediation = new SemanticOperationMediationAuthority();
+  const gateways = {
+    queryGateway: fixedQueryGateway('exact', [record]),
+    operationMediation,
+    operationGateway: new SemanticOperationGateway(
+      policy,
+      {
+        async execute() {
+          invoked++;
+          throw Object.assign(new Error('needs an approval'), {
+            name: 'ModuleRuntimeInterpreterError',
+            code: 'MODULE_MOVE_APPROVAL_REQUIRED',
+          });
+        },
+        async recordNonAccepted() {},
+      },
+      operationMediation,
+    ),
+    recordApprovals: {
+      submit: async (...args: unknown[]) => {
+        submitted.push(args.slice(1));
+        if (live)
+          throw Object.assign(new Error('already asked'), {
+            name: 'ModuleRuntimeInterpreterError',
+            code: 'MODULE_MOVE_APPROVAL_ALREADY_REQUESTED',
+          });
+        return randomUUID();
+      },
+      history: async () =>
+        history.map((request) => ({
+          operationId: `${namespace}:operation.master_release`,
+          decisionReason: null,
+          ...request,
+        })),
+      worklist: async () => [],
+      decide: async () => 'notDecidable',
+    },
+  } as unknown as SurfaceRuntimeGateways;
+  const url = `/?surface=${encodeURIComponent(`${namespace}:surface.master_record`)}&record=${record.recordId}`;
+  const press = (more: Record<string, string> = {}) =>
+    submitSurfaceRuntimeIntent(
+      view,
+      url,
+      {
+        operationId: `${namespace}:operation.master_release`,
+        recordId: record.recordId,
+        expectedRevision: '3',
+        idempotencyKey: randomUUID(),
+        ...more,
+      },
+      gateways,
+    );
+  const step = (html: string) => /data-move-approval="(\w+)"/u.exec(html)?.[1];
+
+  const none = await press();
+  assert.deepEqual([none.statusCode, step(none.html)], [200, 'ask']);
+  assert.match(none.html, />Ask for approval</u);
+  assert.equal(submitted.length, 0, 'pressing the move asked by itself');
+
+  const asked = await press({ askApproval: 'yes' });
+  assert.deepEqual([asked.statusCode, step(asked.html)], [200, 'asked']);
+  assert.deepEqual(submitted, [
+    [
+      `${namespace}:operation.master_release`,
+      { expectedRevision: 3, recordId: record.recordId },
+      null,
+    ],
+  ]);
+
+  for (const [had, shown] of [
+    ['PENDING', 'waiting'],
+    // A declined or used approval is no approval: ask again.
+    ['DECLINED', 'ask'],
+    ['CONSUMED', 'ask'],
+  ] as const) {
+    history = [{ status: had }];
+    assert.equal(step((await press()).html), shown, had);
+  }
+  // Review N9: the person who asked reads that it was declined, and why.
+  history = [{ status: 'DECLINED', decisionReason: 'Price <not> agreed' }];
+  assert.match(
+    (await press()).html,
+    /The last request was declined: Price &lt;not&gt; agreed/u,
+  );
+
+  history = [{ status: 'APPROVED' }];
+  const confirm = await press();
+  assert.equal(step(confirm.html), undefined);
+  assert.equal(invoked, 0, 'the move ran before it was confirmed');
+  // The record changed since: the engine refuses, and the page says why.
+  const stale = await press({
+    confirmationGrant: hiddenValue(confirm.html, 'confirmationGrant'),
+  });
+  assert.deepEqual(
+    [stale.statusCode, step(stale.html), invoked],
+    [409, 'unusable', 1],
+  );
+  assert.match(stale.html, />Ask for approval</u);
+
+  // Review N2: a waiting request may be for an earlier version of the record,
+  // so the page that says one waits also lets the person ask again.
+  history = [{ status: 'PENDING' }];
+  const waiting = await press();
+  assert.equal(step(waiting.html), 'waiting');
+  assert.match(
+    waiting.html,
+    />Ask again</u,
+    'a request for an older version blocks asking again',
+  );
+  submitted.splice(0);
+  assert.equal(step((await press({ askApproval: 'yes' })).html), 'asked');
+  assert.equal(submitted.length, 1);
+
+  // Review N3: an old approval nobody used never hides the newer request.
+  history = [{ status: 'APPROVED' }, { status: 'PENDING' }];
+  assert.equal(
+    step((await press()).html),
+    'waiting',
+    'an old approval misdescribes the request that waits',
+  );
+  // The newer approval is used, whatever was left waiting before it.
+  history = [{ status: 'PENDING' }, { status: 'APPROVED' }];
+  assert.equal(step((await press()).html), undefined);
+
+  // Review N4: a colleague is shown no request of another person. Asking for
+  // the version already asked for goes on to the confirmation, which the
+  // engine lets through only with an approval; asking itself runs nothing.
+  history = [];
+  live = true;
+  const before = invoked;
+  const colleague = await press({ askApproval: 'yes' });
+  assert.equal(
+    colleague.statusCode,
+    200,
+    'a colleague cannot go on with an approval someone else asked for',
+  );
+  assert.match(colleague.html, /data-confirmation-step="preview"/u);
+  assert.doesNotMatch(colleague.html, /name="askApproval"/u);
+  assert.equal(invoked, before, 'asking ran the move');
+  const refused = await press({
+    confirmationGrant: hiddenValue(colleague.html, 'confirmationGrant'),
+  });
+  assert.deepEqual([refused.statusCode, step(refused.html)], [409, 'unusable']);
+  assert.match(refused.html, /may still be waiting for a decision/u);
+
+  // A move with no approval declared is untouched.
+  const cancel = await press({
+    operationId: `${namespace}:operation.master_cancel`,
+  });
+  assert.equal(step(cancel.html), undefined);
 });
 
 /** `ordinaryModuleV1` restamped at v5, carrying a two-transition machine. */
@@ -7799,6 +8129,21 @@ test('Milestone B: reference fields answer in place, bound to their own request 
   );
 
   await t.test(
+    'access withdrawn between a result and its selection refuses the fresh read',
+    async () => {
+      const s = await setup();
+      const results = await s.search(s.header, s.customer, 'Readable', 1);
+      assert.match(results.html, /Readable customer/);
+      s.f.deniedReads.add(`${s.f.ns}:permission.party_read`);
+      const denied = await s.select(s.header, s.customer, s.f.party, 1, 0);
+      assert.equal(denied.statusCode, 422);
+      assert.match(denied.html, /data-message="OPERATION_PERMISSION_DENIED"/);
+      assert.doesNotMatch(denied.html, /Readable customer/);
+      assert.equal(s.f.executor.calls.length, 0);
+    },
+  );
+
+  await t.test(
     'a withdrawn read drops the results and discloses nothing',
     async () => {
       const s = await setup();
@@ -7810,7 +8155,9 @@ test('Milestone B: reference fields answer in place, bound to their own request 
       const denied = await s.search(s.header, s.customer, 'Readable', 2);
       assert.equal(denied.statusCode, 422);
       assert.doesNotMatch(denied.html, /Readable customer/);
-      assert.match(denied.html, /data-message=/);
+      assert.match(denied.html, /data-message="OPERATION_PERMISSION_DENIED"/);
+      assert.match(denied.html, /Access denied/);
+      assert.doesNotMatch(denied.html, /Save unavailable/);
       const selectDenied = await s.select(
         s.header,
         s.customer,
@@ -7820,6 +8167,18 @@ test('Milestone B: reference fields answer in place, bound to their own request 
       );
       assert.notEqual(selectDenied.statusCode, 200);
       assert.doesNotMatch(selectDenied.html, /Readable customer/);
+      // A conventional form submission reports the same refusal.
+      const ordinary = (await s.f.post(
+        s.editor,
+        `search:${s.header}:${s.customer}`,
+        { [`draftSearch:${s.header}:${s.customer}`]: 'Readable' },
+      ))!;
+      assert.equal(ordinary.statusCode, 422);
+      assert.match(
+        ordinary.slots!.keyFacts!,
+        /data-message="OPERATION_PERMISSION_DENIED"/,
+      );
+      assert.doesNotMatch(ordinary.slots!.keyFacts!, /Readable customer/);
     },
   );
 
@@ -7838,7 +8197,7 @@ test('Milestone B: reference fields answer in place, bound to their own request 
         `${s.id(s.header, s.customer)}-lookup`,
       ]);
       assert.doesNotMatch(failed.html, /Readable customer/);
-      assert.match(failed.html, /data-message=/);
+      assert.match(failed.html, /data-message="OPERATION_UNAVAILABLE"/);
       s.f.executor.failingQueries.delete(`${s.f.ns}:query.party_list`);
       // The dropped lookup offers nothing to select from.
       const orphan = await s.select(s.header, s.customer, s.f.party, 2, 0);
@@ -8105,7 +8464,7 @@ test('Milestone B: the fragment transport is same-origin, header-bound and falls
       page.headers.get('content-security-policy')!,
       /connect-src 'self';/,
     );
-    assert.match(html, /<script>/);
+    assert.match(html, /<script>/i);
     const session = hiddenValue(html, 'draftSession');
     const header =
       /name="draft:([0-9a-f-]{36}):northstar\.app:field\.sales_order_currency"/.exec(
@@ -8169,11 +8528,47 @@ test('Milestone B: the fragment transport is same-origin, header-bound and falls
       { 'x-rain-fragment': '1', 'sec-fetch-site': 'same-origin' },
       unknown,
     );
-    assert.equal(expired.status, 409);
+    // OWNER-JOURNEYS-4: answered without an error status (no console
+    // error); the header alone tells the script to repeat as the page.
+    assert.equal(expired.status, 200);
     assert.equal(expired.headers.get('x-rain-fragment-fallback'), 'page');
+    assert.equal(await expired.text(), '');
     assert.equal(f.executor.calls.length, 0);
   } finally {
     await close(server);
+  }
+  // BATCH-250B (OWNER-JOURNEYS-4 P1): a fragment whose handling throws is a
+  // server error (500), never a 200; the header still asks the script to
+  // repeat the request as the whole page.
+  const throwing = createSurfaceRuntimeServer(
+    new Proxy(f.entry, {
+      get(target, key) {
+        if (key === 'run')
+          return () => Promise.reject(new Error('a failing read'));
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }),
+    f.gateways,
+  );
+  const failingUrl = await listen(throwing);
+  try {
+    const failed = await fetch(`${failingUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        authorization: 'a',
+        'content-type': 'application/x-www-form-urlencoded',
+        'x-rain-fragment': '1',
+        'sec-fetch-site': 'same-origin',
+      },
+      body: new URLSearchParams({ draftAction: 'search:x:y' }),
+      redirect: 'manual',
+    });
+    assert.equal(failed.status, 500);
+    assert.equal(failed.headers.get('x-rain-fragment-fallback'), 'page');
+    assert.equal(await failed.text(), '');
+  } finally {
+    await close(throwing);
   }
 });
 
@@ -9757,7 +10152,7 @@ test('PURCHASING-PARITY: Expected receipts sums, counts and marks late orders in
   ] as const) {
     const marked = [
       ...page.matchAll(
-        /<a href="\/\?surface=northstar\.app%3Asurface\.([a-z_]+)[^"]*" aria-current="page">/gu,
+        /<a href="\/\?surface=northstar\.app%3Asurface\.([a-z_]+)[^"]*" aria-current="page"(?: data-nav-id="[^"]+")?>/gu,
       ),
     ].map((match) => match[1]);
     assert.deepEqual(marked, [current]);
@@ -10120,10 +10515,14 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
     scope,
   );
   assert.equal(target.hash, `#${id('dataset', 'fulfillment_lines')}`);
+  // UI-POLISH-1: a View that only repeats the row's title link is dropped;
+  // the row's Actions cell is empty.
   for (const other of [shipped, draft]) {
-    const view = action(sales.html, other)!;
-    assert.equal(view.label, 'View');
-    assert.equal(new URL(view.href, 'http://fixture.local').hash, '');
+    assert.equal(action(sales.html, other), null);
+    assert.match(
+      row(sales.html, other),
+      /<td data-column-label="Actions" data-cell-role="actions"><\/td>/u,
+    );
   }
   // Progress re-enters current policy for the companies listed, every request
   // -- the page's and the sidebar's queue counts' (To receive sums purchase
@@ -10187,7 +10586,7 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
     ),
   );
   // Nothing open can be stated, so no row promises the work.
-  assert.equal(action(withheld.html, open)?.label, 'View');
+  assert.equal(action(withheld.html, open), null); // UI-POLISH-1: no repeated View
   const refusedView = await renderSurfaceRuntimeWithData(
     f.view,
     salesUrl({ view: salesView('to_ship') }),
@@ -10392,8 +10791,8 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
     scope,
   );
   assert.equal(receiving.hash, `#${id('dataset', 'purchasing_lines')}`);
-  assert.equal(action(orders.html, received)?.label, 'View');
-  assert.equal(action(orders.html, unpriced)?.label, 'View');
+  assert.equal(action(orders.html, received), null); // UI-POLISH-1: no repeated View
+  assert.equal(action(orders.html, unpriced), null); // UI-POLISH-1: no repeated View
   // The page read its query and each paged order's lines, nothing else.
   const binding = readCompiledSurfaceDataBinding(
     f.view,
@@ -10430,7 +10829,7 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
     ),
   );
   assert.doesNotMatch(linesWithheld.html, /data-overdue-days=/u);
-  assert.equal(action(linesWithheld.html, late)?.label, 'View');
+  assert.equal(action(linesWithheld.html, late), null); // UI-POLISH-1: no repeated View
   const lateRefused = await renderSurfaceRuntimeWithData(
     f.view,
     purchaseUrl({ view: purchaseView('late') }),
@@ -10743,7 +11142,7 @@ test('SUPPLY-WARNINGS: the Sales orders List counts Blocked by supply and Reserv
   assert.equal(action(sales.html, elsewhere.orderId)?.label, 'Post shipment');
   assert.equal(action(sales.html, bolts.orderId)?.label, 'Fulfill');
   for (const order of [draft, closed])
-    assert.equal(action(sales.html, order.orderId)?.label, 'View');
+    assert.equal(action(sales.html, order.orderId), null); // UI-POLISH-1: no repeated View
   // The supply re-enters current policy for the List's company on every
   // request -- the page, each of the eight tab counts and the To ship queue
   // count (SPEED-1) -- query by query.
@@ -11363,7 +11762,9 @@ test('ORDER-PARITY: an invoice states its sales order through its own get, label
     [id('parameter', 'customer_invoice_get_legal_entity_scope')]: scope,
   }).toString()}`;
   const fact = (html: string) =>
-    /<div><dt>Sales order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(html)?.[1];
+    /<div(?: data-field-quiet)?><dt>Sales order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(
+      html,
+    )?.[1];
 
   const page = await renderSurfaceRuntimeWithData(f.view, path, gateways);
   assert.equal(page.statusCode, 200);
@@ -11397,12 +11798,14 @@ test('ORDER-PARITY: an invoice states its sales order through its own get, label
   );
   assert.equal(target.searchParams.get('returnTo'), null);
   // Current policy decides the label on every request: withheld, the fact
-  // reads "—" and the invoice still serves; restored, it reads again.
+  // says so (SHARED-LISTS-2: a dash would say there is no order) and the
+  // invoice still serves; restored, it reads again.
   f.deniedReads.add(id('permission', 'sales_order_read'));
   const withheld = await renderSurfaceRuntimeWithData(f.view, path, gateways);
   assert.equal(withheld.statusCode, 200);
-  assert.equal(fact(withheld.html), '—');
+  assert.equal(fact(withheld.html), 'not shown to you');
   assert.match(withheld.html, /INV-000007/u);
+  assert.doesNotMatch(withheld.html, /SO-000321/u);
   f.deniedReads.delete(id('permission', 'sales_order_read'));
   assert.equal(
     fact((await renderSurfaceRuntimeWithData(f.view, path, gateways)).html),
@@ -11990,9 +12393,13 @@ test('ORDER-PARITY: an order page names the lines it is short and shows where it
           [id('field', 'sales_order_line_ordered_quantity')]: ordered,
           [id('field', 'sales_order_line_unit_id')]: 'EA',
           ...Object.fromEntries(
-            ['unit_price', 'list_price', 'discount_percent', 'tax_code_id'].map(
-              (name) => [id('field', `sales_order_line_${name}`), null],
-            ),
+            [
+              'unit_price',
+              'list_price',
+              'price_list_id',
+              'discount_percent',
+              'tax_code_id',
+            ].map((name) => [id('field', `sales_order_line_${name}`), null]),
           ),
           [id('relation', 'sales_order_line_order')]: order,
         },
@@ -12120,6 +12527,36 @@ test('ORDER-PARITY: an order page names the lines it is short and shows where it
     ),
   );
   assert.match(confirmed.html, /aria-label="Next action: Invoice"/u);
+  // OWNER-REPAIR-1 (review N1): Invoice names no line, but it bills them all.
+  // While the lines cannot be read it is refused, not confirmed blind.
+  const invoice = () =>
+    submitSurfaceRuntimeIntent(
+      f.view,
+      path(released.order),
+      { compositionAction: id('action', 'invoice_shipped') },
+      gateways,
+    );
+  assert.match((await invoice()).html, /name="taskToken"/u);
+  f.deniedReads.add(id('permission', 'sales_order_line_read'));
+  assert.doesNotMatch(
+    (await invoice()).html,
+    /name="taskToken"/u,
+    'Invoice was offered while the order lines could not be read',
+  );
+  f.deniedReads.delete(id('permission', 'sales_order_line_read'));
+  // SHARED-LISTS-2 (batch 253): lines that are shown but whose product the
+  // person may not name are no better: Invoice still bills them all.
+  f.deniedReads.add(id('permission', 'item_read'));
+  const called = f.executor.calls.length;
+  const unnamed = (await invoice()).html;
+  assert.match(
+    unnamed,
+    /COMPOSITION_TASK_UNAVAILABLE/u,
+    'Invoice went on over lines whose product the person may not name',
+  );
+  assert.doesNotMatch(unnamed, /name="taskToken"/u);
+  assert.equal(f.executor.calls.length, called);
+  f.deniedReads.delete(id('permission', 'item_read'));
   // A cancelled order stopped at every step, with nothing next -- even with
   // figures that would otherwise offer a step.
   const cancelled = seedOrder('cancelled');
@@ -12488,7 +12925,9 @@ test('inventory valuation executes declared scoped dependencies, pages history a
     undefined,
     undefined,
     undefined,
-    { 'northstar.inventory:capability.valuation': inventoryValuationReadModel },
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
+    },
   );
   const query = registeredSemanticQueryFromPinnedView(
     f.view,
@@ -12701,7 +13140,9 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
     [id('parameter', 'bill_comparison_get_legal_entity_scope')]: scope,
   }).toString()}`;
   const fact = (html: string) =>
-    /<div><dt>Purchase order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(html)?.[1];
+    /<div(?: data-field-quiet)?><dt>Purchase order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(
+      html,
+    )?.[1];
   const page = await renderSurfaceRuntimeWithData(
     f.view,
     billPath,
@@ -12732,7 +13173,7 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
     scope,
   );
   // Current policy decides the label on every request: withheld, the fact
-  // reads "—" and the bill still serves.
+  // says so (SHARED-LISTS-2) and the bill still serves.
   f.deniedReads.add(id('permission', 'purchase_order_read'));
   const withheld = await renderSurfaceRuntimeWithData(
     f.view,
@@ -12740,9 +13181,66 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
     billGateways,
   );
   assert.equal(withheld.statusCode, 200);
-  assert.equal(fact(withheld.html), '—');
+  assert.equal(fact(withheld.html), 'not shown to you');
   assert.match(withheld.html, /BILL-000007/u);
+  assert.doesNotMatch(withheld.html, /PO-000042/u);
   f.deniedReads.delete(id('permission', 'purchase_order_read'));
+});
+
+test('SHARED-LISTS-2: lines whose product may not be named are shown and say so; the tasks on them and the printed order stay refused', async () => {
+  const f = await orderEntryWitness(true);
+  const id = (kind: string, local: string) => `${f.ns}:${kind}.${local}`;
+  const {
+    order,
+    lines: [line],
+  } = seedPurchaseOrder(f, ['3']);
+  const gateways = statingGateways(f, { commercial: () => '1' });
+  const parameters = {
+    surface: id('surface', 'purchase_order_detail'),
+    record: order,
+    [id('parameter', 'commercial_purchase_order_get_legal_entity_scope')]:
+      f.scopes[0]!,
+  };
+  const open = (more: Record<string, string> = {}) =>
+    renderSurfaceRuntimeWithData(
+      f.view,
+      `/?${new URLSearchParams({ ...parameters, ...more }).toString()}`,
+      gateways,
+    );
+  const receive = `name="compositionAction" value="${id('action', 'receive_lines_known')}"`;
+  const named = await open();
+  assert.match(named.html, /Readable product/u);
+  assert.ok(named.html.includes(receive));
+  f.deniedReads.add(id('permission', 'item_read'));
+  const page = await open();
+  assert.equal(page.statusCode, 200);
+  const section = new RegExp(
+    `<section id="${regexpText(id('dataset', 'purchasing_lines'))}"[\\s\\S]*?</section>`,
+    'u',
+  ).exec(page.html)?.[0];
+  assert.ok(section, 'the lines did not load');
+  assert.ok(section.includes(`data-record-id="${line!}"`), 'no line is shown');
+  assert.match(section, /not shown to you/u);
+  assert.doesNotMatch(page.html, /Readable product/u);
+  assert.ok(!page.html.includes(f.item), 'the page shows the product ID');
+  assert.ok(
+    !page.html.includes(receive),
+    'a task on lines the person cannot name is offered',
+  );
+  // Sent anyway, the task is refused before anything is written.
+  const calls = f.executor.calls.length;
+  const forced = await submitSurfaceRuntimeIntent(
+    f.view,
+    `/?${new URLSearchParams(parameters).toString()}`,
+    { compositionAction: id('action', 'receive_lines_known') },
+    gateways,
+  );
+  assert.match(forced.html, /COMPOSITION_TASK_UNAVAILABLE/u);
+  assert.equal(f.executor.calls.length, calls);
+  const printed = await open({ print: 'document' });
+  assert.doesNotMatch(printed.html, /data-print-document/u);
+  f.deniedReads.delete(id('permission', 'item_read'));
+  assert.match((await open()).html, /Readable product/u);
 });
 
 test('INVENTORY-PARITY: the item page lists the stock and movements of one company by the item field, picks the company like an entry and re-authorizes every read', async () => {
@@ -12985,7 +13483,7 @@ test('INVENTORY-PARITY: the item page lists the stock and movements of one compa
           ...match[2]!.matchAll(
             /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
           ),
-        ].map((cell) => [cell[1]!, cell[2]!.replace(/<[^>]+>/gu, '')]),
+        ].map((cell) => [cell[1]!, visibleText(cell[2]!)]),
       ),
     }));
   const reads = (queryLocal: string) =>
@@ -14226,11 +14724,17 @@ test('REPLENISHMENT: the item form chooses its preferred location from the locat
       'u',
     ),
   );
-  // Withheld, the item's details are refused, as any field read through a
-  // get current policy withholds is; nothing of the location is disclosed.
+  // Withheld, the item's details still read and that one field says it is not
+  // shown (SHARED-LISTS-2); nothing of the location is disclosed, its ID
+  // included.
   const withheld = await itemPage();
-  assert.match(withheld.html, /data-message="COMPOSITION_CHILD_FAILED"/u);
+  assert.equal(preferred(withheld.html), 'not shown to you');
+  assert.match(
+    withheld.html,
+    /<div><dt>Standard cost \(CAD\)<\/dt><dd>12\.50</u,
+  );
   assert.doesNotMatch(withheld.html, /Vancouver warehouse/u);
+  assert.ok(!withheld.html.includes(vancouver));
   f.deniedReads.delete(id('permission', 'location_read'));
   // An archived location is gone from the choice and from the page alike:
   // the page still reads, the empty field unlisted (LOOK-1 round 3: Details
@@ -14525,7 +15029,7 @@ test('LOCATIONS: a location changes its status with a reason in one update, its 
             'u',
           ).exec(itemPage.html)?.[1] ?? ''
         ).matchAll(/<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu),
-      ].map((match) => [match[1]!, match[2]!.replace(/<[^>]+>/gu, '')]),
+      ].map((match) => [match[1]!, visibleText(match[2]!)]),
     );
   assert.deepEqual(stockRow(mainStock), {
     Location: 'WH-1',
@@ -15151,7 +15655,7 @@ test('WAREHOUSE-MODE: the warehouse opens each List view with its count in the c
   assert.match(
     unchosen.html,
     new RegExp(
-      `<a href="/\\?surface=${encodeURIComponent(warehouse).replace(/%/gu, '%')}[^"]*"[^>]*><span class="nav-icon" aria-hidden="true"><svg[^<]*>(?:<[^>]+>)*</svg></span><span>Warehouse</span>`,
+      `<a href="/\\?surface=${encodeURIComponent(warehouse)}[^"]*"[^>]*><span class="nav-icon" aria-hidden="true"><svg[^<]*>(?:<[^>]+>)*</svg></span><span>Warehouse</span>`,
       'u',
     ),
   );
@@ -15358,7 +15862,7 @@ test('WAREHOUSE-MODE: the period lock page closes the period through a UTC insta
   assert.match(
     open.html,
     new RegExp(
-      `<input type="hidden" name="compositionAction" value="${command('close')}"><button type="submit">Close period through</button>`,
+      `<input type="hidden" name="compositionAction" value="${command('close')}"><button type="submit" data-action-id="${command('close')}">Close period through</button>`,
       'u',
     ),
   );
@@ -15610,7 +16114,7 @@ test('VALUATION: shipment and invoice costs follow declared line references; pol
     undefined,
     undefined,
     {
-      'northstar.inventory:capability.valuation': inventoryValuationReadModel,
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
       'northstar.sales:capability.commercial':
         commercialReadModelWithInventoryCost,
     },
@@ -15662,6 +16166,37 @@ test('VALUATION: shipment and invoice costs follow declared line references; pol
   );
 });
 
+/** A database that answers only the Inventory value page's cost read. */
+function storedCostPool(reads: unknown[][], book: unknown): Pool {
+  let current = 'north_star_runtime';
+  const client = {
+    query(query: string | { text: string }, values: unknown[] = []) {
+      const text = typeof query === 'string' ? query : query.text;
+      if (text.includes('inventory_value_costs')) {
+        reads.push(values);
+        return Promise.resolve({ rows: [{ book }] });
+      }
+      const switched = /^(SET LOCAL ROLE (\w+)|RESET ROLE); /u.exec(text);
+      if (switched) current = switched[2] ?? 'north_star_runtime';
+      const facts = {
+        rows: [
+          {
+            role: current,
+            current_role: current,
+            can_login: true,
+            session_role: 'north_star_runtime',
+            superuser: false,
+            bypass_rls: false,
+          },
+        ],
+      };
+      return Promise.resolve(switched ? [{ rows: [] }, facts] : facts);
+    },
+    release() {},
+  };
+  return { connect: () => Promise.resolve(client) } as unknown as Pool;
+}
+
 test('VALUATION: landed bill charges follow authorized bill/receipt/order lineage and refuse denied bill reads', async () => {
   const f = await orderEntryWitness();
   const ns = f.ns;
@@ -15712,7 +16247,7 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     },
     { receipt, order_line: ordered },
   );
-  seed('inventory_movement', {
+  const received = seed('inventory_movement', {
     item_id: f.item,
     unit_id: 'EA',
     quantity_delta: '10',
@@ -15773,14 +16308,16 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     undefined,
     undefined,
     undefined,
-    { 'northstar.inventory:capability.valuation': inventoryValuationReadModel },
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
+    },
   );
-  const read = async (local: string, recordId: string) => {
+  const read = async (local: string, recordId: string, through = gateway) => {
     const query = registeredSemanticQueryFromPinnedView(
       f.view,
       `${ns}:query.${local}`,
     )!;
-    return gateway.invoke(f.view, {
+    return through.invoke(f.view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
       queryId: query.queryId,
       arguments: {
@@ -15798,6 +16335,69 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     row.values[`${ns}:metric.landed_cost_coverage`],
     'Operational estimate · Allocated by actual receipt value',
   );
+  // OWNER-DISTRIBUTION-1: with stock accounting the receipt keeps the cost it
+  // was posted with. An unrelated owner-built document makes the page read it.
+  const stock = seed('inventory_movement', {
+    item_id: randomUUID(),
+    unit_id: 'EA',
+    quantity_delta: '1',
+    effective_at: '2026-09-30T10:00:02.000Z',
+    recorded_at: '2026-09-30T10:00:02.000Z',
+    source_type: 'documentStock',
+    source_id: randomUUID(),
+    source_line: randomUUID(),
+    posting_role: `${ns}:option.inventory_posting_role_receive`,
+    reversal_of_movement_id: null,
+  });
+  const costReads: unknown[][] = [];
+  const posted = new SemanticQueryGateway(
+    f.policy,
+    executor,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(
+        storedCostPool(costReads, {
+          facts: {
+            [received]: {
+              disposition: 'complete',
+              coverageReason: null,
+              unvaluedQuantityDelta: { n: '0', d: '1' },
+              components: [
+                {
+                  currency: 'CAD',
+                  minorScale: 2,
+                  minorDelta: '5000',
+                  coveredQuantityDelta: { n: '10', d: '1' },
+                  unitCost: { n: '5', d: '1' },
+                  valueDelta: { n: '50', d: '1' },
+                },
+              ],
+            },
+            [stock]: null,
+          },
+          withheld: [],
+          minorUnits: { CAD: 2 },
+        }),
+      ),
+    },
+  );
+  const booked = (await read('inventory_value_get', f.item, posted)).records[0]!
+    .values;
+  assert.deepEqual(
+    ['inventory_value', 'average_cost', 'landed_cost_coverage'].map(
+      (metric) => booked[`${ns}:metric.${metric}`],
+    ),
+    [
+      'CAD 50.00',
+      'CAD 5',
+      'Operational estimate · Freight and other bill charges are not included: the receipts have a posted cost',
+    ],
+    'the page says charges are in a value that does not hold them',
+  );
+  assert.deepEqual(costReads, [[scope, f.view.release.releaseId]]);
   const sale = seed('sales_order', { currency: 'CAD' });
   const sold = seed(
     'sales_order_line',
@@ -16275,7 +16875,7 @@ test('a tenant record button opens, reviews its bound field, and submits one ord
   const { parseCompiledApplication } =
     await import('../../packages/postgres-provider/src/composed-application-runtime.js');
   const firstParty = parseCompiledApplication(
-    JSON.parse(await readFile('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const createType = parseCustomizationPatch({
     kind: 'addRecordType',
@@ -16777,4 +17377,211 @@ test('UX-EMPTY-WORDING: New follows create eligibility on both list renderers an
   assert.ok(archived.html.includes(`data-record-id="${f.item}"`));
   assert.match(archived.html, /data-archive-view="shown"/u);
   assert.doesNotMatch(readOnly.html, /data-empty-create/u);
+});
+
+test('UI-POLISH-1 fix round 1: Today digest pages past 25 overdue orders to the three due tomorrow, and a digest that read nothing says nothing', async () => {
+  const f = await orderEntryWitness();
+  f.executor.pageLists = true;
+  const ns = f.ns;
+  const scope = f.scopes[0]!;
+  const id = (kind: string, local: string) => `${ns}:${kind}.${local}`;
+  const field = (local: string) => id('field', local);
+  const today = f.surfaces.find(
+    (surface) => surface.launcher && surface.label === 'Today',
+  )!;
+  const purchase = (number: string, expected: string) => {
+    const orderId = f.executor.seed(
+      'purchase_order',
+      {
+        [field('purchase_order_number')]: number,
+        [field('purchase_order_supplier_party_id')]: f.party,
+        [field('purchase_order_expected_date')]: expected,
+        [field('purchase_order_currency')]: 'CAD',
+        [id('derived_state_field', 'machine.purchase_order_lifecycle')]: id(
+          'state',
+          'purchase_order_released',
+        ),
+      },
+      scope,
+    );
+    f.executor.seed(
+      'purchase_order_line',
+      {
+        [field('purchase_order_line_ordered_quantity')]: '5',
+        [id('relation', 'purchase_order_line_order')]: orderId,
+      },
+      scope,
+    );
+    return orderId;
+  };
+  for (let index = 1; index <= 25; index += 1)
+    purchase(
+      `PO-L${String(index).padStart(3, '0')}`,
+      `2026-09-${String((index % 20) + 1).padStart(2, '0')}T00:00:00.000Z`,
+    );
+  for (const number of ['PO-D1', 'PO-D2', 'PO-D3'])
+    purchase(number, '2026-10-03T00:00:00.000Z');
+  const now = new Date('2026-10-02T12:00:00.000Z');
+  const read = (company: string | null) =>
+    launcherDigest(
+      f.view,
+      today.launcher!,
+      f.surfaces,
+      company,
+      f.gateways.queryGateway,
+      now,
+      () => undefined,
+    );
+  const digest = await read(scope);
+  assert.deepEqual(
+    digest.due?.map((row) => row.title).sort(),
+    ['PO-D1', 'PO-D2', 'PO-D3'],
+    'the three due tomorrow show, past the 25 late rows',
+  );
+  // No company chosen: nothing was read, so no panel and no empty sentence.
+  const unread = await read(null);
+  assert.equal(unread.recent, undefined);
+  assert.equal(unread.due, undefined);
+  assert.equal(renderLauncherDigest(unread), '');
+  assert.doesNotMatch(
+    renderLauncherDigest({ recent: [], due: undefined }),
+    /Due this week|seven days/u,
+  );
+});
+
+test('UI-POLISH-1 fix round 1: only an empty value folds; a zero balance or on-hand figure stays visible', () => {
+  for (const shown of [
+    'Balance 0.00 USD',
+    '0.00 USD',
+    'On hand 0',
+    '0',
+    '0.00',
+  ])
+    assert.equal(isQuietFigure(shown), false, shown);
+  for (const empty of ['—', '', undefined])
+    assert.equal(isQuietFigure(empty), true);
+});
+
+test('UI-POLISH-1 fix round 1: a date-only field comes from its declared type, never from a List display format', async () => {
+  const f = await orderEntryWitness();
+  const fields = new Set(
+    f.surfaces.flatMap((surface) =>
+      (surface.list?.columns ?? []).flatMap((column) =>
+        column.format === 'date' ? [column.field] : [],
+      ),
+    ),
+  );
+  const counted = [...fields].filter((id) => id.endsWith('_counted_at'));
+  const effective = [...fields].filter((id) => id.endsWith('_effective_at'));
+  assert.ok(counted.length > 0 && effective.length > 0);
+  // Shown with format 'date' in a List, yet an instant with a clock.
+  for (const id of [...counted, ...effective])
+    assert.equal(isDateOnlyField(f.view, id), false, id);
+  const id = (local: string) => `${f.ns}:field.${local}`;
+  assert.equal(isDateOnlyField(f.view, id('sales_order_requested_date')), true);
+  assert.equal(isDateOnlyField(f.view, id('sales_order_order_date')), true);
+});
+
+test("UI-POLISH-1 fix round 1: an owner-built record type folds its empty fields, Customize's showWhenEmpty included; a declared header keeps always-show", () => {
+  const composition = {
+    fields: [
+      { columnId: 'a', label: 'Colour', orderKey: 1 },
+      { columnId: 'b', label: 'Notes', orderKey: 2 },
+      { columnId: 'c', label: 'Pinned', orderKey: 3, showWhenEmpty: true },
+      { columnId: 'd', label: 'Weight', orderKey: 4 },
+    ],
+    children: [],
+    actions: [],
+  };
+  const data = {
+    fields: { cells: { a: 'Red', d: '0' } },
+    fieldsFailed: false,
+  } as never;
+  // Owner-built: no declared header. Customize marks its fields showWhenEmpty.
+  const built = renderCompositionFields(
+    { label: 'Widget', composition } as never,
+    data,
+  );
+  assert.match(built, /<div><dt>Colour<\/dt>/u);
+  assert.match(built, /<div data-field-quiet><dt>Notes<\/dt>/u);
+  assert.match(built, /<div data-field-quiet><dt>Pinned<\/dt>/u);
+  assert.match(built, /<div><dt>Weight<\/dt><dd>0<\/dd>/u, 'a zero is a value');
+  assert.match(built, /Show all fields <span class="muted">\(2 more\)/u);
+  // A declared header keeps a field it marks always-show.
+  const declared = renderCompositionFields(
+    {
+      label: 'Widget',
+      composition: {
+        ...composition,
+        presentation: { header: { title: 'x', subtitle: [], facts: [] } },
+      },
+    } as never,
+    data,
+  );
+  assert.match(declared, /<div><dt>Pinned<\/dt>/u);
+});
+
+test('the payment form binds only an unconditional application and refuses a restricted review', async () => {
+  for (const permitted of [true, false]) {
+    const { authored, bindings } = openItemAuthored({ posting: true });
+    const apply = authored.operations.find(
+      (op: Authored) => op.operationId === APPLY,
+    );
+    assert.ok(apply);
+    apply.precondition = {
+      kind: 'booleanPredicate',
+      schemaVersion: 'v6',
+      value: permitted,
+    };
+    const compiled = compileOpenItems(authored, bindings);
+    assert.equal(compiled.status, 'compiled');
+    const policy = new RecordingPolicy('ALLOW');
+    const view = await issuedView(
+      runtimeEntry(compiled, policy, {
+        a: identity(tenantA, environmentA, principalA),
+      }),
+      'a',
+    );
+    const surfaceId = 'northstar.app:surface.custom_receipt_detail';
+    const surface = readCompiledSurfaceManifest(view).surfaces.find(
+      (s) => s.surfaceId === surfaceId,
+    );
+    assert.ok(surface);
+    const binding = readCompiledSurfaceDataBinding(view, surface);
+    const offered = binding.operations.some(
+      (op) => op.operationId === APPLY && op.paymentApplication,
+    );
+    assert.equal(
+      offered,
+      permitted,
+      'the payment form must respect the declared precondition',
+    );
+    if (permitted) continue;
+    const executor = new OrderEntryExecutor();
+    const entry = surface.workspace!.entry!;
+    const company = executor.seed('legal_entity', {
+      [entry.companyStateFieldId]: entry.activeStateId,
+      [entry.companyNameFieldId]: 'Company',
+    });
+    const params = new URLSearchParams({
+      surface: surfaceId,
+      record: randomUUID(),
+      [binding.query.legalEntityScope!.operand.parameterId]: company,
+    });
+    const rejected = await submitSurfaceRuntimeIntent(
+      view,
+      '/?' + params,
+      {
+        operationId: APPLY,
+        paymentAction: 'review',
+        expectedRevision: '1',
+        balanceTarget: randomUUID(),
+        balanceAmount: '12.33',
+      },
+      semanticGateways(policy, executor),
+    );
+    assert.equal(rejected.statusCode, 422);
+    assert.match(rejected.html, /Operation unavailable/u);
+    assert.deepEqual(executor.calls, []);
+  }
 });

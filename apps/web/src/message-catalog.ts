@@ -155,7 +155,7 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
   COMPOSITION_TASK_UNAVAILABLE: {
     sentence: 'Task unavailable',
     detail:
-      'This task is expired, unavailable, or no longer applies to this record.',
+      'This task was opened on a server that has restarted since, or on another server, or it no longer applies to this record. A task that was not confirmed wrote nothing.',
     nextAction:
       'Reopen the record and check its current state before starting again.',
     consequence: 'blocking',
@@ -232,6 +232,48 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'This page cannot be shown',
     subject: null,
   },
+  FIELD_DRAFT_SAVED: {
+    consequence: 'advisory',
+    detail: 'Nothing has been published.',
+    nextAction: 'Return to the record or preview another change.',
+    placements: ['slot'],
+    sentence: 'Draft saved for review',
+    subject: null,
+  },
+  FIELD_DRAFT_REUSED: {
+    consequence: 'advisory',
+    detail: 'Nothing has been published.',
+    nextAction: 'Return to the record or preview another change.',
+    placements: ['slot'],
+    sentence: 'Draft already saved',
+    subject: null,
+  },
+  FIELD_DRAFT_SUBMITTED: {
+    consequence: 'advisory',
+    detail:
+      'Nothing has been published. The staff worker prepares the review in a moment.',
+    nextAction:
+      'Wait for another person to approve it on Decisions. You cannot approve your own change, unless you are the owner and nobody else can approve changes: then you can approve this yourself on Decisions, or name a reviewer first.',
+    placements: ['slot'],
+    sentence: 'Sent for review',
+    subject: null,
+  },
+  FIELD_PREVIEW_STALE: {
+    consequence: 'blocking',
+    detail: 'This record or its setup changed while you were working.',
+    nextAction: 'Open Customize again from the record.',
+    placements: ['page'],
+    sentence: 'Preview expired',
+    subject: null,
+  },
+  FIELD_PREVIEW_INVALID: {
+    consequence: 'advisory',
+    detail: 'The field name must be distinct and include a letter or number.',
+    nextAction: 'Try another name of up to 80 characters.',
+    placements: ['slot'],
+    sentence: 'Choose a different field name',
+    subject: null,
+  },
   INVALID_SURFACE_BINDING: {
     consequence: 'blocking',
     detail: 'The page is not connected to its data correctly.',
@@ -306,6 +348,18 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Confirmation expired',
     subject: null,
   },
+  // TASKS-SURVIVE-1 S0: a review page drawn by a server that has since
+  // restarted, by another server, or before signing in again. Nothing was
+  // written; the next action carries what was typed into a fresh review.
+  OPERATION_REVIEW_EXPIRED: {
+    consequence: 'advisory',
+    detail:
+      'It is more than an hour old, it belongs to a sign-in that has ended, or it was drawn by a server that could not keep it. Nothing was changed.',
+    nextAction: 'Review again. What you entered is kept.',
+    placements: ['page'],
+    sentence: 'This review has expired',
+    subject: null,
+  },
   OPERATION_PERMISSION_DENIED: {
     consequence: 'blocking',
     // No next action: §3.8's "Request access" needs a rectifying-action
@@ -346,6 +400,18 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'App updated, save again',
     subject: null,
   },
+  // HELD-SESSION-2: PostgreSQL ended a wait for a row another change holds
+  // (55P03). A later step may have been the one that waited, so the page never
+  // says that nothing was saved.
+  OPERATION_WAITED_TOO_LONG: {
+    consequence: 'blocking',
+    detail:
+      'Another change to the same records had not finished, so this one stopped waiting.',
+    nextAction: 'Open the record to see whether it was saved, then try again.',
+    placements: ['page'],
+    sentence: 'Other work was in the way',
+    subject: null,
+  },
   // PARTS-FROM-STOCK: the stock kernel refused a posting that would take an
   // item below zero at its location (every stock posting, not only slips).
   OPERATION_STOCK_SHORT: {
@@ -380,6 +446,18 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
       'Check the lines and the slips on the record page, then take from stock again.',
     placements: ['page'],
     sentence: 'Nothing was taken from stock',
+    subject: 'refusalCode',
+  },
+  // LABOUR-COST-1 (COST-OBJECT-SOURCES-2 review M1): the record a take is
+  // for cannot carry its stock cost. Nothing posted; no record is named.
+  OPERATION_COST_RECORD_UNAVAILABLE: {
+    consequence: 'blocking',
+    detail:
+      'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted. The cost is never posted without its record.',
+    nextAction:
+      'Restore the record, ask for access to it, or mark its type as recording costs again, then try again.',
+    placements: ['page'],
+    sentence: 'The stock cost has no record to post on',
     subject: 'refusalCode',
   },
   OPERATION_REFUSED: {
@@ -520,6 +598,17 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     placements: ['slot'],
     sentence: 'Relation choices unavailable',
     subject: 'relationId',
+  },
+  // GO-LIVE-WAIT-1: shown only when a go-live is the real cause; every other
+  // failure or refusal keeps its own sentence.
+  APP_BEING_UPDATED: {
+    consequence: 'blocking',
+    detail: 'A change is going live, so this page could not be shown.',
+    nextAction:
+      'If you were saving something, check the page before you do it again.',
+    placements: ['page'],
+    sentence: 'This app is being updated, try again in a moment',
+    subject: null,
   },
   REQUEST_RUNTIME_VIEW_UNAVAILABLE: {
     consequence: 'blocking',
@@ -678,6 +767,7 @@ export const OPERATION_DIAGNOSTIC_CODES = Object.freeze([
   'OPERATION_ARCHIVE_HAS_DEPENDENTS',
   'OPERATION_CONFIRMATION_REQUIRED',
   'OPERATION_CONFIRMATION_STALE',
+  'OPERATION_COST_RECORD_UNAVAILABLE',
   'OPERATION_INPUT_INVALID',
   'OPERATION_LEGAL_ENTITY_INACTIVE',
   'OPERATION_PERMISSION_DENIED',
@@ -688,6 +778,7 @@ export const OPERATION_DIAGNOSTIC_CODES = Object.freeze([
   'OPERATION_STOCK_SHORT',
   'OPERATION_UNAVAILABLE',
   'OPERATION_UNSUPPORTED',
+  'OPERATION_WAITED_TOO_LONG',
 ] as const satisfies readonly SurfaceMessageCode[]);
 
 export type OperationDiagnosticCode =

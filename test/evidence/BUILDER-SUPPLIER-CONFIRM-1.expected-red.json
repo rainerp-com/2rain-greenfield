@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "BUILDER-SUPPLIER-CONFIRM-1",
+  "entries": [
+    {
+      "name": "supplier-confirm-skipped",
+      "claim": "A reopened AI-channel supplier settlement reaches review only with the screen's confirmation.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "if (target.payable)",
+      "replacement": "if (false as boolean)",
+      "test": {
+        "files": ["test/postgres/staff-supplier-shared-review.test.ts"],
+        "namePattern": "reuses its patch, submits with a fresh confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-supplier-shared-review.test.ts",
+          "name": "a saved AI-channel supplier settlement reopened in the Builder reuses its patch, submits with a fresh confirmation and is approved by another reviewer",
+          "expected": "the confirmed AI supplier was refused"
+        }
+      ]
+    },
+    {
+      "name": "supplier-confirm-reusable",
+      "claim": "A confirmation is consumed on first use and cannot submit twice.",
+      "file": "packages/postgres-provider/src/staff-refund-draft.ts",
+      "original": "  verified.delete(proof);\n  return (",
+      "replacement": "  return (",
+      "test": {
+        "files": ["test/postgres/staff-supplier-confirm-negatives.test.ts"],
+        "namePattern": "admits only the author"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-supplier-confirm-negatives.test.ts",
+          "name": "the supplier confirmation admits only the author, the exact saved change and one use",
+          "expected": "a confirmation was used twice"
+        }
+      ]
+    },
+    {
+      "name": "supplier-confirm-other-author",
+      "claim": "A confirmed AI-channel patch saved again by another author is refused at draft time, so it never becomes that author's change to send (STAFF-APPROVAL-MERGE-1 rewording, STAFF-DRAFTS-1 review N6: admission for its own author is enforced by 0204's request and inserter checks).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        reusedRow.authored_by !== context.principalId\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/postgres/staff-supplier-confirm-negatives.test.ts"],
+        "namePattern": "admits only the author"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-supplier-confirm-negatives.test.ts",
+          "name": "the supplier confirmation admits only the author, the exact saved change and one use",
+          "expected": "author.s AI patch was submitted"
+        }
+      ]
+    }
+  ]
+}

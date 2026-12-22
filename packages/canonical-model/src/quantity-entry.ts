@@ -3,9 +3,76 @@ import { canonicalize } from './canonicalize.js';
 import type { QuantityEntry } from './quantity-entry-schema.js';
 export * from './quantity-entry-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import stockRoute from './inventory-legacy-routes.json' with { type: 'json' };
 
 export function quantityOutputs(entry: QuantityEntry) {
-  return [entry.baseCodeId, ...Object.values(entry.evidence)];
+  return [
+    entry.baseCodeId,
+    ...Object.values(entry.evidence),
+    ...(entry.price ? [entry.price.fieldId] : []),
+  ];
+}
+
+type Revision = VersionedNormalizedApplicationPackage;
+/**
+ * INVENTORY-FOR-CUSTOM-APPS-1: the one way a measured line may feed stock.
+ * The stock engine receives the stored base quantity in the base code its
+ * item owns, and an actual cost only as the server-written cost per base
+ * unit. No other member of the group may appear in the block. Only a receipt
+ * reads a measured line directly: lines that take stock are copied onto a
+ * slip, which holds the converted figures only. `convertedOutput` in
+ * document-posting.ts relaxes "required role, required field" for exactly
+ * these outputs and relies on this check refusing every other block.
+ */
+function stockConsumer(
+  revision: Revision,
+  entry: QuantityEntry,
+  operation: Revision['operations'][number],
+  group: ReadonlySet<string>,
+): boolean {
+  const block = (operation as { documentPosting?: unknown }).documentPosting;
+  if (typeof block !== 'object' || block === null) return false;
+  const b = block as {
+    engine?: unknown;
+    effect?: unknown;
+    costing?: unknown;
+    lines?: { relation?: unknown };
+    roles?: Record<string, unknown>;
+  };
+  const roles = b.roles ?? {};
+  const namespace = entry.entityId.split(':')[0];
+  const parent = revision.relations.find(
+    (r) => r.relationId === b.lines?.relation,
+  );
+  const named = new Set(
+    [...group].filter((id) =>
+      JSON.stringify(block).includes(JSON.stringify(id)),
+    ),
+  );
+  const allowed = new Set([
+    entry.fieldId,
+    entry.baseCodeId,
+    ...(entry.price ? [entry.price.fieldId] : []),
+  ]);
+  const priced = b.costing === 'actual';
+  return (
+    operation.lifecycle === 'active' &&
+    b.engine === stockRoute.capabilityId &&
+    b.effect === 'receive' &&
+    parent?.sourceEntity.targetId === entry.entityId &&
+    roles.quantity === entry.fieldId &&
+    roles.unit === entry.baseCodeId &&
+    entry.owner !== undefined &&
+    entry.owner.entityId === namespace + ':entity.item' &&
+    entry.owner.baseCodeId === namespace + ':field.item_base_unit' &&
+    roles.item === entry.owner.relationId &&
+    // A cost per entered unit is never a stock cost.
+    priced === (entry.price !== undefined) &&
+    (!priced || roles.unitCost === entry.price?.fieldId) &&
+    [...named].every((id) => allowed.has(id)) &&
+    JSON.stringify(roles).split(JSON.stringify(entry.fieldId)).length === 2 &&
+    JSON.stringify(roles).split(JSON.stringify(entry.baseCodeId)).length === 2
+  );
 }
 export function quantityEntries(
   revision: VersionedNormalizedApplicationPackage,
@@ -175,7 +242,29 @@ export function invalidQuantityEntry(
       b.enteredFieldId,
       b.enteredCodeId,
       ...quantityOutputs(b),
+      ...(b.price ? [b.price.enteredFieldId] : []),
     ];
+    if (b.price) {
+      const money = (id: string) => {
+        const f = field(b.entityId, id);
+        return (
+          f?.fieldType.kind !== 'exactDecimalFieldType' ||
+          currencyBindingOf(revision, f) !== null
+        );
+      };
+      if (
+        b.price.enteredFieldId === b.price.fieldId ||
+        money(b.price.enteredFieldId) ||
+        money(b.price.fieldId) ||
+        // The basis exists only for the stock cost it feeds.
+        !revision.operations.some(
+          (op) =>
+            (op.documentPosting as { roles?: { unitCost?: unknown } })?.roles
+              ?.unitCost === b.price!.fieldId,
+        )
+      )
+        return b.fieldId;
+    }
     if (
       !revision.queries.some(
         (q) =>
@@ -296,7 +385,11 @@ export function invalidQuantityEntry(
       namesGroup(revision.documentTaxes) ||
       namesGroup(revision.openItems) ||
       namesGroup(revision.openItemApplications) ||
-      revision.operations.some((op) => namesGroup(op.documentPosting)) ||
+      revision.operations.some(
+        (op) =>
+          namesGroup(op.documentPosting) &&
+          !stockConsumer(revision, b, op, new Set([...group, ...quantities])),
+      ) ||
       revision.entities.some((e) => namesGroup(e.reportSource?.amounts))
     )
       return b.fieldId;

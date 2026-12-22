@@ -35,6 +35,7 @@ import {
   APPLICATION_IDS,
   composedApplicationDefinition,
 } from '../../packages/domain/src/app/builder.js';
+import { catalogModuleDefinition } from '../../packages/domain/src/catalog/definition.js';
 import {
   COMPILER_TRANSITION_FACTS_VERSION,
   EXECUTOR_APPLIED_STATE_EVIDENCE_VERSION,
@@ -98,10 +99,12 @@ import {
   UNBOUND_PERMISSION_ACKNOWLEDGEMENT_FILE,
   UNBOUND_PERMISSION_ACKNOWLEDGEMENT_VERSION,
 } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  readCompiledRelease,
+  writeCompiledRelease,
+} from '../../apps/web/scripts/compiled-release-files.js';
 
-export const compiledArtifactPath = resolve(
-  'apps/web/release/app.compiled.json',
-);
+export const compiledArtifactPath = resolve('apps/web/release/app.compiled');
 export const authoredArtifactPath = resolve(
   'apps/web/release/app.authored.json',
 );
@@ -359,7 +362,11 @@ export async function assertRealProductDefinition(
     // prices and its customers (list, detail, form each), and its Counter
     // sales worklist (INTEGRATION, decision I-M8(a)); LOOP-1 the Today
     // launcher; DOCUMENT-POSTING Books' journal draft and its lines (six).
-    assert.equal(surfaces.length, 122);
+    // BUILDER-PREVIEW-1 adds one contextual preview to Location.
+    assert.equal(surfaces.length, 123);
+    assert.ok(
+      surfaces.includes('northstar.app:surface.location_detail_preview'),
+    );
     assert.ok(surfaces.includes('northstar.app:surface.counter_sale_list'));
     assert.ok(surfaces.includes('northstar.app:surface.item_alias_list'));
     assert.ok(surfaces.includes('northstar.app:surface.inventory_warehouse'));
@@ -5262,7 +5269,9 @@ export function assertSalesVerificationCoverage(
     parseCompiledApplication(compiledApplication).application.compiled,
   );
   for (const [local, count] of Object.entries({
-    reservation: 14,
+    // CUSTOM-RESERVATION-SOURCE-1: the held-for record and line, each a
+    // search exclusion.
+    reservation: 16,
     reservation_balance: 10,
     // SALES-PARITY: salesperson, terms, ship-to address and six ship-to lines,
     // then the tax code and two charges with codes and frozen rates;
@@ -5332,6 +5341,30 @@ export function assertPayablesVerificationCoverage(
   }
 }
 
+/** BOM-6a: the item fields the catalog's planning option adds that are not
+ * searchable, each one search-exclusion scenario, read from the catalog
+ * definition with and without the option (the product application's other
+ * catalog options held). */
+function catalogPlanningItemSearchExclusions(): number {
+  const itemFields = (planning: boolean) =>
+    (
+      catalogModuleDefinition('northstar.app', {
+        catalogExtras: true,
+        planning,
+        replenishment: true,
+        sellingPrices: true,
+      }).fields as readonly {
+        readonly entity: { readonly targetId: string };
+        readonly fieldId: string;
+        readonly searchable: boolean;
+      }[]
+    ).filter((field) => field.entity.targetId === 'northstar.app:entity.item');
+  const without = new Set(itemFields(false).map((field) => field.fieldId));
+  return itemFields(true).filter(
+    (field) => !without.has(field.fieldId) && !field.searchable,
+  ).length;
+}
+
 export function assertCatalogExtrasVerificationCoverage(
   compiledApplication: unknown,
 ): void {
@@ -5340,8 +5373,10 @@ export function assertCatalogExtrasVerificationCoverage(
   );
   for (const [local, count] of Object.entries({
     // CATALOG-EXTRAS: the inventory policy and reorder rule add each enum's
-    // rejection and search exclusion to the item's 19.
-    item: 23,
+    // rejection and search exclusion to the item's 19. BOM-6a's planning
+    // option adds one search exclusion per non-searchable item field it
+    // declares (lead time, preferred supplier), counted from the definition.
+    item: 23 + catalogPlanningItemSearchExclusions(),
     // The alias: its walking slice (six evidence kinds), its folded
     // uniqueness, its kind's rejection and search exclusion, its typed
     // errors, its resolver, and its item's archive refused while it names it.
@@ -5662,11 +5697,11 @@ export async function compileCandidateEnvelope(
     resolve(tmpdir(), 'northstar-app-release-advancement-'),
   );
   const authoredPath = resolve(directory, 'app.authored.json');
-  const compiledPath = resolve(directory, 'app.compiled.json');
+  const compiledPath = resolve(directory, 'app.compiled');
   try {
+    writeCompiledRelease(compiledPath, compiledApplication);
     await Promise.all([
       writeFile(authoredPath, JSON.stringify(candidateDefinition)),
-      writeFile(compiledPath, JSON.stringify(compiledApplication)),
       writeAcknowledgementBeside(authoredPath, candidateDefinition),
     ]);
     const environment = {
@@ -5686,9 +5721,7 @@ export async function compileCandidateEnvelope(
         timeout: 30_000,
       });
     }
-    const candidate = JSON.parse(
-      await readFile(compiledPath, 'utf8'),
-    ) as unknown;
+    const candidate = readCompiledRelease(compiledPath) as unknown;
     const previous = parseCompiledApplication(compiledApplication);
     assert.equal(
       parseCompiledApplication(candidate).applications.length,

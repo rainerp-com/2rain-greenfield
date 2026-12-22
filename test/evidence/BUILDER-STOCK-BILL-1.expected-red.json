@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STOCK-BILL-1",
+  "entries": [
+    {
+      "name": "builder-stock-bill-stored",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "Carry all three stock columns into the released role.",
+      "original": "...(patch.stockLines ? { stockLines: { ...patch.stockLines } } : {}),",
+      "replacement": "...{},",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "lost stock classification during authoring"
+        }
+      ]
+    },
+    {
+      "name": "builder-stock-bill-identity",
+      "file": "packages/customization/src/open-item-posting.ts",
+      "claim": "Include the stock binding in the rule identity.",
+      "original": "...(choice.stockLines",
+      "replacement": "...(false && choice.stockLines",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "stock binding reused the unguarded posting ID"
+        }
+      ]
+    },
+    {
+      "name": "builder-stock-bill-pin",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "A pinned proposal cannot revert to an ordinary expense.",
+      "original": "if (patch.shape && patch.shape.ruleId !== id)",
+      "replacement": "if (false && patch.shape && patch.shape.ruleId !== id)",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "replay stripped the stock binding"
+        }
+      ]
+    },
+    {
+      "name": "builder-stock-bill-side",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "Only debit payables may select stock lines.",
+      "original": "      shape.direction !== 'payable' ||\n      shape.side !== 'debit' ||",
+      "replacement": "      shape.direction !== 'payable' ||\n      false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "allowed stock on a credit"
+        }
+      ]
+    },
+    {
+      "name": "builder-stock-bill-account",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "A stock posting cannot choose an unguarded asset.",
+      "original": "defaultRoleId !== 'northstar.ledger:role.expense' ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "allowed an asset instead of the guarded expense"
+        }
+      ]
+    },
+    {
+      "name": "builder-stock-bill-type",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "Match the target of the item link to the receipt product.",
+      "original": "if (product?.targetEntity.targetId !== item.targetEntity.targetId)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "allowed a different product type"
+        }
+      ]
+    },
+    {
+      "name": "builder-stock-bill-required",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "Use a required product link.",
+      "original": "r.required &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "allowed an optional stock link"
+        }
+      ]
+    },
+    {
+      "name": "builder-stock-bill-source",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "Reference a priced receipt, not just a request.",
+      "original": "if (!path) return false;",
+      "replacement": "if (!path) return true;",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "accepted an order as a receipt"
+        }
+      ]
+    },
+    {
+      "name": "builder-stock-bill-precision",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "An exact price cannot stand in for quantity.",
+      "original": "quantity.precision === 29 &&\n    quantity.scale === 9 &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "accepted the unit price as quantity"
+        }
+      ]
+    },
+    {
+      "name": "builder-stock-bill-quantity",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "The quantity must belong to the bill lines.",
+      "original": "f.entity.targetId === line &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "accepted another line table's quantity"
+        }
+      ]
+    },
+    {
+      "name": "builder-stock-bill-product",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "The product must belong to the bill lines.",
+      "original": "r.sourceEntity.targetId === line &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "accepted another line table's product"
+        }
+      ]
+    },
+    {
+      "name": "builder-stock-bill-approval",
+      "file": "packages/customization/src/render.ts",
+      "claim": "Name the actual product, receipt and quantity in approval.",
+      "original": "label(stock.itemFieldId)",
+      "replacement": "label(stock.receiptLink)",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "approval lost the stock columns"
+        }
+      ]
+    },
+    {
+      "name": "builder-stock-bill-warning",
+      "file": "packages/customization/src/render.ts",
+      "claim": "Warn the approver about the stock expense refusal.",
+      "original": "Companies using stock accounting cannot post stock lines to Expense.",
+      "replacement": "All lines can post to Expense.",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a payable posting can bind the product, receipt and stored quantity without authorizing issue",
+          "expected": "approval hid the stock restriction"
+        }
+      ]
+    }
+  ]
+}

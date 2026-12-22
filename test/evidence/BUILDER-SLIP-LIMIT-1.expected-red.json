@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "packet": "BUILDER-SLIP-LIMIT-1",
+  "entries": [
+    {
+      "name": "slip-cap-limit",
+      "claim": "Keep the configured maximum even at nine decimal places.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "return unitsDecimal(cap < left ? cap : left);",
+      "replacement": "return unitsDecimal(left);",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a slip takes at most the stored limit and only the exact remainder"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a slip takes at most the stored limit and only the exact remainder",
+          "expected": "the slip exceeded its exact line limit"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-remainder",
+      "claim": "Never exceed the quantity remaining after earlier issues.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "return unitsDecimal(cap < left ? cap : left);",
+      "replacement": "return unitsDecimal(cap);",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a slip takes at most the stored limit and only the exact remainder"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a slip takes at most the stored limit and only the exact remainder",
+          "expected": "the slip exceeded the exact remaining demand"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-positive",
+      "claim": "Refuse a zero maximum.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "if (cap <= 0n) return null;",
+      "replacement": "if (cap < 0n) return null;",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a slip takes at most the stored limit and only the exact remainder"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a slip takes at most the stored limit and only the exact remainder",
+          "expected": "a missing or invalid limit admitted a stock issue"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-required",
+      "claim": "Require the limit on every line.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "limit?.presence !== 'required' ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a slip limit must be a distinct required decimal on the source line and fit the slip"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a slip limit must be a distinct required decimal on the source line and fit the slip",
+          "expected": "optional slip limit admitted"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-scale",
+      "claim": "Refuse rounding by a less precise slip field.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "!(Number(slipType.scale) >= scale)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a slip limit must be a distinct required decimal on the source line and fit the slip"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a slip limit must be a distinct required decimal on the source line and fit the slip",
+          "expected": "the slip could round up the remaining request"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-reader",
+      "claim": "Protect the per-line limit from older draft executors.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "declared.push(LINE_STOCK_LIMIT_OPERATION_READER);",
+      "replacement": "declared.push(LINE_STOCK_OPERATION_READER);",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a slip limit must be a distinct required decimal on the source line and fit the slip"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a slip limit must be a distinct required decimal on the source line and fit the slip",
+          "expected": "a reader that takes all stock could ignore a slip limit"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-apply",
+      "claim": "Carry the recorded choice through application.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "...(patch.limitPerSlip !== undefined && {",
+      "replacement": "...(false && {",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "an owner can limit each demand slip with a separate exact quantity on each line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "an owner can limit each demand slip with a separate exact quantity on each line",
+          "expected": "the applied action silently dropped the slip limit"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-approval",
+      "claim": "Preserve the approved limit in both signed decisions.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"previewStockLimit\" value=\"${stockLimitName}\"",
+      "replacement": "type=\"hidden\" name=\"previewStockLimit\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps the per-line slip limit through both demand decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps the per-line slip limit through both demand decisions",
+          "expected": "the decision lost the slip limit field"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-draft",
+      "claim": "Observe the maximum in the signed-in slip itself.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "limitedSlipQuantity(p.status.quantity, row.limit_per_slip)",
+      "replacement": "p.status.quantity",
+      "test": {
+        "files": ["test/postgres/staff-stock-planning-part-2.test.ts"],
+        "namePattern": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stock-planning-part-2.test.ts",
+          "name": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost",
+          "expected": "the first issue must stop at the configured batch size"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-whole",
+      "claim": "Reject slip quantities too narrow for the smaller input.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "Number(slipType.precision) - Number(slipType.scale) >=",
+      "replacement": "Infinity >=",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a slip limit must be a distinct required decimal on the source line and fit the slip"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a slip limit must be a distinct required decimal on the source line and fit the slip",
+          "expected": "the slip could overflow an admitted limit"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-precision",
+      "claim": "Mint precise quantity fields for limited slips.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "precision: 20 + context.scale",
+      "replacement": "precision: 18",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "an owner can limit each demand slip with a separate exact quantity on each line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "an owner can limit each demand slip with a separate exact quantity on each line",
+          "expected": "the slip cannot hold the selected exact quantity"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-source",
+      "claim": "Keep separate limits for two lines requesting the same product.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "limitedSlipQuantity(p.status.quantity, row.limit_per_slip)",
+      "replacement": "limitedSlipQuantity(p.status.quantity, lines.rows[0]!.limit_per_slip)",
+      "test": {
+        "files": ["test/postgres/staff-stock-planning-part-2.test.ts"],
+        "namePattern": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stock-planning-part-2.test.ts",
+          "name": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost",
+          "expected": "the draft reused a limit from another line of the same product"
+        }
+      ]
+    }
+  ]
+}

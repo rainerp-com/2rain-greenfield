@@ -1,4 +1,4 @@
-// postgres-suite: postgres-66 (estimate 60 s)
+// postgres-suite: postgres-84 (estimate 15 s)
 // UNIT-DOWN-1 (docs/design-notes/UNIT-DOWN.md §5.1 G4; confirm read N4): a class
 // member is blocked through its class (`memberBlocks`, no unit rule on the type),
 // and a company-owned member's status is read in its own company. Every claim goes

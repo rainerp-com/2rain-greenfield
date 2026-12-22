@@ -7,7 +7,11 @@ import { join } from 'node:path';
 import { inspect } from 'node:util';
 import test from 'node:test';
 
-import { OPERATIONS_AGENT_TOOL_IDS } from '../../packages/compiler/src/index.js';
+import {
+  OPERATIONS_AGENT_TOOL_IDS,
+  PROJECTION_FAMILY_IDS,
+  type CompileSuccess,
+} from '../../packages/compiler/src/index.js';
 import { task3AnswerFailures } from './answer-rules.js';
 import { OPERATION_CATALOG_PAYLOAD_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
@@ -21,6 +25,21 @@ import {
   type ModelAdapter,
 } from '../../packages/operations-agent/src/index.js';
 
+import { randomUUID } from 'node:crypto';
+
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import { projectionPayload } from '../compiler/helpers.js';
+import {
+  compileOpenItems,
+  ISSUE_NOTE,
+  ISSUE_RECEIPT,
+  NOTE,
+  openItemAuthored,
+  RECEIPT,
+} from '../helpers/open-item-fixture.js';
 import {
   assistantRoute,
   DEFAULT_ANTHROPIC_MODEL,
@@ -218,7 +237,8 @@ const EDMONTON = {
 };
 
 test('the business date is the day in the tenant time zone, not UTC', () => {
-  // 05:30Z is 22:30 the evening before in Edmonton (UTC-7 in November).
+  // 05:30Z is 23:30 the evening before in Edmonton (UTC-6 all year since
+  // IANA 2026c; it was 22:30 at the old UTC-7).
   assert.equal(
     businessDayAt(new Date('2026-11-17T05:30:00Z'), EDMONTON).date,
     '2026-11-16',
@@ -585,3 +605,346 @@ test('history cut from the front keeps no reasoning made after the cut turns', a
 });
 
 const PRICES_FREE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+// OPEN-ITEM-TARGET-AGENT-1: the reviewed issue that also applies one existing
+// credit, on the tenant-named fixture compiled in memory. Only the gateways
+// are stubbed: they record what the agent sends and answer as the server's
+// review does. No database, grant or policy is exercised here.
+const targetIssueWorld = (() => {
+  let compiled: CompileSuccess | undefined;
+  return () => {
+    if (!compiled) {
+      const fixture = openItemAuthored({ posting: true });
+      fixture.authored.openItemApplications[0].targetIssue = {
+        operationId: ISSUE_NOTE,
+      };
+      const result = compileOpenItems(fixture.authored, fixture.bindings);
+      assert.equal(result.status, 'compiled');
+      compiled = result as CompileSuccess;
+    }
+    const bundle = compiled;
+    const projection = (familyId: string) => ({
+      ...bundle.bundle.releaseManifest.projections.find(
+        (entry) => entry.familyId === familyId,
+      )!,
+      payload: projectionPayload<ImmutableJsonValue>(bundle, familyId as never),
+    });
+    const view = {
+      principalId: 'test-principal',
+      projections: {
+        agent: projection(PROJECTION_FAMILY_IDS.agentDiscovery),
+        catalog: projection(PROJECTION_FAMILY_IDS.semanticModel),
+        operation: projection(PROJECTION_FAMILY_IDS.operationCatalog),
+        query: projection(PROJECTION_FAMILY_IDS.queryCatalog),
+        surface: projection(PROJECTION_FAMILY_IDS.surfaceManifest),
+      },
+      release: {
+        contentHash: bundle.releaseRoot,
+        releaseId: `release-${bundle.releaseRoot.slice(0, 12)}`,
+      },
+    } as unknown as RequestRuntimeView;
+    const operations = (
+      view.projections.operation.payload as unknown as {
+        operations: { operationId: string; readBackQueryId: string }[];
+      }
+    ).operations;
+    const readBack = (operationId: string) =>
+      operations.find((op) => op.operationId === operationId)!.readBackQueryId;
+    const records = new Map<string, { entityId: string; revision: number }>();
+    const prepared: unknown[][] = [];
+    const invoked: Record<string, unknown>[] = [];
+    let sourceRevisionNow: number | undefined;
+    const runtime = {
+      entry: {
+        run: (_request: unknown, work: (v: unknown) => unknown) => work(view),
+      },
+      queryGateway: {
+        invoke: (
+          _view: unknown,
+          request: { queryId: string; arguments: { recordId?: string } },
+        ) => {
+          const id = request.arguments.recordId;
+          const record = id ? records.get(id) : undefined;
+          return Promise.resolve({
+            kind: 'semanticQueryResult',
+            schemaVersion: 'northstar.semantic-query-result/v1',
+            queryId: request.queryId,
+            outcome: record ? 'exact' : 'not-found',
+            records: record
+              ? [
+                  {
+                    archived: false,
+                    entityId: record.entityId,
+                    recordId: id,
+                    revision: record.revision,
+                    values: {},
+                  },
+                ]
+              : [],
+          });
+        },
+      },
+      operationMediation: { issueInvocation: () => 'invocation' },
+      operationGateway: {
+        previewTaskEligibility: () => Promise.resolve('eligible'),
+        prepareIssueConfirmation: (...args: unknown[]) => {
+          prepared.push(args.slice(1));
+          const [, , recordId, , application] = args as [
+            unknown,
+            string,
+            string,
+            string,
+            { source: string; sourceRevision: number; applicationId: string }?,
+          ];
+          const credit = application && {
+            // The server's own key order; its revision read now.
+            source: application.source,
+            applicationId: application.applicationId,
+            sourceRevision: sourceRevisionNow ?? application.sourceRevision,
+          };
+          return Promise.resolve({
+            review: {
+              input: {
+                recordId,
+                expectedRevision: records.get(recordId)!.revision,
+                arguments: {
+                  ...(credit ? { application: credit } : {}),
+                  total: '40.00',
+                  postingDigest: 'a'.repeat(64),
+                },
+              },
+              summary: credit
+                ? `Total CAD 40.00. Apply CAD 40.00 from RC000001. Available CAD 50.00. Remaining CAD 10.00.`
+                : 'Total CAD 40.00.',
+              columns: ['Account', 'Debit', 'Credit'],
+              rows: [['receivable', '40.00', '']],
+            },
+            grant: `grant-${String(prepared.length)}`,
+          });
+        },
+        invoke: (_view: unknown, request: Record<string, unknown>) => {
+          invoked.push(request);
+          return Promise.reject(new Error('stop after the first invoke'));
+        },
+      },
+    };
+    const presented: Record<string, unknown>[] = [];
+    const session = (
+      options: { approve?: boolean; aiEmployee?: unknown } = {},
+    ) =>
+      new OperationsAgentSession({
+        immediateEdits: firstPartyImmediateEdits(),
+        runtime: runtime as never,
+        personHeaders: {},
+        companyId: randomUUID(),
+        businessCalendar: EDMONTON,
+        clock: () => new Date('2026-11-17T05:30:00Z'),
+        ...(options.aiEmployee
+          ? { aiEmployee: options.aiEmployee as never }
+          : {}),
+        approve: (plan) => {
+          presented.push(plan as unknown as Record<string, unknown>);
+          return Promise.resolve(options.approve ?? true);
+        },
+      });
+    const seed = (entityId: string, revision: number) => {
+      const id = randomUUID();
+      records.set(id, { entityId, revision });
+      return id;
+    };
+    return {
+      readBack,
+      seed,
+      session,
+      prepared,
+      invoked,
+      presented,
+      setSourceRevisionNow: (value: number | undefined) => {
+        sourceRevisionNow = value;
+      },
+    };
+  };
+})();
+
+const lookUp = async (
+  session: OperationsAgentSession,
+  queryId: string,
+  recordId: string,
+) => {
+  const read = await session.call('erp_query', {
+    queryId,
+    arguments: { recordId },
+  });
+  assert.equal(read.isError, false, JSON.stringify(read.content));
+};
+
+test('a target issue binds the looked-up credit, its read revision and a host-minted application id', async () => {
+  const world = targetIssueWorld();
+  const draft = world.seed(NOTE, 3);
+  const credit = world.seed(RECEIPT, 7);
+  const agent = world.session();
+  await lookUp(agent, world.readBack(ISSUE_NOTE), draft);
+  await lookUp(agent, world.readBack(ISSUE_RECEIPT), credit);
+  const planned = await agent.call('erp_plan', {
+    intents: [
+      { operationId: ISSUE_NOTE, target: draft, arguments: { source: credit } },
+    ],
+  });
+  assert.equal(planned.isError, false, JSON.stringify(planned.content));
+  assert.equal(world.prepared.length, 1);
+  const [operationId, recordId, , application] = world.prepared[0]!;
+  assert.equal(operationId, ISSUE_NOTE);
+  assert.equal(recordId, draft);
+  const sent = application as Record<string, unknown>;
+  assert.deepEqual(Object.keys(sent).sort(), [
+    'applicationId',
+    'source',
+    'sourceRevision',
+  ]);
+  assert.equal(sent.source, credit);
+  assert.equal(sent.sourceRevision, 7, 'the host read the credit revision');
+  assert.match(
+    String(sent.applicationId),
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+  );
+  // The person saw the required review, including the credit applied.
+  assert.equal(world.presented.length, 1);
+  const shown = (world.presented[0]!.steps as Record<string, unknown>[])[0]!;
+  assert.match(String(shown.effect), /Apply CAD 40\.00 from RC000001/u);
+  assert.deepEqual(shown.review, {
+    columns: ['Account', 'Debit', 'Credit'],
+    rows: [['receivable', '40.00', '']],
+  });
+  // Execution sends the reviewed input and its grant, unchanged.
+  const planId = (planned.content as { planId: string }).planId;
+  const executed = await agent.call('erp_execute', {
+    planId,
+    executionIdempotencyKey: randomUUID(),
+  });
+  assert.equal(world.invoked.length, 1, JSON.stringify(executed.content));
+  const request = world.invoked[0]!;
+  assert.equal(request.confirmationGrant, 'grant-1');
+  assert.deepEqual(
+    (request.input as { arguments: { application: unknown } }).arguments
+      .application,
+    {
+      source: credit,
+      applicationId: sent.applicationId,
+      sourceRevision: 7,
+    },
+  );
+});
+
+test('a target issue refuses a credit that is missing, not looked up, the draft itself or carries host fields', async () => {
+  const world = targetIssueWorld();
+  const draft = world.seed(NOTE, 3);
+  const credit = world.seed(RECEIPT, 7);
+  const unseen = world.seed(RECEIPT, 4);
+  const agent = world.session();
+  await lookUp(agent, world.readBack(ISSUE_NOTE), draft);
+  // The credit is visible to the person: only its shape refuses these.
+  await lookUp(agent, world.readBack(ISSUE_RECEIPT), credit);
+  const plan = (args?: Record<string, unknown>) =>
+    agent.call('erp_plan', {
+      intents: [
+        {
+          operationId: ISSUE_NOTE,
+          target: draft,
+          ...(args ? { arguments: args as never } : {}),
+        },
+      ],
+    });
+  for (const args of [
+    undefined,
+    { source: draft },
+    { source: 'RC000001' },
+    { source: credit, applicationId: randomUUID() },
+    { source: credit, sourceRevision: 7 },
+  ]) {
+    const refused = JSON.stringify((await plan(args)).content);
+    assert.match(
+      refused,
+      /Look up the [a-z_]+ to apply/u,
+      JSON.stringify(args),
+    );
+    assert.doesNotMatch(refused, /did not come from a lookup/u);
+  }
+  const hidden = await plan({ source: unseen });
+  assert.equal(hidden.isError, true);
+  assert.match(JSON.stringify(hidden.content), /did not come from a lookup/u);
+  assert.equal(world.prepared.length, 0, 'a refused selection was reviewed');
+  assert.equal(world.presented.length, 0);
+});
+
+test('a target issue whose credit moved during review is not shown', async () => {
+  const world = targetIssueWorld();
+  const draft = world.seed(NOTE, 3);
+  const credit = world.seed(RECEIPT, 7);
+  const agent = world.session();
+  await lookUp(agent, world.readBack(ISSUE_NOTE), draft);
+  await lookUp(agent, world.readBack(ISSUE_RECEIPT), credit);
+  world.setSourceRevisionNow(8);
+  const refused = await agent.call('erp_plan', {
+    intents: [
+      { operationId: ISSUE_NOTE, target: draft, arguments: { source: credit } },
+    ],
+  });
+  assert.equal(refused.isError, true);
+  assert.match(JSON.stringify(refused.content), /changed during review/u);
+  assert.equal(world.presented.length, 0);
+});
+
+test('an owner setting never runs a target issue without the person', async () => {
+  const world = targetIssueWorld();
+  const draft = world.seed(NOTE, 3);
+  const credit = world.seed(RECEIPT, 7);
+  const runsEverything = {
+    approvedArgument: 'approved',
+    confirmation: () =>
+      Promise.resolve(
+        new Proxy({}, { get: () => 'run' }) as Record<string, string>,
+      ),
+  };
+  const agent = world.session({ aiEmployee: runsEverything, approve: false });
+  await lookUp(agent, world.readBack(ISSUE_NOTE), draft);
+  await lookUp(agent, world.readBack(ISSUE_RECEIPT), credit);
+  const planned = await agent.call('erp_plan', {
+    intents: [
+      { operationId: ISSUE_NOTE, target: draft, arguments: { source: credit } },
+    ],
+  });
+  assert.equal(planned.isError, false, JSON.stringify(planned.content));
+  assert.equal(world.presented.length, 1, 'the person was not asked');
+  assert.match(
+    String((planned.content as { approval: string }).approval),
+    /declined by the person/u,
+  );
+});
+
+test('an ordinary issue keeps its four-argument review and still takes no arguments', async () => {
+  const world = targetIssueWorld();
+  const credit = world.seed(RECEIPT, 2);
+  const agent = world.session();
+  await lookUp(agent, world.readBack(ISSUE_RECEIPT), credit);
+  const refused = await agent.call('erp_plan', {
+    intents: [
+      {
+        operationId: ISSUE_RECEIPT,
+        target: credit,
+        arguments: { source: credit },
+      },
+    ],
+  });
+  assert.equal(refused.isError, true);
+  assert.match(
+    JSON.stringify(refused.content),
+    /Issue needs an existing draft/u,
+  );
+  assert.equal(world.prepared.length, 0);
+  const planned = await agent.call('erp_plan', {
+    intents: [{ operationId: ISSUE_RECEIPT, target: credit }],
+  });
+  assert.equal(planned.isError, false, JSON.stringify(planned.content));
+  assert.equal(world.prepared.length, 1);
+  assert.equal(world.prepared[0]!.length, 3, 'a v1 issue got a fifth argument');
+});

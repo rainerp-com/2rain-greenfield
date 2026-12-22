@@ -1,4 +1,4 @@
-// postgres-suite: postgres-39 (estimate 70 s)
+// postgres-suite: postgres-106 (estimate 78 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -337,6 +337,73 @@ test(
         'missing denial evidence must fail Confirm',
       );
       assert.doesNotMatch(failed.html, /data-task-recovery/u);
+      await fixture.pool.query(`
+        DROP TRIGGER revoke_receipt_read ON platform.semantic_operation_receipts;
+        DROP FUNCTION public.revoke_receipt_read();
+        DROP TRIGGER refuse_receipt_denial ON platform.trust_action_invocations;
+        DROP FUNCTION public.refuse_receipt_denial();
+        UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+         WHERE permission_id = '${ns}:permission.goods_receipt_read';`);
+
+      // BATCH-249G (ruling on S1, item 3): a permission withdrawn after an
+      // invocation's decisions and before its write. Its decisions were read
+      // before the withdrawal, so its write commits -- as today, where the
+      // last decision committed before the door began. The next invocation
+      // (the next step) reads the grants again and is refused.
+      // The failed Confirm above left its Task unfinished on this order.
+      await fixture.pool.query(
+        'DELETE FROM platform.task_journals WHERE record_id = $1',
+        [scenario.truck.recordId],
+      );
+      const third = await prepareReceipt('PS-WITHDRAWN');
+      await fixture.pool.query(`
+        CREATE FUNCTION public.revoke_line_create() RETURNS trigger
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+            UPDATE platform.current_policy_permission_grants SET revoked_at = now()
+             WHERE tenant_id = NEW.tenant_id AND environment_id = NEW.environment_id
+               AND permission_id = '${ns}:permission.goods_receipt_line_create' AND revoked_at IS NULL;
+            RETURN NEW; END $$;
+        CREATE TRIGGER revoke_line_create AFTER INSERT ON ${fulfillmentTable(receipt)}
+          FOR EACH ROW EXECUTE FUNCTION public.revoke_line_create()`);
+      const operationRows = async (operation: string, outcome: string) =>
+        (
+          await fixture.pool.query<{ count: number }>(
+            `SELECT count(*)::int FROM platform.trust_action_invocations
+              WHERE action_id = $1 AND outcome = $2`,
+            [`${ns}:operation.${operation}`, outcome],
+          )
+        ).rows[0]!.count;
+      const headersBefore = await receipts();
+      const linesDenied = await operationRows(
+        'goods_receipt_line_create',
+        'DENIED',
+      );
+      let withdrawn: Awaited<ReturnType<typeof serve>>;
+      try {
+        withdrawn = await serve(truckPage, {
+          compositionAction: action,
+          preparedId: third.prepared,
+          taskStage: 'confirm',
+          taskToken: third.token,
+        });
+      } finally {
+        await fixture.pool.query(`
+          DROP TRIGGER revoke_line_create ON ${fulfillmentTable(receipt)};
+          DROP FUNCTION public.revoke_line_create();
+          UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+           WHERE permission_id = '${ns}:permission.goods_receipt_line_create';`);
+      }
+      assert.doesNotMatch(withdrawn.html, /Receive: done/u);
+      assert.equal(
+        await receipts(),
+        headersBefore + 1,
+        'the step whose decisions came before the withdrawal did not commit',
+      );
+      assert.equal(
+        await operationRows('goods_receipt_line_create', 'DENIED'),
+        linesDenied + 1,
+        'the next step was not refused by a live read of the grants',
+      );
     });
   },
 );

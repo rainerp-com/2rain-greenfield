@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "BUILDER-PAYMENT-REVERSE-1",
+  "entries": [
+    {
+      "name": "payment-reverse-void-needs-open",
+      "claim": "A void is refused with openItem.notOpen while the item is applied or already void; drop the open-state guard and an applied payment is refused for another reason and a voided payment can be voided again.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        return refused('openItem.notOpen');\n",
+      "replacement": "        void 0;\n",
+      "test": {
+        "files": ["test/postgres/builder-payable.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-payable.test.ts",
+          "name": "a separately entered supplier bill and payment use the payable ledger and settle once",
+          "expected": "was voided before its settlement was undone"
+        }
+      ]
+    },
+    {
+      "name": "payment-reverse-unapply-restores-balance",
+      "claim": "Unapply restores each item's open balance by the unapplied amount; keep the settled balance and the restored payable balance is not observed.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        const balance = balanceBefore + amount;\n",
+      "replacement": "        const balance = balanceBefore;\n",
+      "test": {
+        "files": ["test/postgres/builder-payable.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-payable.test.ts",
+          "name": "a separately entered supplier bill and payment use the payable ledger and settle once",
+          "expected": "did not restore the open supplier_(bill|payment) balance|custom_supplier_allocation_archive"
+        }
+      ]
+    },
+    {
+      "name": "payment-reverse-void-zeroes-balance",
+      "claim": "A void sets the item's balance to zero; keep the open balance and the voided payment still reads as owed.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "          [balanceColumn, zero],\n",
+      "replacement": "          [balanceColumn, String(balanceBefore)],\n",
+      "test": {
+        "files": ["test/postgres/builder-payable.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-payable.test.ts",
+          "name": "a separately entered supplier bill and payment use the payable ledger and settle once",
+          "expected": "the voided payment still has a balance|custom_supplier_payment_action_void"
+        }
+      ]
+    }
+  ]
+}

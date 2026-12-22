@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
@@ -54,6 +53,7 @@ import {
   compileReportFixture,
   reportsPredecessor,
 } from '../helpers/reports-preceding-release.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 const inspection = {
   kind: 'addRecordType',
   label: 'Inspection',
@@ -211,6 +211,41 @@ test('an archived pre-key company-owned Inspection reproduces every release byte
       [],
     );
   });
+});
+
+// The archived replay above runs its base in an archived tree, so this is the
+// test that compiles a pre-key type with the present compiler.
+test('a pre-key company-owned type compiles today without a company index, an index build or its reader floor', async () => {
+  const { compiled } = await compileReportFixture([parse(inspection)]);
+  const type = projectionPayload<StorageTargetPayloadV1>(
+    compiled,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  ).entities.find((e) => e.entityId === entityId)!;
+  assert.ok(type.legalEntity);
+  assert.deepEqual(
+    type.indexes.filter((i) => i.indexKind === 'reportAccess'),
+    [],
+    'a type recorded before the key gained a company index',
+  );
+  assert.deepEqual(
+    projectionPayload<StorageTransitionEnvelope>(
+      compiled,
+      PROJECTION_FAMILY_IDS.storageTransition,
+    ).elements.filter(
+      (e) =>
+        e.kind === 'createIndex' &&
+        e.physicalObjectName ===
+          'nsm_i_57kahsinwt3fo73cpq5mduuaqnwmyh6a7jjowaafqx5jvwtbwnsa',
+    ),
+    [],
+    'a type recorded before the key planned an index build',
+  );
+  assert.ok(
+    compiled.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!.requiredRuntimeCapability.minimumVersion < COMPANY_ACCESS_INDEX_READER,
+    'a type recorded before the key needs the company index reader',
+  );
 });
 
 test('Invoice source declares its two civil dates and partitions fractional balances by the stored sales currency', () => {
@@ -435,7 +470,7 @@ test('report publish alone plans the Invoice date index in the approved attempt 
     }),
   );
   const app = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   ).application;
   const storage = (compiled: typeof app.compiled) =>
     projectionPayload<StorageTargetPayloadV1>(

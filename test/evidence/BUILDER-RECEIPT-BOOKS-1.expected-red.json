@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-RECEIPT-BOOKS-1",
+  "entries": [
+    {
+      "name": "owner-receipt-plan",
+      "claim": "An unpriced plan alone cannot opt the company into stock accounting.",
+      "file": "db/migrations/0170_document_receipt_enrolment.sql",
+      "original": "IF NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(r,",
+      "replacement": "IF false AND NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(r,",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "an unpriced plan enabled inventory accounting"
+        }
+      ]
+    },
+    {
+      "name": "owner-receipt-published",
+      "claim": "Support a newly published actual receipt as the first stock accounting route.",
+      "file": "db/migrations/0170_document_receipt_enrolment.sql",
+      "original": "OR (op#>>'{documentPosting,bindingVersion}'='documentStock/v5'",
+      "replacement": "OR (false AND op#>>'{documentPosting,bindingVersion}'='documentStock/v5'",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "stockAccounting.unavailable"
+        }
+      ]
+    }
+  ]
+}

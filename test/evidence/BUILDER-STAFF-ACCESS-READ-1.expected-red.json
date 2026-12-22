@@ -1,0 +1,164 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STAFF-ACCESS-READ-1",
+  "entries": [
+    {
+      "name": "staff-access-read-read-boundary",
+      "file": "packages/postgres-provider/src/published-stock-access-read.ts",
+      "claim": "A read is allowed only when the query boundary also allows.",
+      "original": "if (!boundaryAllows || !ownAllows) ok = false;",
+      "replacement": "if (!ownAllows) ok = false;",
+      "test": {
+        "files": ["test/unit/published-stock-access-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access-read.test.ts",
+          "name": "a denied boundary or company scope is never reported as access",
+          "expected": "a read was allowed past a denied query boundary"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-read-mixed",
+      "file": "packages/postgres-provider/src/published-stock-access-read.ts",
+      "claim": "Decisions from more than one policy version refuse.",
+      "original": "if (versions.size !== 1)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/published-stock-access-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access-read.test.ts",
+          "name": "mixed policy versions and a mismatched pinned catalog refuse",
+          "expected": "decisions from two policy versions were combined"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-read-pinned",
+      "file": "packages/postgres-provider/src/published-stock-access-read.ts",
+      "claim": "Refuse a pinned query catalog that disagrees with the read release.",
+      "original": "if (!pinned || pinned.permissionId !== requirement.permissionId)",
+      "replacement": "if (!pinned)",
+      "test": {
+        "files": ["test/unit/published-stock-access-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access-read.test.ts",
+          "name": "mixed policy versions and a mismatched pinned catalog refuse",
+          "expected": "a pinned catalog from another release was used"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-read-company-operand",
+      "file": "packages/postgres-provider/src/published-stock-access-read.ts",
+      "claim": "The company is bound to the query declared company operand, as the gateway does.",
+      "original": "? { [pinned.companyParameterId]: legalEntityId }",
+      "replacement": "? {}",
+      "test": {
+        "files": ["test/unit/published-stock-access-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access-read.test.ts",
+          "name": "every requirement is decided by the evaluator, as the gateways ask",
+          "expected": "a query was decided with another input than the gateway sends"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-read-eligibility",
+      "file": "packages/postgres-provider/src/published-stock-access-read.ts",
+      "claim": "An operation the eligibility check refuses is never reported as allowed.",
+      "original": "if (!(await ask.operationEligible(id))) ok = false;",
+      "replacement": "await ask.operationEligible(id);",
+      "test": {
+        "files": ["test/unit/published-stock-access-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access-read.test.ts",
+          "name": "each permission the caller lacks is reported missing, and only it",
+          "expected": "missing was not exactly the denied "
+        },
+        {
+          "file": "test/unit/published-stock-access-read.test.ts",
+          "name": "a denied boundary or company scope is never reported as access",
+          "expected": "an ineligible issue was reported as allowed"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-read-conditional",
+      "file": "packages/postgres-provider/src/published-stock-access-read.ts",
+      "claim": "A company-restricted read answer is reported as conditional.",
+      "original": "own.companyListLegalEntityIds !== undefined ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/published-stock-access-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access-read.test.ts",
+          "name": "a company-restricted read is allowed only conditionally",
+          "expected": "a narrowed read was presented as unconditional"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-read-company-scope",
+      "file": "packages/postgres-provider/src/published-stock-access-read.ts",
+      "claim": "Report the actual company read scope decision.",
+      "original": "const companyScope = decided(scope) ? 'ALLOW' : 'DENY';",
+      "replacement": "decided(scope);\n  const companyScope = 'ALLOW';",
+      "test": {
+        "files": ["test/unit/published-stock-access-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access-read.test.ts",
+          "name": "a denied boundary or company scope is never reported as access",
+          "expected": "a denied company scope was reported as allowed"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-read-issued",
+      "file": "packages/postgres-provider/src/published-stock-access-read.ts",
+      "claim": "Only a view issued from a trusted request context reaches the database.",
+      "original": "const context = trustedContextForRequestRuntimeView(view);",
+      "replacement": "const context = view as unknown as ReturnType<typeof trustedContextForRequestRuntimeView>;",
+      "test": {
+        "files": ["test/unit/published-stock-access-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access-read.test.ts",
+          "name": "an unissued view is refused before the database is touched",
+          "expected": "a forged caller reached the database or the evaluator"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-read-boundary-version",
+      "file": "packages/postgres-provider/src/published-stock-access-read.ts",
+      "claim": "Both decisions of a read are version-checked before a boundary denial combines them.",
+      "original": "const boundaryAllows = decided(boundary);\n      const ownAllows = decided(own);\n      if (!boundaryAllows || !ownAllows) ok = false;",
+      "replacement": "if (!decided(boundary) || !decided(own)) ok = false;",
+      "test": {
+        "files": ["test/unit/published-stock-access-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access-read.test.ts",
+          "name": "mixed policy versions and a mismatched pinned catalog refuse",
+          "expected": "a denied boundary hid a decision from another policy version"
+        }
+      ]
+    }
+  ]
+}

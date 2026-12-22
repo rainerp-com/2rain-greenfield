@@ -10,7 +10,16 @@ import {
   hasLedgerCostObjects,
   COST_OBJECT_QUERY_READER,
 } from '../../canonical-model/src/ledger-cost-object.js';
-import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import {
+  hasLedgerDimensions,
+  LEDGER_DIMENSION_QUERY_READER,
+} from '../../canonical-model/src/ledger-dimension.js';
+import {
+  hasPostingRules,
+  POSTING_RULE_QUERY_READER,
+} from '../../canonical-model/src/posting-rule.js';
+import { declaresOrderActions } from '../../canonical-model/src/order-action.js';
+import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
@@ -75,6 +84,8 @@ import {
   DATE_MATHS_OPERATION_READER,
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
+  NESTED_AGGREGATE_QUERY_READER,
+  TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -657,6 +668,8 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
   async #fillAndPublish(
     context: TrustedRequestContext,
   ): Promise<LoadedRequestRuntimeDefinition> {
+    // GO-LIVE-WAIT-1: true once two reads of this fill saw different releases.
+    let moved = false;
     for (let attempt = 0; attempt < maximumFillAttempts; attempt += 1) {
       const definition = await withTrustedRequestTransaction(
         this.pool,
@@ -666,7 +679,10 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
       await this.#beforeCachePublication?.(definition);
 
       const authority = await this.#readPointerAuthority(context);
-      if (!definitionMatchesAuthority(definition, authority)) continue;
+      if (!definitionMatchesAuthority(definition, authority)) {
+        moved = true;
+        continue;
+      }
       const highestInvalidatedFence = this.#invalidationFences.highestFence(
         authority.pointerId,
       );
@@ -689,6 +705,13 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
       }
       return definition;
     }
+    // A pointer that stood still below an invalidation already heard of (a
+    // database restored under a running process) is not a release going live.
+    if (!moved)
+      throw loadError(
+        'INVALIDATION_AHEAD_OF_AUTHORITY',
+        'invalidation fence is ahead of the authoritative pointer',
+      );
     throw loadError(
       'POINTER_CHANGED_DURING_LOAD',
       'active release pointer did not stabilize during request entry',
@@ -1352,15 +1375,14 @@ function definitionFromSnapshotRows(
                                         : lineTotals.chained
                                           ? DERIVED_CHAIN_OPERATION_READER
                                           : 0;
-  const highFloors = postingOperationReaderFloors(
+  const postingMatch = postingReaderMatches(
     declarations.definition,
     concurrentFloor,
+    operationFloor,
   );
   if (
-    highFloors.length > 0
-      ? concurrentFloor === QUANTITY_ENTRY_OPERATION_READER
-        ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
-        : !highFloors.includes(operationFloor)
+    postingMatch !== undefined
+      ? !postingMatch
       : documentTaxes
         ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
         : lineTransitions
@@ -1380,10 +1402,12 @@ function definitionFromSnapshotRows(
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
     );
+  const orderActions = declaresOrderActions(declarations.definition);
   const consumesRules = operationConsumesRules({
     transitionGuards,
     lineTransitions,
     otherFeature:
+      orderActions ||
       approvalOrCapabilityMoves ||
       statedTotal ||
       progress ||
@@ -1418,7 +1442,13 @@ function definitionFromSnapshotRows(
     hasLedgerCostObjects(declarations.definition)
       ? COST_OBJECT_QUERY_READER
       : 0,
+    hasLedgerDimensions(declarations.definition)
+      ? LEDGER_DIMENSION_QUERY_READER
+      : 0,
+    hasPostingRules(declarations.definition) ? POSTING_RULE_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
+    lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
+    lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingWindow(query.payload) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(query.payload)
@@ -1461,6 +1491,7 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
+        orderActions ||
         approvalOrCapabilityMoves ||
         statedTotal ||
         progress ||
@@ -1511,6 +1542,7 @@ function definitionFromSnapshotRows(
           !measured &&
           !hasLineFills(declarations.definition) &&
           !lineTransitions &&
+          !orderActions &&
           !approvalOrCapabilityMoves &&
           !documentPosting &&
           !openItems &&

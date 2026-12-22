@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STOCK-BILL-REVIEW-1",
+  "entries": [
+    {
+      "name": "builder-guarded-bill-review",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "A configured bill for received stock cannot obtain an ordinary expense review in an enrolled company. Omit the linked stock configuration together, since a comparison without stock lines cannot compile.",
+      "original": "      ...(patch.receiptComparison && {\n        receiptComparison: { ...patch.receiptComparison },\n      }),\n      counterRole: {\n        defaultRoleId,\n        allowedRoleIds: [...allowedRoleIds].sort(),\n        ...(lineRoleFieldId ? { lineRoleFieldId } : {}),\n        ...(patch.stockLines ? { stockLines: { ...patch.stockLines } } : {}),",
+      "replacement": "      counterRole: {\n        defaultRoleId,\n        allowedRoleIds: [...allowedRoleIds].sort(),\n        ...(lineRoleFieldId ? { lineRoleFieldId } : {}),",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the configured receipt could be reviewed as an ordinary expense"
+        }
+      ]
+    }
+  ]
+}

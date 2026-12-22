@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "OPEN-ITEM-TARGET-REVIEW-1",
+  "entries": [
+    {
+      "name": "target-review-direction",
+      "claim": "The picker withholds both options when a direction override can mimic another visible name.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "const options = distinctStaffReferences(named)",
+      "replacement": "const options = named",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "credit choices with visually identical names withhold both IDs for direction override"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "credit choices with visually identical names withhold both IDs for direction override",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "target-review-isolated-label",
+      "claim": "The picker also withholds a single label containing an explicit direction override.",
+      "file": "packages/canonical-model/src/record-members.ts",
+      "original": "if (/\\p{Bidi_Control}/u.test(display(choice)))",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "credit choices withhold duplicated references and keep unrelated ordinary names"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "credit choices withhold duplicated references and keep unrelated ordinary names",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "target-review-remaining-credit",
+      "claim": "A signed-in payout review refuses one cent above the credit before any approval.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "if (available < amount) return refused('openItem.exceedsBalance');",
+      "replacement": "if (available + 1n < amount) return refused('openItem.exceedsBalance');",
+      "test": {
+        "files": ["test/postgres/staff-refund-settlement.test.ts"],
+        "namePattern": "a signed-in owner refunds a customer from their receipt credit in cash, once, within the credit"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-settlement.test.ts",
+          "name": "a signed-in owner refunds a customer from their receipt credit in cash, once, within the credit",
+          "expected": "a refund above the credit was reviewed"
+        }
+      ]
+    },
+    {
+      "name": "target-review-admission",
+      "claim": "The posting catalog retains the declared application permission.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "compiled\n          ? op.permissionId\n          : record(op.permission) && op.permission.targetId,",
+      "replacement": "creditOperation ? null : compiled\n          ? op.permissionId\n          : record(op.permission) && op.permission.targetId,",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "the target and application retain their declared posting terms"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the target and application retain their declared posting terms",
+          "expected": "a changed posting permission was accepted"
+        }
+      ]
+    },
+    {
+      "name": "target-review-role",
+      "claim": "The posting catalog retains role exclusions for a combined issue.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "creditOperation || Object.hasOwn(op, 'orderAction')",
+      "replacement": "Object.hasOwn(op, 'orderAction')",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "the target and application retain their declared posting terms"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the target and application retain their declared posting terms",
+          "expected": "a missing role exclusion was accepted"
+        }
+      ]
+    },
+    {
+      "name": "target-review-read-terms",
+      "claim": "The credit read uses its declared permission.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "compiled\n            ? read.permissionId\n            : record(read.permission) && read.permission.targetId,",
+      "replacement": "null,",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "the target and application retain their declared posting terms"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the target and application retain their declared posting terms",
+          "expected": "a changed credit read permission was accepted"
+        }
+      ]
+    },
+    {
+      "name": "target-review-selections",
+      "claim": "The credit read uses precisely the declared selections.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "rows(read, 'selections').map((selection) => [",
+      "replacement": "rows(read, 'selections').slice(0, 0).map((selection) => [",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "the target and application retain their declared posting terms"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the target and application retain their declared posting terms",
+          "expected": "different credit selections were accepted"
+        }
+      ]
+    },
+    {
+      "name": "target-review-unique-read",
+      "claim": "The credit read cannot be ambiguous.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "matchingReads.map((read) => [",
+      "replacement": "matchingReads.filter((q,i)=>matchingReads.findIndex(r=>r.queryId===q.queryId)===i).map((read) => [",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "the target and application retain their declared posting terms"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the target and application retain their declared posting terms",
+          "expected": "a duplicate credit read was accepted"
+        }
+      ]
+    },
+    {
+      "name": "target-review-list",
+      "claim": "The credit picker uses only the declared lists.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "q.queryId === queryId || listIds.has(q.queryId)",
+      "replacement": "q.queryId === queryId",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "the target and application retain their declared posting terms"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the target and application retain their declared posting terms",
+          "expected": "a changed credit list permission was accepted"
+        }
+      ]
+    },
+    {
+      "name": "target-review-condition-issue",
+      "claim": "Refuse a combined posting with an unevaluated condition on the issue.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "for (const id of [combined, application.applyOperationId]) {",
+      "replacement": "for (const id of [application.applyOperationId]) {",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "target issue requires an unconditional issue operation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "target issue requires an unconditional issue operation",
+          "expected": "'bound' !== 'refused'"
+        }
+      ]
+    },
+    {
+      "name": "target-review-condition-application",
+      "claim": "Refuse a combined posting with an unevaluated condition on the application.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "for (const id of [combined, application.applyOperationId]) {",
+      "replacement": "for (const id of [combined]) {",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "target issue requires an unconditional application operation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "target issue requires an unconditional application operation",
+          "expected": "'bound' !== 'refused'"
+        }
+      ]
+    }
+  ]
+}

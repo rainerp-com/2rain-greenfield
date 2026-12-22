@@ -23,9 +23,19 @@ export async function withStockDocuments(
   ) => Promise<void>,
   valued = false,
   rails: false | 'enrol' | 'unmanaged' = false,
+  effect: 'issue' | 'receive' = 'issue',
+  /** TASKS-SURVIVE-2: the runtime's confirmation grant setting. */
+  confirmationGrantRows?: 'issue',
+  /** STOCK-BOOKS-CARRY-2: the priced receipt declares a second price. */
+  prices?: { readonly second: 'declared' },
 ) {
-  const f = stockIssueApplication(withReturn, valued, !!rails),
-    slug = withReturn ? 'document-stock-return' : 'document-stock';
+  const f = stockIssueApplication(withReturn, valued, !!rails, effect, prices),
+    slug =
+      effect === 'receive'
+        ? 'document-stock-receive'
+        : withReturn
+          ? 'document-stock-return'
+          : 'document-stock';
   await withEphemeralPostgres(
     slug,
     async ({ connection, pool }) => {
@@ -40,6 +50,7 @@ export async function withStockDocuments(
         capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
         providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
         writeInvariants: INVENTORY_WRITE_INVARIANTS,
+        ...(confirmationGrantRows ? { confirmationGrantRows } : {}),
       });
       try {
         await run(
@@ -50,7 +61,7 @@ export async function withStockDocuments(
             databaseUrl,
             String(connection.database),
             slug,
-            rails !== 'enrol',
+            effect === 'issue' && rails !== 'enrol',
           ),
         );
       } finally {
@@ -93,33 +104,35 @@ async function prepareStockDocuments(
     location = await master('location');
   const stock = randomUUID(),
     effective = new Date().toISOString();
-  await world.create(
-    'inventory_transaction',
-    {
-      actor_id: 'fixture',
-      effective_at: effective,
-      recorded_at: effective,
-      reason_code: 'SETUP',
-      reason_narrative: 'Opening balance for the issue',
-      source_id: stock,
-      source_type: 'inventoryTransaction',
-      state: ns + 'option.inventory_transaction_state_draft',
-      type: ns + 'option.inventory_transaction_type_adjustment',
-    },
-    {},
-    stock,
-  );
-  await world.create(
-    'inventory_transaction_line',
-    {
-      item_id: item,
-      to_location_id: location,
-      line_number: '1',
-      quantity: '12',
-      unit_id: 'EA',
-    },
-    { transaction: stock },
-  );
+  if (f.block.effect === 'issue') {
+    await world.create(
+      'inventory_transaction',
+      {
+        actor_id: 'fixture',
+        effective_at: effective,
+        recorded_at: effective,
+        reason_code: 'SETUP',
+        reason_narrative: 'Opening balance for the issue',
+        source_id: stock,
+        source_type: 'inventoryTransaction',
+        state: ns + 'option.inventory_transaction_state_draft',
+        type: ns + 'option.inventory_transaction_type_adjustment',
+      },
+      {},
+      stock,
+    );
+    await world.create(
+      'inventory_transaction_line',
+      {
+        item_id: item,
+        to_location_id: location,
+        line_number: '1',
+        quantity: '12',
+        unit_id: 'EA',
+      },
+      { transaction: stock },
+    );
+  }
   const scope = (
     await pool.query<{ t: string; e: string }>(
       'SELECT tenant_id AS t,environment_id AS e FROM platform.active_release_pointers LIMIT 1',
@@ -294,5 +307,7 @@ async function prepareStockDocuments(
     table,
     lineTable,
     link,
+    databaseUrl,
+    slug,
   };
 }

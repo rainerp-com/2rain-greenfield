@@ -44,6 +44,7 @@
         "packages/canonical-model/src/billing-charge-set.ts",
         "packages/canonical-model/src/billing-evidence.ts",
         "packages/canonical-model/src/billing-normalization.ts",
+        "packages/canonical-model/src/billing-selection.ts",
         "packages/compiler/src/billing.ts",
         "db/migrations/0051_billing_rate_tables.sql",
         "db/migrations/0057_billing_publication.sql",
@@ -139,7 +140,23 @@
         "ledger_account_put",
         "ledger_map_put",
         "ledger_chart_setup",
-        "ledger_report_read"
+        "ledger_report_read",
+        "ledger_books_close",
+        "ledger_books_reopen",
+        "ledger_intercompany_designate",
+        "ledger_intercompany_post",
+        "ledger_intercompany_reverse",
+        "ledger_stock_setup",
+        "ledger_recognition_run",
+        "ledger_recognition_reverse",
+        "bank_complete",
+        "bank_deposit",
+        "bank_deposit_void",
+        "bank_discard",
+        "bank_line_post",
+        "bank_match",
+        "bank_reopen",
+        "bank_statement"
       ],
       "nameScope": "engines-only",
       "businesses": [
@@ -167,7 +184,7 @@
         "subscriptions"
       ],
       "adr": null,
-      "adrNote": "OPEN-ITEM-1 slice 1: the order-free open-item core (design note notes/OPEN-ITEM-1-core-v2 and its binding read; the ADR follows with the receivable and payable adoption). Its names are its own capability IDs (northstar.openitem:capability.open_item_issue, open_item_apply, open_item_void and open_item_unapply; void and unapply from slice 2) and the openItem declaration keys: engine vocabulary, not first-party vocabulary.",
+      "adrNote": "OPEN-ITEM-1 slice 1: the order-free open-item core (design note notes/OPEN-ITEM-1-core-v2 and its binding read; the ADR follows with the receivable and payable adoption). Its names are its own capability IDs (northstar.openitem:capability.open_item_issue, open_item_apply, open_item_void and open_item_unapply; void and unapply from slice 2; open_item_carry_in from OO-2a, declared, its executor OO-2b's) and the openItem declaration keys: engine vocabulary, not first-party vocabulary.",
       "files": [
         "packages/postgres-provider/src/open-item-capability-executor.ts",
         "packages/canonical-model/src/open-item.ts",
@@ -191,6 +208,9 @@
       "adr": "docs/design-notes/X5-DOCGEN.md",
       "files": [
         "packages/postgres-provider/src/docgen-capability-executor.ts",
+        "packages/postgres-provider/src/docgen-bill.ts",
+        "packages/postgres-provider/src/docgen-collect.ts",
+        "packages/postgres-provider/src/docgen-invoiced-guard.ts",
         "packages/canonical-model/src/document-generation.ts",
         "packages/canonical-model/src/document-generation-schema.ts"
       ]

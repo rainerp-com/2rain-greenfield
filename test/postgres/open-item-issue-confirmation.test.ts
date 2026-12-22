@@ -1,8 +1,11 @@
-// postgres-suite: postgres-36 (estimate 190 s)
+// postgres-suite: postgres-68 (estimate 144 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { submitSurfaceRuntimeIntent } from '../../apps/web/src/surface-runtime.js';
+import {
+  renderSurfaceRuntimeWithData,
+  submitSurfaceRuntimeIntent,
+} from '../../apps/web/src/surface-runtime.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -194,11 +197,9 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
       };
       const page = await task(w, id, forged);
       assert.match(page.html, /Total CAD 235\.20/u, page.html.slice(0, 1500));
-      assert.equal(
-        await previews(),
-        1,
-        'an issue grant must use exactly one posting preview',
-      );
+      // Read here, asserted after UI-GAPS-1: a count failing at once would end
+      // this test before that subtest ran.
+      const shown = await previews();
       const rows = table(page.html);
       assert.deepEqual(rows, [
         ['1100 Receivable', 'receivable', '', '235.20', ''],
@@ -215,11 +216,7 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
         changed.html.slice(0, 1500),
       );
       assert.deepEqual(await legs(id), [], 'a stale click posted');
-      assert.equal(
-        await previews(),
-        2,
-        'a refused click prepares one replacement',
-      );
+      const refused = await previews();
       const newRows = table(changed.html);
       assert.deepEqual(
         newRows,
@@ -230,11 +227,7 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
       const fresh = confirmation(changed.html);
       assert.notEqual(old.confirmationGrant, fresh.confirmationGrant);
       await task(w, id, { ...fresh, ...forged });
-      assert.equal(
-        await previews(),
-        2,
-        'confirmation fetched a replacement digest',
-      );
+      const confirmed = await previews();
       assert.deepEqual(
         await legs(id),
         newRows
@@ -247,6 +240,61 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
           .sort(),
       );
 
+      await t.test(
+        'UI-GAPS-1: an issued note offers Void and no longer offers Issue',
+        async () => {
+          const runtime = w.world.runtime;
+          const page = (recordId: string) =>
+            runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) =>
+                renderSurfaceRuntimeWithData(
+                  view,
+                  '/?' +
+                    new URLSearchParams({
+                      surface: 'northstar.app:surface.custom_fee_note_detail',
+                      record: recordId,
+                      'northstar.app:parameter.custom_fee_note_get_legal_entity_scope':
+                        COMPANY,
+                    }),
+                  {
+                    ...(runtime.documents
+                      ? { documents: runtime.documents }
+                      : {}),
+                    operationGateway: runtime.operationGateway,
+                    operationMediation: runtime.operationMediation,
+                    queryGateway: runtime.queryGateway,
+                  },
+                ),
+            );
+          const offers = (html: string, operationId: string) =>
+            html.includes(`value="${operationId}"`);
+          const VOID_NOTE = ISSUE_NOTE.replace(/_issue$/u, '_void');
+          const draft = await page(await manual());
+          assert.equal(draft.statusCode, 200, draft.html.slice(0, 1500));
+          assert.ok(
+            offers(draft.html, ISSUE_NOTE),
+            'a draft does not offer Issue',
+          );
+          const issued = await page(id);
+          assert.equal(issued.statusCode, 200, issued.html.slice(0, 1500));
+          assert.ok(
+            offers(issued.html, VOID_NOTE),
+            'an issued note does not offer Void',
+          );
+          assert.ok(
+            !offers(issued.html, ISSUE_NOTE),
+            'an issued note still offers Issue',
+          );
+        },
+      );
+      assert.equal(
+        shown,
+        1,
+        'an issue grant must use exactly one posting preview',
+      );
+      assert.equal(refused, 2, 'a refused click prepares one replacement');
+      assert.equal(confirmed, 2, 'confirmation fetched a replacement digest');
       const agentDraft = await manual();
       const agent = new OperationsAgentSession({
         runtime: w.world.runtime,

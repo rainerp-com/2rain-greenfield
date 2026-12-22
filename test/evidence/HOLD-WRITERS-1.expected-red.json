@@ -1,0 +1,215 @@
+{
+  "version": 1,
+  "packet": "HOLD-WRITERS-1",
+  "entries": [
+    {
+      "name": "hold-writers-decide-stock-compile",
+      "claim": "A customer decision never makes a move that holds or releases stock: compile refuses a decide link whose move a \"Lines take stock\" binding of the record type names, also when the hold is declared after the link. The mutant drops the stock refusal; the package with a hold on the decided Decline compiles.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "    if (staffOnly === 'stock') return CUSTOMER_DECISION_STOCK_REFUSAL;\n",
+      "replacement": "    if (staffOnly === 'stock' && Date.now() < 0)\n      return CUSTOMER_DECISION_STOCK_REFUSAL;\n",
+      "test": {
+        "files": ["test/unit/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hold-writers.test.ts",
+          "name": "a hold declared after the link refuses the package at compile, and the link alone compiles",
+          "expected": "A move that holds or releases stock"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-decide-calculation-compile",
+      "claim": "A customer decision never skips a calculation: compile refuses a decide link on a record type with a calculation that reads the record's step. The mutant drops the refusal; the decision compiles and the calculation would run only on a staff press.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "    if (staffOnly === 'calculation')\n",
+      "replacement": "    if (staffOnly === 'calculation' && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hold-writers.test.ts",
+          "name": "a calculation that reads the record's step refuses the decision; one that does not leaves it",
+          "expected": "A move on a record type with a calculation"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-move-kind-shown-state",
+      "claim": "MOVE-KIND-1 review L3: a move-kind form opened before another change marked a move leaves that move alone; only a box the owner changed from what the form showed becomes a change. The mutant ignores what the form showed; a stale unticked box un-marks the move.",
+      "file": "packages/customization/src/move-kind.ts",
+      "original": "        (shownTicked === undefined ||\n",
+      "replacement": "        (true ||\n",
+      "test": {
+        "files": ["test/unit/move-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "review L3: a form opened before another change marked a move leaves that move alone",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-decide-stock-sql",
+      "claim": "The customer decision door's own re-read of the released edge (platform.contact_decision_edge, re-declared by 0205) refuses a move that a \"Lines take stock\" binding of the record type names, so a release that slipped past compile still cannot hold or release stock through a customer's decision. The mutant drops the clause group; the door would make the hold move and the release move.",
+      "file": "db/migrations/0205_booking_move_open.sql",
+      "original": "o WHERE o->>'lifecycle'='active' AND o #>> '{lineStock,host,entity}'=entity\n",
+      "replacement": "o WHERE false AND o #>> '{lineStock,host,entity}'=entity\n",
+      "test": {
+        "files": ["test/postgres/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hold-writers.test.ts",
+          "name": "H1: the decision door’s own re-read refuses a move the hold names, and keeps an ordinary one",
+          "expected": "the decision door would place a hold it never places"
+        },
+        {
+          "file": "test/postgres/hold-writers.test.ts",
+          "name": "B1: the door counts a move out of the take steps only from a take step, and refuses any such move while a slip waits",
+          "expected": "a customer decision could move the record out of a take step"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-hold-move-feeds-lines",
+      "claim": "A move that holds stock never holds the lines before the value their quantities read is set: a hold move that changes such a header value is refused by name, before anything is held or stored. The mutant lets it through; the move holds nothing (the lines needed none before it) and the record stands in its holding step with nothing held.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "              read.relationId === binding.host.lines && changed(read.fieldId),\n",
+      "replacement": "              read.relationId === binding.host.lines &&\n              changed(read.fieldId) &&\n              Date.now() < 0,\n",
+      "test": {
+        "files": ["test/postgres/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hold-writers.test.ts",
+          "name": "M2: a hold move that sets the value the lines’ quantities read is refused by name, nothing held, nothing stored",
+          "expected": "the hold move held the lines before their quantities"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-line-move-meets-hold",
+      "claim": "A line's own move that changes the quantity a stock hold holds by (through its arguments or a formula reading them) meets the live hold and the waiting slip exactly as a line edit does. The mutant skips the check; the line's quantity drops to 0 while its stock stays held.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (lineStockLineFieldsWritten(catalog, entity.entityId, input.patch)) {\n",
+      "replacement": "    if (\n      lineStockLineFieldsWritten(catalog, entity.entityId, input.patch) &&\n      Date.now() < 0\n    ) {\n",
+      "test": {
+        "files": ["test/postgres/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hold-writers.test.ts",
+          "name": "M3: a line’s own move that changes the held quantity meets the hold, and a waiting slip",
+          "expected": "a line move changed the held quantity under the hold"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-decide-leave-take-step",
+      "claim": "Review B1: narrowing the customer-decision rule to moves that start in a take step keeps every move out of a take step pressed by staff, so a customer decision never moves a record out of a take step past a waiting slip. The mutant drops the leave-move test; Done (out of the take step) is offered to the customer.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "        host.takeIn.states.includes(fromStateOf(value, operationId)))\n",
+      "replacement": "        Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hold-writers.test.ts",
+          "name": "review B1: a decline before the take steps is still offered and compiles; a decision out of a take step is refused",
+          "expected": "a customer decision could move the record out of a take step"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-hold-move-chain",
+      "claim": "Review B2: a hold move that changes a header value a chain of the line's stored values carries into the held quantity (Needed = Factor, Factor = Per unit x the order's Units) is refused by name, so the record never stands at its holding step with nothing held. The mutant stops following the chain; only a direct header read is seen.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "          [...termOperandKeys(field.expression)].some((key) => feeding.has(key))\n",
+      "replacement": "          [...termOperandKeys(field.expression)].some(\n            (key) => feeding.has(key) && Date.now() < 0,\n          )\n",
+      "test": {
+        "files": ["test/unit/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hold-writers.test.ts",
+          "name": "review B2: a hold move that sets a value a chain of line values feeds into the held quantity is seen",
+          "expected": "the hold move held the chained lines before their quantities"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-decide-leave-take-step-sql",
+      "claim": "Review B1, SQL: the door's own re-read (contact_decision_edge, re-declared by 0205) still refuses a move that leaves a take step, after the rule was narrowed to moves starting in one. The mutant drops the leave clause; a customer decision could move the record out of a take step without the slip check a staff press makes.",
+      "file": "db/migrations/0205_booking_move_open.sql",
+      "original": "          AND coalesce(o #> '{lineStock,host,takeIn,states}','[]') ? (move #>> '{fromState,targetId}'))))\n",
+      "replacement": "          AND false)))\n",
+      "test": {
+        "files": ["test/postgres/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hold-writers.test.ts",
+          "name": "B1: the door counts a move out of the take steps only from a take step, and refuses any such move while a slip waits",
+          "expected": "a customer decision could move the record out of a take step"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-decide-slip-waits-sql",
+      "claim": "Review B1, run time: a record standing outside its take steps with a slip waiting (take steps changed under it) cannot be moved on by a customer's decision; the door refuses any move the binding lists as leaving the take steps while a slip or return of the record is Ready. The mutant never finds a waiting slip.",
+      "file": "db/migrations/0203_customer_decision_stock_moves.sql",
+      "original": "      IF waits THEN RETURN true; END IF; END LOOP; END LOOP;\n",
+      "replacement": "      IF waits AND false THEN RETURN true; END IF; END LOOP; END LOOP;\n",
+      "test": {
+        "files": ["test/postgres/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hold-writers.test.ts",
+          "name": "B1: the door counts a move out of the take steps only from a take step, and refuses any such move while a slip waits",
+          "expected": "a customer decision could leave the take steps while a slip waits"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-decide-calculation-sql",
+      "claim": "H1, SQL (review, lower): the door's own re-read refuses a decision on a record type with a calculation reading its step, so a calculation never silently skips a customer's move. The mutant drops the clause group.",
+      "file": "db/migrations/0205_booking_move_open.sql",
+      "original": "      WHERE u->>'entityId'=entity AND i->>'fieldId'=machine #>> '{stateField,fieldId}')\n  THEN RETURN; END IF;\n",
+      "replacement": "      WHERE false AND u->>'entityId'=entity AND i->>'fieldId'=machine #>> '{stateField,fieldId}')\n  THEN RETURN; END IF;\n",
+      "test": {
+        "files": ["test/postgres/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hold-writers.test.ts",
+          "name": "H1 (review, lower): the door’s re-read refuses a decision on a record type with a calculation reading its step",
+          "expected": "a customer decision would skip a calculation that reads the step"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-linked-move-rederives",
+      "claim": "Review M1: a linked move whose prepared patch carries a value a calculation set re-derives the moved record's lines, as the by-hand press does, so the lines never keep the quantity from before the calculation. The mutant passes an empty patch to the re-derive.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          parsed.recordId,\n          preparation.input.patch,\n          verifier,\n",
+      "replacement": "          parsed.recordId,\n          {},\n          verifier,\n",
+      "test": {
+        "files": ["test/postgres/hold-writers-linked-calculation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hold-writers-linked-calculation.test.ts",
+          "name": "review M1: a linked move whose calculation sets a header value re-derives the lines as the by-hand press does",
+          "expected": "the linked move left the lines at the quantity before the calculation"
+        }
+      ]
+    }
+  ]
+}

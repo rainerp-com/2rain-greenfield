@@ -29,6 +29,7 @@ import {
   slotRevision,
   slotTasksRevision,
 } from '../../packages/customization/src/booking-slot.js';
+import { slotStockRevision } from '../../packages/customization/src/booking-slot-stock.js';
 import { recordComposition } from '../../packages/customization/src/apply/editor.js';
 import {
   BOOKING_SLOT_REFUSALS,
@@ -43,6 +44,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { bookingRuleChain } from '../helpers/booking-rule-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -50,9 +52,7 @@ const ent = (local: string) => `${NS}:entity.custom_${local}`;
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Row;
 const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,
@@ -618,7 +618,8 @@ test('every refusal cause has a plain sentence with its ID', () => {
       .replaceAll('{Resource}', '[^()]+')
       .replaceAll('{role}', '[^()]+')
       .replaceAll('{count}', '\\d+')
-      .replaceAll('{more}', '\\d+');
+      .replaceAll('{more}', '\\d+')
+      .replaceAll('{sentence}', '[^()]+');
     assert.match(
       refused.message,
       new RegExp(
@@ -959,6 +960,23 @@ test('every refusal cause has a plain sentence with its ID', () => {
     bookingSlotTasks: { action: 'add', slotId: s.slotId },
   });
   check('slotUnknown', apply([...rentalTypes, r, tasks]), s.slotId);
+  // UNIT-STOCK-2: a scheduled role has no hand-over to move stock with.
+  const none = { stock: null };
+  check(
+    'slotStock',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotStockRevision(s.slotId, none),
+        choices: none,
+      },
+    ]),
+    s.slotId,
+  );
   check(
     'slotTasksRevision',
     apply([...rentalTypes, r, v1, { ...tasks, revision: stale }]),

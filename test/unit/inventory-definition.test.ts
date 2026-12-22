@@ -1,5 +1,15 @@
 import { readFileSync } from 'node:fs';
-import type { LegacyPostingOperation } from '../../packages/canonical-model/src/document-posting.js';
+import {
+  DocumentPostingBinding,
+  type LegacyPostingOperation,
+} from '../../packages/canonical-model/src/document-posting.js';
+import { postingReaderMatches } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { QUANTITY_ENTRY_OPERATION_READER } from '../../packages/canonical-model/src/quantity-entry-schema.js';
+import {
+  DOCUMENT_RECEIVE_DEPENDENCY_ROOT,
+  DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT,
+  DOCUMENT_VALUED_DEPENDENCY_ROOT,
+} from '../../packages/compiler/src/document-stock-dependencies.js';
 import { documentPostingReleaseProblem } from '../../packages/compiler/src/document-posting-admission.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
@@ -39,6 +49,7 @@ import {
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/index.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import { assertComposedInventoryCollection } from '../helpers/assert-composed-inventory.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Field = Record<string, unknown> & {
   fieldId: string;
@@ -311,10 +322,10 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
     if (name === 'custom_material_slip') {
-      // Pin the composed fixture with the combined commerce and customer-link definitions.
+      // Pin the composed fixture (re-pinned at TRAIN-10: the draft gained its reversal date; at batch-244: the comparative statements and the three company Tasks; at batch-245: STOCK-ACCOUNT-SETUP-1's stock setup task, the recognition and bank Tasks; at batch-246: the reservation's held-for record and line; at batch-247A: ACCOUNTING-WIRING-1/2's bank Complete Task confirmation, review reference and page inputs, the Match description and the optional intercompany post preview code; at batch-247: the four fixed-asset Tasks; at batch-253: the stock setup task's description).
       assert.equal(
         result.releaseRoot,
-        'c130e0d208b20cce6d71ac8ff37db12bcd1d6bd9f9f38897376d0eed52df878b',
+        '7981738c332fce761dcc6570813eb6bfc57e6a5fb35dd886b5a377ddce78ac07',
       );
     }
     const issued = operations.operations.find(
@@ -590,7 +601,7 @@ test('X9 compile, activation and request admission refuse the same invalid decla
 
 test('X9 takes precedence over every legacy command before preparation or execution touches storage', async () => {
   const current = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   ).application.compiled;
   const catalogs = projectionPayload<{ operations: Authored[] }>(
     current,
@@ -685,7 +696,7 @@ test('X9 takes precedence over every legacy command before preparation or execut
 
 test('X9 preserves the shipped application and shell release roots and catalog bytes', () => {
   const stored = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const parent = stored.applications.at(-2) ?? stored.bootstrap;
   const head = stored.application;
@@ -793,6 +804,24 @@ test('valued issue and return require the next operation reader and the pinned c
   );
   const route = f.storage.documentStock;
   assert.ok(route && 'members' in route && 'reversalField' in route.members);
+  assert.equal(route.version, 7);
+  assert.equal(route.dependencySetRoot, DOCUMENT_VALUED_DEPENDENCY_ROOT);
+  for (const member of [route.members.movement, route.members.transaction]) {
+    assert.equal(
+      Object.hasOwn(member, 'receive'),
+      false,
+      'v3 acquired a fresh inflow role',
+    );
+    const physical = f.storage.entities
+      .flatMap((e) => e.columns)
+      .find((c) => c.canonicalFieldId === member.field)!;
+    assert.ok(
+      !physical.fieldContract.enumOptionIds.some((id) =>
+        id.endsWith('_receive'),
+      ),
+      'v3 storage gained a receive option',
+    );
+  }
   for (const o of route.operations) {
     assert.equal(o.block.costing, 'movingAverage');
     assert.ok(
@@ -818,4 +847,369 @@ test('a valued declaration refuses a cost operand withheld by its dependency que
   const result = compileApplication(compilerInput(normalizedBytes(app)));
   assert.equal(result.status, 'failed');
   assert.ok(result.diagnostics.some((d) => d.rule === 'dependencies'));
+});
+
+test('fresh receive pins its own reader, operation, grants and physical roles', () => {
+  const f = stockIssueApplication(false, false, false, 'receive');
+  const { compiled, normalizedDefinitionBytes } = parseCompiledApplication(
+    f.application,
+  ).application;
+  const state = JSON.parse(
+    Buffer.from(normalizedDefinitionBytes).toString(),
+  ) as VersionedNormalizedApplicationPackage;
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const catalog = projectionPayload<{ operations: Authored[] }>(
+    compiled,
+    family,
+  );
+  const queries = projectionPayload(
+    compiled,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const op = catalog.operations.find(
+    (o) => o.operationId === f.operation.operationId,
+  )!;
+  assert.deepEqual(op.documentPosting, f.block);
+  assertPinnedOperationDefinition(op);
+  assert.equal(
+    compiled.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === family,
+    )?.requiredRuntimeCapability.minimumVersion,
+    123,
+    'fresh receive requires reader 123',
+  );
+  // Older quantity-entry catalogs allowed a range of compatible floors.
+  assert.equal(
+    postingReaderMatches(catalog, QUANTITY_ENTRY_OPERATION_READER, 122),
+    false,
+    'quantity entry admitted an old receive reader',
+  );
+  assert.equal(
+    postingReaderMatches(catalog, QUANTITY_ENTRY_OPERATION_READER, 123),
+    true,
+  );
+
+  const route = f.storage.documentStock;
+  assert.ok(
+    route?.version === 8,
+    'receive requires a distinct dependency version',
+  );
+  assert.equal(route.dependencySetRoot, DOCUMENT_RECEIVE_DEPENDENCY_ROOT);
+  assert.equal(route.extends, DOCUMENT_VALUED_DEPENDENCY_ROOT);
+  const entry = route.operations.find(
+    (o) => o.operationId === f.operation.operationId,
+  )!;
+  assert.deepEqual(entry.block, f.block);
+  assert.equal(entry.block.effect, 'receive');
+  assert.equal(entry.block.costing, 'quantityOnly');
+  const problem = (storage: typeof f.storage) =>
+    documentPostingReleaseProblem(state, catalog, queries, storage)?.reason;
+  assert.equal(problem(f.storage), undefined);
+  const oldRoot = structuredClone(f.storage);
+  oldRoot.documentStock!.dependencySetRoot = DOCUMENT_VALUED_DEPENDENCY_ROOT;
+  assert.equal(
+    problem(oldRoot),
+    'dependencies',
+    'receive accepted the previous dependency root',
+  );
+  for (const [key, id] of [
+    ['movement', 'inventory_posting_role_receive'],
+    ['transaction', 'inventory_transaction_type_receive'],
+  ] as const) {
+    const member: { field: string; issue: string; receive: string } =
+      route.members[key];
+    assert.equal(member.receive, ns + ':option.' + id);
+    const forged = structuredClone(f.storage);
+    const changed = forged.documentStock;
+    assert.ok(changed?.version === 8);
+    changed.members[key].receive = member.issue;
+    assert.equal(
+      problem(forged),
+      'dependencies',
+      'receive trusted a substituted ' + key + ' role',
+    );
+    const drift = structuredClone(f.storage);
+    const col = drift.entities
+      .flatMap((e) => e.columns)
+      .find((c) => c.canonicalFieldId === member.field)!;
+    const ids = col.fieldContract.enumOptionIds;
+    assert.equal(ids.filter((value) => value === member.receive).length, 1);
+    col.fieldContract.enumOptionIds = ids.filter(
+      (value) => value !== member.receive,
+    );
+    assert.equal(
+      problem(drift),
+      'dependencies',
+      'receive ignored the missing ' + key + ' option',
+    );
+  }
+  const item = entry.reads.find((r) => r.entityId === ns + ':entity.item')!;
+  const location = entry.reads.find(
+    (r) => r.entityId === ns + ':entity.location',
+  )!;
+  assert.ok(item.queryId && item.permissionId && location.permissionId);
+  const switched = structuredClone(f.storage);
+  const read = switched
+    .documentStock!.operations.find((o) => o.operationId === entry.operationId)!
+    .reads.find((r) => r.queryId === item.queryId)!;
+  read.permissionId = location.permissionId;
+  assert.equal(
+    problem(switched),
+    'dependencies',
+    'receive accepted a different read permission',
+  );
+  // The confirmation follows the released get before the write checks run.
+  const line = entry.reads.find(
+    (r) => r.entityId === f.block.header.entity + '_line',
+  )!;
+  assert.ok(line.queryId && line.permissionId !== location.permissionId);
+  const catalogWith = (change: Record<string, string> | 'duplicate') => {
+    const copy = structuredClone(queries) as {
+      queries: Record<string, string>[];
+    };
+    const get = copy.queries.find((q) => q.queryId === line.queryId)!;
+    if (change === 'duplicate') copy.queries.push({ ...get });
+    else Object.assign(get, change);
+    return copy;
+  };
+  const withheld: Authored = structuredClone(state);
+  const lineGet = withheld.queries.find(
+    (q: Authored) => q.queryId === line.queryId,
+  );
+  assert.equal(lineGet.filter.kind, 'booleanPredicate');
+  assert.equal(lineGet.filter.value, true);
+  lineGet.filter.value = false;
+  for (const storage of [undefined, f.storage]) {
+    assert.equal(
+      documentPostingReleaseProblem(
+        withheld as VersionedNormalizedApplicationPackage,
+        catalog,
+        queries,
+        storage,
+      )?.reason,
+      'dependencies',
+      'receive widened a withheld line read',
+    );
+    assert.equal(
+      documentPostingReleaseProblem(state, catalog, queries, storage),
+      undefined,
+    );
+    for (const change of [
+      { permissionId: location.permissionId },
+      { sourceEntityId: location.entityId! },
+      { tier: 'q1' },
+      { lifecycle: 'retired' },
+      { queryType: 'list' },
+      'duplicate',
+    ] as const) {
+      assert.equal(
+        documentPostingReleaseProblem(
+          state,
+          catalog,
+          catalogWith(change),
+          storage,
+        )?.reason,
+        'dependencies',
+        'receive accepted a crossed compiled get ' + JSON.stringify(change),
+      );
+    }
+  }
+  // Check the declaration without a storage projection so an independent
+  // comparison of the compiled catalog cannot hide a missing grant check.
+  const altered: Authored = structuredClone(state);
+  const permission = altered.permissions.find(
+    (p: Authored) => p.permissionId === item.permissionId,
+  );
+  permission.resource.targetId = location.entityId;
+  assert.equal(
+    documentPostingReleaseProblem(
+      altered as VersionedNormalizedApplicationPackage,
+      catalog,
+      queries,
+    )?.reason,
+    'dependencies',
+    'receive accepted a crossed item grant',
+  );
+  const missing: Authored = structuredClone(state);
+  missing.queries = missing.queries.filter(
+    (q: Authored) => q.queryId !== item.queryId,
+  );
+  assert.equal(
+    documentPostingReleaseProblem(
+      missing as VersionedNormalizedApplicationPackage,
+      catalog,
+      queries,
+    )?.reason,
+    'dependencies',
+    'receive admitted a missing item read',
+  );
+});
+
+test('fresh receive cannot borrow issue, mirror or valued bindings', () => {
+  const { block, operation } = stockIssueFixture();
+  const valid = {
+    ...block,
+    bindingVersion: 'documentStock/v4',
+    effect: 'receive',
+  };
+  assert.ok(DocumentPostingBinding.safeParse(valid).success);
+  for (const unsupported of [
+    { effect: 'issue' },
+    { effect: 'return' },
+    { issueOperation: operation.operationId },
+    { costing: 'movingAverage' },
+    { bindingVersion: 'documentStock/v1' },
+    { bindingVersion: 'documentStock/v2' },
+    { bindingVersion: 'documentStock/v3' },
+  ])
+    assert.equal(
+      DocumentPostingBinding.safeParse({ ...valid, ...unsupported }).success,
+      false,
+      'receive accepted ' + JSON.stringify(unsupported),
+    );
+});
+
+test('an actual receipt binds its price, currency and authorized cost reads to the released columns', () => {
+  const f = stockIssueApplication(false, true, false, 'receive');
+  const { compiled, normalizedDefinitionBytes } = parseCompiledApplication(
+    f.application,
+  ).application;
+  const model = JSON.parse(
+    Buffer.from(normalizedDefinitionBytes).toString(),
+  ) as VersionedNormalizedApplicationPackage;
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const catalog = projectionPayload<{ operations: Authored[] }>(
+    compiled,
+    family,
+  );
+  const queries = projectionPayload<{ queries: Authored[] }>(
+    compiled,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const op = catalog.operations.find(
+    (o) => o.operationId === f.operation.operationId,
+  )!;
+  assertPinnedOperationDefinition(op);
+  assert.ok('documentPosting' in op);
+  assert.deepEqual(op.documentPosting, f.block);
+  assert.equal(
+    compiled.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === family,
+    )?.requiredRuntimeCapability.minimumVersion,
+    125,
+    'actual receipt did not require the priced reader',
+  );
+  assert.equal(
+    postingReaderMatches(catalog, QUANTITY_ENTRY_OPERATION_READER, 124),
+    false,
+  );
+  assert.equal(
+    postingReaderMatches(catalog, QUANTITY_ENTRY_OPERATION_READER, 125),
+    true,
+  );
+  const route = f.storage.documentStock;
+  assert.ok(
+    route?.version === 9,
+    'actual receipt used an older dependency set',
+  );
+  assert.equal(
+    route.dependencySetRoot,
+    DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT,
+  );
+  assert.equal(route.extends, DOCUMENT_RECEIVE_DEPENDENCY_ROOT);
+  const entry = route.operations.find(
+    (o) => o.operationId === f.operation.operationId,
+  )!;
+  assert.deepEqual(entry.block, f.block);
+  assert.ok(
+    'factReadQueryId' in entry &&
+      entry.factReadQueryId === f.operation.readBack.targetId,
+    'actual receipt lost its frozen cost read',
+  );
+  assert.ok(
+    entry.reads.some(
+      (r) =>
+        r.queryId === ns + ':query.goods_receipt_line_list' && r.permissionId,
+    ),
+    'actual receipt lost the cost input permissions',
+  );
+  assert.equal(
+    documentPostingReleaseProblem(model, catalog, queries, f.storage),
+    undefined,
+  );
+  const noCurrency: Authored = structuredClone(model);
+  noCurrency.logicalFields = noCurrency.logicalFields.filter(
+    (d: Authored) => d.fieldId !== f.block.roles.currency,
+  );
+  assert.equal(
+    documentPostingReleaseProblem(
+      noCurrency as VersionedNormalizedApplicationPackage,
+      catalog,
+      queries,
+    )?.reason,
+    'role.currency',
+    'ordinary text supplied the receipt currency',
+  );
+  for (const key of ['unitCost', 'currency'] as const) {
+    const id: string = f.block.roles[key];
+    const stripped = structuredClone(f.block);
+    delete stripped.roles[key];
+    assert.equal(
+      DocumentPostingBinding.safeParse(stripped).success,
+      false,
+      'actual receipt omitted ' + key,
+    );
+    const without: Authored = structuredClone(model);
+    const field = without.fields.find((v: Authored) => v.fieldId === id);
+    const ref = entry.reads.find((r) => r.entityId === field.entity.targetId)!;
+    const get = without.queries.find(
+      (q: Authored) => q.queryId === ref.queryId,
+    );
+    const released = structuredClone(queries);
+    const visible = released.queries.find((q) => q.queryId === ref.queryId)!;
+    visible.selections = visible.selections.filter(
+      (s: Authored) => s.fieldId !== id,
+    );
+    assert.equal(
+      documentPostingReleaseProblem(model, catalog, released, f.storage)
+        ?.reason,
+      'dependencies',
+      'compiled receipt get omitted ' + key,
+    );
+    get.selections = get.selections.filter(
+      (s: Authored) => s.field.targetId !== id,
+    );
+    assert.equal(
+      documentPostingReleaseProblem(
+        without as VersionedNormalizedApplicationPackage,
+        catalog,
+        released,
+      )?.reason,
+      'dependencies',
+      'declared receipt get omitted ' + key,
+    );
+    const substituted = structuredClone(f.storage);
+    const column = substituted.entities
+      .flatMap((e) => e.columns)
+      .find((c) => c.canonicalFieldId === id)!;
+    column.physicalName += '_other';
+    assert.equal(
+      documentPostingReleaseProblem(model, catalog, queries, substituted)
+        ?.reason,
+      'dependencies',
+      'physical receipt column changed for ' + key,
+    );
+  }
+  for (const change of [
+    { effect: 'issue' },
+    { effect: 'return' },
+    { costing: 'movingAverage' },
+    { costing: 'quantityOnly' },
+    { bindingVersion: 'documentStock/v4' },
+  ])
+    assert.equal(
+      DocumentPostingBinding.safeParse({ ...f.block, ...change }).success,
+      false,
+      'actual receipt accepted ' + JSON.stringify(change),
+    );
 });

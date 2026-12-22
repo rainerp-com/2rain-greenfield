@@ -1,7 +1,13 @@
+import { undeclaredStaffRolePermission } from './apply/staff-role.js';
 import {
   presentationReplayProblem,
   supersededPresentations,
 } from './presentation-revision.js';
+import {
+  changeKindDescriptor,
+  describedBoardSupersession,
+  isDescribedBoardRevision,
+} from './change-kinds/index.js';
 import { retiredBookingRules, isBookingRule } from './booking-rules.js';
 import { rebindArchivedPopup } from './popup-revision.js';
 import { retiredBookingClasses } from './booking-class.js';
@@ -36,7 +42,11 @@ import {
   type BoardCheck,
 } from './board-revision.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
-import { OPEN_ITEM_ROLE_DECLARED } from './open-item-role.js';
+import { pricedRecordBinding } from './apply/priced-record.js';
+import {
+  OPEN_ITEM_CARRY_IN_DECLARED,
+  OPEN_ITEM_ROLE_DECLARED,
+} from './open-item-role.js';
 import {
   UPGRADE_PATCH_KINDS,
   type EditLocation,
@@ -65,6 +75,7 @@ const declarationKeys = {
   calculatedDisplayFields: 'fieldId',
   formulaRules: 'ruleId',
   workflows: 'workflowId',
+  logicBlocks: 'logicBlockId',
   mapPlacements: 'placementId',
   stateMachines: 'machineId',
 } as const;
@@ -91,16 +102,36 @@ function declarations(def: Definition) {
   return ids;
 }
 
-function referencedIds(value: unknown, out = new Set<string>()) {
+const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];
+// SANDBOXED-LOGIC-1/2: a logic block's prose and sample values are skipped
+// for that patch kind only; every other kind keeps the narrower list, so a
+// `description` or `examples` key elsewhere still counts for conflicts.
+const logicBlockProseKeys = [...proseKeys, 'description', 'examples'];
+
+function referencedIds(
+  value: unknown,
+  out = new Set<string>(),
+  skipped: readonly string[] = proseKeys,
+) {
   if (typeof value === 'string') {
     if (/^[\w.]+:[\w.-]+$|^tenant-section\//u.test(value)) out.add(value);
+  } else if (Array.isArray(value)) {
+    for (const child of value) referencedIds(child, out, skipped);
   } else if (value && typeof value === 'object') {
+    const keys =
+      (value as { kind?: unknown }).kind === 'saveLogicBlock'
+        ? logicBlockProseKeys
+        : skipped;
     for (const [key, child] of Object.entries(value))
-      if (!['label', 'message', 'text', 'value', 'bodyDigest'].includes(key))
-        referencedIds(child, out);
+      if (!keys.includes(key)) referencedIds(child, out, keys);
   }
   return out;
 }
+/** The IDs a replayed change binds, for upgrade conflict detection. */
+export function replayReferencedIds(patch: unknown): Set<string> {
+  return referencedIds(patch);
+}
+
 function bindings(
   patch: unknown,
   before: Map<string, Member>,
@@ -356,6 +387,17 @@ function applyRefusal(
         observed: { fieldId: collision.fieldId, label: collision.label },
       };
   }
+  // POSTING-RULES-1: a retired type, or one the destination already posts.
+  if (patch.kind === 'addPostingRule' || patch.kind === 'endPostingRule')
+    return {
+      code:
+        ids.has(patch.entity) && ids.get(patch.entity)!.lifecycle !== 'retired'
+          ? 'INCOMPATIBLE_TYPE'
+          : 'RETIRED_TARGET',
+      subject: patch.entity,
+      expected: { kind: patch.kind, entity: patch.entity },
+      observed: outcome.message,
+    };
   if (patch.kind === 'declareOpenItemPosting') {
     const entity = ids.get(patch.entity);
     const collision =
@@ -421,6 +463,31 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // BOM-5: a flow names a record type and its lines; a retired one is
+  // absent, and anything else the apply refused is a changed contract.
+  if (patch.kind === 'declareItemFlow') {
+    const live = (entityId: string) =>
+      (target.entities as Member[]).some(
+        (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+      );
+    if (!live(patch.recordType))
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.recordType,
+        expected: { kind: patch.kind, entity: patch.recordType },
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.recordType,
+      expected: {
+        label: patch.label,
+        direction: patch.direction,
+        lines: patch.lines,
+      },
+      observed: outcome.message,
+    };
+  }
   // PARTS-FROM-STOCK slice 1: the recorded IDs replay verbatim; a retired
   // record type is absent, a recorded ID taken on the destination is a
   // collision, and anything else the apply refused is a changed contract.
@@ -456,6 +523,60 @@ function applyRefusal(
       code: 'INCOMPATIBLE_TYPE',
       subject: patch.recordType,
       expected: { recordType: patch.recordType, lines: patch.lines },
+      observed: outcome.message,
+    };
+  }
+  // BOM-1: the recorded fill ID replays verbatim; a retired record type, or
+  // the record type its link names (resolved on the target), is absent, and
+  // anything else the apply refused is a changed contract (its link, lines,
+  // fields or states).
+  if (patch.kind === 'declareLineFill') {
+    const link = (target.relations as Member[]).find(
+      (r) => r.relationId === patch.sourceLink,
+    );
+    const linked = (link?.targetEntity as { targetId?: unknown } | undefined)
+      ?.targetId;
+    const retired = [
+      patch.recordType,
+      ...(typeof linked === 'string' ? [linked] : []),
+    ].find(
+      (entityId) =>
+        !(target.entities as Member[]).some(
+          (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+        ),
+    );
+    if (retired)
+      return {
+        code: 'RETIRED_TARGET',
+        subject: retired,
+        expected: { kind: patch.kind, entity: retired },
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.ids?.fillId ?? patch.sourceLink,
+      expected: { recordType: patch.recordType, sourceLink: patch.sourceLink },
+      observed: outcome.message,
+    };
+  }
+  // BOM-3a: the member replays verbatim; a retired record type is absent,
+  // and anything else the apply refused is a changed contract.
+  if (patch.kind === 'declareStructure') {
+    if (
+      !(target.entities as Member[]).some(
+        (e) => e.entityId === patch.recordType && e.lifecycle !== 'retired',
+      )
+    )
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.recordType,
+        expected: { kind: patch.kind, entity: patch.recordType },
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.recordType,
+      expected: { recordType: patch.recordType, child: patch.child },
       observed: outcome.message,
     };
   }
@@ -513,9 +634,17 @@ function applyRefusal(
       );
     const to =
       patch.target.kind === 'create'
-        ? patch.target.entity
-        : patch.target.document;
-    const retired = [patch.source, to].find((entityId) => !live(entityId));
+        ? [patch.target.entity]
+        : patch.target.kind === 'bill'
+          ? [patch.target.document]
+          : patch.target.sources.flatMap((src) => [
+              src.entity,
+              // RATED-SOURCES-1: a retired looked-up table refuses the replay too.
+              ...('lookups' in src.price
+                ? (src.price.lookups ?? []).map((l) => l.table)
+                : []),
+            ]);
+    const retired = [patch.source, ...to].find((entityId) => !live(entityId));
     if (retired)
       return {
         code: 'RETIRED_TARGET',
@@ -543,12 +672,23 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // CHANGE-KIND-SCAFFOLD-1: a descriptor kind whose plain sentence ends
+  // with the blocking ID, as BOOKING-SLOT below.
+  const blocking = changeKindDescriptor(patch.kind)?.replayBlockingId;
+  if (blocking) {
+    const subject = /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? patch.kind;
+    return {
+      code: ids.has(subject) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+      subject,
+      expected: blocking.expected(patch as never),
+      observed: outcome.message,
+    };
+  }
   if (
     patch.kind === 'declareBookableResource' ||
     patch.kind === 'declareBookingSlot' ||
     patch.kind === 'addBookingSlotTasks' ||
-    patch.kind === 'addCalendarResourceRowsRevision' ||
-    patch.kind === 'declareBookingSet'
+    patch.kind === 'limitBookingStates'
   ) {
     // BOOKING-SLOT: the plain sentence ends with the blocking ID.
     const subject = /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? patch.kind;
@@ -558,13 +698,10 @@ function applyRefusal(
       expected:
         patch.kind === 'declareBookingSlot'
           ? patch.slotRevision
-          : patch.kind === 'addBookingSlotTasks'
+          : patch.kind === 'addBookingSlotTasks' ||
+              patch.kind === 'limitBookingStates'
             ? patch.revision
-            : patch.kind === 'addCalendarResourceRowsRevision'
-              ? patch.revisionId
-              : patch.kind === 'declareBookingSet'
-                ? patch.setRevision
-                : patch.declarationRevision,
+            : patch.declarationRevision,
       observed: outcome.message,
     };
   }
@@ -600,6 +737,19 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // P2P-1: the destination retired the matched type, dropped its issuing
+  // role, or already declares a match rule on it.
+  if (patch.kind === 'declareDocumentMatch')
+    return {
+      code:
+        outcome.status === 'refused' &&
+        outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+          ? 'ID_COLLISION'
+          : 'RETIRED_TARGET',
+      subject: patch.entity,
+      expected: { kind: patch.kind, entity: patch.entity },
+      observed: outcome.message,
+    };
   if (patch.kind === 'addField' || patch.kind === 'addAddressField') {
     const label = patch.kind === 'addField' ? patch.field.label : patch.label;
     const collision = (target.fields as Member[]).find(
@@ -622,17 +772,42 @@ function applyRefusal(
   // (a collision), or lacks a field, state or action the role names.
   if (
     patch.kind === 'declareOpenItem' ||
-    patch.kind === 'declareOpenItemApplication'
+    patch.kind === 'declareOpenItemApplication' ||
+    patch.kind === 'declareOpenItemCarryIn'
   )
     return {
       code:
-        outcome.message === OPEN_ITEM_ROLE_DECLARED
+        outcome.message === OPEN_ITEM_ROLE_DECLARED ||
+        outcome.message === OPEN_ITEM_CARRY_IN_DECLARED
           ? 'ID_COLLISION'
           : 'RETIRED_TARGET',
       subject: patch.entity,
       expected: { kind: patch.kind, entity: patch.entity },
       observed: outcome.message,
     };
+  // CROSS-RECORD-RULES S1: a guardMove replays by labels; a retired record
+  // type or linked type is absent, anything else is a changed contract.
+  if (patch.kind === 'guardMove') {
+    const relation = (target.relations as Member[] | undefined)?.find(
+      (r) => r.relationId === patch.requires.link,
+    );
+    const linked = relation
+      ? String((relation.targetEntity as Member).targetId)
+      : undefined;
+    const retired = [patch.entity, linked].find(
+      (entityId) =>
+        entityId !== undefined &&
+        !(target.entities as Member[]).some(
+          (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+        ),
+    );
+    return {
+      code: retired || !relation ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
+      subject: retired ?? patch.requires.link,
+      expected: { action: patch.action, requires: patch.requires },
+      observed: outcome.message,
+    };
+  }
   if (patch.kind === 'narrowPermission' || patch.kind === 'unNarrowPermission')
     return {
       code:
@@ -644,6 +819,48 @@ function applyRefusal(
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
       observed: outcome.message,
     };
+  // LABOUR-COST-1: the permission a "given by name" mark names.
+  if (patch.kind === 'declarePermissionByName')
+    return {
+      code: 'RETIRED_TARGET',
+      subject: patch.permission,
+      expected: { permission: patch.permission, mark: patch.mark },
+      observed: outcome.message,
+    };
+  // ROLE-PUBLISH-SIGNED-1: a destination that retired a selected permission
+  // names it; another role holding the label is a collision.
+  if (patch.kind === 'saveStaffRole') {
+    const undeclared = Array.isArray(target.permissions)
+      ? undeclaredStaffRolePermission(
+          target.permissions as Member[],
+          patch.role.applicationPermissions,
+        )
+      : null;
+    return {
+      code:
+        outcome.status === 'refused' &&
+        outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+          ? 'ID_COLLISION'
+          : 'RETIRED_TARGET',
+      subject: undeclared ?? patch.role.roleKey,
+      expected: patch.role,
+      observed: outcome.message,
+    };
+  }
+  // CHANGE-KIND-SCAFFOLD-1: a descriptor kind that names one record type.
+  const replayEntity = changeKindDescriptor(patch.kind)?.replayEntity;
+  if (replayEntity) {
+    const entityId = replayEntity(patch as never);
+    const live = (target.entities as Member[]).some(
+      (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+    );
+    return {
+      code: live ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+      subject: entityId,
+      expected: { kind: patch.kind, entity: entityId },
+      observed: outcome.message,
+    };
+  }
   const subject =
     patch.kind === 'addPopupActionRevision'
       ? patch.actionId
@@ -676,10 +893,8 @@ export function replayCustomizationPatches(
   const failedLayouts = new Map<string, EditLocation>();
   const applied: SingleCustomizationPatch[] = [];
   const historical: SingleCustomizationPatch[] = [];
-  const superseded = {
-    addCalendarViewRevision: supersededBoardRevisions(chain),
-    addCalendarResourceRowsRevision: supersededBoardRevisions(chain),
-    addBoardViewRevision: supersededBoardRevisions(chain),
+  const superseded: Partial<Record<string, ReadonlySet<string>>> = {
+    ...describedBoardSupersession(() => supersededBoardRevisions(chain)),
     addMapViewRevision: supersededBoardRevisions(chain),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
       chain,
@@ -789,13 +1004,11 @@ export function replayCustomizationPatches(
         // A Board checks its own bindings by stable ID, and only on the last
         // revision of each Board surface (ADR-0086 items 4 and 5).
         const board =
-          patch.kind === 'addCalendarViewRevision' ||
-          patch.kind === 'addCalendarResourceRowsRevision' ||
-          patch.kind === 'addBoardViewRevision' ||
+          isDescribedBoardRevision(patch) ||
           patch.kind === 'addRecordTemplateBindingRevision' ||
           patch.kind === 'addMapViewRevision'
             ? {
-                check: (superseded[patch.kind].has(patch.revisionId)
+                check: (superseded[patch.kind]?.has(patch.revisionId)
                   ? 'identity'
                   : origin?.differentBase === false
                     ? 'authoring'
@@ -909,6 +1122,25 @@ export function replayCustomizationPatches(
               );
             } else conflicts.push(applyRefusal(patch, authored, outcome));
           } else {
+            if (
+              original &&
+              patch.kind === 'addRecordType' &&
+              patch.pricedLines
+            ) {
+              const expected = pricedRecordBinding(original, patch.label);
+              const observed = pricedRecordBinding(trial, patch.label);
+              if (
+                !expected ||
+                !observed ||
+                canonicalize(expected) !== canonicalize(observed)
+              )
+                conflicts.push({
+                  code: 'INCOMPATIBLE_TYPE',
+                  subject: expected?.rule.fieldId ?? patch.label,
+                  expected,
+                  observed,
+                });
+            }
             if (original)
               conflicts.push(...formulaConflicts(patch, original, trial, base));
             if (!conflicts.length) {

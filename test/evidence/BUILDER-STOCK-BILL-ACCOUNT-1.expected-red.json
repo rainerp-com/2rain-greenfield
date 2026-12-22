@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STOCK-BILL-ACCOUNT-1",
+  "entries": [
+    {
+      "name": "builder-payable-account-choice",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "claim": "Require an explicit supplier reference.",
+      "original": "r.relationId === orderAccountRelationId,",
+      "replacement": "orderAccountRelationId === undefined ? r.sourceEntity.targetId === source.orderEntityId && r.targetEntity.targetId === party?.targetEntity.targetId : r.relationId === orderAccountRelationId,",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "the receipt check follows the payable posting columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the receipt check follows the payable posting columns",
+          "expected": "a stock comparison omitted the order account choice"
+        }
+      ]
+    },
+    {
+      "name": "builder-payable-account-source",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "claim": "Use the original order header.",
+      "original": "orderParty.sourceEntity.targetId !== source.orderEntityId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "the receipt check follows the payable posting columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the receipt check follows the payable posting columns",
+          "expected": "accepted an account on another type"
+        }
+      ]
+    },
+    {
+      "name": "builder-payable-account-target",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "claim": "Require the same target type as the payable.",
+      "original": "orderParty.targetEntity.targetId !== party.targetEntity.targetId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "the receipt check follows the payable posting columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the receipt check follows the payable posting columns",
+          "expected": "used a location for the order account"
+        }
+      ]
+    },
+    {
+      "name": "builder-payable-account-required",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "claim": "Read a required account reference.",
+      "original": "!orderParty.required ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "the receipt check follows the payable posting columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the receipt check follows the payable posting columns",
+          "expected": "accepted an optional order account"
+        }
+      ]
+    },
+    {
+      "name": "builder-payable-account-link",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "claim": "Keep both account references.",
+      "original": "...(account && { account }),",
+      "replacement": "...{},",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "the receipt check follows the payable posting columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the receipt check follows the payable posting columns",
+          "expected": "lost the selected order account"
+        }
+      ]
+    },
+    {
+      "name": "builder-payable-account-stored",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "claim": "Reject a different supplier on the same receipt.",
+      "original": "...(account && { account }),",
+      "replacement": "...{},",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "accepted a different supplier on a configured stock bill"
+        }
+      ]
+    }
+  ]
+}

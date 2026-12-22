@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "packet": "BUILTIN-LINKS-1",
+  "entries": [
+    {
+      "name": "bl-shared-builtin-admitted",
+      "claim": "Crossed company: only a built-in document read in exactly one company (its get carries a company scope) may take a link to an owner record; a shared built-in such as the item, read in every company, never links to one company's record.",
+      "file": "packages/customization/src/apply/link.ts",
+      "original": "  if (!get?.legalEntityScope) return false;\n",
+      "replacement": "  if (!get) return false;\n",
+      "kills": [
+        {
+          "file": "test/unit/builtin-links.test.ts",
+          "name": "the shared catalog lists the built-in sales and purchase orders as link sources, and nothing else built in",
+          "expected": "only company-scoped documents are link sources"
+        },
+        {
+          "file": "test/unit/builtin-links.test.ts",
+          "name": "a required link, a link to a built-in record, and a link on another built-in stay refused",
+          "expected": "this link stays refused"
+        }
+      ],
+      "test": {
+        "files": ["test/unit/builtin-links.test.ts"]
+      }
+    },
+    {
+      "name": "bl-self-raise-ungated",
+      "claim": "Repeated records: a record type raising its own type is limited to states a new record does not start in, so a just-raised record cannot raise again by itself (no runaway chain).",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "      decl.gateStateIds.includes(machine.initialState.targetId)\n",
+      "replacement": "      false\n",
+      "kills": [
+        {
+          "file": "test/unit/builtin-links.test.ts",
+          "name": "a visit raising a visit without a gate, or from the state a new one starts in, is refused in one sentence",
+          "expected": "a self-raise not limited to later states is refused"
+        }
+      ],
+      "test": {
+        "files": ["test/unit/builtin-links.test.ts"]
+      }
+    },
+    {
+      "name": "bl-once-dropped",
+      "claim": "Repeated document: a raise into the built-in sales order through an owner back link, and a raise of a record of the same type, each happen once per source record; a second press with a fresh key creates nothing.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "      const once = target.repeat === 'once' || !!perLine;\n",
+      "replacement": "      const once = !!perLine;\n",
+      "kills": [
+        {
+          "file": "test/postgres/builtin-links.test.ts",
+          "name": "an agreement raises one draft sales order linked back to it; a second press raises nothing",
+          "expected": "a second press raises no second sales order"
+        },
+        {
+          "file": "test/postgres/builtin-links.test.ts",
+          "name": "a Done visit raises one Scheduled visit pointing back; a second press raises nothing; a Scheduled visit cannot raise",
+          "expected": "a second press raises no second visit"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/builtin-links.test.ts"]
+      }
+    }
+  ]
+}

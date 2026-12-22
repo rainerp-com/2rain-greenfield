@@ -15,8 +15,11 @@
  *  5. the slip and its lines are written in Draft and moved to Ready by the
  *     declared capability move, at the server's instant (never a sent time).
  *
- * The input is exactly `{recordId}`; any other key, a time included, refuses
- * (A2). Put back is slice 2: its operation refuses here.
+ * The input is `{recordId}`, and for Take an optional `quantities` list
+ * (TAKE-QUANTITY-1); any other key, a time included, refuses (A2). Named
+ * quantities are taken exactly as typed or refused, never shortened; a line
+ * not named is left out; without the list the slip takes what is still owed.
+ * Put back names a single Taken slip instead of its host, and no quantity.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -27,7 +30,10 @@ import {
 } from '@north-star/compiler';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
+  LINE_STOCK_QUANTITIES,
+  chosenSlipQuantity,
   lineStockPosition,
+  limitedSlipQuantity,
   type LineStockBinding,
   type LineStockHostLine,
   type LineStockSlipLine,
@@ -35,6 +41,8 @@ import {
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
   type RegisteredCapabilityOperationExecutor,
+  type RegisteredCapabilityOperationDefinition,
+  parsePinnedOperationCatalog,
   type RegisteredOperationDefinition,
   SEMANTIC_OPERATION_RESULT_VERSION,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -50,6 +58,8 @@ import type {
 import {
   LineStockStorage,
   lineStockMachines,
+  requireLineStockIsolation,
+  waitingSlipNames,
   type LineStockMachines,
 } from './line-stock-guard.js';
 import {
@@ -61,6 +71,8 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import { assertRecordStateMove } from './record-state-move.js';
+import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
+import { lineStockStepRefusal } from './line-stock-step-words.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -178,25 +190,36 @@ interface Drafted {
   readonly slipId: string;
   readonly slipName: string;
   readonly discarded: readonly string[];
+  /**
+   * CUSTOM-RESERVATION-SOURCE-1: said when a stale slip was discarded while
+   * the record holds stock: the hold stays in place. APPROVAL-COMPOSES-1
+   * (ruling b): on a Put back of a record that still holds, that what comes
+   * back is held for it again.
+   */
+  readonly holdNotice?: string;
+}
+
+interface DraftInput {
+  readonly view: RequestRuntimeView;
+  readonly writer: RegisteredOperationDefinition;
+  readonly storage: LineStockStorage;
+  readonly target: StorageTargetPayloadV1;
+  readonly binding: LineStockBinding;
+  readonly machines: LineStockMachines;
+  readonly company: string;
+  readonly hostId: string;
+  readonly now: string;
+  readonly today: string;
+  readonly tenantId: string;
+  readonly environmentId: string;
+  /** TAKE-QUANTITY-1: what to take per line; absent, all that is owed. */
+  readonly quantities?: ReadonlyMap<string, string>;
 }
 
 /** Steps 1-5 inside the receipt's transaction. */
 async function draftTake(
   client: PoolClient,
-  input: {
-    readonly view: RequestRuntimeView;
-    readonly writer: RegisteredOperationDefinition;
-    readonly storage: LineStockStorage;
-    readonly target: StorageTargetPayloadV1;
-    readonly binding: LineStockBinding;
-    readonly machines: LineStockMachines;
-    readonly company: string;
-    readonly hostId: string;
-    readonly now: string;
-    readonly today: string;
-    readonly tenantId: string;
-    readonly environmentId: string;
-  },
+  input: DraftInput,
 ): Promise<Drafted> {
   const { storage, binding, machines, company, hostId } = input;
   const names = namesOf(binding);
@@ -232,13 +255,19 @@ async function draftTake(
     binding.host.location.on === 'header'
       ? `, ${storage.relation(host, binding.host.location.relation)}::text AS location`
       : ', NULL::text AS location';
+  // APPROVAL-COMPOSES-1: the record's state, read under the same lock.
+  const takeIn = binding.host.takeIn;
+  const hostState = takeIn
+    ? `, ${storage.column(host, takeIn.field)}::text AS state`
+    : ', NULL::text AS state';
   const held = await client.query<{
     company: string;
     label: string | null;
     location: string | null;
+    state: string | null;
   }>(
     `SELECT ${storage.company(host)}::text AS company,
-            ${storage.column(host, names.hostLabel)}::text AS label${hostLocation}
+            ${storage.column(host, names.hostLabel)}::text AS label${hostLocation}${hostState}
        FROM ${storage.table(host)}
       WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid
         AND ${storage.archived(host)} IS NULL
@@ -248,6 +277,11 @@ async function draftTake(
   // Company and ID are the key: at most one row.
   const record = held.rows[0];
   if (!record) return refuse('Unavailable');
+  // APPROVAL-COMPOSES-1: only in a declared take state. A move into one that
+  // needs an approval ran only with a decision, so an unapproved record
+  // never gets here; while the slip waits, no move takes the record out.
+  if (takeIn && !takeIn.states.includes(String(record.state)))
+    return refuse(lineStockStepRefusal(input.view, binding, 'taken'));
 
   // 2. Stale slips and returns: discarded only from Ready (N8).
   const discarded: string[] = [];
@@ -350,12 +384,16 @@ async function draftTake(
   const unit = binding.host.unit
     ? `l.${storage.column(line, binding.host.unit)}::text`
     : 'NULL::text';
+  const limit = binding.host.limitPerSlip
+    ? `trim_scale(l.${storage.column(line, binding.host.limitPerSlip)})::text`
+    : 'NULL::text';
   const lines = await client.query<{
     id: string;
     number: string;
     item: string | null;
     stocked: boolean;
     quantity: string | null;
+    limit_per_slip: string | null;
     location: string | null;
     unit: string | null;
     base_unit: string | null;
@@ -366,6 +404,7 @@ async function draftTake(
             l.${storage.relation(line, binding.host.item)}::text AS item,
             COALESCE(i.${itemColumn(names.itemPolicy)} = $2, false) AS stocked,
             trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
+            ${limit} AS limit_per_slip,
             ${lineLocation} AS location,
             ${unit} AS unit,
             i.${itemColumn(names.itemBaseUnit)}::text AS base_unit,
@@ -373,6 +412,8 @@ async function draftTake(
        FROM ${storage.table(line)} l
        LEFT JOIN north_star_module.${quote(item.physicalTableName)} i
          ON i.${quote(item.recordIdentity.column)} = l.${storage.relation(line, binding.host.item)}
+        AND i.tenant_id = l.tenant_id AND i.environment_id = l.environment_id
+        ${item.legalEntity ? `AND i.${quote(item.legalEntity.column)} = l.${storage.company(line)}` : ''}
       WHERE l.${storage.relation(line, binding.host.lines)} = $1
         AND l.${storage.company(line)} = $3::uuid
         AND l.${storage.archived(line)} IS NULL
@@ -426,10 +467,40 @@ async function draftTake(
     quantity: row.quantity,
   }));
   const position = lineStockPosition(hostLines, slipLines);
+  const chosen = input.quantities;
+  const scale = slipLine.columns.find(
+    (c) => c.canonicalFieldId === issue.roles.quantity,
+  )?.fieldContract.bounds.scale;
+  if (chosen) {
+    for (const lineId of chosen.keys())
+      if (!lines.rows.some((row) => row.id === lineId))
+        return refuse(
+          'A quantity names a line that is not on this record. Open it again.',
+        );
+    if (typeof scale !== 'number') return malformed();
+  }
   const toTake = position.lines.flatMap((p) => {
+    const typed = chosen?.get(p.lineId);
+    if (chosen) {
+      if (typed === undefined) return [];
+      const row = lines.rows.find((r) => r.id === p.lineId)!;
+      const quantity = chosenSlipQuantity(typed, {
+        owed: p.status.kind === 'toTake' ? p.status.quantity : '0',
+        limit: binding.host.limitPerSlip ? row.limit_per_slip : null,
+        scale: scale!,
+      });
+      if ('problem' in quantity)
+        return refuse(`Line ${row.number}: ${quantity.problem}`);
+      return [{ ...row, outstanding: quantity.quantity }];
+    }
     if (p.status.kind !== 'toTake') return [];
     const row = lines.rows.find((r) => r.id === p.lineId)!;
-    return [{ ...row, outstanding: p.status.quantity }];
+    const quantity = binding.host.limitPerSlip
+      ? limitedSlipQuantity(p.status.quantity, row.limit_per_slip)
+      : p.status.quantity;
+    if (quantity === null)
+      return refuse(`Line ${row.number} needs a positive quantity per slip.`);
+    return [{ ...row, outstanding: quantity }];
   });
   if (toTake.length === 0)
     refuse(`Nothing on this record is left to take from stock.`);
@@ -507,6 +578,9 @@ async function draftTake(
     );
   }
   await recordCreations(client, slipLine, company, slipLineIds);
+  // CUSTOM-RESERVATION-SOURCE-1: preparing relieves no hold. The stock
+  // stays held for this record until the slip is posted, where the posting
+  // kernel relieves it by what the slip takes (`planLineStockHoldRelief`).
   const readied = await moveState(
     client,
     input.view,
@@ -522,7 +596,194 @@ async function draftTake(
     },
   );
   if (!readied) return malformed();
-  return { slipId, slipName, discarded };
+  // CUSTOM-RESERVATION-SOURCE-1: a discarded slip never touches a hold.
+  const holdNotice =
+    discarded.length &&
+    (await lineStockHoldsLive(
+      client,
+      input.target,
+      binding,
+      { tenantId: input.tenantId, environmentId: input.environmentId },
+      company,
+      hostId,
+    ))
+      ? `${discarded.join(', ')} ${discarded.length === 1 ? 'was' : 'were'} discarded; the ${binding.noun} stay held for this record.`
+      : undefined;
+  return {
+    slipId,
+    slipName,
+    discarded,
+    ...(holdNotice !== undefined && { holdNotice }),
+  };
+}
+
+// A Put back operation has no caller-chosen binding. Resolve its one Ready
+// move and its read-back against a unique active Take in the pinned catalog.
+// The pair must share a draft grant. The posting grant remains separate.
+function resolveDraft(
+  catalog: unknown,
+  writer: RegisteredCapabilityOperationDefinition,
+  destination: string,
+) {
+  if (writer.lineStock) {
+    return {
+      binding: writer.lineStock,
+      take: writer.operationId,
+      originalGet: null,
+    };
+  }
+  const moves = writer.effect.moves;
+  const move = moves?.[0];
+  if (!move || moves?.length !== 1 || move.entityId !== destination)
+    return malformed();
+  const operations = parsePinnedOperationCatalog(catalog);
+  const candidates = operations.flatMap((take) => {
+    if (
+      !('lineStock' in take) ||
+      !take.lineStock ||
+      take.lifecycle !== 'active' ||
+      take.permissionId !== writer.permissionId
+    )
+      return [];
+    const binding = take.lineStock;
+    const post = operations.find(
+      (o) => o.operationId === binding.return.returnOperation,
+    );
+    if (!post || post.lifecycle !== 'active' || !('documentPosting' in post))
+      return [];
+    const back = post.documentPosting;
+    if (
+      back?.bindingVersion !== 'documentStock/v3' ||
+      back.effect !== 'return' ||
+      back.header.entity !== destination ||
+      back.issueOperation !== binding.slip.issueOperation ||
+      back.state.field !== move.stateFieldId ||
+      back.state.from !== move.toStateId
+    )
+      return [];
+    const machines = lineStockMachines(catalog, take.operationId, binding);
+    if (machines.back.draft !== move.fromStateId) return [];
+    return [
+      { binding, take: take.operationId, originalGet: take.readBackQueryId },
+    ];
+  });
+  if (candidates.length !== 1) return malformed();
+  return candidates[0]!;
+}
+
+// A full return has no editable lines. Its only source is a confirmed
+// issue. Recheck the source and its host under the same host lock as Take.
+// Confirmation later mirrors the original movements and their frozen cost.
+async function draftPutBack(
+  client: PoolClient,
+  input: DraftInput,
+  original: string,
+): Promise<Drafted> {
+  const { storage, binding, machines, company, hostId } = input;
+  const host = storage.entity(binding.host.entity);
+  const slip = storage.entity(machines.slip.entityId);
+  const back = storage.entity(machines.back.entityId);
+  // APPROVAL-COMPOSES-1 (review fix): Put back returns stock, so it waits
+  // for the same steps as Take; the state is read under the same lock.
+  const takeIn = binding.host.takeIn;
+  const held = await client.query<{ state: string | null }>(
+    `SELECT ${takeIn ? `${storage.column(host, takeIn.field)}::text` : 'NULL::text'} AS state
+       FROM ${storage.table(host)}
+     WHERE ${storage.id(host)}=$1 AND ${storage.company(host)}=$2::uuid
+       AND ${storage.archived(host)} IS NULL FOR UPDATE`,
+    [hostId, company],
+  );
+  if (held.rowCount !== 1) return refuse('Unavailable');
+  if (takeIn && !takeIn.states.includes(String(held.rows[0]!.state)))
+    return refuse(lineStockStepRefusal(input.view, binding, 'put back'));
+  const source = await client.query<{ name: string }>(
+    `SELECT ${storage.column(slip, machines.slip.nameFieldId)}::text AS name
+       FROM ${storage.table(slip)}
+      WHERE ${storage.id(slip)}=$1 AND ${storage.company(slip)}=$2::uuid
+        AND ${storage.relation(slip, binding.slip.host)}=$3
+        AND ${storage.column(slip, machines.slip.stateFieldId)}=$4
+        AND ${storage.archived(slip)} IS NULL FOR UPDATE`,
+    [original, company, hostId, machines.slip.taken],
+  );
+  if (source.rowCount !== 1) return refuse('Unavailable');
+  // Put back only declares Draft -> Ready. A waiting document, even one
+  // from another day, must first be confirmed or explicitly discarded.
+  const waiting = await waitingSlipNames(
+    client,
+    storage,
+    machines,
+    binding,
+    hostId,
+    company,
+  );
+  if (waiting.length > 0)
+    return refuse('A stock slip is waiting. Confirm or discard it first.');
+  const posted = await client.query(
+    `SELECT 1 FROM ${storage.table(back)}
+      WHERE ${storage.relation(back, machines.back.slipRelationId)}=$1
+        AND ${storage.company(back)}=$2::uuid
+        AND ${storage.column(back, machines.back.stateFieldId)}=$3`,
+    [original, company, machines.back.returned],
+  );
+  if (posted.rowCount !== 0)
+    return refuse('This slip has already been put back.');
+  const slipId = randomUUID();
+  const slipName = source.rows[0]!.name;
+  const prefix = back.entityId.replace(':entity.', ':field.');
+  await client.query(
+    `INSERT INTO ${storage.table(back)}
+      (tenant_id, environment_id, ${storage.company(back)}, ${storage.id(back)},
+       ${storage.revision(back)}, ${storage.archived(back)},
+       ${storage.column(back, prefix + '_name')}, ${storage.column(back, prefix + '_returned_at')},
+       ${storage.relation(back, binding.return.host)}, ${storage.relation(back, machines.back.slipRelationId)},
+       ${storage.column(back, machines.back.stateFieldId)})
+      VALUES ($1,$2,$3,$4,1,NULL,$5,$6::timestamptz,$7,$8,$9)`,
+    [
+      input.tenantId,
+      input.environmentId,
+      company,
+      slipId,
+      slipName,
+      input.now,
+      hostId,
+      original,
+      machines.back.draft,
+    ],
+  );
+  await recordCreations(client, back, company, [slipId]);
+  const ready = await moveState(
+    client,
+    input.view,
+    input.writer,
+    storage,
+    company,
+    slipId,
+    {
+      entity: back,
+      stateFieldId: machines.back.stateFieldId,
+      from: machines.back.draft,
+      to: machines.back.ready,
+    },
+  );
+  if (!ready) return malformed();
+  // APPROVAL-COMPOSES-1 (ruling b): the person is told, before confirming,
+  // that what comes back is held for this record again.
+  const holdNotice = (await lineStockRecordHolds(
+    client,
+    input.target,
+    input.view.projections.operation.payload,
+    binding,
+    company,
+    hostId,
+  ))
+    ? `When ${slipName} is put back, the ${binding.noun} that come back are held for this record again while it still needs them.`
+    : undefined;
+  return {
+    slipId,
+    slipName,
+    discarded: [],
+    ...(holdNotice !== undefined && { holdNotice }),
+  };
 }
 
 function draftExecutor(
@@ -531,35 +792,64 @@ function draftExecutor(
   const target = ctx.projection(PROJECTION_FAMILY_IDS.storageTarget)
     .payload as StorageTargetPayloadV1;
   const storage = new LineStockStorage(target);
-  const bindingOf = (definition: { lineStock?: LineStockBinding }) => {
-    // Put back drafts from slice 2.
-    if (!definition.lineStock)
-      return refuse('Putting things back in stock is coming soon.');
-    return definition.lineStock;
-  };
-  const hostIdOf = (input: unknown): string => {
+  const sourceIdOf = (input: unknown, take: boolean): string => {
     if (
       !input ||
       typeof input !== 'object' ||
       Array.isArray(input) ||
-      Object.keys(input).length !== 1 ||
+      Object.keys(input).some(
+        (key) => key !== 'recordId' && !(take && key === LINE_STOCK_QUANTITIES),
+      ) ||
       typeof (input as { recordId?: unknown }).recordId !== 'string'
     )
       return refuse('Take from stock needs the record and nothing else.');
     return (input as { recordId: string }).recordId;
   };
+  // TAKE-QUANTITY-1: an empty list never means "everything".
+  const quantitiesOf = (
+    input: unknown,
+  ): ReadonlyMap<string, string> | undefined => {
+    if (!Object.hasOwn(input as object, LINE_STOCK_QUANTITIES))
+      return undefined;
+    const list = (input as Record<string, unknown>)[LINE_STOCK_QUANTITIES];
+    if (!Array.isArray(list) || list.length === 0)
+      return refuse('Enter a quantity for at least one line.');
+    const quantities = new Map<string, string>();
+    for (const entry of list as readonly unknown[]) {
+      const { lineId, quantity } = (entry ?? {}) as Record<string, unknown>;
+      if (
+        typeof lineId !== 'string' ||
+        typeof quantity !== 'string' ||
+        Object.keys(entry as object).length !== 2
+      )
+        return refuse('Each quantity needs its line and nothing else.');
+      if (quantities.has(lineId))
+        return refuse('A line can be named only once on a slip.');
+      quantities.set(lineId, quantity);
+    }
+    return quantities;
+  };
   return {
     capabilityId: LINE_STOCK_DRAFT_CAPABILITY,
     async prepareAuthorization(r) {
-      const binding = bindingOf(r.definition);
-      const hostId = hostIdOf(r.input);
+      const catalog = r.view.projections.operation.payload;
       const query = r.readBackDefinition;
+      const { binding, take, originalGet } = resolveDraft(
+        catalog,
+        r.definition,
+        query.sourceEntityId,
+      );
+      const hostId = sourceIdOf(r.input, !originalGet);
       if (
         query.queryType !== 'get' ||
         query.legalEntityScope?.cardinality !== 'exactlyOne'
       )
         return malformed();
-      const host = storage.entity(binding.host.entity);
+      const host = storage.entity(
+        originalGet
+          ? lineStockMachines(catalog, take, binding).slip.entityId
+          : binding.host.entity,
+      );
       // A record ID may be reused in another company: never take the first
       // row. A served address pins the company; otherwise exactly one live
       // row may be one this person can prepare in.
@@ -621,34 +911,60 @@ function draftExecutor(
       };
     },
     async execute(r) {
-      const binding = bindingOf(r.definition);
-      const hostId = hostIdOf(r.input);
+      const catalog = r.view.projections.operation.payload;
+      const { binding, take, originalGet } = resolveDraft(
+        catalog,
+        r.definition,
+        r.readBackDefinition.sourceEntityId,
+      );
+      const sourceId = sourceIdOf(r.input, !originalGet);
+      const quantities = quantitiesOf(r.input);
       const company = r.authorization.legalEntityReadScopeIds[0];
       if (!company) return malformed();
-      const machines = lineStockMachines(
-        r.view.projections.operation.payload,
-        r.definition.operationId,
-        binding,
-      );
-      // The person must be able to read the record itself (§4.2 item 6).
-      const hostGet = `${binding.host.entity.replace(':entity.', ':query.')}_get`;
-      try {
-        const read = await ctx.queryGateway.invoke(r.view, {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId: hostGet,
-          arguments: {
-            recordId: hostId,
-            [`${hostGet.replace(':query.', ':parameter.')}_legal_entity_scope`]:
-              company,
-          },
-        });
-        if (!read.records.some((row) => row.recordId === hostId))
-          refuse('Unavailable');
-      } catch (error) {
-        if (error instanceof SemanticQueryPolicyDeniedError)
-          refuse('Unavailable');
-        throw error;
+      const machines = lineStockMachines(catalog, take, binding);
+      const requireRead = async (
+        queryId: string,
+        recordId: string,
+        relation?: string,
+      ) => {
+        try {
+          const read = await ctx.queryGateway.invoke(r.view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId,
+            arguments: {
+              ...(relation && { relationTargets: [relation] }),
+              recordId,
+              [queryId.replace(':query.', ':parameter.') +
+              '_legal_entity_scope']: company,
+            },
+          });
+          const row = read.records.find(
+            (row) => row.recordId === recordId && !row.archived,
+          );
+          if (!row) return refuse('Unavailable');
+          return row;
+        } catch (error) {
+          if (error instanceof SemanticQueryPolicyDeniedError)
+            return refuse('Unavailable');
+          throw error;
+        }
+      };
+      let hostId = sourceId;
+      if (originalGet) {
+        const original = await requireRead(
+          originalGet,
+          sourceId,
+          binding.slip.host,
+        );
+        const owner = original.relationLabels?.[binding.slip.host]?.recordId;
+        if (!owner || original.entityId !== machines.slip.entityId)
+          return refuse('Unavailable');
+        hostId = owner;
       }
+      await requireRead(
+        binding.host.entity.replace(':entity.', ':query.') + '_get',
+        hostId,
+      );
       const now = ctx.currentInstant();
       let drafted: Drafted | undefined;
       const trust = await new PostgresTrustService(
@@ -673,22 +989,29 @@ function draftExecutor(
             }))
           )
             return malformed();
+          // Locking the host serializes drafts, but only a fresh statement
+          // snapshot sees the waiting slip inserted by the previous holder.
+          await requireLineStockIsolation(client);
           const today = await businessDay(client, r.context.tenantId, now);
+          const input: DraftInput = {
+            view: r.view,
+            writer: r.definition,
+            storage,
+            target,
+            binding,
+            machines,
+            company,
+            hostId,
+            now,
+            today,
+            tenantId: r.context.tenantId,
+            environmentId: r.context.environmentId,
+            ...(quantities && { quantities }),
+          };
           drafted = await withModuleRuntimeRole(client, () =>
-            draftTake(client, {
-              view: r.view,
-              writer: r.definition,
-              storage,
-              target,
-              binding,
-              machines,
-              company,
-              hostId,
-              now,
-              today,
-              tenantId: r.context.tenantId,
-              environmentId: r.context.environmentId,
-            }),
+            originalGet
+              ? draftPutBack(client, input, sourceId)
+              : draftTake(client, input),
           );
           const metadata = {
             companyId: { classification: 'INTERNAL' as const, value: company },
@@ -703,6 +1026,9 @@ function draftExecutor(
               slipId: drafted.slipId,
               slipName: drafted.slipName,
               discarded: drafted.discarded,
+              ...(drafted.holdNotice !== undefined && {
+                holdNotice: drafted.holdNotice,
+              }),
             },
             command: {
               actionId: r.definition.operationId,
@@ -723,12 +1049,16 @@ function draftExecutor(
               change: {
                 changeDocumentId: randomUUID(),
                 recordId: drafted.slipId,
-                recordType: machines.slip.entityId,
+                recordType: originalGet
+                  ? machines.back.entityId
+                  : machines.slip.entityId,
                 revision: 2,
                 changes: [
                   {
                     classification: 'INTERNAL' as const,
-                    fieldId: auditFieldId('line_stock_slip'),
+                    fieldId: auditFieldId(
+                      originalGet ? 'line_stock_return' : 'line_stock_slip',
+                    ),
                     oldState: { state: 'ABSENT' as const },
                     newState: {
                       state: 'VALUE' as const,
@@ -740,7 +1070,7 @@ function draftExecutor(
               event: {
                 eventId: randomUUID(),
                 eventSchemaVersion: 'northstar.line-stock-slip-event/v1',
-                eventType: `${LINE_STOCK_DRAFT_CAPABILITY.split(':')[0]!}:event.line_stock_slip_drafted`,
+                eventType: `${LINE_STOCK_DRAFT_CAPABILITY.split(':')[0]!}:event.${originalGet ? 'line_stock_return_drafted' : 'line_stock_slip_drafted'}`,
                 payload: metadata,
               },
               outbox: {
@@ -784,6 +1114,18 @@ function draftExecutor(
         operationId: r.definition.operationId,
         outcome: 'succeeded',
         readBack,
+        // CUSTOM-RESERVATION-SOURCE-1: a stale slip was discarded while the
+        // record holds stock; the person is told the hold stays (a replay
+        // says it again from its receipt).
+        ...(() => {
+          const notice =
+            drafted?.holdNotice ??
+            (trust.mutationResult as { holdNotice?: string } | undefined)
+              ?.holdNotice;
+          return notice === undefined
+            ? {}
+            : { capabilityResult: { holdNotice: notice } };
+        })(),
         trust: {
           changeDocumentId: trust.changeDocumentId,
           domainEventId: trust.domainEventId,

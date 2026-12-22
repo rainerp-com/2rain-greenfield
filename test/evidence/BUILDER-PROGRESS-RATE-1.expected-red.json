@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BUILDER-PROGRESS-RATE-1",
+  "entries": [
+    {
+      "name": "progress-rate-currency",
+      "claim": "Keep the currency on the progress header even when no currency exists on the order.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "...(rate\n          ? [{ label: 'Currency', type: 'currency', required: true }]",
+      "replacement": "...(rate\n          ? [{ label: 'Currency', type: 'currency', required: false }]",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "progress can capture an independent exact unit rate and currency on either plan"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "progress can capture an independent exact unit rate and currency on either plan",
+          "expected": "the progress header lost its own currency"
+        }
+      ]
+    },
+    {
+      "name": "progress-rate-precision",
+      "claim": "Preserve high precision for an entered unit rate.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "requiredColumn({ label: rate, format: 'exactDecimal' })",
+      "replacement": "{...requiredColumn({ label: rate, format: 'exactDecimal' }),scale:2}",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "progress can capture an independent exact unit rate and currency on either plan"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "progress can capture an independent exact unit rate and currency on either plan",
+          "expected": "the selected progress rate lost precision"
+        }
+      ]
+    },
+    {
+      "name": "progress-rate-distinct",
+      "claim": "Reject a rate with a name reserved for progress quantity.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "['unit', 'quantity', 'line_number', 'parent', 'origin'].includes(",
+      "replacement": "['unit', 'line_number', 'parent', 'origin'].includes(",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "progress can capture an independent exact unit rate and currency on either plan"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "progress can capture an independent exact unit rate and currency on either plan",
+          "expected": "expected an independent rate label"
+        }
+      ]
+    },
+    {
+      "name": "progress-rate-decision",
+      "claim": "Carry the selected progress field through save and submit.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"previewProgressRate\" value=\"${progressRateName}\"",
+      "replacement": "type=\"hidden\" name=\"previewProgressRate\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder carries a separate progress rate through both signed decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder carries a separate progress rate through both signed decisions",
+          "expected": "the decision lost the progress rate field"
+        }
+      ]
+    }
+  ]
+}

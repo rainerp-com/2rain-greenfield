@@ -22,6 +22,7 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
 import { acknowledgementForBase } from '../helpers/reports-preceding-release.js';
 import { projectionPayload } from '../compiler/helpers.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const base = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -175,7 +176,7 @@ test('the compiler uses exact scope columns and a partial index, and replays ind
     base,
     tip: serializeRelease(
       parseCompiledApplication(
-        JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+        readCompiledRelease('apps/web/release/app.compiled'),
       ).application,
     ),
     chain,

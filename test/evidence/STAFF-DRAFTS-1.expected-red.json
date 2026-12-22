@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "STAFF-DRAFTS-1",
+  "entries": [
+    {
+      "name": "runtime-cannot-insert-preparation",
+      "claim": "In pilot the ERP's runtime login cannot insert a release preparation or its receipt, so it cannot put a change in front of reviewers under a description it wrote; only the staff worker's verifier-only function can (review R1).",
+      "file": "db/migrations/0207_staff_review_requests.sql",
+      "original": "  REVOKE INSERT ON platform.release_activation_preparations,platform.transition_preparation_receipts FROM north_star_runtime;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-review-requests.test.ts"],
+        "namePattern": "only the staff worker makes them visible"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-requests.test.ts",
+          "name": "signed-in authors request reviews on the runtime login and only the staff worker makes them visible to reviewers",
+          "expected": "the runtime login inserted a forged review"
+        }
+      ]
+    },
+    {
+      "name": "review-request-author",
+      "claim": "A signed-in author can request a review only of a change they drafted themselves; another author's request is refused and records nothing.",
+      "file": "db/migrations/0207_staff_review_requests.sql",
+      "original": "  IF k.authored_by IS DISTINCT FROM s.principal_id THEN RAISE EXCEPTION 'STAFF_REVIEW_UNAVAILABLE'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-review-requests.test.ts"],
+        "namePattern": "only the staff worker makes them visible"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-requests.test.ts",
+          "name": "signed-in authors request reviews on the runtime login and only the staff worker makes them visible to reviewers",
+          "expected": "another author requested a review of the owner’s change"
+        }
+      ]
+    },
+    {
+      "name": "review-request-grant-lost",
+      "claim": "A review is never prepared for an author who no longer holds Customize author when the worker prepares it (review R3, checked in the inserting transaction).",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "  ELSIF NOT north_star_internal.staff_holds_customize_author(t,e,author) THEN refusal := 'GRANT_LOST'; END IF;\n",
+      "replacement": "  ELSIF false THEN refusal := 'GRANT_LOST'; END IF;\n",
+      "test": {
+        "files": ["test/postgres/staff-review-requests.test.ts"],
+        "namePattern": "only the staff worker makes them visible"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-requests.test.ts",
+          "name": "signed-in authors request reviews on the runtime login and only the staff worker makes them visible to reviewers",
+          "expected": "a review was prepared for an author who lost the grant"
+        }
+      ]
+    },
+    {
+      "name": "review-request-session-revoked",
+      "claim": "Signing out (revoking the requesting session family) cancels a pending review request; idle expiry alone does not (ruling 3).",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "  ELSIF EXISTS (SELECT FROM platform.staff_sessions s WHERE s.family_id=q.session_family_id AND s.revoked_at IS NOT NULL)\n    THEN refusal := 'SESSION_ENDED';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-review-requests.test.ts"],
+        "namePattern": "only the staff worker makes them visible"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-requests.test.ts",
+          "name": "signed-in authors request reviews on the runtime login and only the staff worker makes them visible to reviewers",
+          "expected": "a signed-out session’s request was prepared"
+        }
+      ]
+    },
+    {
+      "name": "withdrawn-review-offered",
+      "claim": "A review its author withdrew is no longer offered for a decision.",
+      "file": "db/migrations/0217_by_name_narrows_full_roles.sql",
+      "original": "    -- STAFF-DRAFTS-1: a review its author withdrew is never offered again.\n    AND NOT EXISTS (SELECT FROM platform.staff_customize_review_requests w\n      WHERE (w.tenant_id,w.environment_id,w.preparation_id)=(t,e,target) AND w.status='WITHDRAWN')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-review-requests.test.ts"],
+        "namePattern": "only the staff worker makes them visible"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-requests.test.ts",
+          "name": "signed-in authors request reviews on the runtime login and only the staff worker makes them visible to reviewers",
+          "expected": "a withdrawn review stayed on Decisions"
+        }
+      ]
+    },
+    {
+      "name": "worker-trusts-runtime-admission",
+      "claim": "The staff worker refuses a candidate release that the runtime login verified and admitted itself, because activation does not re-run verification (review R6). Since STAFF-APPROVAL-MERGE-1 (review B2) the worker verifies the candidate itself until it has recorded its own admission, so an admission row proves nothing: a worker that skips its own verification writes no witness, and the inserting function refuses the very first review.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "          request.admitted ? ensureReleaseAdmitted : admitReleaseVerifiedHere\n",
+      "replacement": "          ensureReleaseAdmitted\n",
+      "test": {
+        "files": ["test/postgres/staff-review-requests.test.ts"],
+        "namePattern": "only the staff worker makes them visible"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-requests.test.ts",
+          "name": "signed-in authors request reviews on the runtime login and only the staff worker makes them visible to reviewers",
+          "expected": "the worker did not verify the candidate itself, so the inserting function found no witness for its evidence"
+        }
+      ]
+    },
+    {
+      "name": "drafted-by-another",
+      "claim": "When a second author saves exactly the change a first author already saved, the second author is refused instead of being handed the first author's change.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        reusedRow.authored_by !== context.principalId\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/postgres/staff-review-requests.test.ts"],
+        "namePattern": "only the staff worker makes them visible"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-requests.test.ts",
+          "name": "signed-in authors request reviews on the runtime login and only the staff worker makes them visible to reviewers",
+          "expected": "a second author was handed the first author’s change"
+        }
+      ]
+    }
+  ]
+}

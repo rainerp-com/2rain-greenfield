@@ -191,8 +191,8 @@
       "name": "stock-count-post-grant-ignored",
       "claim": "The gateway refuses posting when the principal has the read grant but lacks the Post transition grant.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "        if (decision.decision === 'DENY') {\n          throw new SemanticOperationPolicyDeniedError(",
-      "replacement": "        if (decision.decision === 'DENY' &&\n          (request.operationId !== 'northstar.app:operation.stock_count_post' || permissionId !== definition.permissionId)) {\n          throw new SemanticOperationPolicyDeniedError(",
+      "original": "        if (\n          decision.decision === 'DENY' ||\n          (targetAccess &&\n            (decision.policyVersion !== boundaryDecision.policyVersion ||\n              decision.policyVersion !== view.entryPolicyVersion))\n        ) {\n          throw new SemanticOperationPolicyDeniedError(\n            request.operationId,\n            view,\n          );\n        }\n",
+      "replacement": "        if (\n          (decision.decision === 'DENY' && (request.operationId !== 'northstar.app:operation.stock_count_post' || permissionId !== definition.permissionId)) ||\n          (targetAccess &&\n            (decision.policyVersion !== boundaryDecision.policyVersion ||\n              decision.policyVersion !== view.entryPolicyVersion))\n        ) {\n          throw new SemanticOperationPolicyDeniedError(\n            request.operationId,\n            view,\n          );\n        }\n",
       "test": {
         "files": ["test/postgres/inventory-stock-counts.test.ts"],
         "namePattern": "STOCK-COUNTS: each transition refuses when its own permission is absent"

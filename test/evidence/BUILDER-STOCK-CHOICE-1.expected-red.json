@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STOCK-CHOICE-1",
+  "entries": [
+    {
+      "name": "stock-choice-bundle",
+      "claim": "The reviewed document includes the stock action bound to the chosen quantity.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "return { ...change, patches: [...change.patches, stock] };",
+      "replacement": "return change;",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked document with an Item reference compiles its own stock issue and return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked document with an Item reference compiles its own stock issue and return",
+          "expected": "one reviewed change must pin the chosen stock roles"
+        }
+      ]
+    },
+    {
+      "name": "stock-choice-replay",
+      "claim": "A changed stock binding does not survive reconstruction.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "return expected !== null && isDeepStrictEqual(expected, patch);",
+      "replacement": "return expected !== null && (stock !== undefined || isDeepStrictEqual(expected, patch));",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked document with an Item reference compiles its own stock issue and return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked document with an Item reference compiles its own stock issue and return",
+          "expected": "a changed stock binding reached staff review"
+        }
+      ]
+    },
+    {
+      "name": "stock-choice-form",
+      "claim": "Both decisions include the selected stock action.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"previewStock\" value=\"take\"",
+      "replacement": "type=\"hidden\" name=\"missingStock\" value=\"take\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder offers stock only on eligible previews and preserves the explicit choice"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder offers stock only on eligible previews and preserves the explicit choice",
+          "expected": "lost or repeated stock choice on"
+        }
+      ]
+    },
+    {
+      "name": "stock-choice-service",
+      "claim": "The stock choice reaches the signed-in proposal.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "...(target.document.stock !== undefined && {",
+      "replacement": "...(false && target.document.stock !== undefined && {",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
+          "expected": "cost method was absent from the signed proposal"
+        }
+      ]
+    }
+  ]
+}

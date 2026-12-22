@@ -1,5 +1,5 @@
 import { completeTask } from './complete-task.js';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
@@ -99,6 +99,101 @@ test('a sales line is priced from its customer’s price list, by quantity break
       '540.00',
     );
     await expect(line).toContainText('Manual price');
+
+    // The owner uses the very same dated list on a new document. Keep
+    // the original fixture and catalog so the two paths have one oracle.
+    await page.goto(new URL('/?customize', url).href);
+    const create = page.locator('[data-customize-form="addRecordType"]');
+    await create.locator('[name="label"]').fill('Site visit');
+    await create
+      .locator('[name="companyOwnership"]')
+      .selectOption('entityOwned');
+    await create.getByText('Line table', { exact: true }).click();
+    await create.locator('[name="lines_label"]').fill('Jobs');
+    const quantityLabel = create.getByLabel('Price lines from the catalog');
+    await quantityLabel.fill('Hours');
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(quantityLabel).toBeVisible();
+      await expect(quantityLabel).toHaveValue('Hours');
+      expect(
+        await quantityLabel.evaluate((el) => {
+          const bounds = el.getBoundingClientRect();
+          return bounds.left >= 0 && bounds.right <= window.innerWidth;
+        }),
+      ).toBe(true);
+    }
+    const waitForCustomizeStep = async (target: Locator) => {
+      const refusal = page.locator('[data-customize-refusal]');
+      await expect(target.or(refusal)).toBeVisible({ timeout: 180_000 });
+      if (await refusal.count()) {
+        throw new Error(`Customize refused: ${await refusal.textContent()}`);
+      }
+    };
+    await create
+      .getByRole('button', { name: 'Draft this record type' })
+      .click({ timeout: 180_000 });
+    const diff = page.locator('[data-customize-diff] pre');
+    await waitForCustomizeStep(diff);
+    await expect(diff).toContainText(
+      'This change grants no permission to override a price',
+    );
+    await page
+      .getByRole('button', { name: 'Approve', exact: true })
+      .click({ timeout: 180_000 });
+    const activate = page.getByRole('button', {
+      name: 'Activate now',
+      exact: true,
+    });
+    await waitForCustomizeStep(activate);
+    await activate.click({ timeout: 180_000 });
+    const open = page.getByRole('link', {
+      name: 'Open Site visit',
+      exact: true,
+    });
+    await waitForCustomizeStep(open);
+    await open.click({ timeout: 180_000 });
+    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('[name$=":field.custom_site_visit_name"]')
+      .fill('Repair');
+    await pick(page, 'Customer', 'Alpine', 'Alpine Office Supply');
+    await page
+      .locator('[name$=":field.custom_site_visit_pricing_date"]')
+      .fill('2026-10-05');
+    await page.getByLabel('Line 1 hours', { exact: true }).fill('55');
+    await pick(page, 'Line 1 item', 'Field notebook', 'Field notebook');
+    await expect(
+      page.getByLabel('Line 1 unit price', { exact: true }),
+    ).toHaveText('8.75');
+    await expect(
+      page.getByLabel('Line 1 schedule', { exact: true }),
+    ).toHaveText(list.code);
+    // With all pricing inputs unchanged these edits must replace the
+    // read-only outputs in place. A whole-page refresh can hide stale data.
+    let documents = 0;
+    let fragments = 0;
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) documents++;
+      if (request.headers()['x-rain-fragment'] === '1') fragments++;
+    });
+    const price = page.getByLabel('Line 1 unit price', { exact: true });
+    const schedule = page.getByLabel('Line 1 schedule', { exact: true });
+    await field(page, 'Line 1 item').locator('[data-reference-clear]').click();
+    await expect(price).toHaveText('\u2014');
+    await expect(schedule).toHaveText('\u2014');
+    await pick(page, 'Line 1 item', 'OFF-100', 'Field notebook');
+    await expect(price).toHaveText('8.75');
+    await expect(schedule).toHaveText(list.code);
+    expect(fragments).toBeGreaterThanOrEqual(2);
+    expect(documents, 'clearing and reselecting reloaded the form').toBe(0);
+    await capture(page, testInfo, 'custom-priced-lines');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(page).toHaveURL(/custom_site_visit_detail/u);
+    const job = dataset('custom_site_visit_lines').locator('tbody tr').first();
+    await expect(job).toContainText('Field notebook');
+    await expect(job).toContainText('8.75');
+    await expect(job).toContainText(list.code);
   });
 });
 
@@ -169,6 +264,8 @@ async function fixture(
       'test/helpers/order-entry-fixture.ts',
       '--serve',
       '--verify',
+      // The owner publishes a successor release in this same database.
+      '--lineage-install',
     ],
     {
       cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
@@ -208,6 +305,9 @@ async function fixture(
     });
   try {
     await run(await ready, seed);
+  } catch (error) {
+    console.error(output);
+    throw error;
   } finally {
     child.stdin.end();
     child.kill('SIGTERM');

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-FRACTIONAL-1",
+  "entries": [
+    {
+      "name": "fractional-scale",
+      "claim": "Retain the quantity precision across planning and progress.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "precision: 29,",
+      "replacement": "precision: 28,",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "fractional plan quantities bind the original line as the progress cap for either direction"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "fractional plan quantities bind the original line as the progress cap for either direction",
+          "expected": "the fractional quantity lost its required precision"
+        }
+      ]
+    },
+    {
+      "name": "fractional-preview",
+      "claim": "Show the decimal as required on each line.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "const requiredValue = fieldType === 'exactDecimal';",
+      "replacement": "const requiredValue = false;",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder offers fractional quantities only for document lines and keeps them through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder offers fractional quantities only for document lines and keeps them through both decisions",
+          "expected": "the preview hid the required quantity precision"
+        }
+      ]
+    }
+  ]
+}

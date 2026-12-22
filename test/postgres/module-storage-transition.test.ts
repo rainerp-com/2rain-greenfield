@@ -1,4 +1,4 @@
-// postgres-suite: postgres-40 (estimate 88 s)
+// postgres-suite: postgres-82 (estimate 110 s)
 import { activateFixtureRelease } from '../helpers/verified-fixture-release.js';
 import { withoutInventoryValuation } from '../helpers/without-inventory-valuation.js';
 import assert from 'node:assert/strict';
@@ -1464,7 +1464,8 @@ test('compiled module materialization is isolated, convergent, and provenance-cl
                   AND routine.proname LIKE 'module_storage_read_%'
                 ORDER BY routine.proname`,
             );
-            assert.equal(functions.rows.length, 5);
+            // STORAGE-RETIRE-2 adds module_storage_read_ever_active_releases.
+            assert.equal(functions.rows.length, 6);
             for (const reader of functions.rows) {
               assert.equal(reader.security_definer, true, reader.name);
               assert.deepEqual(reader.search_path, [
@@ -1684,8 +1685,12 @@ test('compiled module materialization is isolated, convergent, and provenance-cl
             await assertCatalogDrift(
               materializer,
               contexts.a,
+              // STORAGE-ON-1: a plain column the ended go-live added is
+              // explained by its own plan; the one its backfill wrote is not.
               new RegExp(
-                `surplus managed column ${obsoleteRoot.tableName}\\.${obsoleteRoot.columnName}`,
+                `surplus managed column (?:${obsoleteRoots
+                  .map((root) => `${root.tableName}\\.${root.columnName}`)
+                  .join('|')})(?:;|$)`,
               ),
             );
             const staleReference = await pool.query<{

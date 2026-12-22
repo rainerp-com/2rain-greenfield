@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "packet": "OWNER-ACTIVATION-3",
+  "entries": [
+    {
+      "name": "supervisor-unrefs-restart",
+      "claim": "The deployment composition stays alive while a restart is pending: when the only service it runs exits (it cannot start, or it is killed), that service is restarted instead of the supervisor quietly ending.",
+      "file": "apps/api/src/staff-services.ts",
+      "original": "          }, backoff);\n          restarts.add(timer);\n",
+      "replacement": "          }, backoff).unref();\n          restarts.add(timer);\n",
+      "test": {
+        "files": ["test/unit/staff-services.test.ts"],
+        "namePattern": "supervisor restarts its only service"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-services.test.ts",
+          "name": "the supervisor restarts its only service when that service cannot start",
+          "expected": "the supervisor ended"
+        },
+        {
+          "file": "test/unit/staff-services.test.ts",
+          "name": "the supervisor restarts its only service when that service is killed",
+          "expected": "the supervisor ended"
+        }
+      ]
+    },
+    {
+      "name": "worker-never-records-waiting",
+      "claim": "A go-live that keeps waiting on a refused login is shown to the owner on Customize in plain words, not only written to the worker's error stream.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "      if (waited >= noticeAfter || (swapped && count >= limit)) {\n",
+      "replacement": "      if (false) {\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation.test.ts"],
+        "namePattern": "independently approved owner design"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation.test.ts",
+          "name": "an independently approved owner design goes live through the activation worker and posts a bill",
+          "expected": "waiting login not recorded"
+        }
+      ]
+    },
+    {
+      "name": "worker-gives-up-committed-switch",
+      "claim": "An attempt whose switch committed is never given up, even by a worker past its retry limit: it is finished, so the realm is never left with a committed, unconfirmed switch.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "    if (!swapped && failed && failed.count >= limit) {\n",
+      "replacement": "    if (failed && failed.count >= limit) {\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "giveUpSwapped"
+        }
+      ]
+    },
+    {
+      "name": "worker-holds-committed-upgrade",
+      "claim": "Holding upgrades (owner setting or deployment) stops only new go-lives: an upgrade whose switch committed and was cut is still finished.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "                    AND (EXISTS (\n                          SELECT FROM platform.release_activation_swap_receipts AS swap\n                           WHERE swap.activation_attempt_id = attempt.activation_attempt_id)\n                      OR ($3 AND",
+      "replacement": "                    AND (($3 AND",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "held committed upgrade not finished"
+        }
+      ]
+    },
+    {
+      "name": "worker-ignores-owner-setting",
+      "claim": "A staff-approved upgrade is not made live while the owner's stored setting holds upgrades.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "                      OR ($3 AND (SELECT setting.upgrades\n                                    FROM platform.staff_activation_settings_effective() AS setting)\n                                 = 'automatic'))))\n",
+      "replacement": "                      OR $3)))\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "held upgrade picked up"
+        }
+      ]
+    },
+    {
+      "name": "worker-ignores-deployment-hold",
+      "claim": "The deployment's STAFF_WORKER_UPGRADES=hold still forces upgrades off when the owner's setting is automatic.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "                      OR ($3 AND (SELECT setting.upgrades",
+      "replacement": "                      OR ($3::boolean IS NOT NULL AND (SELECT setting.upgrades",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "deployment hold ignored"
+        }
+      ]
+    },
+    {
+      "name": "worker-reports-already-live-as-failure",
+      "claim": "An approval of a change that is already live is reported done (ALREADY_LIVE), never counted toward a give-up, so the owner is never told a live change did not go live.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "      if (!swapped && alreadyLive(outcome)) {\n",
+      "replacement": "      if (false) {\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "an already-live change reported as a failure"
+        }
+      ]
+    },
+    {
+      "name": "give-up-shows-internal-text",
+      "claim": "The give-up reason shown to the owner is a plain sentence; internal error text (SQL, trigger names) stays in the worker's log.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "    owner: UNEXPECTED_ACTIVATION_FAILURE,\n    detail: workerLogDetail(error),\n",
+      "replacement": "    owner: message,\n    detail: workerLogDetail(error),\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "An internal check stopped the switch"
+        }
+      ]
+    },
+    {
+      "name": "publisher-skips-storage-login-recheck",
+      "claim": "A storage login that could not log in when the worker opened is checked to be exactly the storage role before its first use; one naming another role is refused and nothing goes live.",
+      "file": "apps/api/src/staff-publisher.ts",
+      "original": "          await checkMaterializer();\n          return service.activateApprovedAttempt(attempt);\n",
+      "replacement": "          return service.activateApprovedAttempt(attempt);\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation.test.ts"],
+        "namePattern": "independently approved owner design"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation.test.ts",
+          "name": "an independently approved owner design goes live through the activation worker and posts a bill",
+          "expected": "unchecked storage login used"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "BUILDER-REFUND-PARITY-1",
+  "entries": [
+    {
+      "name": "refund-choice-readable",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Offer refund choices only from the credits the author can read.",
+      "original": "const choices = customerCreditRefundTargets(authored, readable);",
+      "replacement": "const choices = customerCreditRefundTargets(\n    authored,\n    staffLineReferenceTargets(authored),\n  );",
+      "test": {
+        "files": ["test/unit/customer-credit-refund-parity.test.ts"],
+        "namePattern": "the drafter offers the refund selection"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund-parity.test.ts",
+          "name": "the drafter offers the refund selection over exactly the credits the author may refund",
+          "expected": "parity: an author who cannot read the receipt was offered it"
+        }
+      ]
+    },
+    {
+      "name": "refund-choice-recomputed",
+      "file": "packages/customization/src/ai-draft.ts",
+      "claim": "Refund choices come only from the provider's readable list, never from caller targets.",
+      "original": "if (!options.definition || !options.refundReadable) return withSuppliers;",
+      "replacement": "if (!options.definition || !options.refundReadable) return targets;",
+      "test": {
+        "files": ["test/unit/customer-credit-refund-parity.test.ts"],
+        "namePattern": "the drafter offers the refund selection"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund-parity.test.ts",
+          "name": "the drafter offers the refund selection over exactly the credits the author may refund",
+          "expected": "parity: caller-planted refund choices were offered"
+        }
+      ]
+    },
+    {
+      "name": "refund-choice-guided-shape",
+      "file": "packages/customization/src/ai-draft.ts",
+      "claim": "A guided change set carries only its selection, never raw members beside it.",
+      "original": "if (Object.keys(input).sort().join() !== 'kind,selection')",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/customer-credit-refund-parity.test.ts"],
+        "namePattern": "the drafter refuses a refund selection"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund-parity.test.ts",
+          "name": "the drafter refuses a refund selection outside the choices or with altered terms",
+          "expected": "parity: the drafter accepted"
+        }
+      ]
+    }
+  ]
+}

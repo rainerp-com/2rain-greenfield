@@ -88,10 +88,16 @@ export const RECORD_CREATION_WRITERS: Readonly<Record<string, Writer>> =
       records: 3,
     },
     'packages/postgres-provider/src/line-stock-draft.ts': {
-      // PARTS-FROM-STOCK: the draft step's slip header and its lines; each
-      // records its creations.
-      inserts: 2,
-      records: 2,
+      // The issue, its lines and the full return each record their creations.
+      inserts: 3,
+      records: 3,
+    },
+    'packages/postgres-provider/src/line-stock-hold.ts': {
+      // CUSTOM-RESERVATION-SOURCE-1: a hold is a supplied reservation row and
+      // records its creation (a hold move, or the rest held again when a
+      // slip's posting relieves part of a hold).
+      inserts: 1,
+      records: 1,
     },
     'packages/postgres-provider/src/goods-receipt.ts': {
       inserts: 1,
@@ -107,6 +113,14 @@ export const RECORD_CREATION_WRITERS: Readonly<Record<string, Writer>> =
       inserts: 1,
       records: 0,
       reason: 'Fulfilment progress is a projection row, not a record.',
+    },
+    'packages/postgres-provider/src/composed-application-runtime.ts': {
+      // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review R1): clientRowWriter
+      // names its table from a fixed two-entry map at run time.
+      inserts: 1,
+      records: 0,
+      reason:
+        'A release preparation and its transition receipt are platform rows (platform.release_activation_preparations, platform.transition_preparation_receipts), not records.',
     },
     'packages/postgres-provider/src/received-quantity-projection.ts': {
       inserts: 1,

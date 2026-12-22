@@ -1,0 +1,574 @@
+{
+  "version": 1,
+  "packet": "POSTING-RULES-1",
+  "entries": [
+    {
+      "name": "posting-rule-unbalanced-admitted",
+      "claim": "A posting rule that does not balance for every input is refused on apply and at compile.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "  return [...net.values()].every((count) => count === 0);",
+      "replacement": "  return [...net.values()].length >= 0;",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "an unbalanced posting rule is refused on apply and at compile",
+          "expected": "unbalanced rule admitted on apply"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-kernel-foreign-designation",
+      "claim": "The kernel resolves a role only through the stored company's own designation, never another company's.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "          WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id) = (t, e, doc.company, leg->>'roleId')",
+      "replacement": "          WHERE (b.tenant_id, b.environment_id, b.role_id) = (t, e, leg->>'roleId')",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "resolved another company’s designation"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-replay-posts-twice",
+      "claim": "Taking the post step again with the same content writes nothing: the rule's held entry is compared under the document lock.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "  IF held.entry_id IS NOT NULL AND held.reason_code = 'postingRule.post' THEN",
+      "replacement": "  IF false AND held.reason_code = 'postingRule.post' THEN",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "replay posted twice"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-reversal-not-mirror",
+      "claim": "The reverse step writes the exact mirror of the posted entry: same accounts and amounts, every side flipped.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "             'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||",
+      "replacement": "             'side',l.side,'amount',l.amount) ||",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "reversal does not mirror exactly"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-closed-period-posted",
+      "claim": "A post step dated in a closed period is refused and rolled back.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;",
+      "replacement": "  IF false AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "posted into a closed period"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-step-posts-nothing",
+      "claim": "An approved rule's named step writes its entry in the step's transaction (review D1: never accepted and inert).",
+      "file": "packages/postgres-provider/src/posting-rule-step.ts",
+      "original": "    await client.query('SELECT platform.posting_rule_step($1,$2,$3,$4)', [",
+      "replacement": "    await client.query('SELECT $1::uuid, $2::text, $3::text, $4::uuid', [",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "an approved rule posted nothing"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-date-change-left-behind",
+      "claim": "A posted record whose date changed refuses the post step until reversed (review D4).",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "    IF held.accounting_date IS DISTINCT FROM doc.day THEN RAISE EXCEPTION 'postingRule.dateChanged'; END IF;",
+      "replacement": "    IF false THEN RAISE EXCEPTION 'postingRule.dateChanged'; END IF;",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "a changed date left the entry in the old period"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-system-role-admitted",
+      "claim": "Owner ruling 1: no rule may post retained earnings or a system-controlled (subledger) role.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "          ['cash', 'asset', true],",
+      "replacement": "          ['cash', 'asset', true],\n          ['receivable', 'asset'],",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "owner ruling 1: no rule may post retained earnings or any system-controlled role",
+          "expected": "system-controlled role receivable admitted"
+        },
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "the drafter states the same rule the visual builder records, with its targets listed",
+          "expected": "the drafter is offered a system-controlled role"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-dimension-crosses-company",
+      "claim": "A dimension link to a company-owned target must carry the company on both ends (review D3).",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "    if (owned && !context.companyScopedRelation(link.relationId))",
+      "replacement": "    if (owned && false)",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a dimension link must keep the company on both ends (review D3)",
+          "expected": "a dimension link that crosses companies was admitted"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-negative-flipped-kernel",
+      "claim": "Owner ruling 3, in the kernel: a negative amount refuses with its leg, never posts on the other side.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "never flips side.\n        IF amount IS NULL THEN RAISE EXCEPTION 'postingRule.amountMissing: %', leg->>'legId'; END IF;\n        IF amount < 0 THEN RAISE EXCEPTION 'postingRule.negativeAmount: %', leg->>'legId'; END IF;",
+      "replacement": "never flips side.\n        IF amount IS NULL THEN RAISE EXCEPTION 'postingRule.amountMissing: %', leg->>'legId'; END IF;",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "a negative amount was posted on the other side"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-changed-content-taken-for-replay",
+      "claim": "The kernel compares a held entry's lines with the step's planned lines: changed amounts are never taken for a replay (review D2).",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "    IF north_star_internal.posting_rule_entry_text(held.entry_id, false) IS DISTINCT FROM lines_text THEN",
+      "replacement": "    IF false THEN",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "changed amounts were taken for a replay"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-reversal-moved-out-of-closed-period",
+      "claim": "Owner ruling 2 (corrected): a reversal is dated as the original and refused while that period is closed; never moved to another day.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "    day := held.accounting_date;",
+      "replacement": "    day := CASE WHEN period.closed_through IS NULL OR held.accounting_date > period.closed_through\n      THEN held.accounting_date ELSE today END;",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "a reversal was moved out of its closed period"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-post-written-as-mirror",
+      "claim": "The journal writer refuses a rule's post that mirrors another entry (and a rule's reverse that mirrors none).",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "  IF provenance->>'reasonCode' LIKE 'postingRule.%' AND (kind IS DISTINCT FROM 'posting'",
+      "replacement": "  IF false AND (kind IS DISTINCT FROM 'posting'",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "a rule post was written as a mirror"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-ended-still-posts",
+      "claim": "An ended rule's post step posts nothing.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "  IF step = 'post' AND (rule->>'retired')::boolean THEN RETURN jsonb_build_object('status', 'ended'); END IF;",
+      "replacement": "  IF false AND (rule->>'retired')::boolean THEN RETURN jsonb_build_object('status', 'ended'); END IF;",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "ended rule"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an ended rule posts nothing; a replaced rule posts its new version",
+          "expected": "an ended rule still posted"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-step-outside-transaction",
+      "claim": "The kernel posts only for a record that took the step in this very transaction.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "    ' AND xmin = pg_current_xact_id()::xid FOR NO KEY UPDATE',",
+      "replacement": "    ' FOR NO KEY UPDATE',",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "a step not taken in this transaction posted"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-step-state-unchecked",
+      "claim": "The kernel posts only for a record that stands in the step's to-state.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "  IF doc.company IS NULL OR doc.state IS DISTINCT FROM rule#>>ARRAY[step,'toStateId'] THEN",
+      "replacement": "  IF doc.company IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "a record not in the step’s state posted"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-stale-release-posts",
+      "claim": "Only the active release posts (review L3): a request decided under an ended or replaced release refuses.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "  IF NOT EXISTS (SELECT FROM platform.active_release_pointers p",
+      "replacement": "  IF false AND NOT EXISTS (SELECT FROM platform.active_release_pointers p",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "a release that is not the active one posted"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-posted-record-edited",
+      "claim": "Orchestrator ruling 2: while a rule holds an un-mirrored entry, an edit that changes what it posts is refused on the first press.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "      RAISE EXCEPTION 'postingRule.recordPosted'; END IF;\n    RETURN jsonb_build_object('status', 'unchanged', 'entryId', held.entry_id); END IF;",
+      "replacement": "      NULL; END IF;\n    RETURN jsonb_build_object('status', 'unchanged', 'entryId', held.entry_id); END IF;",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "an edit changed a posted record"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-left-posted",
+      "claim": "Orchestrator ruling 2: only the reverse step takes a posted record out of its posted state.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "      RAISE EXCEPTION 'postingRule.leftPosted'; END IF; END IF;",
+      "replacement": "      NULL; END IF; END IF;",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "left the posted state without its reverse step"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-edit-not-guarded",
+      "claim": "The press routes every edit of a ruled type to the kernel's posted-record guard, not only its named steps (beneath the shared preparation's lock, which refuses an active rule's posted record first; routing proven here, the lock by posting-rule-lock-not-enforced).",
+      "file": "packages/postgres-provider/src/posting-rule-step.ts",
+      "original": "  return header || rules.some((rule) => rule.lines?.entityId === entityId)",
+      "replacement": "  return rules.some((rule) => rule.lines?.entityId === entityId)",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "every write to a ruled type or its lines reaches the kernel (orchestrator ruling 2)",
+          "expected": "a step out of the posted state skipped the posted-record guard"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-line-guard-skipped",
+      "claim": "The kernel guards a posted record's lines as the record itself: a changed line refuses.",
+      "file": "db/migrations/0210_posting_rule_step.sql",
+      "original": "    entity := rule->>'sourceTypeId'; END IF;",
+      "replacement": "    RETURN jsonb_build_object('status', 'open'); END IF;",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "a changed line of a posted record was admitted"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-line-write-unrouted",
+      "claim": "Every write to a ruled type's lines reaches the kernel's guard.",
+      "file": "packages/postgres-provider/src/posting-rule-step.ts",
+      "original": "  return header || rules.some((rule) => rule.lines?.entityId === entityId)",
+      "replacement": "  return header",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "every write to a ruled type or its lines reaches the kernel (orchestrator ruling 2)",
+          "expected": "a line write skipped the posted-record guard"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-capability-step-admitted",
+      "claim": "Review L4: a rule never posts on a step whose edge a capability declares it moves (that writer bypasses the kernel).",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "  return performed && !core && !moved ? step : undefined;",
+      "replacement": "  return performed && !core ? step : undefined;",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a step a capability moves never carries a rule (review L4)",
+          "expected": "a rule was admitted on a step a capability moves"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-admission-catalog-unchecked",
+      "claim": "Admission refuses a release whose posting rule catalog differs from the definition's (the kernel posts what the catalog says).",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "    canonicalize(postingRuleCatalog(revision) ?? null) !==",
+      "replacement": "    false &&\n    canonicalize(postingRuleCatalog(revision) ?? null) !==",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "admission refuses a release whose posting rule catalog differs from the definition",
+          "expected": "a tampered posting rule catalog was admitted"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-replacement-strands-posted",
+      "claim": "Review L6: a replacement keeps the reverse step of the rule it replaces.",
+      "file": "packages/customization/src/apply/posting-rule.ts",
+      "original": "  if (existing?.reverseStepId !== undefined && patch.reverseStep === undefined)",
+      "replacement": "  if (existing?.reverseStepId === 'never' && patch.reverseStep === undefined)",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a member replaces or ends a rule through the same path; an ended rule still reverses",
+          "expected": "a replacement dropped the reverse step of posted records"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-capability-leaves-posted",
+      "claim": "Orchestrator ruling 2 at compile: no capability operation may declare a move out of a ruled type's posted state (its state writer never meets the kernel's guard).",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "      return refuse('capabilityLeavesPosted');",
+      "replacement": "      return undefined;",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a step a capability moves never carries a rule (review L4)",
+          "expected": "a capability may move a posted record out of its posted state"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-lock-not-enforced",
+      "claim": "Orchestrator rulings (third round): every write of a record passes the posted-record lock in the shared mutation preparation, on the row as it will be written; a record that took its post step with nothing posted is locked too, so it leaves its posted state only by the reverse step (POSTING-RULES-3, review B1: the one case neither the freeze nor the kernel answers).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (!verifying && entity.legalEntity) {",
+      "replacement": "  if (false && !verifying && entity.legalEntity) {",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "every writer"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: every writer of a posted record meets the lock in the shared mutation preparation",
+          "expected": "a record posted with nothing left its posted state by another step"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-fill-posted-state-admitted",
+      "claim": "A line fill on a ruled type whose lines the rule reads may not name the rule's posted state (compile, beside the other posting kinds' frozen-state line).",
+      "file": "packages/canonical-model/src/line-fill.ts",
+      "original": "    postingRulesOf(pkg).some(",
+      "replacement": "    false &&\n    postingRulesOf(pkg).some(",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a line fill on a ruled type may not name the posted state (third review R1 (b))",
+          "expected": "a fill could append lines to a posted record"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-posted-initial-admitted",
+      "claim": "The posted state is never the initial state, so no record is created standing posted (the lock starts at the post step).",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "    if (posted === machineOf(pkg, type)?.initialState.targetId)",
+      "replacement": "    if (false)",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "the compiler refuses a rule whose posted state is the initial state (orchestrator ruling, third round)",
+          "expected": "a rule posting into the initial state was admitted"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-customer-decision-admitted",
+      "claim": "Orchestrator ruling 1 (fourth round): a customer link's Approve/Decline (migration 0127, outside the posting kernel and the lock) may not take a rule's post or reverse step or move a record into or out of its posted state; both compile checks refuse the pairing.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "        return rule.ruleId;",
+      "replacement": "        return undefined;",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a customer decision never takes a ruled step or touches the posted state (fourth review R1)",
+          "expected": "a customer decision on the post step was admitted"
+        },
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a linked step never takes a ruled step or touches the posted state (POSTING-RULES-2, review H1)",
+          "expected": "the model admitted a linked step on forfeit \\(rule first\\)"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-kernel-moved-admitted",
+      "claim": "Fourth review census: a type whose machine a platform engine moves by its own writer (sales order, purchase order, bookkeeping draft; moves undeclared, outside the posting kernel) never carries a rule.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "      return refuse('kernelMoved');",
+      "replacement": "      void 0;",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a type whose machine a platform engine moves never carries a rule (fourth review census)",
+          "expected": "a rule was admitted on an engine-moved machine"
+        }
+      ]
+    }
+  ]
+}

@@ -7,7 +7,7 @@ import {
   type ReplayOrigin,
 } from './upgrade-diagnostics.js';
 import {
-  canonicalize,
+  canonicalizeNormalized,
   normalizeApplicationPackage,
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
@@ -30,8 +30,13 @@ import {
 
 import {
   applyCustomizationPatches,
+  type ChainApplier,
   type CustomizationRefusal,
 } from './apply.js';
+import {
+  changeSetPreviewBuilder,
+  type ChangeSetPreview,
+} from './change-set-preview.js';
 import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
 import {
   renderReleaseDiff,
@@ -51,6 +56,8 @@ export interface CompiledCustomization {
 export interface CustomizationCandidate extends CompiledCustomization {
   readonly diff: ReleaseDiffEnvelope;
   readonly rendered: RenderedReleaseDiff;
+  /** PUBLISH-SET-1: the member sections, when the last change is a set. */
+  readonly changeSet?: ChangeSetPreview;
   readonly status: 'compiled';
 }
 
@@ -64,7 +71,7 @@ export type CustomizationCandidateResult =
   | CustomizationCandidate
   | ReplayFailure
   | CustomizationCompileFailure
-  | (CustomizationRefusal & { readonly patchIndex: number })
+  | CustomizationRefusal
   | (UnsupportedCustomization & { readonly patchIndex: number });
 
 /**
@@ -117,7 +124,28 @@ export function compileCustomizationCandidate(input: {
    * the compiler refuses tenant-authored input.
    */
   readonly sandbox?: UntrustedDefinitionSandboxAttestation;
+  /**
+   * COMPILE-PERF-2: continues the patch replay from the previous prefix of
+   * the same request (`createChainApplier`); the worker supplies one per
+   * request. Upgrade replays never use it.
+   */
+  readonly applier?: ChainApplier;
+  /**
+   * PUBLISH-SET-1: when the last change is a set, also build its member
+   * sections (a draft's preview). The chain is then replayed from the base.
+   */
+  readonly changeSetPreview?: boolean;
 }): CustomizationCandidateResult {
+  const last = input.chain.at(-1);
+  const preview =
+    input.changeSetPreview && !input.upgradeReplay && last?.kind === 'changeSet'
+      ? changeSetPreviewBuilder(
+          last.patches,
+          parseNormalizedApplicationPackageJson(
+            input.parent.normalizedDefinitionBytes,
+          ),
+        )
+      : undefined;
   const applied = input.upgradeReplay
     ? replayCustomizationPatches(
         input.base,
@@ -130,12 +158,15 @@ export function compileCustomizationCandidate(input: {
         input.chain,
         input.origins,
         !input.historical,
+        undefined,
+        input.applier,
+        preview?.add,
       );
   if (applied.status !== 'applied') return applied;
   let normalizedDefinitionBytes: Uint8Array;
   try {
     normalizedDefinitionBytes = new TextEncoder().encode(
-      canonicalize(normalizeApplicationPackage(applied.authored)),
+      canonicalizeNormalized(normalizeApplicationPackage(applied.authored)),
     );
   } catch (error) {
     return rejected(error);
@@ -198,7 +229,9 @@ export function compileCustomizationCandidate(input: {
     });
   }
   const diff = diffCompiledReleases(input.parent.compiled, result);
+  const changeSet = preview?.finish();
   return Object.freeze({
+    ...(changeSet && { changeSet }),
     compiled: result,
     diff,
     normalizedDefinitionBytes,

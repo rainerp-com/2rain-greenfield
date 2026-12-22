@@ -107,7 +107,7 @@
     {
       "name": "booking-class-place-command",
       "claim": "A class place is changed only by the class commands; a unit command naming a place's booking is refused.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
       "original": "IF prior_fact.parent_id IS NOT NULL THEN RAISE EXCEPTION 'booking.classPlaceOperationRequired'; END IF;",
       "replacement": "/* the place guard is removed */",
       "test": {
@@ -160,10 +160,10 @@
     },
     {
       "name": "booking-class-outage-overlap",
-      "claim": "An existing direct reservation cannot erase a maintenance outage.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
-      "original": "WHERE (kind='unit' AND state IN ('hold','confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage');",
-      "replacement": "WHERE (kind='unit' AND state IN ('hold','confirmed','inUse'));",
+      "claim": "An existing direct reservation cannot erase a maintenance outage. (RESOURCE-ALLOCATION-1 review fix: retargeted to the live definition; 0185 replaces the 0088 exclusion by name and the same mutation applies there.)",
+      "file": "db/migrations/0197_booking_resource_plan.sql",
+      "original": "WHERE (kind='unit' AND state IN ('hold','confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage' AND NOT (binding ? 'resourcePlan'));",
+      "replacement": "WHERE (kind='unit' AND state IN ('hold','confirmed','inUse') AND NOT (binding ? 'resourcePlan'));",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"],
         "namePattern": "^an outage persists across a direct booking and blocks the rest of its window$"

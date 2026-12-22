@@ -16,11 +16,18 @@ import { validateSurfaceLaunchers } from './surface-launcher.js';
 import { validateUniqueScopes } from './unique-scope.js';
 import { validateFieldNumbering } from './field-numbering.js';
 import { validateSurfaceWorkspaces } from './surface-workspace.js';
+import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import { serialize } from 'node:v8';
 
 import { ZodError } from 'zod';
 
-import { canonicalize } from './canonicalize.js';
+import {
+  canonicalize,
+  COMPILE_REFERENCE_PATH,
+  COMPILE_WORK,
+  copyPlainData,
+} from './canonicalize.js';
 import {
   CANONICALIZATION_PROFILE_VERSION,
   CONTENT_HASH_ALGORITHM,
@@ -204,6 +211,7 @@ function sameInput(
 function parseNormalizedApplicationPackageJsonUncached(
   input: string | Uint8Array,
 ): VersionedNormalizedApplicationPackage {
+  COMPILE_WORK.normalizedParses += 1;
   const parsed = parseStrictJson(input);
   if (parsed.byteLength > STRUCTURAL_LIMITS_V0.maximumNormalizedBytes) {
     throw new CanonicalModelError([
@@ -235,8 +243,28 @@ function parseNormalizedApplicationPackageJsonUncached(
   validateUniqueScopes(normalized);
   validateFieldNumbering(normalized);
   enforceValueBounds(normalized);
-  validateNormalizedDerivation(normalized);
-  return deepFreeze(normalized);
+  const frozen = deepFreeze(normalized);
+  const text = canonicalize(frozen);
+  validateNormalizedDerivation(frozen, text);
+  canonicalTexts.set(frozen, text);
+  return frozen;
+}
+
+/**
+ * The canonical text of every normalized package this module returns, by
+ * identity. Those packages are deep-frozen, so the text cannot go stale; it
+ * is the exact `canonicalize` output, kept so the Customize step and the
+ * compiler (which re-canonicalize the package they were just handed) do not
+ * walk the whole package again.
+ */
+const canonicalTexts = new WeakMap<object, string>();
+
+/** `canonicalize(normalized)`, without re-walking a package built here. */
+export function canonicalizeNormalized(
+  normalized: VersionedNormalizedApplicationPackage,
+): string {
+  if (COMPILE_REFERENCE_PATH) return canonicalize(normalized);
+  return canonicalTexts.get(normalized) ?? canonicalize(normalized);
 }
 
 export function normalizeApplicationPackage(
@@ -251,9 +279,65 @@ export function normalizeApplicationPackage(
 export function normalizeApplicationPackage(
   input: unknown,
 ): VersionedNormalizedApplicationPackage {
+  return normalizeToCanonical(input).normalized;
+}
+
+interface NormalizedWithText {
+  readonly normalized: VersionedNormalizedApplicationPackage;
+  readonly text: string;
+}
+
+/**
+ * Normalization is pure in the schema-parsed authored package. A Customize
+ * replay normalizes the same intermediate package once per later step (a
+ * resource-row calendar or a document generation checks the whole model when
+ * it applies), so results are remembered by the structured-clone bytes of
+ * that parsed package: the exact values and key order. A hit is confirmed by
+ * a full byte comparison against a private copy, as the parse cache does, and
+ * returns the same deep-frozen package. Refusals are never cached.
+ */
+const NORMALIZE_CACHE_ENTRIES = 8;
+const normalizeCache = new Map<
+  string,
+  { readonly key: Uint8Array; readonly value: NormalizedWithText }
+>();
+
+function normalizeToCanonical(input: unknown): NormalizedWithText {
   const authored = parseAuthoredValue(input);
-  const authoredBytes = new TextEncoder().encode(canonicalize(authored));
-  if (authoredBytes.byteLength > STRUCTURAL_LIMITS_V0.maximumAuthoredBytes) {
+  if (COMPILE_REFERENCE_PATH) return normalizeParsed(authored);
+  const key = serialize(authored);
+  const digest = createHash('sha256').update(key).digest('hex');
+  const hit = normalizeCache.get(digest);
+  if (hit && Buffer.compare(hit.key, key) === 0) {
+    normalizeCache.delete(digest);
+    normalizeCache.set(digest, hit);
+    return hit.value;
+  }
+  const value = normalizeParsed(authored);
+  normalizeCache.delete(digest);
+  normalizeCache.set(digest, { key, value });
+  while (normalizeCache.size > NORMALIZE_CACHE_ENTRIES)
+    normalizeCache.delete(normalizeCache.keys().next().value!);
+  return value;
+}
+
+function normalizeParsed(
+  authored: VersionedAuthoredApplicationPackage,
+  /**
+   * COMPILE-PERF-3: the caller has proved the canonical text of `authored`
+   * is within the authored byte limit (and printable), so the walk that
+   * measures it is skipped. Only the derivation check passes this.
+   */
+  authoredWithinLimit = false,
+): NormalizedWithText {
+  COMPILE_WORK.normalizations += 1;
+  // Byte lengths only: the UTF-8 length of the canonical text, without
+  // materializing its bytes (canonical strings are well-formed).
+  if (
+    !authoredWithinLimit &&
+    Buffer.byteLength(canonicalize(authored), 'utf8') >
+      STRUCTURAL_LIMITS_V0.maximumAuthoredBytes
+  ) {
     throw new CanonicalModelError([
       diagnostic(
         'CANON_LIMIT_PACKAGE_BYTES',
@@ -385,6 +469,12 @@ export function normalizeApplicationPackage(
           ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.logicBlocks && {
+        logicBlocks: [...authored.logicBlocks].sort((left, right) =>
+          compareCodeUnits(left.logicBlockId, right.logicBlockId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.documentFields && {
         documentFields: authored.documentFields
           .map((field) =>
@@ -514,6 +604,12 @@ export function normalizeApplicationPackage(
         ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.ledgerDimensions && {
+        ledgerDimensions: [...authored.ledgerDimensions].sort((a, b) =>
+          compareCodeUnits(a.dimensionId, b.dimensionId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.cardCollections && {
         cardCollections: [...authored.cardCollections].sort((a, b) =>
           compareCodeUnits(a.receiptEntityId, b.receiptEntityId),
@@ -553,12 +649,26 @@ export function normalizeApplicationPackage(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // P2P-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.documentMatches && {
+        documentMatches: [...authored.documentMatches].sort((left, right) =>
+          compareCodeUnits(left.matchId, right.matchId),
+        ),
+      }),
     // X5-DOCGEN: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.documentGenerations && {
         documentGenerations: [...authored.documentGenerations].sort(
           (left, right) =>
             compareCodeUnits(left.operationId, right.operationId),
+        ),
+      }),
+    // POSTING-RULES-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.postingRules && {
+        postingRules: [...authored.postingRules].sort((left, right) =>
+          compareCodeUnits(left.ruleId, right.ruleId),
         ),
       }),
     ...(roleNarrowings && {
@@ -900,9 +1010,10 @@ export function normalizeApplicationPackage(
   validateUniqueScopes(normalized);
   validateFieldNumbering(normalized);
   enforceValueBounds(normalized);
-  const normalizedBytes = new TextEncoder().encode(canonicalize(normalized));
+  const text = canonicalize(normalized);
   if (
-    normalizedBytes.byteLength > STRUCTURAL_LIMITS_V0.maximumNormalizedBytes
+    Buffer.byteLength(text, 'utf8') >
+    STRUCTURAL_LIMITS_V0.maximumNormalizedBytes
   ) {
     throw new CanonicalModelError([
       diagnostic(
@@ -914,7 +1025,9 @@ export function normalizeApplicationPackage(
       ),
     ]);
   }
-  return deepFreeze(normalized);
+  const frozen = deepFreeze(normalized);
+  canonicalTexts.set(frozen, text);
+  return { normalized: frozen, text };
 }
 
 export function canonicalAuthoredProjection(
@@ -936,10 +1049,19 @@ export function canonicalAuthoredProjection(
   normalized: VersionedNormalizedApplicationPackage,
 ): VersionedAuthoredApplicationPackage {
   VersionedNormalizedApplicationPackageSchema.parse(normalized);
-  const projected = structuredClone(normalized) as unknown as Record<
-    string,
-    unknown
-  >;
+  return parseAuthoredValue(authoredProjectionOf(normalized));
+}
+
+/**
+ * The authored projection before its schema parse, for a package that has
+ * already passed the normalized schema.
+ */
+function authoredProjectionOf(
+  normalized: VersionedNormalizedApplicationPackage,
+): Record<string, unknown> {
+  const projected = (COMPILE_REFERENCE_PATH
+    ? structuredClone(normalized)
+    : copyPlainData(normalized)) as unknown as Record<string, unknown>;
   delete projected.canonicalizationProfileVersion;
   delete projected.hashAlgorithm;
   delete projected.normalizationProfileVersion;
@@ -982,7 +1104,7 @@ export function canonicalAuthoredProjection(
       delete object.precondition;
     }
   });
-  return parseAuthoredValue(projected);
+  return projected;
 }
 
 function validateCalculatedDisplayFields(
@@ -1034,13 +1156,38 @@ function validateCalculatedDisplayFields(
   }
 }
 
+/**
+ * `normalized` has just passed the normalized schema and `text` is its
+ * canonical form. The projection is parsed by the authored schema once (the
+ * old path parsed it in `canonicalAuthoredProjection` and again on entry to
+ * `normalizeApplicationPackage`; the schemas have no transforms, so parsing a
+ * parsed value changes nothing), and the renormalized text is the one
+ * normalization already built. A projection is new each time, so it skips the
+ * normalize cache.
+ */
 function validateNormalizedDerivation(
   normalized: VersionedNormalizedApplicationPackage,
+  text: string,
 ): void {
-  const renormalized = normalizeApplicationPackage(
-    canonicalAuthoredProjection(normalized),
-  );
-  if (canonicalize(renormalized) === canonicalize(normalized)) return;
+  COMPILE_WORK.derivationChecks += 1;
+  if (COMPILE_REFERENCE_PATH) {
+    const renormalized = normalizeApplicationPackage(
+      canonicalAuthoredProjection(normalized),
+    );
+    if (canonicalize(renormalized) === canonicalize(normalized)) return;
+  } else if (
+    normalizeParsed(
+      parseAuthoredValue(authoredProjectionOf(normalized)),
+      // COMPILE-PERF-3: the projection is `normalized` with keys deleted,
+      // and the authored schema only drops keys (no default, transform or
+      // coercion), so its canonical text is `text` with key-value pairs
+      // removed: printable, and never longer. Within the limit when `text`
+      // is; the limits are compared, not assumed.
+      Buffer.byteLength(text, 'utf8') <=
+        STRUCTURAL_LIMITS_V0.maximumAuthoredBytes,
+    ).text === text
+  )
+    return;
   throw new CanonicalModelError([
     diagnostic(
       'CANON_NORMALIZED_DERIVED_MISMATCH',
@@ -3040,13 +3187,27 @@ function enforceFamilyBounds(
 
 function enforceValueBounds(value: unknown): void {
   const diagnostics: CanonicalDiagnostic[] = [];
-  const visit = (entry: unknown, path: string): void => {
+  // The path is one stack of segments (an index or a key), printed only for
+  // a diagnostic; a string's scalars are counted only when its UTF-16 length
+  // (never fewer units than scalars) is over the limit.
+  const segments: (string | number)[] = [];
+  const path = () =>
+    '$' +
+    segments
+      .map((segment) =>
+        typeof segment === 'number' ? `[${segment}]` : `.${segment}`,
+      )
+      .join('');
+  const visit = (entry: unknown): void => {
     if (typeof entry === 'string') {
-      if ([...entry].length > STRUCTURAL_LIMITS_V0.maximumStringScalars) {
+      if (
+        entry.length > STRUCTURAL_LIMITS_V0.maximumStringScalars &&
+        [...entry].length > STRUCTURAL_LIMITS_V0.maximumStringScalars
+      ) {
         diagnostics.push(
           diagnostic(
             'CANON_LIMIT_STRING_SCALARS',
-            path,
+            path(),
             `strings must not exceed ${STRUCTURAL_LIMITS_V0.maximumStringScalars} Unicode scalars`,
             'use bounded external documentation or a shorter label',
           ),
@@ -3059,21 +3220,29 @@ function enforceValueBounds(value: unknown): void {
         diagnostics.push(
           diagnostic(
             'CANON_LIMIT_COLLECTION_COUNT',
-            path,
+            path(),
             `collections must not exceed ${STRUCTURAL_LIMITS_V0.maximumCollectionCount} members`,
             'split the package or collection',
           ),
         );
       }
-      entry.forEach((child, index) => visit(child, `${path}[${index}]`));
+      for (let index = 0; index < entry.length; index += 1) {
+        if (!(index in entry)) continue;
+        segments.push(index);
+        visit(entry[index]);
+        segments.pop();
+      }
       return;
     }
     if (typeof entry === 'object' && entry !== null) {
-      for (const [key, child] of Object.entries(entry))
-        visit(child, `${path}.${key}`);
+      for (const [key, child] of Object.entries(entry)) {
+        segments.push(key);
+        visit(child);
+        segments.pop();
+      }
     }
   };
-  visit(value, '$');
+  visit(value);
   if (diagnostics.length > 0) throw new CanonicalModelError(diagnostics);
 }
 

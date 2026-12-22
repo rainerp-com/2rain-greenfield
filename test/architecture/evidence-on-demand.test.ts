@@ -195,7 +195,7 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
   );
   assert.match(control, /^ {4}timeout-minutes: 45$/mu);
   assert.match(control, /^ {6}fail-fast: false$/mu);
-  assert.match(control, /^ {6}max-parallel: 4$/mu);
+  assert.match(control, /^ {6}max-parallel: 16$/mu);
   assert.match(
     control,
     /^ {8}control: \$\{\{ fromJSON\(needs\.select-controls\.outputs\.names\) \}\}$/mu,
@@ -501,6 +501,15 @@ test('a control counts only when the log shows its red and its restored green', 
     );
     assert.equal(readFileSync(summary, 'utf8'), `${line}\n`);
 
+    // CODE-SCAN-CLEAN-1: markers are read line by line as text, so a log
+    // written with CRLF line ends counts the same.
+    const crlf = outcome('0', reproduced.replaceAll('\n', '\r\n'));
+    assert.equal(crlf.status, 0, crlf.stderr);
+    assert.equal(
+      crlf.stdout,
+      `${line}\n::notice title=expected-red edited::${line}\n`,
+    );
+
     const refusals = [
       // An exit code is not evidence.
       [
@@ -519,6 +528,22 @@ test('a control counts only when the log shows its red and its restored green', 
         /exited 0 without printing/u,
       ],
       ['0', '', /exited 0 without printing/u],
+      // A marker must be the whole line, with a count of digits only.
+      [
+        '0',
+        reproduced.replace('edited 1 killed', 'edited 1x killed'),
+        /exited 0 without printing/u,
+      ],
+      [
+        '0',
+        reproduced.replace('MUTATION_RED edited', 'not MUTATION_RED edited'),
+        /exited 0 without printing/u,
+      ],
+      [
+        '0',
+        reproduced.replace('edited 3 passing', 'edited  passing'),
+        /exited 0 without printing/u,
+      ],
       // A red the runner refused is reported as its first line.
       [
         '1',

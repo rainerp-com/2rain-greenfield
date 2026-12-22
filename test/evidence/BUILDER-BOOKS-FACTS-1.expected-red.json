@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "BUILDER-BOOKS-FACTS-1",
+  "entries": [
+    {
+      "name": "books-facts-route-release",
+      "claim": "Enabled operations are read for the verified release only, as stock_document_routes keys them; drop the release and a route enabled under another release reads as enabled.",
+      "file": "packages/postgres-provider/src/published-stock-books-facts.ts",
+      "original": "    WHERE (r.tenant_id,r.environment_id,r.company_id,r.release_id)=(scope.t,scope.e,$1::uuid,$2::uuid)),\n",
+      "replacement": "    WHERE (r.tenant_id,r.environment_id,r.company_id)=(scope.t,scope.e,$1::uuid)),\n",
+      "test": {
+        "files": ["test/unit/published-stock-books-facts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-books-facts.test.ts",
+          "name": "the read is one scoped, read-only statement",
+          "expected": "routes were read for another release"
+        }
+      ]
+    },
+    {
+      "name": "books-facts-account-company",
+      "claim": "Account rows are this company’s only; drop the company predicate and another company’s rows can enter the facts.",
+      "file": "packages/postgres-provider/src/published-stock-books-facts.ts",
+      "original": "    WHERE (a.tenant_id,a.environment_id,a.company_id)=(scope.t,scope.e,$1::uuid)\n",
+      "replacement": "    WHERE (a.tenant_id,a.environment_id)=(scope.t,scope.e)\n",
+      "test": {
+        "files": ["test/unit/published-stock-books-facts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-books-facts.test.ts",
+          "name": "the read is one scoped, read-only statement",
+          "expected": "ledger_accounts was read outside the trusted scope and company"
+        }
+      ]
+    },
+    {
+      "name": "books-facts-privilege-refusal",
+      "claim": "A privilege refusal is reported as restricted, never bypassed or turned into an error the caller misreads.",
+      "file": "packages/postgres-provider/src/published-stock-books-facts.ts",
+      "original": "    if ((error as { code?: unknown }).code !== '42501') throw error;\n",
+      "replacement": "    throw error;\n",
+      "test": {
+        "files": ["test/unit/published-stock-books-facts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-books-facts.test.ts",
+          "name": "a privilege refusal is reported, never bypassed; other errors are the caller’s",
+          "expected": "permission denied for table stock_accounting_companies"
+        }
+      ]
+    },
+    {
+      "name": "books-facts-trusted-scope",
+      "claim": "Without the trusted tenant and environment the read is unavailable, never an empty mapping that plans as missing setup.",
+      "file": "packages/postgres-provider/src/published-stock-books-facts.ts",
+      "original": "  if (!read.scoped)\n",
+      "replacement": "  if (false)\n",
+      "test": {
+        "files": ["test/unit/published-stock-books-facts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-books-facts.test.ts",
+          "name": "no trusted scope is unavailable, never an empty mapping",
+          "expected": "an unscoped read answered an empty mapping"
+        }
+      ]
+    },
+    {
+      "name": "books-facts-coherent-accounts",
+      "claim": "An account row of another company is not a coherent read of this company’s mapping; accept it and it reaches the planner.",
+      "file": "packages/postgres-provider/src/published-stock-books-facts.ts",
+      "original": "      (a) => a.companyId !== companyId || !named.has(a.accountId),\n",
+      "replacement": "      (a) => false || !named.has(a.accountId),\n",
+      "test": {
+        "files": ["test/unit/published-stock-books-facts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-books-facts.test.ts",
+          "name": "a malformed or incoherent answer is unavailable, never facts",
+          "expected": "malformed answer read as facts: another company’s account"
+        }
+      ]
+    },
+    {
+      "name": "books-facts-enrolment-company",
+      "claim": "The enrolment is this company’s only; drop the s company predicate and another company’s asset and clearing accounts can be read as this company’s.",
+      "file": "packages/postgres-provider/src/published-stock-books-facts.ts",
+      "original": "   WHERE (s.tenant_id,s.environment_id,s.company_id)=(scope.t,scope.e,$1::uuid)\n",
+      "replacement": "   WHERE (s.tenant_id,s.environment_id)=(scope.t,scope.e)\n",
+      "test": {
+        "files": ["test/unit/published-stock-books-facts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-books-facts.test.ts",
+          "name": "the read is one scoped, read-only statement",
+          "expected": "stock_accounting_companies was read outside the trusted scope and company"
+        }
+      ]
+    },
+    {
+      "name": "books-facts-cost-company",
+      "claim": "The cost of sales designation is this company’s only; drop the c company predicate and another company’s cost account can be read as this company’s.",
+      "file": "packages/postgres-provider/src/published-stock-books-facts.ts",
+      "original": "   WHERE (c.tenant_id,c.environment_id,c.company_id)=(scope.t,scope.e,$1::uuid)\n",
+      "replacement": "   WHERE (c.tenant_id,c.environment_id)=(scope.t,scope.e)\n",
+      "test": {
+        "files": ["test/unit/published-stock-books-facts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-books-facts.test.ts",
+          "name": "the read is one scoped, read-only statement",
+          "expected": "stock_cost_of_sales_accounts was read outside the trusted scope and company"
+        }
+      ]
+    }
+  ]
+}

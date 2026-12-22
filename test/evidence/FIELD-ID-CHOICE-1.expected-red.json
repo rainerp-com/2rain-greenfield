@@ -1,0 +1,346 @@
+{
+  "version": 1,
+  "packet": "FIELD-ID-CHOICE-1",
+  "entries": [
+    {
+      "name": "same-shape-keeps-identity",
+      "claim": "An abandoned item of the same shape keeps its identity (its column is reused). The mutant re-keys any label whose column exists, whatever its type.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "      if (!entity || held || !present || !otherType(present, columns))\n",
+      "replacement": "      if (\n        !entity ||\n        held ||\n        !present ||\n        !columns.some((c) => present.has(c.physicalName))\n      )\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "an abandoned item of the same shape keeps its identity",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "never-choose-existing-column",
+      "claim": "Nothing that ever held a record is reused for another type: a numbered field identity whose physical column exists with another type is never chosen. The mutant ignores the catalog when choosing the number.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "          present.has(physicalName) &&\n          columns.some((c) => present.get(physicalName) !== c.postgresqlType)\n",
+      "replacement": "          false\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "nothing of another type is chosen: a numbered identity taken by another type is skipped",
+          "expected": "a numbered column of another type is never chosen as an identity"
+        },
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "when every number is taken the owner is asked for another name",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "never-choose-existing-table",
+      "claim": "Nothing that ever held a record is reused for another type: a numbered record-type identity whose table exists with a column of another type than the record type compiled under that number is never chosen. The mutant takes it without comparing.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "          if (otherType(table, compiled.columns)) continue;\n",
+      "replacement": "          if (false as boolean) continue;\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a record type whose table is taken by another shape gets a numbered identity",
+          "expected": "a numbered table with a column of another type is never chosen"
+        }
+      ]
+    },
+    {
+      "name": "live-column-never-rekeyed",
+      "claim": "A column this application's live release holds is never re-keyed by the rule (the live item keeps its identity). The mutant drops the live check.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "      if (!entity || held || !present || !otherType(present, columns))\n",
+      "replacement": "      if (!entity || !present || !otherType(present, columns))\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a column the live release holds is never re-keyed",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "field-key-is-the-identity",
+      "claim": "Deterministic: the identity decided once is stored as the key and every apply (replay, the worker, an upgrade) derives the field from it. The mutant derives it from the label again, so the stored key is ignored.",
+      "file": "packages/customization/src/apply/field.ts",
+      "original": "    patch.kind === 'addField' && patch.key !== undefined\n      ? patch.key\n      : slug(field.label);\n",
+      "replacement": "    slug(field.label);\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a key gives the field its identity; the label stays what the owner typed",
+          "expected": "the key gives the field its identity"
+        },
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "the same key replays to the same identity on another base (an upgrade)",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "record-type-key-is-the-identity",
+      "claim": "Generated names follow the identity: a keyed record type's fields, operations and permissions all derive from its key. The mutant derives the members from the label while the entity keeps the key.",
+      "file": "packages/customization/src/apply/record-type.ts",
+      "original": "  const local = `${TENANT_LOCAL_PREFIX}${patch.key ?? slug(label)}`;\n",
+      "replacement": "  const local = `${TENANT_LOCAL_PREFIX}${slug(label)}`;\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a key gives a record type its identity and every name generated from it",
+          "expected": "the key gives the record type its identity"
+        },
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a keyed priced record type builds its line table on the key",
+          "expected": "Choose a tenant record type for this line table"
+        }
+      ]
+    },
+    {
+      "name": "live-label-still-refused",
+      "claim": "A live item with the same label on the same record is still refused with today's sentence, also when the change carries a key. The mutant compares identities only, so a keyed duplicate label is admitted.",
+      "file": "packages/customization/src/apply/field.ts",
+      "original": "      candidate.fieldId === fieldId ||\n      String(candidate.label).toLowerCase() ===\n        field.label.trim().toLowerCase(),\n",
+      "replacement": "      candidate.fieldId === fieldId,\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a live field with the same label on the same record is still refused, with or without a key",
+          "expected": "\"key\":\"amount_2\""
+        }
+      ]
+    },
+    {
+      "name": "catalog-read-decides-across-companies",
+      "claim": "One company's abandoned label on a shared record type does not refuse another company's: the rule reads the physical catalog, whoever left the column. The mutant reads no table, so company A's decimal Amount is not keyed and stays refused.",
+      "file": "packages/postgres-provider/src/label-key-choice.ts",
+      "original": "        AND relation.relname = ANY($1::text[])\n",
+      "replacement": "        AND false AND relation.relname = ANY($1::text[])\n",
+      "test": {
+        "files": ["test/postgres/field-id-choice-shared.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/field-id-choice-shared.test.ts",
+          "name": "one company's abandoned label on a shared record type does not refuse another company's",
+          "expected": "unchanged"
+        },
+        {
+          "file": "test/postgres/field-id-choice-shared.test.ts",
+          "name": "a record type abandoned with another shape goes live again under a numbered identity",
+          "expected": "unchanged"
+        },
+        {
+          "file": "test/postgres/field-id-choice-shared.test.ts",
+          "name": "a second company adding a field of the same shape shares its identity, unnumbered or numbered",
+          "expected": "\\{\"status\":\"unchanged\"\\}"
+        }
+      ]
+    },
+    {
+      "name": "numbered-same-type-shared",
+      "claim": "Review F2: a numbered column of the same type is the same identity (as the unnumbered one is), so a lapse and a redraft, a replay after prepare and a second company get the same number. The mutant skips every existing numbered column.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "          columns.some((c) => present.get(physicalName) !== c.postgresqlType)\n",
+      "replacement": "          true\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a numbered column of the same type is taken, as the unnumbered one is",
+          "expected": "a numbered column of the same type is shared, never skipped"
+        }
+      ]
+    },
+    {
+      "name": "numbered-table-same-shape-taken",
+      "claim": "Review F2: a numbered table of the same shape as the record type compiled under that number is taken, so a lapse uses up no number. The mutant skips every existing numbered table.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "          if (otherType(table, compiled.columns)) continue;\n",
+      "replacement": "          continue;\n",
+      "test": {
+        "files": [
+          "test/unit/label-key.test.ts",
+          "test/postgres/field-id-choice-shared.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a record type whose table is taken by another shape gets a numbered identity",
+          "expected": "a numbered table of the same shape is taken, as the unnumbered one is"
+        },
+        {
+          "file": "test/postgres/field-id-choice-shared.test.ts",
+          "name": "a record type abandoned with another shape goes live again under a numbered identity",
+          "expected": "a numbered table of the same shape is taken: a lapse uses up no number"
+        }
+      ]
+    },
+    {
+      "name": "numbered-table-compared-before-taken",
+      "claim": "Nothing that ever held a record is reused for another type: a numbered table that exists is compiled under that number and compared before it is taken. The mutant takes it without asking for the compile.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "        if (table) {\n",
+      "replacement": "        if (false as boolean) {\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a record type whose table is taken by another shape gets a numbered identity",
+          "expected": "an existing numbered table is compiled"
+        }
+      ]
+    },
+    {
+      "name": "record-type-same-shape-unkeyed",
+      "claim": "Review F1 (line 162): a record type whose abandoned table has the same shape keeps its identity; only a column of another type keys it. The mutant keys any record type whose table has a column of the same name.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "        !otherType(present, entity.columns)\n",
+      "replacement": "        !entity.columns.some((c) => present.has(c.physicalName))\n",
+      "test": {
+        "files": [
+          "test/unit/label-key.test.ts",
+          "test/postgres/field-id-choice-shared.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a record type whose table is taken by another shape gets a numbered identity",
+          "expected": "a never-live table of the same shape keeps its identity"
+        },
+        {
+          "file": "test/postgres/field-id-choice-shared.test.ts",
+          "name": "a record type abandoned with another shape goes live again under a numbered identity",
+          "expected": "a record type of the same shape keeps its identity"
+        }
+      ]
+    },
+    {
+      "name": "catalog-type-normalised",
+      "claim": "Review F1: the compiled plan's types are compared in the catalog's spelling through the materializer's own catalogType, so a text column (varchar(n) compiled, character varying(n) in the catalog) of the same shape is never numbered. The mutant drops the normaliser. Through the staff path the ordinary purchase document set drafted again after a lapse is then refused instead of stored unchanged.",
+      "file": "packages/postgres-provider/src/label-key-choice.ts",
+      "original": "      postgresqlType: catalogType(column.postgresqlType),\n",
+      "replacement": "      postgresqlType: column.postgresqlType,\n",
+      "test": {
+        "files": [
+          "test/postgres/label-key-catalog-type.test.ts",
+          "test/postgres/field-id-choice-shared.test.ts",
+          "test/postgres/staff-label-key-review.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/label-key-catalog-type.test.ts",
+          "name": "every compiled column type reads back from the catalog in the spelling the label-key rule compares",
+          "expected": "a compiled type the rule would read as another type"
+        },
+        {
+          "file": "test/postgres/field-id-choice-shared.test.ts",
+          "name": "a record type abandoned with another shape goes live again under a numbered identity",
+          "expected": "a record type of the same shape keeps its identity"
+        },
+        {
+          "file": "test/postgres/field-id-choice-shared.test.ts",
+          "name": "a second company adding a field of the same shape shares its identity, unnumbered or numbered",
+          "expected": "a text field of the same shape is shared, never numbered"
+        },
+        {
+          "file": "test/postgres/staff-label-key-review.test.ts",
+          "name": "review fixes: same shape keeps its identity, a numbered column is shared, two steps asked plainly, document sets get no number",
+          "expected": "expected a saved purchase again"
+        }
+      ]
+    },
+    {
+      "name": "two-steps-record-type",
+      "claim": "Review F4: a record type that needs a fresh identity in a change whose other members name it by its label is refused with one plain sentence before any member's own. The mutant keys it and compiles the change again.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "      // Review F4: lines, links and sets name the record type by its label.\n      if (members.length > 1) {\n",
+      "replacement": "      // Review F4: lines, links and sets name the record type by its label.\n      if (false as boolean) {\n",
+      "test": {
+        "files": [
+          "test/unit/label-key.test.ts",
+          "test/postgres/staff-label-key-review.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a keyed member with other members in the same change asks for two steps",
+          "expected": "a field on the record type \\(shared by another member\\)"
+        },
+        {
+          "file": "test/postgres/staff-label-key-review.test.ts",
+          "name": "review fixes: same shape keeps its identity, a numbered column is shared, two steps asked plainly, document sets get no number",
+          "expected": "a line table"
+        }
+      ]
+    },
+    {
+      "name": "two-steps-field",
+      "claim": "Review F4: a field that needs a fresh identity in a change with other members is refused with the same plain sentence. The mutant keys it.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "      // Review F4: other members name the field by its label's identity.\n      if (members.length > 1) {\n",
+      "replacement": "      // Review F4: other members name the field by its label's identity.\n      if (false as boolean) {\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a keyed member with other members in the same change asks for two steps",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "priced-record-uses-key",
+      "claim": "Review F4: a keyed priced record type builds its line table and price rule on the key. The mutant derives them from the label, and the change is refused (the line table names a record type that is not there).",
+      "file": "packages/customization/src/apply/priced-record.ts",
+      "original": "  const entity = recordTypeEntityId(ns, patch.label, patch.key);\n",
+      "replacement": "  const entity = recordTypeEntityId(ns, patch.label);\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a keyed priced record type builds its line table on the key",
+          "expected": "Choose a tenant record type for this line table"
+        }
+      ]
+    }
+  ]
+}

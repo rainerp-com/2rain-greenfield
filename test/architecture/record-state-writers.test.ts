@@ -15,6 +15,7 @@ import {
   workflowTransitionTargets,
 } from '../../packages/compiler/src/workflows.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const UPDATE = /UPDATE\s+(?:north_star_module\.|\$\{)/giu;
 /**
@@ -56,6 +57,11 @@ export const OTHER_UPSERTS: Readonly<
     count: 1,
     reason: 'A staff ceremony row (platform table).',
   },
+  'apps/api/src/staff-decisions.ts': {
+    count: 1,
+    reason:
+      "OWNER-ACTIVATION-3: the staff worker's waiting notice for one approved attempt, kept current (platform table).",
+  },
 });
 /** A machine's derived state field named in source (s1 review finding 2). */
 const MACHINE_LITERAL =
@@ -70,6 +76,12 @@ interface StateWriter {
   readonly machines?: readonly string[];
   /** The generic transition writer: it names each move it makes. */
   readonly names?: true;
+  /**
+   * Names each move of a choice field (no machine: nothing a guard or an
+   * approval binds), so a `recordTransitioned` subscription on it never
+   * misses one. It moves no machine, so X15's machine check does not apply.
+   */
+  readonly namesChoice?: true;
   /**
    * Fills only NULL state cells with a newly declared machine's initial state,
    * outside any governed command: no transition runs, so no move is named
@@ -134,6 +146,12 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'PARTS-FROM-STOCK: the draft step readies the slip it made and discards a stale Ready slip or return, each a declared capability move (assertRecordStateMove) applied only from its from-state (recordTransitions).',
     },
+    'packages/postgres-provider/src/line-stock-hold.ts': {
+      updates: 3,
+      namesChoice: true,
+      reason:
+        'CUSTOM-RESERVATION-SOURCE-1: a hold (a supplied reservation row) moves Active -> Released only from Active, by a release move of its record or by the posting that takes it; each release names its move (recordTransitions). APPROVAL-COMPOSES-1 (review round 4, rule C): the third changes only the reason of holds already Released by a declined approval, once a later move has answered it; no state moves.',
+    },
     'packages/postgres-provider/src/fulfillment-projections.ts': {
       updates: 1,
       upserts: 1,
@@ -190,11 +208,24 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'The journal definer records the Ready-to-Posted move after its guarded header update.',
     },
+    'db/migrations/0154_ledger_scheduled_reversals.sql': {
+      updates: 1,
+      machines: ['bookkeeping_draft_lifecycle'],
+      names: true,
+      reason:
+        'REVERSE-1 re-declares the journal definer (0102): the same Ready-to-Posted move after its guarded header update, plus the reverse-on obligation row.',
+    },
     'db/migrations/0127_customer_link_decisions.sql': {
       updates: 1,
       names: true,
       reason:
         'X14 Decide moves only a customer-designated edge, names it with north_star_internal.record_transitions and writes one trust receipt, as the generic transition writer does. Admission refuses any recordTransitioned or conditionOnRecord workflow on it.',
+    },
+    'db/migrations/0203_customer_decision_stock_moves.sql': {
+      updates: 1,
+      names: true,
+      reason:
+        'HOLD-WRITERS-1 re-declares the customer decision definer (0127): the same single move of a customer-designated edge, named the same way, plus one refusal while a slip waits on the record.',
     },
   });
 
@@ -367,6 +398,8 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     'db/migrations/0102_ledger_cost_objects.sql',
     'db/migrations/0117_hosted_card_collection.sql',
     'db/migrations/0127_customer_link_decisions.sql',
+    'db/migrations/0154_ledger_scheduled_reversals.sql',
+    'db/migrations/0203_customer_decision_stock_moves.sql',
   ]);
   assert.deepEqual(
     found,
@@ -451,7 +484,7 @@ test('each admitted TypeScript writer names its moves at one call site', () => {
     callers,
     Object.fromEntries(
       Object.entries(RECORD_STATE_WRITERS)
-        .filter(([, writer]) => writer.names)
+        .filter(([, writer]) => writer.names || writer.namesChoice)
         .map(([path]) => [path, 1]),
     ),
     'each admitted writer has one emitting call site',
@@ -460,7 +493,7 @@ test('each admitted TypeScript writer names its moves at one call site', () => {
 
 test('no compiled caller-writable input contract admits a machine state field', () => {
   const compiled = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   ).application.compiled;
   const stateFields = new Set(
     authored.stateMachines.map(({ machineId }) =>
@@ -503,4 +536,108 @@ test('no compiled caller-writable input contract admits a machine state field', 
         false,
         `${operation.operationId} admits machine state ${fieldId} as caller input`,
       );
+});
+
+/**
+ * POSTING-RULES-2 (batch-246 review item 5): for every state writer above,
+ * the check by which an owner's posting rule's post and reverse steps cannot
+ * be skipped or doubled. A writer added to either list without a line here
+ * reds; one that cannot be covered must be refused at save time first.
+ */
+export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
+  Object.freeze({
+    'packages/postgres-provider/src/module-runtime-interpreter.ts':
+      'The press: a named step calls platform.posting_rule_step after its write (postRuleStep); every write prepares through the freeze and lock. #runLinkedMove (B of a linked step) never posts: a linked step on a ruled move is refused at compile (linkedStepBypassesRule, linked-step-admission).',
+    'packages/postgres-provider/src/purchasing-order-lifecycle.ts':
+      'Engine-moved machine: postingRule.kernelMoved.',
+    'packages/postgres-provider/src/fulfillment-lifecycle.ts':
+      'Engine-moved machine and choice fields: postingRule.kernelMoved.',
+    'packages/postgres-provider/src/settlement-capability-executor.ts':
+      'Engine-moved machines: postingRule.kernelMoved.',
+    'packages/postgres-provider/src/inventory-posting-service.ts':
+      'Choice fields of types with no lifecycle machine: postingRule.step.',
+    'packages/postgres-provider/src/document-stock.ts':
+      'Moves only a stock documentPosting header: postingRule.postedElsewhere.',
+    'packages/postgres-provider/src/stock-count-route.ts':
+      'Choice fields, no machine: postingRule.step.',
+    'packages/postgres-provider/src/open-item-capability-executor.ts':
+      'An open item machine admits no generic step: postingRule.step.',
+    'packages/postgres-provider/src/line-stock-draft.ts':
+      'Moves only slips and returns (stock documentPosting headers): postingRule.postedElsewhere.',
+    'packages/postgres-provider/src/line-stock-hold.ts':
+      'Moves hold rows (a choice field), never the owner record: no rule step.',
+    'packages/postgres-provider/src/fulfillment-projections.ts':
+      'Projection rows only.',
+    'packages/postgres-provider/src/received-quantity-projection.ts':
+      'Projection rows only.',
+    'packages/postgres-provider/src/goods-receipt.ts': 'Projection rows only.',
+    'packages/postgres-provider/src/module-storage-materializer.ts':
+      'Fills a new machine with its initial state, never the posted state: postingRule.postedInitial.',
+    'db/migrations/0117_hosted_card_collection.sql':
+      'Open items: postingRule.step.',
+    'db/migrations/0079_ledger_document_post.sql':
+      'Bookkeeping draft: postingRule.kernelMoved.',
+    'db/migrations/0095_document_transition_occurrence.sql':
+      'Bookkeeping draft: postingRule.kernelMoved.',
+    'db/migrations/0102_ledger_cost_objects.sql':
+      'Bookkeeping draft: postingRule.kernelMoved.',
+    'db/migrations/0154_ledger_scheduled_reversals.sql':
+      'Bookkeeping draft: postingRule.kernelMoved.',
+    'db/migrations/0127_customer_link_decisions.sql':
+      'Customer decision: postingRule.customerDecision and the compiler sentence.',
+    'db/migrations/0203_customer_decision_stock_moves.sql':
+      'Customer decision: postingRule.customerDecision and the compiler sentence.',
+  });
+
+test('every state writer says how a posting rule cannot be skipped or doubled (POSTING-RULES-2)', () => {
+  assert.deepEqual(
+    Object.keys(POSTING_RULE_WRITER_CENSUS).sort(),
+    [
+      ...Object.keys(RECORD_STATE_WRITERS),
+      ...Object.keys(SQL_STATE_WRITERS),
+    ].sort(),
+    'a state writer has no posting-rule census line',
+  );
+});
+
+/**
+ * POSTING-RULES-3 (review M-2): the census is file-level, so a new caller of
+ * the shared executor inside a listed file would pass it unseen. Each caller
+ * of `executeMutationOnClient(` in the interpreter is named here with how it
+ * meets a posting rule; the linked move's run-time refusal is pinned before
+ * its write.
+ */
+const EXECUTOR_CALLERS: Readonly<Record<string, string>> = Object.freeze({
+  '#executeOperation':
+    'The press: postRuleStep after the write (post, reverse, or the edit guard).',
+  '#runLinkedMove':
+    'A linked move: linkedMoveBypassesRule refuses a ruled step before the write (and the compile refuses it first).',
+});
+
+test('every caller of the shared executor names how it meets a posting rule (POSTING-RULES-3, review M-2)', () => {
+  const source = readFileSync(
+    'packages/postgres-provider/src/module-runtime-interpreter.ts',
+    'utf8',
+  );
+  const calls = [...source.matchAll(/await executeMutationOnClient\(/gu)].map(
+    (match) => {
+      const before = source.slice(0, match.index);
+      const method = [
+        ...before.matchAll(/\n {2}(?:async )?(#[A-Za-z]+)\(/gu),
+      ].at(-1)?.[1];
+      return method ?? '(outside a method)';
+    },
+  );
+  assert.deepEqual(
+    calls.sort(),
+    Object.keys(EXECUTOR_CALLERS).sort(),
+    'a caller of the shared executor has no posting-rule line',
+  );
+  const linked = source.slice(source.indexOf('  async #runLinkedMove('));
+  const refusal = linked.indexOf('linkedMoveBypassesRule(');
+  const write = linked.indexOf('await executeMutationOnClient(');
+  assert.ok(
+    refusal > 0 && refusal < write,
+    'the linked move writes before its posting-rule refusal',
+  );
 });

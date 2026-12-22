@@ -3,7 +3,12 @@ import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 
 import { upgradeLogFields } from '@north-star/postgres-provider/customization-service';
+import { explainVerificationRefusal } from '@north-star/postgres-provider/verification-leftovers';
 import { workflowSchedulerConfig } from '@north-star/postgres-provider/workflow-worker';
+import {
+  refuseStaleNodeZoneData,
+  ZoneDataOutOfDate,
+} from '@north-star/postgres-provider/zone-data-guard';
 
 import { APPLICATION_IDS } from '../../../packages/domain/src/app/builder.js';
 
@@ -14,9 +19,12 @@ import {
   type RunningComposedApplication,
 } from './composition-root.js';
 
+// TIME-ZONE-DATA-1 (R1): refuse old Node zone data before anything else.
+refuseStaleNodeZoneData();
+
 const execFileAsync = promisify(execFile);
 const postgresImage =
-  'postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777';
+  'postgres@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139';
 
 // Resolved BEFORE anything fallible runs, so a refused name never reaches the
 // point of creating a container. See dev-container.ts for why the prefix and
@@ -78,8 +86,19 @@ try {
       process.env.NORTH_STAR_TENANT_SLUG ?? 'local-composed-application',
   });
 } catch (error) {
+  // PUBLISH-RETRY-1: a release verification refusal is logged first as a
+  // sentence that says what to do.
+  const refused = explainVerificationRefusal(error);
+  if (refused)
+    process.stderr.write(
+      `RELEASE_VERIFICATION_REFUSED ${refused.code}: ${refused.sentence}\n`,
+    );
+  // TIME-ZONE-DATA-1: a zone-data refusal is its own operator sentence, with
+  // no stack around it (as staff-main prints it).
   process.stderr.write(
-    `COMPOSED_APPLICATION_START_FAILED ${String(error instanceof Error ? error.stack : error)}\n`,
+    error instanceof ZoneDataOutOfDate
+      ? `${error.message}\n`
+      : `COMPOSED_APPLICATION_START_FAILED ${String(error instanceof Error ? error.stack : error)}\n`,
   );
   await shutdown(1);
 }

@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "BILL-REVERSAL-STAGE-1",
+  "entries": [
+    {
+      "name": "stage-fresh",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "Only a void claim made in this transaction can stage.",
+      "original": "if (claim.fresh !== true) fail('CLAIM_STALE');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses absent, stale, mismatched, reused and repeated claims and grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses absent, stale, mismatched, reused and repeated claims and grants",
+          "expected": "staged under a committed void claim"
+        }
+      ]
+    },
+    {
+      "name": "stage-fresh-sql",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "The claim read compares the claim transaction with the current one.",
+      "original": "c.claimed_xact=pg_current_xact_id() AS fresh",
+      "replacement": "true AS fresh",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "the stage statements negate stored rows in the database and stay scoped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "the stage statements negate stored rows in the database and stay scoped",
+          "expected": "the claim was not required fresh"
+        }
+      ]
+    },
+    {
+      "name": "stage-grant-consumed-sql",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "The void grant must be consumed in this transaction.",
+      "original": "g.consumed_xact=pg_current_xact_id()",
+      "replacement": "g.consumed_xact IS NOT NULL",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "the stage statements negate stored rows in the database and stay scoped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "the stage statements negate stored rows in the database and stay scoped",
+          "expected": "the grant was not required consumed here"
+        }
+      ]
+    },
+    {
+      "name": "stage-grant-record-sql",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "The void grant names this bill.",
+      "original": "g.input->>'recordId'=c.record_id::text",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "the stage statements negate stored rows in the database and stay scoped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "the stage statements negate stored rows in the database and stay scoped",
+          "expected": "accepted a grant for another record"
+        }
+      ]
+    },
+    {
+      "name": "stage-granted",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "A void claim without its consumed grant refuses.",
+      "original": "claim.granted !== 1",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses absent, stale, mismatched, reused and repeated claims and grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses absent, stale, mismatched, reused and repeated claims and grants",
+          "expected": "staged without a consumed void grant"
+        }
+      ]
+    },
+    {
+      "name": "stage-grant-id",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "The claim grant is the one the caller consumed.",
+      "original": "claim.grantId !== voidGrantId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses absent, stale, mismatched, reused and repeated claims and grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses absent, stale, mismatched, reused and repeated claims and grants",
+          "expected": "staged under another grant"
+        }
+      ]
+    },
+    {
+      "name": "stage-reused-grant",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "The issue grant is never reused for its void.",
+      "original": "if (claim.grantId === plan.issueGrantId) fail('GRANT_MISMATCH');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses absent, stale, mismatched, reused and repeated claims and grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses absent, stale, mismatched, reused and repeated claims and grants",
+          "expected": "staged a void under the issue grant"
+        }
+      ]
+    },
+    {
+      "name": "stage-repeat",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "A void stages its settlements only once.",
+      "original": "if (claim.staged !== 0) fail('ALREADY_STAGED');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses absent, stale, mismatched, reused and repeated claims and grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses absent, stale, mismatched, reused and repeated claims and grants",
+          "expected": "staged a void twice"
+        }
+      ]
+    },
+    {
+      "name": "stage-record",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "The void claim names the locked bill.",
+      "original": "claim.recordId !== target.recordId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses absent, stale, mismatched, reused and repeated claims and grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses absent, stale, mismatched, reused and repeated claims and grants",
+          "expected": "staged a void for another bill"
+        }
+      ]
+    },
+    {
+      "name": "stage-reason",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "Only a void claim with an original entry stages.",
+      "original": "if (claim.reasonCode !== 'openItem.void' || claim.originalEntryId === null)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses absent, stale, mismatched, reused and repeated claims and grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses absent, stale, mismatched, reused and repeated claims and grants",
+          "expected": "staged under an issue claim"
+        }
+      ]
+    },
+    {
+      "name": "stage-entry",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "The void claim names the original issue entry.",
+      "original": "if (claim.originalEntryId !== plan.issueEntryId) fail('ENTRY_MISMATCH');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses absent, stale, mismatched, reused and repeated claims and grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses absent, stale, mismatched, reused and repeated claims and grants",
+          "expected": "staged a void of another journal entry"
+        }
+      ]
+    },
+    {
+      "name": "stage-self",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "Exactly this transaction's own void header is set aside.",
+      "original": "if (others.length !== stored.claims.length - 1) fail('CLAIM_ABSENT');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses absent, stale, mismatched, reused and repeated claims and grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses absent, stale, mismatched, reused and repeated claims and grants",
+          "expected": "staged with a void claim the history cannot see"
+        }
+      ]
+    },
+    {
+      "name": "stage-digest",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "The approved digest governs the staged plan.",
+      "original": "    expectedDigest,\n  });",
+      "replacement": "  });",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses absent, stale, mismatched, reused and repeated claims and grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses absent, stale, mismatched, reused and repeated claims and grants",
+          "expected": "staged a plan the approver did not see"
+        }
+      ]
+    },
+    {
+      "name": "stage-negate-sql",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "The database negates its own stored amount.",
+      "original": "-o.clearing_minor,",
+      "replacement": "o.clearing_minor,",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "the stage statements negate stored rows in the database and stay scoped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "the stage statements negate stored rows in the database and stay scoped",
+          "expected": "the database did not negate clearing_minor"
+        }
+      ]
+    },
+    {
+      "name": "stage-undo-sql",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "Undo rows are never read as originals.",
+      "original": " AND o.reversal_of IS NULL",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "the stage statements negate stored rows in the database and stay scoped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "the stage statements negate stored rows in the database and stay scoped",
+          "expected": "the stage read an undo row as an original"
+        }
+      ]
+    },
+    {
+      "name": "stage-reprice",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "A staged row must carry the stored amount.",
+      "original": "row.clearingMinor !== allocation.clearingMinor ||\n      row.lineCostMinor !== allocation.lineCostMinor ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses prior voids and any database row that differs from the plan"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses prior voids and any database row that differs from the plan",
+          "expected": "accepted a repriced original"
+        }
+      ]
+    },
+    {
+      "name": "stage-quantity",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "A staged row must carry the stored quantity.",
+      "original": "row.quantity !== allocation.quantity ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses prior voids and any database row that differs from the plan"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses prior voids and any database row that differs from the plan",
+          "expected": "accepted a changed quantity"
+        }
+      ]
+    },
+    {
+      "name": "stage-claim-row",
+      "file": "packages/postgres-provider/src/receipt-reversal-stage.ts",
+      "claim": "Every staged row belongs to the void claim.",
+      "original": "row.claimId !== voidClaimId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-reversal-stage.test.ts"],
+        "namePattern": "staging refuses prior voids and any database row that differs from the plan"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-reversal-stage.test.ts",
+          "name": "staging refuses prior voids and any database row that differs from the plan",
+          "expected": "accepted a row staged under another claim"
+        }
+      ]
+    }
+  ]
+}

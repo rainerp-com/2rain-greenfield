@@ -1,0 +1,10 @@
+{
+  "packet": "LABOUR-COST-1",
+  "rationale": {
+    "unobserved": "A permission declared given by name only (byNameOnly on a permissionDefinition). The first-party release declares none; test/unit/declare-permission-by-name-customize.test.ts and test/postgres/permission-by-name.test.ts exercise it through parse, normalization, a sandbox compile, the reader rung, Customize apply, every TypeScript mirror of \"all\" and the SQL resolver."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.permissions[].byNameOnly",
+    "authoredLanguage:$.permissions[].byNameOnly.$presence"
+  ]
+}

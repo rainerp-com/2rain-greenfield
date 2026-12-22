@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "packet": "BILL-ISSUE-REVIEW-1",
+  "entries": [
+    {
+      "name": "issue-review-held",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Never issue a held comparison.",
+      "original": "checked.outcome !== 'within' ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "receipt issue reviews require exact unheld lines and matching book facts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "receipt issue reviews require exact unheld lines and matching book facts",
+          "expected": "accepted a held comparison"
+        }
+      ]
+    },
+    {
+      "name": "issue-review-document",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Refuse a held document independently of its lines.",
+      "original": "checked.documentHeld.length",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "receipt issue reviews require exact unheld lines and matching book facts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "receipt issue reviews require exact unheld lines and matching book facts",
+          "expected": "accepted a held comparison"
+        }
+      ]
+    },
+    {
+      "name": "issue-review-duplicate",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Every saved bill line has exactly one posting input.",
+      "original": "count !== facts.length ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "receipt issue reviews require exact unheld lines and matching book facts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "receipt issue reviews require exact unheld lines and matching book facts",
+          "expected": "accepted inconsistent posting facts"
+        }
+      ]
+    },
+    {
+      "name": "issue-review-product",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Check the saved product on each bill line.",
+      "original": "source.productId !== fact.item ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "receipt issue reviews require exact unheld lines and matching book facts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "receipt issue reviews require exact unheld lines and matching book facts",
+          "expected": "accepted inconsistent posting facts"
+        }
+      ]
+    },
+    {
+      "name": "issue-review-receipt",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Keep the same receipt line as the charge.",
+      "original": "source.receiptLineId !== fact.receipt ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "receipt issue reviews require exact unheld lines and matching book facts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "receipt issue reviews require exact unheld lines and matching book facts",
+          "expected": "accepted inconsistent posting facts"
+        }
+      ]
+    },
+    {
+      "name": "issue-review-amount",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Compare exact minor units against posting facts.",
+      "original": "String(line.chargedMinor) !== fact.amount",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "receipt issue reviews require exact unheld lines and matching book facts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "receipt issue reviews require exact unheld lines and matching book facts",
+          "expected": "accepted inconsistent posting facts"
+        }
+      ]
+    },
+    {
+      "name": "issue-review-origin",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Keep the clearing movement selected by the matcher.",
+      "original": "share.movementId !== line.clearingMovementId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "receipt issue reviews require exact unheld lines and matching book facts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "receipt issue reviews require exact unheld lines and matching book facts",
+          "expected": "accepted a different movement"
+        }
+      ]
+    },
+    {
+      "name": "issue-review-offset",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Refuse equal and opposite line differences.",
+      "original": "line.varianceMinor !== 0n ||\n      share.priceVarianceMinor !== 0n ||\n      line.chargedMinor !== share.clearingMinor ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "receipt issue reviews require exact unheld lines and matching book facts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "receipt issue reviews require exact unheld lines and matching book facts",
+          "expected": "netted opposing price differences"
+        }
+      ]
+    },
+    {
+      "name": "issue-review-total",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "The clearing amount must balance the entire payable.",
+      "original": "total !== checked.expectedTotalMinor ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "receipt issue reviews require exact unheld lines and matching book facts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "receipt issue reviews require exact unheld lines and matching book facts",
+          "expected": "accepted an unbalanced review"
+        }
+      ]
+    },
+    {
+      "name": "issue-review-permission",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Require the release issue permission on this company.",
+      "original": "north_star_internal.ledger_may($5,op->>'permissionId',$4)",
+      "replacement": "$5::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "reviewed a bill before the issue grant"
+        }
+      ]
+    },
+    {
+      "name": "issue-review-ambiguity",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Refuse to guess between payable accounts.",
+      "original": "rows.length !== 1 || !book?.lines",
+      "replacement": "!book?.lines",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "guessed between two payable accounts"
+        }
+      ]
+    },
+    {
+      "name": "issue-review-legs",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Use the original clearing account for the debit.",
+      "original": "side: 'D', accountId: book.clearing",
+      "replacement": "side: 'D', accountId: book.payable",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the issue review lost an original clearing debit or payable credit"
+        }
+      ]
+    },
+    {
+      "name": "issue-review-approval",
+      "file": "packages/postgres-provider/src/receipt-issue-review.ts",
+      "claim": "Changing the account after review invalidates the earlier digest.",
+      "original": "target.expectedReviewDigest !== reviewDigest",
+      "replacement": "target.expectedReviewDigest === ''",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "accepted a changed payable destination"
+        }
+      ]
+    }
+  ]
+}

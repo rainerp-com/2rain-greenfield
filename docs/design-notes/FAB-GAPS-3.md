@@ -1,5 +1,10 @@
 # FAB-GAPS-3 · Project planning with phases, built entirely in Customize, with the live roll-up
 
+> **Historical; see [FAB-GAPS-3-S1](../execution/packets/FAB-GAPS-3-S1.md) and [TIME-TOTALS-1](../execution/packets/TIME-TOTALS-1.md).** Billing clocked time and the issued-cost total are not built.**
+>
+> Carried by NOTES-CARRY-1 from `packet/FAB-GAPS-3-DESIGN` `a38a45fd6`. The text below is as written then: its status,
+> line numbers and plans are not current. Records and reviews it names may exist only on that branch.
+
 Status: AMENDED (design read applied)
 
 Design note and slice plan only; no product code. Cloud lane, 2026-12-10; **AMENDED 2026-12-11** by the design read

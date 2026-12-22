@@ -4,6 +4,12 @@ import {
   StructuredLogger,
 } from '@north-star/observability';
 import { createPostgresReadinessProbe } from '@north-star/postgres-provider/readiness';
+import { refuseStaleNodeZoneData } from '@north-star/postgres-provider/zone-data-guard';
+
+// TIME-ZONE-DATA-1 (R1): this host's own Node data, before anything else. The
+// database side is measured by every readiness check (503 with the sentence),
+// so this host keeps reporting rather than refusing on it.
+refuseStaleNodeZoneData();
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {

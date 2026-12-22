@@ -1,0 +1,443 @@
+{
+  "version": 1,
+  "packet": "BUILDER-RESERVE-LINE-FIGURES-1",
+  "entries": [
+    {
+      "name": "line-taken",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "Only slips in their taken state count as shipped.",
+      "original": "if (slip.record.values[s.slipStateFieldId] !== s.takenState)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "net shipped counts taken slips of this line, less full returns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "net shipped counts taken slips of this line, less full returns",
+          "expected": "net shipped of the line"
+        }
+      ]
+    },
+    {
+      "name": "line-returned",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A slip returned in full to the order no longer counts.",
+      "original": "if (read.record.values[s.returnStateFieldId] === s.returnedState)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "net shipped counts taken slips of this line, less full returns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "net shipped counts taken slips of this line, less full returns",
+          "expected": "net shipped of the line"
+        }
+      ]
+    },
+    {
+      "name": "line-relation-targets",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "Every link is requested; a get states none unasked.",
+      "original": "...(links.length ? { relationTargets: [...links] } : {}),",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "net shipped counts taken slips of this line, less full returns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "net shipped counts taken slips of this line, less full returns",
+          "expected": "net shipped of the line"
+        }
+      ]
+    },
+    {
+      "name": "line-held-gap",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "Held is unavailable when no reservation can refer to the line.",
+      "original": "held = reservationsReach(input.release.storage, s.hostLineEntityId, ns)",
+      "replacement": "held = true",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "net shipped counts taken slips of this line, less full returns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "net shipped counts taken slips of this line, less full returns",
+          "expected": "held of the line"
+        }
+      ]
+    },
+    {
+      "name": "line-held-unbuilt",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "Held stays unavailable even where a reservation could refer to the line.",
+      "original": "held = reservationsReach(input.release.storage, s.hostLineEntityId, ns)",
+      "replacement": "held = false",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "held stays unavailable even when a release could link reservations"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "held stays unavailable even when a release could link reservations",
+          "expected": "a linkable release read held as known"
+        }
+      ]
+    },
+    {
+      "name": "line-narrowing",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "Shipped is withheld unless the gateway is stated to narrow no rows.",
+      "original": "if (input.queryPolicyNarrowing !== 'none')",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "a denied or narrowed read states no shipped quantity"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "a denied or narrowed read states no shipped quantity",
+          "expected": "narrowing configured: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-access",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A denied read is reported as access.",
+      "original": "if (error instanceof SemanticQueryPolicyDeniedError)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "a denied or narrowed read states no shipped quantity"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "a denied or narrowed read states no shipped quantity",
+          "expected": "no order grant: unavailable for"
+        }
+      ]
+    },
+    {
+      "name": "line-release",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "Shipped is read only in the line's release.",
+      "original": "view.release.releaseId !== line.releaseId ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "stale, changed or other-release facts withhold shipped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "stale, changed or other-release facts withhold shipped",
+          "expected": "stale release: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-revision",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "The line must still be at the read revision.",
+      "original": "host.record.revision !== line.lineRevision",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "stale, changed or other-release facts withhold shipped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "stale, changed or other-release facts withhold shipped",
+          "expected": "stale line revision: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-reread",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "The count is collected a second time, strictly after the first, and both passes must agree; a single pass states what was read across a moving count.",
+      "original": "  const again = await collect();\n  if (again.facts !== first.facts)",
+      "replacement": "  if (false)",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "stale, changed or other-release facts withhold shipped|a return confirmed while counting, under a stable order and line, withholds shipped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "stale, changed or other-release facts withhold shipped",
+          "expected": "line changed while reading: stated shipped it should have withheld"
+        },
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "a return confirmed while counting, under a stable order and line, withholds shipped",
+          "expected": "returns confirmed mid-count: stated a total that never existed"
+        }
+      ]
+    },
+    {
+      "name": "line-fingerprint",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "Each record's fingerprint carries its revision and the values counted; without them a return confirmed after it was read passes the second pass unnoticed.",
+      "original": "        record!.revision,\n        fields.map((f) => record!.values[f]),",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "a return confirmed while counting, under a stable order and line, withholds shipped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "a return confirmed while counting, under a stable order and line, withholds shipped",
+          "expected": "a listed draft return confirmed after it was read: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-fresh-pass",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "Each pass reads every slip and return afresh; a slip cache carried into the second pass leaves its reads out of that pass, so the passes disagree and even a stable count refuses.",
+      "original": "    const slipCancelled = new Map<string, Promise<boolean>>();",
+      "replacement": "    const slipCancelled = ((globalThis as { slipCache?: Map<string, Promise<boolean>> }).slipCache ??= new Map<string, Promise<boolean>>());",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "net shipped counts taken slips of this line, less full returns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "net shipped counts taken slips of this line, less full returns",
+          "expected": "net shipped of the line"
+        }
+      ]
+    },
+    {
+      "name": "line-paging",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "Every page of slip lines is read.",
+      "original": "} while (cursor !== null);",
+      "replacement": "} while (false);",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "every page of slip lines is counted, and an incomplete list withholds shipped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "every page of slip lines is counted, and an incomplete list withholds shipped",
+          "expected": "paged slip lines: wrong shipped"
+        }
+      ]
+    },
+    {
+      "name": "line-reference-echo",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A list must echo the reference scope it applied.",
+      "original": "coverage.referenceScope?.relationId !== relationId ||\n        coverage.referenceScope.recordId !== recordId ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "every page of slip lines is counted, and an incomplete list withholds shipped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "every page of slip lines is counted, and an incomplete list withholds shipped",
+          "expected": "a reference scope the source ignored: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-truncated",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A truncated list withholds shipped.",
+      "original": "coverage.truncatedByMaximum ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "every page of slip lines is counted, and an incomplete list withholds shipped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "every page of slip lines is counted, and an incomplete list withholds shipped",
+          "expected": "a truncated list: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-total",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A list whose total changes between pages withholds shipped.",
+      "original": "(total !== null && coverage.totalCount !== total) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "every page of slip lines is counted, and an incomplete list withholds shipped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "every page of slip lines is counted, and an incomplete list withholds shipped",
+          "expected": "a page that drops a row: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-order",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "The line must belong to the read order.",
+      "original": "if (host.links[s.hostParentRelationId] !== line.orderId)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "mixed identity, missing and malformed facts are never counted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "mixed identity, missing and malformed facts are never counted",
+          "expected": "line of another order: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-item",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A slip line of another item refuses.",
+      "original": "read.links[s.lineItemRelationId] !== line.itemId ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "mixed identity, missing and malformed facts are never counted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "mixed identity, missing and malformed facts are never counted",
+          "expected": "slip line of another item: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-unit",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A slip line in another unit refuses; units compare exactly.",
+      "original": "read.record.values[unitFieldId] !== line.unit",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "mixed identity, missing and malformed facts are never counted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "mixed identity, missing and malformed facts are never counted",
+          "expected": "slip line in another unit: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-slip-order",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A slip of this line on another order refuses.",
+      "original": "if (slip.links[s.slipHostRelationId] !== line.orderId)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "mixed identity, missing and malformed facts are never counted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "mixed identity, missing and malformed facts are never counted",
+          "expected": "slip on another order: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-return-order",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A return of the slip to another order refuses.",
+      "original": "read.links[s.returnHostRelationId] !== line.orderId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "mixed identity, missing and malformed facts are never counted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "mixed identity, missing and malformed facts are never counted",
+          "expected": "return to another order: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-negative",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A negative slip line refuses.",
+      "original": "if (quantity < 0n)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "mixed identity, missing and malformed facts are never counted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "mixed identity, missing and malformed facts are never counted",
+          "expected": "negative slip line: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-released-filter",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A filtered list of shipments or returns cannot establish net shipped.",
+      "original": "    if (\n      query!.tier !== 'q0' ||\n      query!.filter.kind !== 'booleanPredicate' ||\n      query!.filter.value !== true\n    )\n      unavailable(\n        'narrowed',\n        'A released filter may hide shipments or returns.',\n      );",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "released filters cannot hide shipments or returns from a line total"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "released filters cannot hide shipments or returns from a line total",
+          "expected": "filtered sources gave a shipment total"
+        }
+      ]
+    },
+    {
+      "name": "line-overlap",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A repeated record across pages invalidates the total even if all counts agree.",
+      "original": "if (new Set(ids).size !== records.length)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "every page of slip lines is counted, and an incomplete list withholds shipped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "every page of slip lines is counted, and an incomplete list withholds shipped",
+          "expected": "overlapping pages with the same total: stated shipped it should have withheld"
+        }
+      ]
+    }
+  ]
+}

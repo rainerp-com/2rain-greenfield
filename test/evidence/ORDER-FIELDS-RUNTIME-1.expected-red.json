@@ -1,0 +1,258 @@
+{
+  "version": 1,
+  "packet": "ORDER-FIELDS-RUNTIME-1",
+  "entries": [
+    {
+      "name": "order-fields-floor",
+      "claim": "A server that ignores the line fields cannot run these operations.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "if (declaresOrderStockLines(revision))",
+      "replacement": "if (false && declaresOrderStockLines(revision))",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "v2 did not require operation reader 119"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-release",
+      "claim": "A post cannot lose its fields on the way to storage.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "storage !== undefined && !orderStockLinesMatch(revision, storage)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "admission accepted missing stock fields"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-exact",
+      "claim": "A release with two configured posts must retain both field selections.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "canonicalize(expected) !== canonicalize(target.orderStockLines)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "admission silently dropped the shipment stock fields"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-identity",
+      "claim": "The same number of fields with one different identity is insufficient.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "canonicalize(expected) !== canonicalize(target.orderStockLines)",
+      "replacement": "Object.keys(expected).length !== Object.keys(target.orderStockLines).length",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "admission accepted forged stock fields"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-owner",
+      "claim": "The supplied quantity cannot compete with the selected quantity.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "original !== id &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "admission accepted both legacy and selected stock quantities"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-columns",
+      "claim": "The compiler checks the physical column contracts before activation.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "!!resolveStockLineColumns(target, line, fields)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "admission accepted an aliased stock column"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-history",
+      "claim": "Existing stock lines retain the same meaning across releases.",
+      "file": "packages/compiler/src/storage.ts",
+      "original": "canonicalize(previous.orderStockLines?.[entityId] ?? null) !==",
+      "replacement": "false && canonicalize(previous.orderStockLines?.[entityId] ?? null) !==",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields cannot be withdrawn from existing stock lines"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields cannot be withdrawn from existing stock lines",
+          "expected": "compiler allowed stock fields to be withdrawn"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-receipt",
+      "claim": "Verify the receipt action against the storage in use.",
+      "file": "packages/postgres-provider/src/receiving-capability-executor.ts",
+      "original": "'target' in binding && !orderStockLinesMatch(catalog, binding.target)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "receipt trusted a forged stock catalog"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-shipment",
+      "claim": "Verify the shipment action against the storage in use.",
+      "file": "packages/postgres-provider/src/fulfillment-capability-executor.ts",
+      "original": "'target' in binding && !orderStockLinesMatch(catalog, binding.target)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "shipment trusted a forged stock catalog"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-binding",
+      "claim": "Both posting services must consume their released mapping without caller hints.",
+      "file": "packages/postgres-provider/src/stock-line-fields.ts",
+      "original": "const released = target.orderStockLines;",
+      "replacement": "const released = undefined;",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "post ignored the released stock fields"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-parent",
+      "claim": "Use the same line-to-document relationship at release admission and when binding the posting service.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "if (!orderStockLinksMatch(target)) return false;",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "admission ignored the stock writer link"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-detached",
+      "claim": "Use the same line-to-document relationship at release admission and when binding the posting service.",
+      "file": "packages/postgres-provider/src/stock-line-fields.ts",
+      "original": "if (!orderStockLinksMatch(target)) invalid();",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "binding ignored a detached stock graph"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-physical-parent",
+      "claim": "Bind the selected stock line to its own physical parent column.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "edge.relationColumn.physicalName ===\n        physicalNameFor('column', edge.relationId + '/target-record-id') &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "admission selected a reservation as the shipment parent"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-shared-parent",
+      "claim": "Bind the selected stock line to its own physical parent column.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "other !== edge &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "two relationships share the shipment parent column"
+        }
+      ]
+    }
+  ]
+}

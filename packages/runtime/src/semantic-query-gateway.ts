@@ -17,8 +17,15 @@ import {
   BOOKING_WINDOW_BINDING,
   BOOKING_WINDOW_CAPABILITY,
 } from '../../canonical-model/src/booking.js';
+import {
+  stockSettlementRead,
+  type StockSettlementRead,
+} from '../../canonical-model/src/item-flow.js';
+import type { OpenItemLedgerBinding } from '../../canonical-model/src/open-item-history.js';
+import type { RecordProfitabilityPosting } from '../../canonical-model/src/record-profitability.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
+  isTimeEntryRollup,
   parseCompiledDerivedTotals,
   parseCompiledRollups,
   rollupChildFieldIds,
@@ -26,10 +33,7 @@ import {
   type CompiledRollup,
 } from '../../canonical-model/src/line-totals.js';
 import {
-  REPORT_EXPORT_PERMISSION,
-  effectiveMeasures,
   reportColumnPermission,
-  reportQueryId,
   type RegisteredReport,
 } from '../../canonical-model/src/declared-report.js';
 import {
@@ -42,6 +46,10 @@ import {
   type ReportResult,
 } from './declared-report.js';
 import { requestDeadline } from './request-deadline.js';
+import {
+  reportCollection,
+  reportDependencies,
+} from './report-authorization.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {
   PROGRESS_REMAINING_CAPABILITY,
@@ -149,6 +157,27 @@ export interface SemanticQueryRequestEnvelope {
 }
 
 export interface SemanticRecordDto {
+  /**
+   * LABOUR-COST-2: labour (not posted) from clocked time valued at the pay
+   * rates in force. Present only on a cost-object record whose type has pay
+   * rates; "withheld" carries no figure at all.
+   */
+  readonly labourCost?:
+    | { readonly status: 'withheld' }
+    | {
+        readonly status: 'shown';
+        /** Ended entries counted. */
+        readonly entries: number;
+        /** Of them, entries with no rate in force on their work day. */
+        readonly missing: number;
+        /** Clocks still running on the record, not in any figure. */
+        readonly running: number;
+        readonly totals: readonly {
+          readonly currency: string;
+          readonly amount: string;
+          readonly entries: number;
+        }[];
+      };
   readonly costObjectProfitAndLoss?:
     | { readonly status: 'withheld' }
     | {
@@ -160,6 +189,43 @@ export interface SemanticRecordDto {
           readonly income: string;
           readonly expense: string;
         }[];
+        /** JOB-PROFITABILITY-1: absent before migration 0184. */
+        readonly accounts?: readonly {
+          readonly currency: string;
+          readonly class: 'income' | 'expense';
+          readonly group: string;
+          readonly accountCode: string;
+          readonly accountLabel: string;
+          readonly amount: string;
+        }[];
+        readonly totals?: readonly {
+          readonly currency: string;
+          readonly revenue: string;
+          /** COST-OBJECT-SOURCES-1: cost lines of stock postings, and the
+           * rest; parts + otherCost = cost. Absent before 0202. */
+          readonly parts?: string;
+          readonly otherCost?: string;
+          readonly cost: string;
+          readonly margin: string;
+        }[];
+        readonly postings?: readonly RecordProfitabilityPosting[];
+        readonly postingsTruncated?: boolean;
+        /**
+         * JOB-PROFITABILITY-2: what the figures are made of; 'document' is an
+         * invoice or bill posting, 'journal' anything else. Absent before 0186.
+         */
+        readonly sources?: readonly ('journal' | 'document' | 'stock')[];
+        /**
+         * COST-OBJECT-SOURCES-1: stock lines taken for this record whose cost
+         * is not in these figures (stock accounting off, the take does not
+         * record its record, or a held journal). Absent before 0202.
+         */
+        readonly partsNotIncluded?: number;
+        /**
+         * COST-OBJECT-SOURCES-2: put backs of a take whose cost is in these
+         * figures, themselves waiting to post (held). Absent before 0201.
+         */
+        readonly putBacksWaiting?: number;
       };
   readonly postingFacts?: readonly ImmutableJsonValue[];
   readonly archived: boolean;
@@ -556,6 +622,8 @@ export class SemanticQueryGateway {
     view: IssuedRequestRuntimeView,
     queryId: string,
     legalEntityId: string | null,
+    /** `label`: the name a list joins to its rows, decided as that join is. */
+    read: 'label' | 'query' = 'query',
   ): Promise<'eligible' | 'ineligible'> {
     assertRequestRuntimeView(view);
     const definition = registeredSemanticQueryFromPinnedView(view, queryId);
@@ -564,9 +632,11 @@ export class SemanticQueryGateway {
       [QUERY_BOUNDARY_PERMISSION_ID, 'semanticQueryPolicyInput'],
       [
         definition.permissionId,
-        isCompanyListQuery(definition)
-          ? COMPANY_LIST_QUERY.policyInputKind
-          : 'registeredSemanticQueryPolicyInput',
+        read === 'label'
+          ? 'registeredSemanticListRelationPolicyInput'
+          : isCompanyListQuery(definition)
+            ? COMPANY_LIST_QUERY.policyInputKind
+            : 'registeredSemanticQueryPolicyInput',
       ],
     ] as const) {
       const decision = await authorizeCurrentPolicy(
@@ -707,6 +777,8 @@ export class SemanticQueryGateway {
     });
   }
 
+  /** The released caller: the report is the release's own registration, and
+   * its own query grant is one more dependency. */
   async #authorizeReport(
     view: IssuedRequestRuntimeView,
     queryId: string,
@@ -715,8 +787,36 @@ export class SemanticQueryGateway {
   ) {
     assertRequestRuntimeView(view);
     const registration = registeredReportFromPinnedView(view, queryId);
-    if (!registration || !this.executor?.executeGrouped) return null;
-    const { report, collection } = registration;
+    if (!registration) return null;
+    return this.authorizeReportBody(
+      view,
+      registration.report,
+      company,
+      exporting,
+      registration.report.queryId,
+    );
+  }
+
+  /**
+   * RB-3a: the one authorization of a report body, for every caller (released
+   * today; saved, ad hoc, card and scheduled runs later). The viewer must hold,
+   * live and per request: the read of the list it reports on, `queryPermission`
+   * (the report's own grant; required of every caller, a missing one throws
+   * `ReportGrantMissingError`), every link's read (a group-only link may instead become a
+   * Restricted group), every approved measure, the report permission of EVERY
+   * field the body reads -- dimension, filter, measure, stored operand -- and
+   * the export grant when exporting. A missing one withholds the whole report.
+   */
+  async authorizeReportBody(
+    view: IssuedRequestRuntimeView,
+    report: RegisteredReport,
+    company: string,
+    exporting: boolean,
+    queryPermission: string,
+  ) {
+    assertRequestRuntimeView(view);
+    if (!this.executor?.executeGrouped) return null;
+    const collection = reportCollection(report);
     const list = registeredQueryFromPinnedView(view, collection.queryId);
     if (
       !list ||
@@ -734,21 +834,18 @@ export class SemanticQueryGateway {
     const scope = await issueLegalEntityReadScope(this.currentPolicy, view, [
       company,
     ]);
+    const dependencies = reportDependencies(report, {
+      boundaryPermission: QUERY_BOUNDARY_PERMISSION_ID,
+      listPermission: list.permissionId,
+      queryPermission,
+      exporting,
+    });
     const linkLists: {
       target: RegisteredQueryDefinition;
       dimension: Extract<ReportDimension, { kind: 'link' }> | undefined;
       hidden: boolean;
     }[] = [];
-    const body = report.revision.body;
-    const otherPaths: readonly (readonly string[])[] =
-      body.version === 'grouped-report/v3'
-        ? [
-            ...body.dimensions.filter((d) => d.kind !== 'link'),
-            ...body.filters,
-            ...effectiveMeasures(report).map((m) => m.operator),
-          ].flatMap((o) => ('via' in o && o.via ? [o.via] : []))
-        : [];
-    for (const link of report.links ?? []) {
+    for (const [i, link] of (report.links ?? []).entries()) {
       const target = registeredQueryFromPinnedView(view, link.queryId);
       if (
         !target ||
@@ -759,49 +856,18 @@ export class SemanticQueryGateway {
         inspectPredicateForExecution(target.filter).outcome !== 'accepted'
       )
         return null;
-      // A link used only as a group key can be withheld as Restricted. A link
-      // that also supplies a filter, measure or other dimension stays required.
-      const dimension =
-        body.version === 'grouped-report/v3' &&
-        link.via.length === 1 &&
-        !link.required &&
-        !otherPaths.some((path) => path[0] === link.via[0])
-          ? body.dimensions
-              .filter((d) => d.kind === 'link')
-              .find((d) => d.via[0] === link.via[0])
-          : undefined;
-      linkLists.push({ target, dimension, hidden: false });
+      linkLists.push({
+        target,
+        dimension: dependencies.groupOnly[i],
+        hidden: false,
+      });
     }
-    const permissions = [
-      QUERY_BOUNDARY_PERMISSION_ID,
-      list.permissionId,
-      report.queryId,
-      ...linkLists.flatMap(({ target, dimension }) =>
-        dimension ? [] : [target.permissionId],
-      ),
-      // A narrowed approved measure withholds every report that binds it.
-      ...(report.measures ?? []).flatMap((m) =>
-        m.approved ? [reportQueryId(m.measureId)] : [],
-      ),
-      ...report.columns.flatMap((c) =>
-        linkLists.some(
-          ({ dimension }) =>
-            dimension &&
-            c.via?.length === 1 &&
-            c.via[0] === dimension.via?.[0] &&
-            c.fieldId === dimension.fieldId,
-        )
-          ? []
-          : [reportColumnPermission(c.fieldId)],
-      ),
-      ...(exporting ? [REPORT_EXPORT_PERMISSION] : []),
-    ];
     if (
       exporting &&
       !report.revision.body.outputs.some((o) => o.kind === 'csv')
     )
       return null;
-    for (const permissionId of permissions) {
+    for (const permissionId of dependencies.required) {
       const decision = await authorizeCurrentPolicy(
         this.currentPolicy,
         view,
@@ -897,6 +963,97 @@ export class SemanticQueryGateway {
         party: false,
       })),
     ];
+    const read = await this.#authorizeWholeLists(view, inputs, company, [
+      queryId,
+    ]);
+    if (!read) return null;
+    const { maximumFacts, partyCompanyIds } = read;
+    return { binding, scope, maximumFacts, partyCompanyIds };
+  }
+
+  /**
+   * AGEING-STATEMENTS-1: the whole receivable or payable ledger of one
+   * company. It asks for nothing new: a person sees it when they may already
+   * open the ordinary, unfiltered list of every record type it adds up (the
+   * items, the applications between them, and their counterparties). One
+   * list withheld, filtered or narrowed withholds the whole answer, because a
+   * total without it would be wrong and would hint at what is hidden.
+   *
+   * Where the release also declares the X38 account list of the same
+   * counterparties, that list's own check, one report permission per amount
+   * included, decides here too: the page never shows a total it refuses.
+   */
+  async authorizeOpenItemLedger(
+    view: IssuedRequestRuntimeView,
+    ledger: OpenItemLedgerBinding,
+    company: string,
+  ) {
+    assertRequestRuntimeView(view);
+    const scope = await issueLegalEntityReadScope(this.currentPolicy, view, [
+      company,
+    ]);
+    const catalog = view.projections.query.payload;
+    const details = (isRecord(catalog) && Array.isArray(catalog.openItemDetails)
+      ? catalog.openItemDetails
+      : []) as unknown as RegisteredOpenItemDetail[];
+    const visible: (readonly string[] | null)[] = [];
+    for (const { population, sources } of ledger.populations) {
+      const same = details.filter(
+        (d) =>
+          d.population.direction === population.direction &&
+          d.population.counterpartyEntityId === population.counterpartyEntityId,
+      );
+      let shown = !same.length;
+      for (const { queryId } of same)
+        shown ||= !!(await this.authorizeOpenItemDetail(
+          view,
+          queryId,
+          company,
+        ));
+      if (!shown) return null;
+      const read = await this.#authorizeWholeLists(
+        view,
+        [
+          {
+            queryId: population.partyQueryId,
+            entityId: population.counterpartyEntityId,
+            fields: [],
+            party: true,
+          },
+          ...sources.map((s) => ({
+            queryId: s.queryId,
+            entityId: s.item.entityId,
+            fields: [],
+            party: false,
+          })),
+          ...ledger.applications.map((a) => ({
+            queryId: a.queryId,
+            entityId: a.entityId,
+            fields: [],
+            party: false,
+          })),
+        ],
+        company,
+        [],
+      );
+      if (!read) return null;
+      visible.push(read.partyCompanyIds);
+    }
+    return { scope, visible };
+  }
+
+  /** Every list, whole, by its own grants plus `own`; null withholds all. */
+  async #authorizeWholeLists(
+    view: IssuedRequestRuntimeView,
+    inputs: readonly {
+      readonly queryId: string;
+      readonly entityId: string;
+      readonly fields: readonly string[];
+      readonly party: boolean;
+    }[],
+    company: string,
+    own: readonly string[],
+  ) {
     let partyCompanyIds: readonly string[] | null = null;
     let maximumFacts: number = REPORT_READER_POLICY.facts;
     for (const input of inputs) {
@@ -921,7 +1078,7 @@ export class SemanticQueryGateway {
       const permissions = [
         list.permissionId,
         ...input.fields.map(reportColumnPermission),
-        ...(input.party ? [QUERY_BOUNDARY_PERMISSION_ID, queryId] : []),
+        ...(input.party ? [QUERY_BOUNDARY_PERMISSION_ID, ...own] : []),
       ];
       for (const permissionId of permissions) {
         const decision = await authorizeCurrentPolicy(
@@ -971,7 +1128,7 @@ export class SemanticQueryGateway {
       if (!input.party)
         maximumFacts = Math.min(maximumFacts, list.maximumResultCount);
     }
-    return { binding, scope, maximumFacts, partyCompanyIds };
+    return { maximumFacts, partyCompanyIds };
   }
 
   /** A whole-population read refuses a filtered or narrowed collection. Even
@@ -1458,6 +1615,19 @@ export class SemanticQueryGateway {
         definition.queryId,
       );
     }
+    // A stock remainder requires the complete issue and return populations.
+    // The executor applies live narrowing only to the outer list. Do not
+    // reveal a hidden issue or return through a change in a visible total.
+    if (
+      this.policyNarrowing &&
+      listQuery?.figures?.sums.some(
+        (sum) => sum.settledStockOperationId !== undefined,
+      )
+    )
+      return unsupportedQueryResult(
+        request.queryId,
+        'stock-remainder-policy-unsupported',
+      );
     const list =
       listQuery && definition.queryType === 'list'
         ? await authorizeSharedListProjection(
@@ -1613,6 +1783,7 @@ export class SemanticQueryGateway {
                 }
               : null,
             this.policyNarrowing !== undefined && this.policyNarrowing !== null,
+            legalEntityReadScope?.legalEntityIds,
             this.observePredicateReceipt,
           )
         : undefined;
@@ -2086,15 +2257,60 @@ async function authorizeRollups(
     readonly parameterId: string;
   } | null,
   narrowed: boolean,
+  companies: readonly string[] | undefined,
   observePredicateReceipt:
     ((receipt: PredicateKernelReceipt) => void) | undefined,
 ): Promise<AuthorizedRollups | undefined> {
   if (!definition.rollups?.length) return undefined;
   const authorized: string[] = [];
   const withheld: string[] = [];
+  // Clocked time uses a registered get. Check each company against the
+  // principal's grants and the workflow approver's original and live grants.
+  const mayReadTime = async (total: CompiledRollup) => {
+    const time = registeredQueryFromPinnedView(view, total.lineQueryId);
+    if (
+      !companies?.length ||
+      !time?.legalEntityScope ||
+      time.lifecycle !== 'active' ||
+      time.queryType !== 'get' ||
+      time.readModel?.capability.targetId !== TIME_ENTRIES_READ_CAPABILITY ||
+      time.sourceEntityId !== total.lineEntityId ||
+      time.permissionId !== total.timePermissionId
+    )
+      return false;
+    for (const company of companies) {
+      const decision = await authorizeCurrentPolicy(
+        currentPolicy,
+        view,
+        time.permissionId,
+        {
+          kind: 'registeredSemanticDependentReadPolicyInput',
+          queryId: time.queryId,
+          requestId: view.requestId,
+          schemaVersion: QUERY_POLICY_INPUT_VERSION,
+          arguments: {
+            legalEntityId: company,
+            [time.legalEntityScope.operand.parameterId]: company,
+          },
+        },
+      );
+      if (
+        decision.decision !== 'ALLOW' ||
+        decision.policyVersion !== view.entryPolicyVersion
+      )
+        return false;
+    }
+    return true;
+  };
   for (const rollup of definition.rollups) {
     if (narrowed) {
       withheld.push(rollup.fieldId);
+      continue;
+    }
+    if (isTimeEntryRollup(rollup)) {
+      ((await mayReadTime(rollup)) ? authorized : withheld).push(
+        rollup.fieldId,
+      );
       continue;
     }
     const read = await authorizeDependentRead(
@@ -2117,10 +2333,35 @@ async function authorizeRollups(
         'a total is read under a list query of its own lines',
         rollup.lineQueryId,
       );
-    (read.decision === 'ALLOW' && read.predicateAccepted
-      ? authorized
-      : withheld
-    ).push(rollup.fieldId);
+    let allowed = read.decision === 'ALLOW' && read.predicateAccepted;
+    // ROLLUPS-S1: a total of totals also reads the inner total's own
+    // children; withheld unless that list is readable too, never partial.
+    const inner = rollup.aggregandTotal;
+    if (allowed && inner && isTimeEntryRollup(inner)) {
+      allowed = await mayReadTime(inner);
+    } else if (allowed && inner) {
+      const innerRead = await authorizeDependentRead(
+        currentPolicy,
+        view,
+        inner.lineQueryId,
+        {
+          fieldIds: rollupChildFieldIds(inner),
+          relationIds: new Set([inner.relationId]),
+          label: false,
+        },
+        scope,
+        'registeredSemanticDependentReadPolicyInput',
+        observePredicateReceipt,
+      );
+      if (innerRead.sourceEntityId !== inner.lineEntityId)
+        throw new SharedListContractError(
+          'LIST_FIELD_NOT_AUTHORIZED',
+          'a total is read under a list query of its own lines',
+          inner.lineQueryId,
+        );
+      allowed = innerRead.decision === 'ALLOW' && innerRead.predicateAccepted;
+    }
+    (allowed ? authorized : withheld).push(rollup.fieldId);
   }
   return Object.freeze({
     authorized: Object.freeze(authorized),
@@ -2335,12 +2576,80 @@ async function authorizeSharedListProjection(
     // the rows hold: the rows' query must select the field that holds it.
     const referenced = (within: { readonly referenceFieldId?: string }) =>
       within.referenceFieldId === undefined ? [] : [within.referenceFieldId];
+    const stockByFigure: Record<string, StockSettlementRead> = {};
     for (const sum of query.figures.sums) {
-      use(sum.rows.queryId, [
-        sum.rows.matchFieldId,
-        ...(sum.rows.quantityFieldId ? [sum.rows.quantityFieldId] : []),
-        ...(sum.within ? referenced(sum.within) : []),
-      ]);
+      if (sum.settledStockOperationId !== undefined) {
+        const stock = stockSettlementRead(
+          view.projections.operation.payload,
+          sum.settledStockOperationId,
+        );
+        if (
+          !stock ||
+          !scope ||
+          stock.hostItemRelationId !== sum.rows.matchFieldId ||
+          stock.hostQuantityFieldId !== sum.rows.quantityFieldId ||
+          stock.hostParentRelationId !== sum.within?.relationId
+        )
+          throw new SharedListContractError(
+            'LIST_FIELD_NOT_AUTHORIZED',
+            'a stock remainder requires its own confirmed stock actions',
+            sum.figureId,
+          );
+        // Authorization includes every operand of the correlated slip
+        // and return reads, even when no matching slip exists yet.
+        for (const [queryId, entity, field, links] of [
+          [
+            stock.lineQueryId,
+            stock.lineEntityId,
+            stock.lineQuantityFieldId,
+            [
+              stock.lineOriginRelationId,
+              stock.lineParentRelationId,
+              stock.lineItemRelationId,
+            ],
+          ],
+          [
+            stock.slipQueryId,
+            stock.slipEntityId,
+            stock.slipStateFieldId,
+            [stock.slipHostRelationId],
+          ],
+          ...(stock.direction === 'demand'
+            ? [
+                [
+                  stock.returnQueryId,
+                  stock.returnEntityId,
+                  stock.returnStateFieldId,
+                  [stock.returnSlipRelationId, stock.returnHostRelationId],
+                ] as const,
+              ]
+            : []),
+        ] as const) {
+          const dep = registeredQueryFromPinnedView(view, queryId);
+          if (!dep?.legalEntityScope || dep.sourceEntityId !== entity)
+            throw new SharedListContractError(
+              'LIST_FIELD_NOT_AUTHORIZED',
+              'stock settlement requires the declared company-scoped query',
+              queryId,
+            );
+          for (const link of links) use(queryId, [field], link);
+        }
+        stockByFigure[sum.figureId] = stock;
+      }
+      // BOM-5: rows matched through their link to the listed record read
+      // that relation, and a settled number is a field the rows' query
+      // must select, as the quantity is.
+      const throughLink = sum.rows.matchThrough === 'relation';
+      use(
+        sum.rows.queryId,
+        [
+          ...(throughLink ? [] : [sum.rows.matchFieldId]),
+          ...(sum.rows.quantityFieldId ? [sum.rows.quantityFieldId] : []),
+          ...(sum.settledFieldId ? [sum.settledFieldId] : []),
+          ...(sum.within ? referenced(sum.within) : []),
+        ],
+        throughLink ? sum.rows.matchFieldId : undefined,
+      );
       if (sum.within)
         use(sum.within.queryId, [sum.within.fieldId], sum.within.relationId);
       if (sum.related)
@@ -2393,6 +2702,9 @@ async function authorizeSharedListProjection(
     figures = Object.freeze({
       entityIds: Object.freeze(entityIds),
       figures: query.figures,
+      ...(Object.keys(stockByFigure).length
+        ? { stockByFigure: Object.freeze(stockByFigure) }
+        : {}),
     });
   }
   const relationLabels = [];
@@ -2424,6 +2736,12 @@ async function authorizeSharedListProjection(
         arguments: Object.freeze({
           fieldId: relation.fieldId,
           relationId: relation.relationId,
+          // SHARED-LISTS-2: a link to a record one company owns is decided for
+          // the companies the list reads, which the join is held to as well.
+          // A link to a record every company shares names no company.
+          ...(scope && targetDefinition.legalEntityScope !== undefined
+            ? { [scope.parameterId]: Object.freeze([...scope.members]) }
+            : {}),
         }),
         kind: 'registeredSemanticListRelationPolicyInput',
         queryId: targetDefinition.queryId,
@@ -2781,6 +3099,11 @@ export function registeredSemanticQueryFromPinnedView(
       ...(Object.hasOwn(payload, 'ledgerCostObjects')
         ? ['ledgerCostObjects']
         : []),
+      ...(Object.hasOwn(payload, 'ledgerDimensions')
+        ? ['ledgerDimensions']
+        : []),
+      // POSTING-RULES-1: read by the posting kernel only (migration 0210).
+      ...(Object.hasOwn(payload, 'postingRules') ? ['postingRules'] : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')
         ? ['dateTimeBindings']

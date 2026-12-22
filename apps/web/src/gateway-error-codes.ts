@@ -73,6 +73,7 @@ export const MAPPED_OPERATION_ERROR_NAMES = Object.freeze([
   'MalformedSemanticOperationRequestError',
   'NoSuchRegisteredCapabilityError',
   'NoSuchRegisteredOperationError',
+  'ReceiptCostRefusal',
   'SemanticOperationConfirmationGrantError',
   'SemanticOperationConfirmationRequiredError',
   'SemanticOperationConfirmationStaleError',
@@ -88,6 +89,7 @@ export type OperationMessageRef =
   | {
       readonly code: Exclude<
         OperationDiagnosticCode,
+        | 'OPERATION_COST_RECORD_UNAVAILABLE'
         | 'OPERATION_LEGAL_ENTITY_INACTIVE'
         | 'OPERATION_REFUSED'
         | 'OPERATION_SLIP_WAITING'
@@ -98,6 +100,7 @@ export type OperationMessageRef =
     }
   | {
       readonly code:
+        | 'OPERATION_COST_RECORD_UNAVAILABLE'
         | 'OPERATION_LEGAL_ENTITY_INACTIVE'
         | 'OPERATION_REFUSED'
         | 'OPERATION_SLIP_WAITING'
@@ -108,6 +111,7 @@ export type OperationMessageRef =
 
 type SubjectlessOperationDiagnosticCode = Exclude<
   OperationDiagnosticCode,
+  | 'OPERATION_COST_RECORD_UNAVAILABLE'
   | 'OPERATION_LEGAL_ENTITY_INACTIVE'
   | 'OPERATION_REFUSED'
   | 'OPERATION_SLIP_WAITING'
@@ -126,6 +130,7 @@ const OPERATION_ERROR_MESSAGE_CODES: Readonly<
   // INACCURATE: an unregistered capability is unsupported, not unavailable.
   NoSuchRegisteredCapabilityError: 'OPERATION_UNAVAILABLE',
   NoSuchRegisteredOperationError: 'OPERATION_UNSUPPORTED',
+  ReceiptCostRefusal: 'OPERATION_UNAVAILABLE',
   SemanticOperationConfirmationGrantError: 'OPERATION_CONFIRMATION_STALE',
   // Reached only outside the submit path's own confirmation branch, which
   // answers this case before invoking.
@@ -157,12 +162,23 @@ export function operationMessageCode(error: unknown): OperationDiagnosticCode {
   return operationMessageRef(error).code;
 }
 
+/** PostgreSQL's lock_not_available, raw or carried by a provider refusal. */
+function waitedTooLong(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code, providerMetadata } = error as {
+    code?: unknown;
+    providerMetadata?: { sqlstate?: unknown } | null;
+  };
+  return code === '55P03' || providerMetadata?.sqlstate === '55P03';
+}
+
 /**
  * Provider refusal codes are intentionally open to module extensions. Unknown
  * provider refusals therefore stay refusals and carry their stable code to the
  * operator; only failures with no provider refusal identity use unavailable.
  */
 export function operationMessageRef(error: unknown): OperationMessageRef {
+  if (waitedTooLong(error)) return { code: 'OPERATION_WAITED_TOO_LONG' };
   if (
     typeof error === 'object' &&
     error !== null &&
@@ -189,6 +205,17 @@ export function operationMessageRef(error: unknown): OperationMessageRef {
       return { code: 'OPERATION_SLIP_WAITING', subject: error.code };
     if (error.code === 'LINE_STOCK_DRAFT_REFUSED')
       return { code: 'OPERATION_STOCK_NOT_PREPARED', subject: error.code };
+    // LABOUR-COST-1 (COST-OBJECT-SOURCES-2 review M1): a take whose record
+    // cannot carry its cost; the sentence names no record.
+    if (
+      error.code === 'INVENTORY_STOCK_ACCOUNTING_REFUSED' &&
+      'details' in error &&
+      typeof error.details === 'object' &&
+      error.details !== null &&
+      (error.details as Record<string, unknown>).reason ===
+        'costRecordUnavailable'
+    )
+      return { code: 'OPERATION_COST_RECORD_UNAVAILABLE', subject: error.code };
     if (
       error.code === 'MODULE_LEGAL_ENTITY_CREATE_INACTIVE' &&
       'subjectId' in error &&

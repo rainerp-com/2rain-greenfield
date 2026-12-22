@@ -1,0 +1,332 @@
+{
+  "version": 1,
+  "packet": "FIXED-ASSETS-WIRING-1",
+  "entries": [
+    {
+      "name": "fa-wiring-second-run-refused",
+      "claim": "Depreciation is never posted twice for one month: a second run of a month already posted is refused by name and keeps no confirmed run or audit row (the engine's live index and replay stand behind it).",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "IF (plan->>'due')::integer = 0 THEN RAISE EXCEPTION 'fixedAsset.nothingDue'; END IF;",
+      "replacement": "IF (plan->>'due')::integer = 0 THEN RAISE NOTICE 'fixedAsset.nothingDue'; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a run posts exactly what the review showed, once",
+          "expected": "a second run of the same month was confirmed"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-review-bound",
+      "claim": "A confirmation posts only what its review showed: a run confirmed on an older review (here, before a second asset was put in service) is refused with fixedAsset.reviewChanged and posts nothing.",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "IF plan->>'digest' IS DISTINCT FROM north_star_internal.fixed_asset_arg(args, 'digest') THEN\n    RAISE EXCEPTION 'fixedAsset.reviewChanged'; END IF;",
+      "replacement": "IF plan->>'digest' IS DISTINCT FROM north_star_internal.fixed_asset_arg(args, 'digest') THEN\n    RAISE NOTICE 'fixedAsset.reviewChanged'; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a confirmation made on an older review posts nothing",
+          "expected": "a run posted assets the person did not review"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-company-account",
+      "claim": "An account code resolves only in the company doing the step: another company's account is never chosen. This control certifies the first of two guards: with it mutated the act is still refused further down (the engine's fixed_asset_account refuses accountRefused), so it reds on the refusal's name.",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "  IF NOT FOUND THEN RAISE EXCEPTION 'fixedAsset.accountUnknown: %', coalesce(code, ''); END IF;",
+      "replacement": "  IF NOT FOUND THEN SELECT a.account_id INTO hit FROM platform.ledger_accounts a WHERE a.account_code = btrim(coalesce(code, '')) ORDER BY a.company_id LIMIT 1; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "accounts are chosen in the company, never from another company",
+          "expected": "another company's account was chosen"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-company-asset",
+      "claim": "An asset number resolves only in the company doing the step: another company's asset is never disposed of. This control certifies the first of two guards: with it mutated the act is still refused further down (the asset's currency does not resolve, and the engine refuses unavailable), so it reds on the refusal's name.",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "  IF NOT FOUND THEN RAISE EXCEPTION 'fixedAsset.assetUnknown: %', number; END IF;",
+      "replacement": "  IF NOT FOUND THEN SELECT n.asset_id INTO hit FROM platform.fixed_asset_numbers n WHERE n.asset_number = number::integer ORDER BY n.company_id LIMIT 1; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a disposal posts the loss the review showed and the ledger ties to the cent",
+          "expected": "another company's asset was disposed of"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-explicit-only",
+      "claim": "No role's \"all\" (the shipped Admin included) receives a fixed-asset permission: the engine grants are explicit-only.",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "('northstar.ledger:capability.ledger_fixed_asset_run','','northstar.ledger:permission.assets_depreciate','northstar.ledger:capability.fixed_assets',true),",
+      "replacement": "('northstar.ledger:capability.ledger_fixed_asset_run','','northstar.ledger:permission.assets_depreciate','northstar.ledger:capability.fixed_assets',false),",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "no role holds a fixed-asset permission without naming it",
+          "expected": "an all role received a fixed-asset permission: depreciate"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-replay-generation",
+      "claim": "A confirmed run never re-posts a month that was reversed after it: each run line names the engine generation it posts, and posting it refuses fixedAsset.reviewChanged when the next generation is no longer that one (review finding 1, ruling G).",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "     IS DISTINCT FROM l.generation THEN RAISE EXCEPTION 'fixedAsset.reviewChanged'; END IF;",
+      "replacement": "     IS DISTINCT FROM l.generation THEN RAISE NOTICE 'fixedAsset.reviewChanged'; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a month is corrected by its exact reversal and posted again",
+          "expected": "a spent run line re-posted a reversed month"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-replay-spent",
+      "claim": "A replayed confirmation after a reversal is quiet: a run line whose generation was posted (and since reversed) is spent and is not listed to post. This control certifies the first of two guards: mutated, the line is listed and fa-wiring-replay-generation's refusal still stops the posting, so it reds on the replay's outcome.",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "d.generation)\n          = (l.tenant_id, l.environment_id, l.company_id, l.asset_id, l.period_index, l.generation))",
+      "replacement": "d.generation)\n          = (l.tenant_id, l.environment_id, l.company_id, l.asset_id, l.period_index, d.generation) AND d.reversed_at IS NULL)",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a month is corrected by its exact reversal and posted again",
+          "expected": "a replay after a reversal was not quiet"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-run-principal",
+      "claim": "Only the person who confirmed a run posts its lines: another person holding assets_depreciate is refused fixedAsset.runUnavailable and posts nothing (review finding 2b).",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "  IF NOT FOUND OR r.principal_id IS DISTINCT FROM north_star_internal.fixed_asset_principal() THEN\n    RAISE EXCEPTION 'fixedAsset.runUnavailable'; END IF;\n  IF north_star_internal.ledger_company_live(company, true) IS NULL",
+      "replacement": "  IF NOT FOUND THEN\n    RAISE EXCEPTION 'fixedAsset.runUnavailable'; END IF;\n  IF north_star_internal.ledger_company_live(company, true) IS NULL",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a refused run line is named, nobody else posts it, Close waits and a replay finishes it",
+          "expected": "another person posted the run"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-close-unfinished",
+      "claim": "A month is never closed while a confirmed depreciation run of it has lines not posted (they could then never post): Close refuses and names the run (owner ruling D).",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "    IF FOUND THEN\n      RAISE EXCEPTION 'ledger.closeDepreciationUnfinished:",
+      "replacement": "    IF FOUND THEN\n      RAISE NOTICE 'ledger.closeDepreciationUnfinished:",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a refused run line is named, nobody else posts it, Close waits and a replay finishes it",
+          "expected": "September could be closed with a run not posted"
+        },
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a run a stopped process left unposted is shown, stops Close and is finished by a new run",
+          "expected": "November closed with a run not posted"
+        },
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "an asset scrapped with no sale proceeds: the review shows the loss, the confirmation posts it",
+          "expected": "an asset could not be scrapped without proceeds"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-engine-amount",
+      "claim": "A run line posts only the schedule's amount: the engine's own check refuses fixedAsset.previewChanged for a line written at any other amount, and nothing posts (review finding 2, ruling G: a control on the engine's previewChanged check for depreciation).",
+      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "original": "  IF expected_amount IS DISTINCT FROM amount THEN RAISE EXCEPTION 'fixedAsset.previewChanged'; END IF;",
+      "replacement": "  IF expected_amount IS DISTINCT FROM amount THEN RAISE NOTICE 'fixedAsset.previewChanged'; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "the engine refuses a run line at any amount but the schedule",
+          "expected": "a run line posted an amount the schedule does not hold"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-dispose-gain",
+      "claim": "A disposal through the gateway posts only the gain or loss the review showed: the engine refuses fixedAsset.previewChanged for any other (review finding 2c, ruling G: a control on the engine's previewChanged check for disposal).",
+      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "original": "  IF (disposal->>'expectedGain')::bigint <> gain THEN RAISE EXCEPTION 'fixedAsset.previewChanged'; END IF;",
+      "replacement": "  IF (disposal->>'expectedGain')::bigint <> gain THEN RAISE NOTICE 'fixedAsset.previewChanged'; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a disposal posts the loss the review showed and the ledger ties to the cent",
+          "expected": "a disposal posted a gain or loss other than the review showed"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-withdrawn-depreciation",
+      "claim": "A withdrawn asset is never depreciated, even through the engine directly (owner ruling C).",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "      = (NEW.tenant_id, NEW.environment_id, NEW.company_id, NEW.asset_id) AND a.withdrawn_at IS NOT NULL) THEN\n    RAISE EXCEPTION 'fixedAsset.withdrawn'; END IF;",
+      "replacement": "      = (NEW.tenant_id, NEW.environment_id, NEW.company_id, NEW.asset_id) AND a.withdrawn_at IS NOT NULL) THEN\n    RAISE NOTICE 'fixedAsset.withdrawn'; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "an asset put in service by mistake is withdrawn, keeping its history",
+          "expected": "a withdrawn asset was depreciated"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-withdraw-live",
+      "claim": "An asset with depreciation posted is never withdrawn (its accumulated depreciation would stay on the books with no asset): refused fixedAsset.depreciationLive (owner ruling C).",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "    RAISE EXCEPTION 'fixedAsset.depreciationLive';",
+      "replacement": "    RAISE NOTICE 'fixedAsset.depreciationLive';",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "an asset put in service by mistake is withdrawn, keeping its history",
+          "expected": "an asset with depreciation posted was withdrawn"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-in-service-open",
+      "claim": "No asset is put in service in a month that is closed or before the books (it could never be depreciated or disposed of): refused fixedAsset.inServiceClosed naming the first open month (owner ruling E).",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "    RAISE EXCEPTION 'fixedAsset.inServiceClosed: %'",
+      "replacement": "    RAISE NOTICE 'fixedAsset.inServiceClosed: %'",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "an in-service month that is closed is refused, naming the first open month",
+          "expected": "an asset was put in service in a closed month"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-scrap-review",
+      "claim": "An asset can be scrapped with no sale proceeds: the disposal review shows the loss (cost less depreciation to date) with no proceeds account, binds it, and the confirmation posts exactly it (review round 2 blocker). With the review made to resolve a proceeds account even when there are none, the review refuses and the asset cannot be scrapped from the page.",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "    IF proceeds > 0 THEN\n      account := north_star_internal.fixed_asset_code(company, north_star_internal.fixed_asset_arg(args, 'proceedsAccountCode'));",
+      "replacement": "    IF true THEN\n      account := north_star_internal.fixed_asset_code(company, north_star_internal.fixed_asset_arg(args, 'proceedsAccountCode'));",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "an asset scrapped with no sale proceeds: the review shows the loss, the confirmation posts it",
+          "expected": "an asset could not be scrapped without proceeds"
+        },
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "every optional input of the four Tasks, with and without a value",
+          "expected": "a scrap with proceeds \"\" was not reviewed"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-run-close-share",
+      "claim": "A run confirmation and a Close of its month never cross: the run apply takes the company's books row FOR SHARE after the asset locks, so it waits for a Close in progress and then reads the month closed (ledger.closedBooks, no run kept), and a Close waits for a run apply and then sees its open lines. Without the lock the run is kept with lines that can never post into the month just closed.",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "FOR SHARE;\n  plan := north_star_internal.fixed_asset_run_plan(h.company, month);",
+      "replacement": ";\n  plan := north_star_internal.fixed_asset_run_plan(h.company, month);",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a run confirmation and a Close of its month never cross (two sessions)",
+          "expected": "a run was confirmed into a month a Close was closing"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-withdrawn-net",
+      "claim": "The register never shows a withdrawn asset with a net book value: it shows 0.00 and says withdrawn (an asset taken back is not on the books).",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "CASE WHEN fa.withdrawn_at IS NOT NULL THEN 0\n        ELSE (r->>'netBookValue')::bigint END",
+      "replacement": "(r->>'netBookValue')::bigint",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "an asset put in service by mistake is withdrawn, keeping its history",
+          "expected": "a withdrawn asset shows a net value"
+        },
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "every optional input of the four Tasks, with and without a value",
+          "expected": "the register shows a withdrawn asset with a net value"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-withdrawn-dispose",
+      "claim": "A withdrawn asset is never disposed of, even by a direct engine call: the asset row guard refuses fixedAsset.withdrawn. This control certifies the first of two guards: with it mutated the update is still refused further down (fixedAsset.immutable, since the withdrawal columns stay set), so it reds on the refusal's name.",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "original": "    IF OLD.withdrawn_at IS NOT NULL THEN RAISE EXCEPTION 'fixedAsset.withdrawn'; END IF;",
+      "replacement": "    IF OLD.withdrawn_at IS NOT NULL THEN RAISE NOTICE 'fixedAsset.withdrawn'; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "an asset put in service by mistake is withdrawn, keeping its history",
+          "expected": "a withdrawn asset was disposed of"
+        }
+      ]
+    }
+  ]
+}

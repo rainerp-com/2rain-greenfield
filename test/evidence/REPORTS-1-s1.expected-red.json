@@ -23,7 +23,7 @@
     {
       "name": "reports-company-index-shared",
       "claim": "Tenant-shared types reject the company index declaration.",
-      "file": "packages/customization/src/patch.ts",
+      "file": "packages/canonical-model/src/record-members.ts",
       "original": "if (patch.companyAccessIndex && patch.companyOwnership !== 'entityOwned')",
       "replacement": "if (false)",
       "test": {
@@ -58,19 +58,19 @@
     },
     {
       "name": "reports-company-index-old",
-      "claim": "Replaying a pre-key company-owned type preserves the historical release and plans no index build.",
+      "claim": "Compiling a pre-key company-owned type with the present compiler adds no company index and plans no index build.",
       "file": "packages/compiler/src/storage.ts",
       "original": "if ('companyAccessIndex' in entity && entity.companyAccessIndex)",
       "replacement": "if (entityOwned && entity.entityId.includes(':entity.custom_'))",
       "test": {
         "files": ["test/compiler/report-company-access.test.ts"],
-        "namePattern": "an archived pre-key"
+        "namePattern": "a pre-key company-owned type compiles today"
       },
       "kills": [
         {
           "file": "test/compiler/report-company-access.test.ts",
-          "name": "an archived pre-key company-owned Inspection reproduces every release byte, root and floor and adds zero indexes on replay",
-          "expected": "Expected values to be strictly equal"
+          "name": "a pre-key company-owned type compiles today without a company index, an index build or its reader floor",
+          "expected": "a type recorded before the key gained a company index"
         }
       ]
     },
@@ -311,9 +311,9 @@
     {
       "name": "reports-hidden-operand",
       "claim": "Removing the field permission decision exposes the report after the currency grant is revoked.",
-      "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": ": [reportColumnPermission(c.fieldId)],",
-      "replacement": ": [],",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "      restrictedField(f) ? [] : [reportColumnPermission(f.fieldId)],",
+      "replacement": "      restrictedField(f) ? [] : [],",
       "test": {
         "files": ["test/postgres/report-company-reader-invoice-report.test.ts"],
         "namePattern": "Invoice report reads"

@@ -1,0 +1,383 @@
+{
+  "version": 1,
+  "packet": "P2P-MATCH-CLEARING-1",
+  "entries": [
+    {
+      "name": "match-clearing-movement-once",
+      "claim": "A posted movement cannot supply two independent delivery balances.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      movements.has(source.movementId) ||\n",
+      "replacement": "      false ||\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: reject ambiguous movement and delivery identities",
+          "expected": "!result.ok"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-delivery-once",
+      "claim": "The reader cannot replace one delivery with a second source.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      byDelivery.has(source.deliveryLineId)\n",
+      "replacement": "      false\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: reject ambiguous movement and delivery identities",
+          "expected": "!result.ok"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-order",
+      "claim": "The posted delivery belongs to the order line that is being charged.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      if (!open || open.source.orderLineId !== line.order.lineId)\n",
+      "replacement": "      if (!open)\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: delivery and order must identify the same source",
+          "expected": "!result.ok"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-currency",
+      "claim": "Never settle one currency against another.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      if (open.source.currency !== input.currency)\n",
+      "replacement": "      if (false)\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: unit and currency must match the movement",
+          "expected": "!result.ok"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-unit",
+      "claim": "A delivery unit must agree with the counted quantity.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      if (!open.source.unit || open.source.unit !== line.unit)\n",
+      "replacement": "      if (!open.source.unit)\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: unit and currency must match the movement",
+          "expected": "!result.ok"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-digest-movement",
+      "claim": "Changing a movement alone changes the decision digest.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "          results[i]!.clearingMovementId ?? null,\n",
+      "replacement": "          null,\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: the digest binds each source identity",
+          "expected": "Expected .*unequal"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-digest-delivery",
+      "claim": "Changing a delivery line alone changes the decision digest.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "          line.delivery?.lineId ?? null,\n",
+      "replacement": "          null,\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: the digest binds each source identity",
+          "expected": "Expected .*unequal"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-digest-order",
+      "claim": "Changing an order line alone changes the decision digest.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "          line.order!.lineId,\n",
+      "replacement": "          null,\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: the digest binds each source identity",
+          "expected": "Expected .*unequal"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-default",
+      "claim": "A changed tolerance cannot masquerade as revision zero.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    t.pricePercent === defaults.pricePercent &&\n",
+      "replacement": "    true &&\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: a revision of zero permits only the unedited company setting",
+          "expected": "!invalid.ok"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-order-only",
+      "claim": "An order-only charge cannot silently carry a delivery.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    if (clearing && orderOnly && line.delivery)\n",
+      "replacement": "    if (false && clearing && orderOnly && line.delivery)\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: order-only charges stay separate from posted deliveries",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-cap",
+      "claim": "Exhaustion and quantities exceeding the posted balance are named refusals.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      if (compare(quantity, available) > 0)\n",
+      "replacement": "      if (compare(quantity, available) < -1)\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: combined quantities cannot overdraw an open movement",
+          "expected": "billClaim.entitlementExhausted"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-sorted",
+      "claim": "Assign the remaining cent in line ID order even on unsorted input.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "  const ordered = clearing ? [...input.lines].sort(byLineId) : input.lines;\n",
+      "replacement": "  const ordered = input.lines;\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: remaining cents follow line IDs regardless of input order",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: order-only charges stay separate from posted deliveries",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-remaining",
+      "claim": "Every further line on a movement sees only what remains.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      open.remaining = split.after;\n",
+      "replacement": "      open.remaining = open.remaining;\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: remaining cents follow line IDs regardless of input order",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: absolute limits use relief while percentage uses frozen cost",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: combined quantities cannot overdraw an open movement",
+          "expected": "!result.ok"
+        },
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: the running balance is separate for each movement",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-void",
+      "claim": "Only live settlements consume a posted amount.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "        remaining: remainingOf(source.entitlement, source.settlements),\n",
+      "replacement": "        remaining: remainingOf(source.entitlement, source.settlements.map(s => ({...s,live:true}))),\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: a void restores the stored share",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-empty-balance",
+      "claim": "The final quantity may have zero money left against it.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      expectedMinor = split.clearingMinor;\n",
+      "replacement": "      expectedMinor = split.clearingMinor || chargedMinor;\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: the last fraction may draw zero money and close the quantity",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-zero",
+      "claim": "A zero quantity cannot clear a delivery.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      if (quantity.coefficient === 0n)\n",
+      "replacement": "      if (false)\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: reject invalid balances and zero quantities before splitting",
+          "expected": "billClaim.quantityInvalid"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-default-favourable",
+      "claim": "The unedited setting must hold favourable differences.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    t.holdFavourable === defaults.holdFavourable\n",
+      "replacement": "    true\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: a revision of zero permits only the unedited company setting",
+          "expected": "!invalid.ok"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-default-revision",
+      "claim": "No negative revision can be used with the default values.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    t.revision === 0 &&\n",
+      "replacement": "    t.revision <= 0 &&\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: a revision of zero permits only the unedited company setting",
+          "expected": "!invalid.ok"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-default-line",
+      "claim": "The untouched setting must retain its lineAbsoluteMinor value.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    t.lineAbsoluteMinor === defaults.lineAbsoluteMinor &&\n",
+      "replacement": "    true &&\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: a revision of zero permits only the unedited company setting",
+          "expected": "!invalid.ok"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-default-total",
+      "claim": "The untouched setting must retain its documentAbsoluteMinor value.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    t.documentAbsoluteMinor === defaults.documentAbsoluteMinor &&\n",
+      "replacement": "    true &&\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: a revision of zero permits only the unedited company setting",
+          "expected": "!invalid.ok"
+        }
+      ]
+    },
+    {
+      "name": "match-clearing-default-currency",
+      "claim": "The untouched setting must retain its absoluteCurrency value.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    t.absoluteCurrency === defaults.absoluteCurrency &&\n",
+      "replacement": "    true &&\n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "clearing: a revision of zero permits only the unedited company setting",
+          "expected": "!invalid.ok"
+        }
+      ]
+    }
+  ]
+}

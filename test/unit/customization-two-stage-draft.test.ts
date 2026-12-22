@@ -110,9 +110,25 @@ test('stage 1 reads the catalog only; stage 2 is offered exactly the chosen kind
   for (const kind of DRAFTER_CATALOG_KINDS)
     assert.match(first!.system, new RegExp(`- ${kind}: `, 'u'), kind);
   assert.doesNotMatch(first!.system, /companyOwnership/u);
-  assert.ok(!first!.system.includes(draftingSystemPrompt(targets)));
-  // Stage 2: the full targets, the chosen kind and changeSet, no other kind.
-  assert.ok(second!.system.startsWith(draftingSystemPrompt(targets)));
+  const fullPrompt = draftingSystemPrompt(targets);
+  // This catalog has unrelated list choices. A record request must keep
+  // the record and document choices without sending the whole catalog.
+  assert.ok(targets.lists.length > 0);
+  const recordPrompt = draftingSystemPrompt({
+    recordTypes: targets.recordTypes,
+    choiceFields: targets.choiceFields,
+    lists: [],
+    linkTargets: targets.linkTargets ?? [],
+    forms: targets.forms ?? [],
+    documentTargets: targets.documentTargets ?? [],
+    documentFields: targets.documentFields ?? [],
+    signatureTargets: targets.signatureTargets ?? [],
+  });
+  assert.ok(recordPrompt.length < fullPrompt.length);
+  assert.ok(!first!.system.includes(fullPrompt));
+  assert.ok(!first!.system.includes(recordPrompt));
+  assert.ok(second!.system.startsWith(recordPrompt));
+  assert.ok(!second!.system.includes(fullPrompt));
   assert.deepEqual(
     second!.tools.map((tool) => tool.name),
     [DRAFT_CUSTOMIZATION_TOOL],

@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "DOCUMENT-FROM-SOURCE-1",
+  "entries": [
+    {
+      "name": "dfs-once-dropped",
+      "claim": "Repeated document: a button raises its standard document once per source record; a second press with a fresh key creates no second purchase order (the once-store read under the press key).",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "      const once = target.repeat === 'once' || !!perLine;\n",
+      "replacement": "      const once = !!perLine;\n",
+      "kills": [
+        {
+          "file": "test/postgres/document-from-source.test.ts",
+          "name": "a job raises one draft purchase order for only the lines it lacks, each for the difference; a second press raises nothing",
+          "expected": "a second press raises no second purchase order"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/document-from-source.test.ts"]
+      }
+    },
+    {
+      "name": "dfs-target-grant-ignored",
+      "claim": "Wider grant: a press into a built-in sales order needs the person's own sales order create and line create grants in the source company at the press; a button grant alone creates nothing.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "            if (allowed.rows[0]?.allowed !== true)\n",
+      "replacement": "            if (allowed.rows[0]?.allowed === null)\n",
+      "kills": [
+        {
+          "file": "test/postgres/document-from-source.test.ts",
+          "name": "without the sales order's own create grant, or its line create grant, the press is refused and nothing is created",
+          "expected": "the press is refused"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/document-from-source.test.ts"]
+      }
+    },
+    {
+      "name": "dfs-line-company-dropped",
+      "claim": "Crossed company: only the source record company's own lines are copied; a line stored in another company under the same parent is never read into the new document.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "                      AND ${identifier(sourceLines.legalEntity!.column)}=$4\n",
+      "replacement": "                      AND $4::uuid IS NOT NULL\n",
+      "kills": [
+        {
+          "file": "test/postgres/document-from-source.test.ts",
+          "name": "a line stored in another company under the job is never copied",
+          "expected": "only the job company's own lines are copied"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/document-from-source.test.ts"]
+      }
+    },
+    {
+      "name": "dfs-shortfall-not-subtracted",
+      "claim": "Wrong quantity: a short line is ordered for what it lacks (needed less have), never for its whole need.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "                  `(COALESCE(${needed},0) - COALESCE(${have},0))`,\n",
+      "replacement": "                  `(COALESCE(${needed},0))`,\n",
+      "kills": [
+        {
+          "file": "test/postgres/document-from-source.test.ts",
+          "name": "a job raises one draft purchase order for only the lines it lacks, each for the difference; a second press raises nothing",
+          "expected": "only the short lines, each ordered for what it lacks"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/document-from-source.test.ts"]
+      }
+    }
+  ]
+}

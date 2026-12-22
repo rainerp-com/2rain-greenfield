@@ -1,0 +1,10 @@
+{
+  "packet": "OO-2a",
+  "rationale": {
+    "unobserved": "OO-2a adds an open-item type's carryIn declaration (its operation and an optional legacy gross field). No first-party sample declares one (the first-party fee note and receipt carry no carry-in); the compiler admission, the reader floor, the withheld-operation marker and the kernel posting are exercised on the tenant-declared open-item fixture (test/unit/open-item-carry-in.test.ts, test/postgres/open-item-carry-in.test.ts, test/postgres/open-item-carry-in-install.test.ts, test/postgres/open-item-carry-in-customize.test.ts). Recorded at integration in TRAIN-10: the packet merged without this decision."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.openItems[].carryIn.$presence",
+    "authoredLanguage:$.openItems[].carryIn.legacyGrossFieldId.$presence"
+  ]
+}

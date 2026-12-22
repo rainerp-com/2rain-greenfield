@@ -1,0 +1,13 @@
+{
+  "packet": "TIME-TOTALS-1",
+  "rationale": {
+    "observedOutsideRelationScope": "The line totals and derived chains samples use a relation for each rollup and omit the clock source and scale.",
+    "unobserved": "The coverage samples have no clock rollups. The time-totals unit tests bind source.kind timeEntries without a relation, distinguish scaled hours from entry counts and reject a second source or a scale on a count. The time-totals PostgreSQL tests exercise hours and counts from one snapshot, parent totals and hidden time."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.rollups[].relationId.$presence",
+    "authoredLanguage:$.rollups[].scale.$presence",
+    "authoredLanguage:$.rollups[].source.$presence",
+    "authoredLanguage:$.rollups[].source.kind"
+  ]
+}

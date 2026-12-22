@@ -37,6 +37,11 @@ export class RequestWorkMeter {
 
   /** One statement sent on `client` (any object identifying the connection). */
   observe(client: object, text: string, values: unknown): void {
+    const merged = mergedEnvelopeStatements(text);
+    if (merged) {
+      for (const statement of merged) this.observe(client, statement, values);
+      return;
+    }
     this.#statements += 1;
     const head = text.trimStart().slice(0, 32).toUpperCase();
     if (/^(?:BEGIN|START\s+TRANSACTION)\b/u.test(head)) {
@@ -69,6 +74,24 @@ export class RequestWorkMeter {
       transactions: this.#transactions,
     });
   }
+}
+
+/**
+ * PUBLISH-SPEED-1: the trusted envelope sends two statements in one simple
+ * query in two places (`RESET ROLE; RESET ALL` when a connection is released,
+ * and a module role statement followed by the role read). The server runs and
+ * logs them as two statements, so they are counted as the two statements they
+ * were before they were merged. Only a leading role statement is split: any
+ * other text is one statement, as before.
+ */
+const MERGED_ENVELOPE =
+  /^\s*(RESET ROLE|SET LOCAL ROLE north_star_module_runtime)\s*;\s*(\S[\s\S]*)$/u;
+
+function mergedEnvelopeStatements(
+  text: string,
+): readonly [string, string] | null {
+  const match = MERGED_ENVELOPE.exec(text);
+  return match ? [match[1]!, match[2]!] : null;
 }
 
 /** The trusted envelope every request transaction carries (request-context.ts and the module role switch). */

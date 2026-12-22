@@ -2,10 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  SPEAKS_FOR_ITSELF,
   patchFromForm,
   renderCustomizeScreen,
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
+import {
+  leadWithVerificationSentence,
+  VERIFICATION_REFUSAL_SENTENCES,
+} from '../../packages/postgres-provider/src/verification-leftovers.js';
 import { templatePatchFromForm } from '../../apps/web/src/document-template-form.js';
 import type { DocumentTemplateRevision } from '../../packages/canonical-model/src/document-template-schema.js';
 import { parseCustomizationPatch } from '../../packages/customization/src/index.js';
@@ -129,6 +134,10 @@ test('the Customize screen offers the four kinds and the live state', async () =
   assert.match(response.html, /href="#record-types-fields"/u);
   assert.match(
     response.html,
+    /Price lines from the catalog <input name="priced_quantity"/u,
+  );
+  assert.match(
+    response.html,
     /<section[^>]+id="record-types-fields"><h3>Record types and fields<\/h3><form method="post" data-customize-form="addRecordType"><fieldset class="panel"><legend>A new record type<\/legend>/u,
   );
   assert.doesNotMatch(response.html, /<script/u);
@@ -171,6 +180,40 @@ test('Customize shows a drafted instant in local display format and retains the 
   );
 });
 
+test('Customize history says a change was approved by its own author (SOLE-OWNER-APPROVAL-1 ruling 5)', async () => {
+  const service = fakeService([]);
+  const response = await renderCustomizeScreen(
+    {
+      ...service,
+      async status() {
+        return {
+          ...(await service.status()),
+          patches: [
+            {
+              createdAt: '2026-12-20T07:00:00.000Z',
+              patchId,
+              kind: 'addField',
+              displayLabel: 'Reference',
+              state: 'live',
+              ownApproval: true,
+            },
+          ],
+        };
+      },
+    },
+    '/?customize',
+    null,
+  );
+  const row = response.html.match(
+    /<tr[^>]+data-patch-state="live"[^>]*>.*?<\/tr>/su,
+  )?.[0];
+  assert.ok(row);
+  assert.match(
+    row,
+    /data-own-approval>· approved by its own author; nobody else checked it/u,
+  );
+});
+
 test('Customize shows bound workflow source and grants read-only', async () => {
   const response = await renderCustomizeScreen(
     {
@@ -205,6 +248,81 @@ test('Customize shows bound workflow source and grants read-only', async () => {
   assert.match(section, /northstar\.app:query\.receipt_items/u);
   assert.match(section, /<code>sdk\.sleep\(2\); \/\/ &lt;script&gt;<\/code>/u);
   assert.doesNotMatch(section, /<(?:textarea|input|button|script)\b/u);
+});
+
+test('adding fields to one record type uses a single review and keeps the single-field shape', async () => {
+  const entity = 'northstar.app:entity.party';
+  const first = {
+    kind: 'addField',
+    entity,
+    field: { label: 'Contact', type: 'text' },
+  };
+  const submission = {
+    kind: 'addField',
+    action: 'draft',
+    entity,
+    field_1_label: 'Contact',
+    field_2_label: ' ',
+    field_2_type: 'text',
+  };
+  assert.deepEqual(patchFromForm(submission), first);
+  const calls: string[] = [];
+  const response = await renderCustomizeScreen(
+    fakeService(calls),
+    'http://local/?customize',
+    {
+      ...submission,
+      field_3_label: 'Visits',
+      field_3_type: 'number',
+      field_6_label: 'Tier',
+      field_6_type: 'choice',
+      field_6_options: 'B, A',
+    },
+  );
+  assert.equal(calls.length, 1);
+  assert.match(calls[0]!, /^draft visualBuilder /u);
+  const sent: unknown = JSON.parse(
+    calls[0]!.slice('draft visualBuilder '.length),
+  );
+  assert.deepEqual(sent, {
+    kind: 'changeSet',
+    patches: [
+      first,
+      { kind: 'addField', entity, field: { label: 'Visits', type: 'number' } },
+      {
+        kind: 'addField',
+        entity,
+        field: { label: 'Tier', type: 'choice', options: ['B', 'A'] },
+      },
+    ],
+  });
+  assert.equal(parseCustomizationPatch(sent).status, 'parsed');
+  assert.match(response.html, /data-customize-action="approve"/u);
+});
+
+test('an unfinished extra field stops the entire form before drafting', async () => {
+  for (const partial of [
+    { field_2_type: 'date' },
+    { field_2_options: 'One, Two' },
+    { field_2_unique: 'company' },
+    { field_2_required: 'on' },
+  ]) {
+    const calls: string[] = [];
+    const response = await renderCustomizeScreen(
+      fakeService(calls),
+      'http://local/?customize',
+      {
+        kind: 'addField',
+        action: 'draft',
+        entity: 'northstar.app:entity.party',
+        field_1_label: 'Contact',
+        field_2_label: ' ',
+        ...partial,
+      },
+    );
+    assert.deepEqual(calls, []);
+    assert.match(response.html, /Enter a name for field 2/u);
+  }
 });
 
 test('a described record type drafts as one typed patch and shows its plain diff with Approve', async () => {
@@ -285,6 +403,80 @@ test('approve, activate and roll back each act once and say what happened', asyn
     `activate ${patchId}`,
     'rollback',
   ]);
+});
+
+test('a database conflict on Approve or Activate says pressing it again is safe, never the database words', async () => {
+  // STORAGE-DEADLOCK-1: raw, and wrapped by another error.
+  const raw = Object.assign(new Error('deadlock detected'), { code: '40P01' });
+  for (const error of [raw, new Error('storage failed', { cause: raw })])
+    for (const [action, label, says] of [
+      ['approve', 'Approve', /Nothing was changed\. Pressing Approve again/u],
+      ['activate', 'Activate', /Pressing Activate again is safe/u],
+    ] as const) {
+      const response = await renderCustomizeScreen(
+        { ...fakeService([]), [action]: () => Promise.reject(error) },
+        'http://local/?customize',
+        {
+          action,
+          patchId,
+          ...(action === 'approve' && { reviewedDigest: 'seen' }),
+        } as never,
+      );
+      assert.equal(response.statusCode, 409);
+      assert.match(response.html, says);
+      assert.doesNotMatch(response.html, /deadlock|storage failed/u);
+      assert.match(
+        response.html,
+        new RegExp(
+          `data-customize-action="${action}".*>${label}</button>`,
+          'u',
+        ),
+      );
+      if (action === 'approve')
+        assert.match(response.html, /name="reviewedDigest" value="seen"/u);
+    }
+  // BATCH-253: an earlier check's test records are named by their refusal,
+  // even when a deadlock is what kept them from being cleared.
+  assert.deepEqual(
+    [...SPEAKS_FOR_ITSELF].sort(),
+    Object.keys(VERIFICATION_REFUSAL_SENTENCES).sort(),
+  );
+  const named = leadWithVerificationSentence(
+    Object.assign(new Error('Customer probe 7: deadlock detected'), {
+      code: 'VERIFICATION_LEFTOVER_CLEANUP_FAILED',
+      cause: raw,
+    }),
+  );
+  for (const error of [
+    named,
+    Object.assign(new Error(named.message, { cause: raw }), {
+      cleanupError: { code: 'VERIFICATION_CLEANUP_INCOMPLETE' },
+    }),
+  ]) {
+    const left = await renderCustomizeScreen(
+      { ...fakeService([]), approve: () => Promise.reject(error) },
+      'http://local/?customize',
+      { action: 'approve', patchId } as never,
+    );
+    assert.match(left.html, /left test records behind/u);
+    assert.match(left.html, /Customer probe 7/u);
+    assert.doesNotMatch(left.html, /Pressing Approve again is safe/u);
+  }
+  // A refusal of the change itself still speaks for itself.
+  const refused = await renderCustomizeScreen(
+    {
+      ...fakeService([]),
+      approve: () =>
+        Promise.reject(
+          Object.assign(new Error('Pick another label.'), {
+            code: 'CUSTOMIZE_REFUSED',
+          }),
+        ),
+    },
+    'http://local/?customize',
+    { action: 'approve', patchId } as never,
+  );
+  assert.match(refused.html, /Pick another label\./u);
 });
 
 test('an unsupported request is named and nothing is recorded', async () => {

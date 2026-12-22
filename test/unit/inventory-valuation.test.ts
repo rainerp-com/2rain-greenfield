@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { allocateLandedCharges } from '../../packages/postgres-provider/src/inventory-landed-cost.js';
 import {
@@ -10,6 +11,7 @@ import {
 } from '../../packages/postgres-provider/src/inventory-shipment-cost.js';
 import {
   itemCostFigures,
+  landedCoverageSentence,
   replayInventoryValue,
   display,
   divide,
@@ -689,9 +691,13 @@ test('missing or wrong compensation and mismatched receipt lineage refuse; negat
 });
 
 import {
+  freezeReceiptCosts,
   freezeStockCosts,
   type BookInputs,
+  frozenCostBook,
 } from '../../packages/postgres-provider/src/document-stock-cost.js';
+import { readableCostBook } from '../../packages/postgres-provider/src/frozen-cost-book.js';
+import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 const bookInput = (
   history: CostMovement[],
   receipts: Map<string, ReceiptCost>,
@@ -711,6 +717,131 @@ function freeze(input: BookInputs, m: CostMovement) {
   input.facts.set(m.id, c);
   return c;
 }
+const fresh = (id: string, quantity = '1') =>
+  movement(id, quantity, {
+    sourceType: 'documentStock',
+    sourceId: 'delivery',
+    role: 'receive',
+  });
+const price = (unitCost: string, currency = 'CAD') => ({ unitCost, currency });
+
+test('actual receipt cost covers the next stock issue without an order estimate', () => {
+  const b = bookInput([], new Map());
+  const line = fresh('1', '5');
+  const prices = new Map([['1', price('4.00')]]);
+  const received = freezeReceiptCosts(b, [line], prices)['1']!;
+  assert.deepEqual(
+    received,
+    {
+      disposition: 'complete',
+      coverageReason: null,
+      unvaluedQuantityDelta: { n: '0', d: '1' },
+      components: [
+        {
+          currency: 'CAD',
+          minorScale: 2,
+          minorDelta: '2000',
+          coveredQuantityDelta: { n: '5', d: '1' },
+          unitCost: { n: '4', d: '1' },
+          valueDelta: { n: '20', d: '1' },
+        },
+      ],
+    },
+    'the receipt lost its actual cost or quantity',
+  );
+  b.history.push(line);
+  b.facts.set(line.id, received);
+  prices.set('1', price('9.00'));
+  const next = freeze(b, issue('2', '-2'));
+  assert.deepEqual(
+    [next.disposition, next.components[0]?.minorDelta],
+    ['complete', '-800'],
+    'the issue ignored the frozen receipt value',
+  );
+  assert.equal(freeze(b, issue('3', '-3')).components[0]?.minorDelta, '-1200');
+});
+
+test('fresh receipt costs round once per currency with a stable line tie and known zero', () => {
+  const b = bookInput([], new Map());
+  b.minorUnits = { CAD: 2, JPY: 0 };
+  const rows = ['1', '2', '3', '4', '5'].map((id) => fresh(id));
+  const prices = new Map([
+    ['1', price('0.005')],
+    ['2', price('0.005')],
+    ['3', price('0.008')],
+    ['4', price('2.50', 'JPY')],
+    ['5', price('0')],
+  ]);
+  const result = freezeReceiptCosts(b, [...rows].reverse(), prices);
+  assert.deepEqual(result, freezeReceiptCosts(b, rows, prices));
+  assert.deepEqual(
+    rows.map((row) => result[row.sourceLine]!.components[0]?.minorDelta),
+    ['1', '0', '1', '3', '0'],
+    'the receipt allocated the wrong residual cent',
+  );
+  assert.deepEqual(
+    result['2']!.components[0]?.valueDelta,
+    { n: '1', d: '200' },
+    'rounding replaced the exact receipt value',
+  );
+  assert.equal(
+    result['5']!.disposition,
+    'complete',
+    'a known zero lost coverage',
+  );
+});
+
+test('actual receipt quantities and prices must match one fresh document exactly', () => {
+  const b = bookInput([], new Map());
+  const line = fresh('1');
+  const prices = new Map([['1', price('4')]]);
+  const invalid = { code: 'INVENTORY_POSTING_INPUT_INVALID' };
+  for (const [problem, change] of [
+    ['zero quantity', { quantity: '0' }],
+    ['negative quantity', { quantity: '-1' }],
+    ['reversal', { reversal: 'old' }],
+    ['another effect', { role: 'issue' }],
+    ['another source', { sourceType: 'goodsReceipt' }],
+  ] as const)
+    assert.throws(
+      () => freezeReceiptCosts(b, [{ ...line, ...change }], prices),
+      invalid,
+      'receipt accepted ' + problem,
+    );
+  for (const amount of ['-0.01', '', '1e3', '0.0000000000000000001'])
+    assert.throws(
+      () => freezeReceiptCosts(b, [line], new Map([['1', price(amount)]])),
+      invalid,
+      'receipt accepted an invalid unit cost',
+    );
+  assert.throws(
+    () => freezeReceiptCosts(b, [line], new Map([['1', price('0', 'XYZ')]])),
+    { code: 'INVENTORY_DOCUMENT_COST_CURRENCY' },
+    'receipt accepted unknown currency',
+  );
+  const pair = new Map([...prices, ['2', price('1')] as const]);
+  assert.throws(
+    () => freezeReceiptCosts(b, [line], pair),
+    invalid,
+    'receipt accepted extra prices',
+  );
+  assert.throws(
+    () => freezeReceiptCosts(b, [fresh('2')], prices),
+    invalid,
+    'receipt used another line price',
+  );
+  for (const [problem, change] of [
+    ['duplicate source line', { sourceLine: '1' }],
+    ['duplicate movement', { id: line.id }],
+    ['mixed documents', { sourceId: 'other' }],
+  ] as const)
+    assert.throws(
+      () => freezeReceiptCosts(b, [line, { ...fresh('2'), ...change }], pair),
+      invalid,
+      'receipt accepted ' + problem,
+    );
+});
+
 test('valued stock cannot sort before a booked movement of the item', () => {
   const b = bookInput(
     [movement('1', '10'), movement('2', '10')],
@@ -724,6 +855,11 @@ test('valued stock cannot sort before a booked movement of the item', () => {
     () => freeze(b, issue('4', '-10')),
     { code: 'INVENTORY_DOCUMENT_COST_ORDER' },
     'backdated stock changed booked relief',
+  );
+  assert.throws(
+    () => freezeReceiptCosts(b, [fresh('4')], new Map([['4', price('3')]])),
+    { code: 'INVENTORY_DOCUMENT_COST_ORDER' },
+    'a priced receipt moved before a frozen issue',
   );
 });
 test('missing cost preserves uncovered quantity and a known zero stays complete', () => {
@@ -757,6 +893,20 @@ test('missing cost preserves uncovered quantity and a known zero stays complete'
     [free.disposition, free.components[0]?.minorDelta],
     ['complete', '0'],
   );
+  const mixed = bookInput([fresh('1', '2')], new Map());
+  const priced = { ...fresh('2', '8'), sourceId: 'priced' };
+  const receipt = freezeReceiptCosts(
+    mixed,
+    [priced],
+    new Map([['2', price('8')]]),
+  );
+  mixed.history.push(priced);
+  mixed.facts.set(priced.id, receipt['2']!);
+  assert.deepEqual(
+    freeze(mixed, issue('3', '-5')),
+    partial,
+    'fresh receipt pricing hid uncovered quantity',
+  );
 });
 test('full monetary return mirrors stored relief after the average changes', () => {
   const b = bookInput(
@@ -787,10 +937,43 @@ test('the last unit exhausts the book cents actually left after earlier issues',
       ['2', '0'],
     ]),
   );
-  const deltas = ['3', '4', '5'].map(
-    (id) => freeze(b, issue(id, '-1')).components[0]?.minorDelta,
-  );
+  const deltas = ['3', '4', '5'].map((id) => {
+    try {
+      return freeze(b, issue(id, '-1')).components[0]?.minorDelta;
+    } catch (error) {
+      // The shared allocator rejects a fractional residual before writing a
+      // cost. Distinguish that last-unit refusal from an unrelated failure.
+      if (
+        id === '5' &&
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'INVENTORY_DOCUMENT_COST_POOL_INVALID'
+      )
+        assert.fail(
+          'zero stock retained book value: final unit refused with ' +
+            error.message,
+        );
+      throw error;
+    }
+  });
   assert.deepEqual(deltas, ['0', '-1', '0'], 'zero stock retained book value');
+  const lines = [fresh('1'), fresh('2')];
+  const same = bookInput([], new Map());
+  const values = freezeReceiptCosts(
+    same,
+    lines,
+    new Map([
+      ['1', price('0.005')],
+      ['2', price('0.005')],
+    ]),
+  );
+  same.history.push(...lines);
+  same.facts = new Map(Object.entries(values));
+  assert.equal(
+    freeze(same, issue('3', '-2')).components[0]?.minorDelta,
+    '-1',
+    'receipt cent did not follow the last unit',
+  );
 });
 test('multi-line relief allocates a rounding cent by stable line ID per currency', () => {
   const b = bookInput(
@@ -844,4 +1027,251 @@ test('book cost uses the ledger currency exponent and refuses an unregistered cu
   assert.throws(() => freeze(missing, issue('2', '-1')), {
     code: 'INVENTORY_DOCUMENT_COST_CURRENCY',
   });
+});
+
+// Captured before the allocation swap at df33533f1. Compare complete frozen
+// payloads, including exact fractions, coverage reasons and currency ordering.
+test('document relief preserves pre-swap frozen facts across open and exhausted pools', () => {
+  const cases = [];
+  for (const unitCost of [
+    '0',
+    '0.005',
+    '0.015',
+    '3.25',
+    '17.008',
+    '999999999999999.999',
+  ]) {
+    for (const otherCost of ['0.025', '0', '1.001']) {
+      for (const currency of ['CAD', 'USD']) {
+        for (const quantity of ['-0.5', '-1', '-2', '-3']) {
+          const prices = costs([
+            ['1', unitCost],
+            ['2', otherCost, currency],
+            ['3', '0.015'],
+          ]);
+          const third = JSON.stringify(['3', '3']);
+          prices.set(third, { ...prices.get(third)!, item: 'other' });
+          const b = bookInput(
+            [
+              movement('1', '2'),
+              movement('2', '2'),
+              movement('3', '2', { item: 'other' }),
+            ],
+            prices,
+          );
+          const document = [
+            { ...issue('4', '-1'), sourceLine: 'z' },
+            { ...issue('5', quantity), sourceLine: 'b' },
+            { ...issue('6', '-1'), sourceLine: 'a', item: 'other' },
+          ];
+          const frozen = freezeStockCosts(b, document);
+          assert.deepEqual(
+            freezeStockCosts(b, [...document].reverse()),
+            frozen,
+          );
+          cases.push(frozen);
+        }
+      }
+    }
+  }
+  assert.equal(cases.length, 144);
+  assert.equal(
+    createHash('sha256').update(JSON.stringify(cases)).digest('hex'),
+    'ec9d5a3ddf36fe7abece817f0890e0f5154efa0324cbf2e42b7fda474deb48ef',
+    'allocation changed a frozen fact',
+  );
+});
+test('stock issues reserve the last cent for an exhausted item before sharing the remaining cents', () => {
+  // The first two lines exhaust a one-cent pool at 0.5 cents each.
+  // Two lines at 0.6 cents each draw from a different three-cent pool.
+  const prices = costs([
+    ['1', '0.005'],
+    ['2', '0.006'],
+  ]);
+  const other = JSON.stringify(['2', '2']);
+  prices.set(other, { ...prices.get(other)!, item: 'other' });
+  const input = bookInput(
+    [movement('1', '2'), movement('2', '5', { item: 'other' })],
+    prices,
+  );
+  const result = freezeStockCosts(input, [
+    issue('3', '-1'),
+    issue('4', '-1'),
+    { ...issue('5', '-1'), item: 'other' },
+    { ...issue('6', '-1'), item: 'other' },
+  ]);
+  assert.deepEqual(
+    ['3', '4', '5', '6'].map((id) => result[id]!.components[0]?.minorDelta),
+    ['-1', '0', '-1', '0'],
+    'open stock took the last cent of an exhausted item',
+  );
+});
+
+test('OWNER-DISTRIBUTION-1: the value page reads the posted costs, so a returned slip is back at the cost it left at', () => {
+  const b = bookInput([], new Map());
+  const post = (m: CostMovement, unitCost?: string) => {
+    if (!unitCost) {
+      freeze(b, m);
+      return;
+    }
+    const prices = new Map([[m.sourceLine, price(unitCost)]]);
+    const cost = freezeReceiptCosts(b, [m], prices)[m.sourceLine]!;
+    b.history.push(m);
+    b.facts.set(m.id, cost);
+  };
+  const shown = () => {
+    const { inventory_value, average_cost, on_hand, unvalued_quantity } =
+      itemCostFigures(
+        replayInventoryValue(
+          b.history,
+          b.receipts,
+          b.charges,
+          frozenCostBook(b.facts, b.minorUnits),
+        ).items.get('item'),
+      );
+    return [on_hand, inventory_value, average_cost, unvalued_quantity];
+  };
+  post({ ...fresh('1'), quantity: '4' }, '2.5');
+  post({ ...fresh('2'), quantity: '3' }, '3.25');
+  assert.deepEqual(shown(), ['7', 'CAD 19.75', 'CAD 2.821429', '0']);
+  post(issue('3', '-7'));
+  assert.deepEqual(shown(), ['0', '0.00', null, '0']);
+  post({ ...fresh('4'), quantity: '5' }, '3.1');
+  post(issue('5', '-3'));
+  assert.deepEqual(shown(), ['2', 'CAD 6.20', 'CAD 3.1', '0']);
+  post({ ...issue('6', '7'), reversal: '3', role: 'return' });
+  assert.deepEqual(
+    shown(),
+    ['9', 'CAD 25.95', 'CAD 2.883333', '0'],
+    'the returned slip is not shown at the cost it left at',
+  );
+  const posted = [...b.facts.values()].reduce(
+    (sum, cost) =>
+      sum + cost.components.reduce((s, c) => s + BigInt(c.minorDelta), 0n),
+    0n,
+  );
+  assert.equal(posted, 2595n, 'the page and the posted cents disagree');
+});
+
+test('OWNER-DISTRIBUTION-1: a receipt dated before booked stock is refused in words, not as a missing permission', () => {
+  const b = bookInput([movement('1', '10')], costs([['1', '8']]));
+  freeze(b, issue('5', '-10'));
+  let refusal: unknown;
+  try {
+    freezeReceiptCosts(
+      { ...b, history: [...b.history, movement('9', '1')] },
+      [fresh('4')],
+      new Map([['4', price('3')]]),
+    );
+  } catch (error) {
+    refusal = error;
+  }
+  assert.equal(
+    plainRefusalSentence(refusal),
+    'Stock of this item has already moved at a later date and time, and its cost is fixed. Enter a date and time after that, then try again.',
+    'the refusal has no plain sentence',
+  );
+});
+
+/** Ten received at CAD 8 on a built-in receipt, its cost stored when it was
+ * posted, with CAD 10 of charges on its live supplier bill. */
+function chargedReceipt() {
+  const receipt = movement('1', '10');
+  const rational = (n: string) => ({ n, d: '1' });
+  return {
+    history: [receipt],
+    receipts: costs([['1', '8']]),
+    charges: new Map([['1', { n: 10n, d: 1n }]]),
+    book: {
+      facts: {
+        '1': {
+          disposition: 'complete' as const,
+          coverageReason: null,
+          unvaluedQuantityDelta: rational('0'),
+          components: [
+            {
+              currency: 'CAD',
+              minorScale: 2,
+              coveredQuantityDelta: rational('10'),
+              unitCost: rational('8'),
+              valueDelta: rational('80'),
+              minorDelta: '8000',
+            },
+          ],
+        },
+      },
+      withheld: [] as string[],
+      minorUnits: { CAD: 2 },
+    },
+  };
+}
+
+test('OWNER-DISTRIBUTION-1: a receipt with a posted cost keeps the ledger value, and the page says its bill charges are not in it', () => {
+  const { history, receipts, charges, book } = chargedReceipt();
+  const stated = (frozen?: ReturnType<typeof readableCostBook>) => [
+    itemCostFigures(
+      replayInventoryValue(history, receipts, charges, frozen).items.get(
+        'item',
+      ),
+    ).inventory_value,
+    landedCoverageSentence('item', history, charges, frozen),
+  ];
+  assert.deepEqual(stated(), [
+    'CAD 90.00',
+    'Allocated by actual receipt value',
+  ]);
+  assert.deepEqual(
+    stated(readableCostBook(book, history)),
+    [
+      'CAD 80.00',
+      'Freight and other bill charges are not included: the receipts have a posted cost',
+    ],
+    'the sentence claims charges the value does not hold',
+  );
+  // One receipt before stock accounting was on, one after it.
+  history.push(movement('2', '10'));
+  receipts.set(JSON.stringify(['2', '2']), {
+    ...receipts.get(JSON.stringify(['1', '1']))!,
+  });
+  charges.set('2', { n: 5n, d: 1n });
+  assert.deepEqual(stated(readableCostBook(book, history)), [
+    'CAD 165.00',
+    'Freight and other bill charges are included only for receipts without a posted cost',
+  ]);
+});
+
+test('OWNER-DISTRIBUTION-1: an item with one withheld cost is stated from none of its stored costs, and other items keep theirs', () => {
+  const { history, receipts, charges, book } = chargedReceipt();
+  const readable = { ...fresh('2', '4') };
+  const hidden = { ...fresh('3', '4') };
+  const other = { ...fresh('4', '4'), item: 'other' };
+  history.push(readable, hidden, other);
+  const lot = {
+    ...book.facts['1'],
+    components: [
+      {
+        ...book.facts['1'].components[0]!,
+        coveredQuantityDelta: { n: '4', d: '1' },
+        minorDelta: '1000',
+      },
+    ],
+  };
+  const facts = { ...book.facts, '2': lot, '4': lot };
+  const frozen = readableCostBook({ ...book, facts, withheld: ['3'] }, history);
+  const items = replayInventoryValue(history, receipts, charges, frozen).items;
+  const shown = (item: string) => {
+    const f = itemCostFigures(items.get(item));
+    return [f.inventory_value, f.unvalued_quantity];
+  };
+  // The built-in receipt is again stated from its own lines, charges included.
+  assert.deepEqual(
+    shown('item'),
+    ['CAD 90.00', '8'],
+    'a stored cost was shown beside a withheld one',
+  );
+  assert.equal(
+    landedCoverageSentence('item', history, charges, frozen),
+    'Allocated by actual receipt value',
+  );
+  assert.deepEqual(shown('other'), ['CAD 10.00', '0']);
 });

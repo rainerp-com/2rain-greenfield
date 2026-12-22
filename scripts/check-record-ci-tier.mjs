@@ -5,8 +5,9 @@ import console from 'node:console';
 import { git } from '../.github/scripts/ci-selection.mjs';
 import { buildModeSwitch } from './build-mode.mjs';
 
-// The repository moved from AnserBeg to rainerp-com; run URLs under either owner
-// (exactly those two) are valid, and rainerp-com is the canonical form.
+// The repository moved from AnserBeg to rainerp-com, then to arpabove/arp, and on
+// 2026-12-21 back to rainerp-com/2rain-greenfield. Run URLs under exactly those three
+// addresses are valid, and rainerp-com/2rain-greenfield is the current one.
 // Legacy records predate tiers. Resolve the introduction on the current
 // first-parent lineage, so other packets that landed before rollout are legacy.
 const main = git('branch', '--remotes', '--list', 'origin/main').trim();
@@ -34,10 +35,10 @@ const modified = new Set(
 );
 const runLinks = (text) =>
   text.match(
-    /https:\/\/github\.com\/(?:AnserBeg|rainerp-com)\/2rain-greenfield\/actions\/runs\/\d+/gu,
+    /https:\/\/github\.com\/(?:arpabove\/arp|(?:AnserBeg|rainerp-com)\/2rain-greenfield)\/actions\/runs\/\d+/gu,
   ) ?? [];
 const line =
-  /^CI tier: (?:quick|full) https:\/\/github\.com\/(?:AnserBeg|rainerp-com)\/2rain-greenfield\/actions\/runs\/[1-9]\d*(?:\/attempts\/[1-9]\d*)?$/gmu;
+  /^CI tier: (?:quick|full) https:\/\/github\.com\/(?:arpabove\/arp|(?:AnserBeg|rainerp-com)\/2rain-greenfield)\/actions\/runs\/[1-9]\d*(?:\/attempts\/[1-9]\d*)?$/gmu;
 // CI-8: a lane declares `CI tier: pending quick|full` in its first commit and
 // replaces it with the run URL when the run exists, so no second docs-only
 // commit is needed after the first dispatch. Only a packet branch may carry the

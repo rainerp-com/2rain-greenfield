@@ -1,0 +1,239 @@
+{
+  "version": 1,
+  "packet": "STORAGE-RETIRE-2",
+  "entries": [
+    {
+      "name": "abandoned-option-union-exact",
+      "claim": "Claim 1, the check is no weaker: an enum-domain check is accepted wider than the accounted roots only by options a retired plan names. The mutant accepts any extra option; a hand-added option no plan names passes.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        (option) =>\n          check.enumOptionIds.includes(option) || abandoned.has(option),\n",
+      "replacement": "        () => true,\n",
+      "test": {
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a choice option refused, then another option proposed instead, goes live",
+          "expected": "an option no live or refused plan names is drift"
+        }
+      ]
+    },
+    {
+      "name": "widening-never-narrows",
+      "claim": "Claim 1, nothing a live check admits is dropped: a widening over an abandoned option writes the union. The mutant writes the target alone; the abandoned option disappears from the check.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "    enumOptionIds: [...new Set([...liveSet, ...targetSet])].toSorted(\n",
+      "replacement": "    enumOptionIds: [...targetSet].toSorted(\n",
+      "test": {
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a choice option refused, then another option proposed instead, goes live",
+          "expected": "the live check keeps every option, live or abandoned, as the union"
+        }
+      ]
+    },
+    {
+      "name": "converge-only-empty-tables",
+      "claim": "Claim 2: a table a refused change staged is converged only while provably empty (and never live). The emptiness is read by the planner and again under ACCESS EXCLUSIVE before any ALTER (review F1), both through one helper. The mutant answers empty for every table; a table holding a row gets the new column.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "    `SELECT pg_relation_size($1::regclass) = 0 AS empty`,\n",
+      "replacement": "    `SELECT $1::regclass IS NOT NULL AS empty`,\n",
+      "test": {
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a refused record type whose table holds a row is not converged, and the refusal says why",
+          "expected": "a table that is not provably empty is never converged"
+        }
+      ]
+    },
+    {
+      "name": "was-live-never-inert",
+      "claim": "Claim 8 (L6): a target the activation history shows was swapped in is never read as a retired, inert plan, whatever its generation state. The mutant skips the history; a rolled-back release that was live has its column silently accepted.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        if (everActive.has(row.target_release_id)) continue;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a release that was live once is never read as a refused change, even with a prepared generation",
+          "expected": "a target the activation history shows was live is never inert"
+        },
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a release the history shows was swapped away from is never read as a refused change",
+          "expected": "a release a swap replaced is never inert"
+        }
+      ]
+    },
+    {
+      "name": "application-refuses-undeclared-option",
+      "claim": "Claim 7 (M3), review F3: the database check now admits an option a refused change added, so the application is the guard. After Paused is live, On hold written through the gateway (form, API, import, workflow and AI writes all run through it) is refused by the interpreter itself. The mutant accepts any well-formed option ID (release verification's undeclared probe is not one, so verification stays green); On hold is then stored silently, which only this assertion sees.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      valid = typeof value === 'string' && field.enumOptionIds.includes(value);\n",
+      "replacement": "      valid =\n        typeof value === 'string' &&\n        (field.enumOptionIds.includes(value) || value.includes(':option.'));\n",
+      "test": {
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"],
+        "namePattern": "a choice option refused, then another option proposed instead, goes live"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a choice option refused, then another option proposed instead, goes live",
+          "expected": "an abandoned option written through the gateway was stored"
+        }
+      ]
+    },
+    {
+      "name": "never-converge-over-unsettled",
+      "claim": "Review F1: only a retired plan every generation of which is EXPIRED is acted on. Another company's design staged and not yet recorded (a PREPARED generation) is never converged over. The mutant ignores unsettled plans; company A's required Region is added to the shared table under company B's staged design.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        : unsettledTables.has(table)\n",
+      "replacement": "        : false\n",
+      "test": {
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"],
+        "namePattern": "a design another company staged and has not yet recorded is never converged over"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a design another company staged and has not yet recorded is never converged over",
+          "expected": "a design another company staged and has not recorded was converged over"
+        }
+      ]
+    },
+    {
+      "name": "swapped-from-was-live",
+      "claim": "Review F6: a release a swap replaced (history from_release_id) was the pointer, so it is never read as inert even without its own history row. The mutant drops that branch of the reader; its column is silently accepted.",
+      "file": "db/migrations/0218_storage_ever_active_releases.sql",
+      "original": "     AND history.from_release_id IS NOT NULL\n",
+      "replacement": "     AND history.from_release_id IS NULL\n",
+      "test": {
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"],
+        "namePattern": "a release the history shows was swapped away from is never read as a refused change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a release the history shows was swapped away from is never read as a refused change",
+          "expected": "a release a swap replaced is never inert"
+        }
+      ]
+    },
+    {
+      "name": "unreadable-plan-refuses-only-itself",
+      "claim": "Review F5 (L2): an unreadable retired plan refuses nothing but a change that names what its own generation applied. The mutant keeps those objects as surplus; every other change and the live check are refused.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      if (leftByUnreadablePlan(drift[index]!, left)) drift.splice(index, 1);\n",
+      "replacement": "      if (leftByUnreadablePlan(drift[index]!, left)) void index;\n",
+      "test": {
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"],
+        "namePattern": "an unreadable refused plan refuses nothing but a change that names what it left"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "an unreadable refused plan refuses nothing but a change that names what it left",
+          "expected": "an unreadable refused plan's own leftovers refused the live check"
+        }
+      ]
+    },
+    {
+      "name": "lapsed-preparation-not-a-root",
+      "claim": "Review F2: a staff preparation that can never go live (no approval, its generation EXPIRED and lapsed past its own expiry or withdrawn, never swapped in) is no live root, so the revised design is prepared. The mutant never matches an EXPIRED generation; the lapsed preparation stays a root and the revision is refused. (BATCH-250C: re-pointed at 0219, which redefines the function.)",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "            AND generation.state = 'EXPIRED'\n            AND (\n",
+      "replacement": "            AND generation.state = 'NEVER'\n            AND (\n",
+      "test": {
+        "files": ["test/postgres/staff-revise-after-lapse.test.ts"],
+        "namePattern": "a choice field whose review lapsed or was withdrawn is sent again with other options and goes live"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-revise-after-lapse.test.ts",
+          "name": "a choice field whose review lapsed or was withdrawn is sent again with other options and goes live",
+          "expected": "a lapsed review that can never go live is still a live root"
+        }
+      ]
+    },
+    {
+      "name": "withdrawn-preparation-not-a-root",
+      "claim": "Review F2: a withdrawn staff review (whose generation has not passed its own expiry) is no live root. The mutant forgets WITHDRAWN; the withdrawn preparation stays a root and the revised design is refused. (BATCH-250C: re-pointed at 0219, which redefines the function.)",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "                   AND request.status IN ('PREPARED', 'WITHDRAWN', 'EXPIRED')\n",
+      "replacement": "                   AND request.status IN ('PREPARED', 'EXPIRED')\n",
+      "test": {
+        "files": ["test/postgres/staff-revise-after-lapse.test.ts"],
+        "namePattern": "a choice field whose review lapsed or was withdrawn is sent again with other options and goes live"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-revise-after-lapse.test.ts",
+          "name": "a choice field whose review lapsed or was withdrawn is sent again with other options and goes live",
+          "expected": "a choice field whose review was withdrawn was refused when sent again revised"
+        }
+      ]
+    },
+    {
+      "name": "lapse-waits-for-approval",
+      "claim": "Review F2 race: the worker releases a lapsed review's storage only under the request rows' lock, so an approval holding them is read once it commits and the generation stays PREPARED. The mutant drops the lock; the release expires the storage under an approval that then commits (both). (BATCH-250C: re-pointed at 0219, which redefines the function.)",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "original": "  PERFORM 1 FROM platform.staff_customize_review_requests r\n    WHERE (r.tenant_id,r.environment_id,r.request_id)=(t,e,requested) FOR UPDATE;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-review-lapse-race.test.ts"],
+        "namePattern": "an approval and a lapse in two sessions: never both"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-lapse-race.test.ts",
+          "name": "an approval and a lapse in two sessions: never both",
+          "expected": "a lapse expired the storage of a review approved before it"
+        }
+      ]
+    },
+    {
+      "name": "docgen-required-copy-refused",
+      "claim": "Claim 7 (M3), review F9: a bill line whose copied value into a required invoice-line field is blank is refused by the application by name, never left to the column. The mutant skips the check; the blank reaches the column and the press fails on NOT NULL instead.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "              requiredLineFields.has(m.to) &&\n",
+      "replacement": "              false &&\n",
+      "test": {
+        "files": ["test/postgres/docgen-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-bill.test.ts",
+          "name": "STORAGE-RETIRE-2 (review F9): a line whose Part, copied into the required invoice-line Item, is blank is refused by name before anything is drafted",
+          "expected": "a blank copied into a required invoice-line field was drafted"
+        }
+      ]
+    },
+    {
+      "name": "retired-cache-least-recently-used",
+      "claim": "Review F4: the retired-plan cache evicts the least recently used entry. The mutant stops refreshing an entry on a hit (first in, first out); a plan used in every check is evicted first.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "    if (value !== undefined) {\n      this.#entries.delete(key);\n      this.#entries.set(key, value);\n    }\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/retired-plan-cache.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/retired-plan-cache.test.ts",
+          "name": "the retired-plan cache evicts the least recently used entry, down to its bound",
+          "expected": "the least recently used entry was kept"
+        }
+      ]
+    }
+  ]
+}

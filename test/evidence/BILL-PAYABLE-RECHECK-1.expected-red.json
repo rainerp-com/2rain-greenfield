@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "BILL-PAYABLE-RECHECK-1",
+  "entries": [
+    {
+      "name": "payable-recheck-lock",
+      "claim": "Acquire the actual movement locks for the saved payable.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "mode === 'recheck' ? recheckMatchedPayable : recordMatchPreview",
+      "replacement": "mode === 'recheck' ? recordMatchPreview : recordMatchPreview",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the saved payable did not lock its receipt"
+        }
+      ]
+    },
+    {
+      "name": "payable-recheck-readonly",
+      "claim": "The locked recheck does not append another preview.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "  if (credits) {",
+      "replacement": "  if (false && credits) {",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the recheck recorded a new preview"
+        }
+      ]
+    },
+    {
+      "name": "payable-recheck-fresh",
+      "claim": "Resolve the saved receipt again after the lock.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "const sources = credits\n    ? await postedSources(client, preview, request)",
+      "replacement": "const sources = credits\n    ? original",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the recheck missed a change while locking"
+        }
+      ]
+    },
+    {
+      "name": "payable-recheck-parity",
+      "claim": "Always verify the database allocation before returning the comparison.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "await verifyMatchedCredits(client, credits, sources, result);",
+      "replacement": "void credits;",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the recheck accepted a penny shifted between lines"
+        }
+      ]
+    },
+    {
+      "name": "payable-recheck-account",
+      "claim": "The locked clearing account must agree with the credit read from stock.",
+      "file": "packages/postgres-provider/src/matched-credits.ts",
+      "original": "byMovement.get(source.movementId)?.clearing_account_id !==",
+      "replacement": "false && byMovement.get(source.movementId)?.clearing_account_id !==",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the recheck accepted a different clearing account"
+        }
+      ]
+    },
+    {
+      "name": "payable-recheck-spare",
+      "claim": "Every locked receipt is used.",
+      "file": "packages/postgres-provider/src/matched-credits.ts",
+      "original": "if (groups.size !== credits.length)",
+      "replacement": "if (false && groups.size !== credits.length)",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the recheck accepted a spare credit"
+        }
+      ]
+    },
+    {
+      "name": "payable-recheck-cents",
+      "claim": "Equal totals do not excuse different cents per saved line.",
+      "file": "packages/postgres-provider/src/matched-credits.ts",
+      "original": "row.amount !== String(line.expectedMinor)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the recheck accepted a penny shifted between lines"
+        }
+      ]
+    },
+    {
+      "name": "payable-recheck-missing",
+      "claim": "Require an allocation for every saved line.",
+      "file": "packages/postgres-provider/src/matched-credits.ts",
+      "original": "if (remaining.size)",
+      "replacement": "if (false && remaining.size)",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the recheck accepted a missing allocation"
+        }
+      ]
+    },
+    {
+      "name": "payable-recheck-duplicate",
+      "claim": "Refuse a second result for the same line.",
+      "file": "packages/postgres-provider/src/matched-credits.ts",
+      "original": "const line = remaining.get(row.bill_line_id);",
+      "replacement": "const line = remaining.get(row.bill_line_id); if (!line) continue;",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the recheck accepted a duplicate allocation"
+        }
+      ]
+    },
+    {
+      "name": "payable-recheck-hold",
+      "claim": "An unfavorable comparison stays held under lock.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "    return { ...result, baseDistribution, lockedCredits: credits };",
+      "replacement": "    return { ...result, baseDistribution, lockedCredits: credits, outcome: \"within\" };",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the bill check lost the price hold or the original balance"
+        }
+      ]
+    }
+  ]
+}

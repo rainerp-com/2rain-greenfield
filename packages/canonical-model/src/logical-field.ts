@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { withoutEdges } from './linear-text.js';
 
 /**
  * CUSTOMIZE-6 slice 1: the logical value kind of a field, beyond its stored
@@ -112,11 +113,12 @@ export type LogicalFieldDeclaration = z.infer<
 
 /** The declared unit's stable ID: one per unit spelling per namespace. */
 export function logicalUnitId(namespace: string, unitLabel: string): string {
-  const local = unitLabel
-    .normalize('NFKD')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, '_')
-    .replace(/^_+|_+$/gu, '')
-    .slice(0, 40);
+  const local = withoutEdges(
+    unitLabel
+      .normalize('NFKD')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gu, '_'),
+    '_',
+  ).slice(0, 40);
   return `${namespace}:capability.unit_${local || 'unit'}`;
 }

@@ -1,5 +1,24 @@
 import { journalInquiryAccess } from './reports.js';
 import { bookkeepingDraftDeclarations } from './draft.js';
+import {
+  LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
+  LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
+  bookkeepingCloseIds,
+} from './close.js';
+import {
+  LEDGER_INTERCOMPANY_DESIGNATE_CAPABILITY_ID,
+  LEDGER_INTERCOMPANY_POST_CAPABILITY_ID,
+  LEDGER_INTERCOMPANY_REVERSE_CAPABILITY_ID,
+  bookkeepingIntercompanyIds,
+} from './intercompany.js';
+import {
+  LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
+  LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
+  bookkeepingRecognitionIds,
+} from './recognition.js';
+import { BANK_CAPABILITY_IDS, bookkeepingBankIds } from './bank.js';
+import { FIXED_ASSET_CAPABILITY_IDS } from '../../../canonical-model/src/fixed-asset-capabilities.js';
+import { bookkeepingFixedAssetIds } from './fixed-assets.js';
 
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;
@@ -17,6 +36,9 @@ export const LEDGER_ACCOUNT_PUT_CAPABILITY_ID =
   'northstar.ledger:capability.ledger_account_put' as const;
 export const LEDGER_CHART_SETUP_CAPABILITY_ID =
   'northstar.ledger:capability.ledger_chart_setup' as const;
+/** STOCK-ACCOUNT-SETUP-1: the stock accounts and each stock action's route. */
+export const LEDGER_STOCK_SETUP_CAPABILITY_ID =
+  'northstar.ledger:capability.ledger_stock_setup' as const;
 
 const reference = (kind: string, targetId: string) => ({
   kind,
@@ -39,12 +61,14 @@ function ids(namespace: string) {
       accountPut: `${namespace}:operation.bookkeeping_account_put`,
       booksStart: `${namespace}:operation.bookkeeping_books_start_set`,
       chartSetup: `${namespace}:operation.bookkeeping_chart_setup`,
+      stockSetup: `${namespace}:operation.bookkeeping_stock_setup`,
     },
     packageId: `${namespace}:package.bookkeeping_books`,
     permissionIds: {
       accountPut: `${namespace}:permission.bookkeeping_account_put`,
       booksStart: `${namespace}:permission.bookkeeping_books_start_set`,
       chartSetup: `${namespace}:permission.bookkeeping_chart_setup`,
+      stockSetup: `${namespace}:permission.bookkeeping_stock_setup`,
     },
   } as const;
 }
@@ -98,6 +122,11 @@ export function bookkeepingModuleDefinition(
   company: BookkeepingCompanyRecord,
 ): Record<string, unknown> {
   const definitionIds = ids(namespace);
+  const closeIds = bookkeepingCloseIds(namespace);
+  const intercompanyIds = bookkeepingIntercompanyIds(namespace);
+  const recognitionIds = bookkeepingRecognitionIds(namespace);
+  const bankIds = bookkeepingBankIds(namespace);
+  const fixedAssetIds = bookkeepingFixedAssetIds(namespace);
   // DOCUMENT-POSTING slice 1: the staged manual journal and its post.
   const draft = bookkeepingDraftDeclarations(
     namespace,
@@ -143,6 +172,16 @@ export function bookkeepingModuleDefinition(
         LEDGER_BOOKS_START_CAPABILITY_ID,
         LEDGER_ACCOUNT_PUT_CAPABILITY_ID,
         LEDGER_CHART_SETUP_CAPABILITY_ID,
+        LEDGER_STOCK_SETUP_CAPABILITY_ID,
+        LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
+        LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
+        LEDGER_INTERCOMPANY_DESIGNATE_CAPABILITY_ID,
+        LEDGER_INTERCOMPANY_POST_CAPABILITY_ID,
+        LEDGER_INTERCOMPANY_REVERSE_CAPABILITY_ID,
+        LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
+        LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
+        ...Object.values(BANK_CAPABILITY_IDS),
+        ...Object.values(FIXED_ASSET_CAPABILITY_IDS),
         draft.capabilityId,
       ].map(ledgerCapability),
       report.capability,
@@ -188,6 +227,77 @@ export function bookkeepingModuleDefinition(
         LEDGER_CHART_SETUP_CAPABILITY_ID,
         definitionIds.permissionIds.chartSetup,
       ),
+      // STOCK-ACCOUNT-SETUP-1: its own permission, never books_configure.
+      ledgerOperation(
+        definitionIds.operationIds.stockSetup,
+        'Set up stock accounting',
+        LEDGER_STOCK_SETUP_CAPABILITY_ID,
+        definitionIds.permissionIds.stockSetup,
+      ),
+      // CLOSE-1: the books lock, each move under its own permission.
+      ledgerOperation(
+        closeIds.operationIds.close,
+        'Close books through',
+        LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
+        closeIds.permissionIds.close,
+      ),
+      ledgerOperation(
+        closeIds.operationIds.reopen,
+        'Reopen books to',
+        LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
+        closeIds.permissionIds.reopen,
+      ),
+      // INTERCOMPANY-2: each under its own permission; post and reverse need
+      // the ledger's intercompany_post in BOTH companies.
+      ledgerOperation(
+        intercompanyIds.operationIds.designate,
+        'Set intercompany accounts',
+        LEDGER_INTERCOMPANY_DESIGNATE_CAPABILITY_ID,
+        intercompanyIds.permissionIds.designate,
+      ),
+      ledgerOperation(
+        intercompanyIds.operationIds.post,
+        'Post intercompany step',
+        LEDGER_INTERCOMPANY_POST_CAPABILITY_ID,
+        intercompanyIds.permissionIds.post,
+      ),
+      ledgerOperation(
+        intercompanyIds.operationIds.reverse,
+        'Reverse intercompany step',
+        LEDGER_INTERCOMPANY_REVERSE_CAPABILITY_ID,
+        intercompanyIds.permissionIds.reverse,
+      ),
+      // DEFERRED-REVENUE-1: run and reverse recognition, one permission.
+      ledgerOperation(
+        recognitionIds.operationIds.run,
+        'Recognize revenue',
+        LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
+        recognitionIds.permissionId,
+      ),
+      ledgerOperation(
+        recognitionIds.operationIds.reverse,
+        'Reverse last recognition',
+        LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
+        recognitionIds.permissionId,
+      ),
+      // BANK-RECONCILIATION-1: deposits and reconciliation, three permissions.
+      ...bankIds.operations.map((op) =>
+        ledgerOperation(
+          op.operationId,
+          op.label,
+          op.capabilityId,
+          op.permissionId,
+        ),
+      ),
+      // FIXED-ASSETS-WIRING-1: the fixed-asset register, three permissions.
+      ...fixedAssetIds.operations.map((op) =>
+        ledgerOperation(
+          op.operationId,
+          op.label,
+          op.capabilityId,
+          op.permissionId,
+        ),
+      ),
       ...draft.operations,
     ],
     package: {
@@ -205,6 +315,31 @@ export function bookkeepingModuleDefinition(
       ),
       ledgerPermission(definitionIds.permissionIds.accountPut, 'Put account'),
       ledgerPermission(definitionIds.permissionIds.chartSetup, 'Set up chart'),
+      ledgerPermission(
+        definitionIds.permissionIds.stockSetup,
+        'Set up stock accounting',
+      ),
+      ledgerPermission(closeIds.permissionIds.close, 'Close books through'),
+      ledgerPermission(closeIds.permissionIds.reopen, 'Reopen books to'),
+      ledgerPermission(
+        intercompanyIds.permissionIds.designate,
+        'Set intercompany accounts',
+      ),
+      ledgerPermission(
+        intercompanyIds.permissionIds.post,
+        'Post intercompany step',
+      ),
+      ledgerPermission(
+        intercompanyIds.permissionIds.reverse,
+        'Reverse intercompany step',
+      ),
+      ledgerPermission(recognitionIds.permissionId, 'Recognize revenue'),
+      ...bankIds.permissions.map((p) =>
+        ledgerPermission(p.permissionId, p.label),
+      ),
+      ...fixedAssetIds.permissions.map((p) =>
+        ledgerPermission(p.permissionId, p.label),
+      ),
       ...draft.permissions,
       report.permission,
     ],

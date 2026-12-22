@@ -1,0 +1,7 @@
+{
+  "compilerOptions": { "strict": true, "noEmit": true },
+  "files": [
+    "packages/canonical-model/src/schemas.ts",
+    "packages/compiler/src/storage.ts"
+  ]
+}

@@ -15,6 +15,11 @@ import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
+  termHeaderReads,
+  termOperandKeys,
+  type CompiledDerivedField,
+} from '../../canonical-model/src/line-totals.js';
+import {
   lineStockBindings,
   type LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
@@ -236,6 +241,151 @@ export interface LineStockWrite {
   readonly company: () => Promise<string | null>;
 }
 
+export async function requireLineStockIsolation(
+  client: PoolClient,
+): Promise<void> {
+  // The check below reads the committed state under a row lock; a snapshot
+  // taken earlier (repeatable read) would not see a concurrent draft.
+  const level = await client.query<{ level: string }>(
+    "SELECT current_setting('transaction_isolation') AS level",
+  );
+  if (level.rows[0]?.level !== 'read committed')
+    throw new Error('line-stock guard requires a read committed transaction');
+}
+
+// PUBLISH-SPEED-1: a frozen catalog payload has one answer; every write used
+// to parse every operation's line-stock declaration again.
+const lineStockBindingsByCatalog = new WeakMap<
+  object,
+  ReturnType<typeof lineStockBindings>
+>();
+export function frozenLineStockBindings(
+  catalog: unknown,
+): ReturnType<typeof lineStockBindings> {
+  if (
+    typeof catalog !== 'object' ||
+    catalog === null ||
+    !Object.isFrozen(catalog)
+  )
+    return lineStockBindings(catalog);
+  const known = lineStockBindingsByCatalog.get(catalog);
+  if (known) return known;
+  const bindings = Object.freeze(lineStockBindings(catalog));
+  lineStockBindingsByCatalog.set(catalog, bindings);
+  return bindings;
+}
+
+/**
+ * HOLD-WRITERS-1 (review M3): does this write on a line table change what a
+ * "Lines take stock" binding holds or slips by (its quantity, unit or
+ * per-slip limit)? A line's own move writes its arguments, a calculation's
+ * values and every formula reading them, so such a move is checked as the
+ * line edit it is: a live hold and a waiting slip each refuse it.
+ */
+export function lineStockLineFieldsWritten(
+  catalog: unknown,
+  lineEntityId: string,
+  patch: Readonly<Record<string, unknown>>,
+): boolean {
+  return frozenLineStockBindings(catalog).some(
+    ({ binding }) =>
+      binding.host.lineEntity === lineEntityId &&
+      [
+        binding.host.quantity,
+        binding.host.unit,
+        binding.host.limitPerSlip,
+      ].some(
+        (fieldId) => fieldId !== undefined && Object.hasOwn(patch, fieldId),
+      ),
+  );
+}
+
+/**
+ * HOLD-WRITERS-1 (review M2, owner ruling 2): a move that places a hold (or
+ * holds again after an approval) reads the lines as stored before the move;
+ * the lines whose stored quantity, unit or per-slip limit reads a header
+ * value the move sets (its arguments or a calculation's values) are
+ * re-derived only afterwards. So the hold would be the old amount, or the
+ * re-derive would meet the hold just placed. Such a move is refused by name,
+ * before anything commits. Decided from the line edit's compiled formulas,
+ * so it is known before the lines are touched.
+ */
+export function lineStockHoldMoveFeedsLines(
+  catalog: unknown,
+  write: { readonly operationId: string; readonly entityId: string },
+  patch: Readonly<Record<string, unknown>>,
+  /** The stored values the move replaces: the same value again is no change. */
+  prior: Readonly<Record<string, unknown>>,
+): boolean {
+  const decimal = /^-?\d+(?:\.\d+)?$/u;
+  const canonical = (value: unknown) =>
+    typeof value === 'string' && decimal.test(value)
+      ? value.includes('.')
+        ? value.replace(/\.?0+$/u, '')
+        : value
+      : (value ?? null);
+  const changed = (fieldId: string) =>
+    Object.hasOwn(patch, fieldId) &&
+    canonical(patch[fieldId]) !== canonical(prior[fieldId]);
+  if (!Object.keys(patch).length) return false;
+  const operations =
+    typeof catalog === 'object' &&
+    catalog !== null &&
+    Array.isArray((catalog as { operations?: unknown }).operations)
+      ? ((catalog as { operations: unknown[] }).operations as {
+          lifecycle?: string;
+          effect?: { kind?: string; entity?: { targetId?: string } };
+          inputContract?: { derivedFields?: readonly CompiledDerivedField[] };
+        }[])
+      : [];
+  return frozenLineStockBindings(catalog).some(({ binding }) => {
+    const hold = binding.host.hold;
+    if (
+      binding.host.entity !== write.entityId ||
+      !hold ||
+      !(
+        hold.placeMoves.includes(write.operationId) ||
+        (hold.approvedMoves ?? []).includes(write.operationId)
+      )
+    )
+      return false;
+    const held = new Set(
+      [
+        binding.host.quantity,
+        binding.host.unit,
+        binding.host.limitPerSlip,
+      ].filter((id): id is string => id !== undefined),
+    );
+    return operations.some((op) => {
+      if (
+        op.lifecycle !== 'active' ||
+        op.effect?.kind !== 'updateRecordEffect' ||
+        op.effect.entity?.targetId !== binding.host.lineEntity
+      )
+        return false;
+      // Review B2: a stored value of the line reading another one (Needed =
+      // Factor, Factor = Per unit x the order's Units) is fed through it. The
+      // derived fields are pinned in evaluation order, so one pass sees the
+      // chain: a field feeds when it reads a changed header value or a field
+      // already feeding.
+      const feeding = new Set<string>();
+      for (const field of op.inputContract?.derivedFields ?? []) {
+        if (
+          termHeaderReads(field.expression).some(
+            (read) =>
+              read.relationId === binding.host.lines && changed(read.fieldId),
+          ) ||
+          [...termOperandKeys(field.expression)].some((key) => feeding.has(key))
+        )
+          feeding.add(field.fieldId);
+      }
+      return [...held].some((fieldId) => feeding.has(fieldId));
+    });
+  });
+}
+export const LINE_STOCK_HOLD_MOVE_FEEDS_LINES =
+  "This move sets a value the lines' quantities read, so stock cannot be held on it; set the value before this move.";
+
 /**
  * Refuse the write while a slip waits, with the design's sentence (§7.1).
  * `refuse` builds the interpreter's typed error.
@@ -247,21 +397,22 @@ export async function requireNothingWaiting(
   write: LineStockWrite,
   refuse: (code: string, message: string) => Error,
 ): Promise<void> {
-  const bindings = lineStockBindings(catalog);
+  const bindings = frozenLineStockBindings(catalog);
   if (bindings.length === 0) return;
-  // The check below reads the committed state under a row lock; a snapshot
-  // taken earlier (repeatable read) would not see a concurrent Take.
-  const level = await client.query<{ level: string }>(
-    "SELECT current_setting('transaction_isolation') AS level",
-  );
-  if (level.rows[0]?.level !== 'read committed')
-    throw new Error('line-stock guard requires a read committed transaction');
+  await requireLineStockIsolation(client);
   const storage = new LineStockStorage(target);
   for (const { operationId: take, binding } of bindings) {
-    const reopen =
+    // APPROVAL-COMPOSES-1: a move out of the take states is held like a
+    // reopen while a slip waits.
+    const leave =
       write.effectKind === 'transitionStateEffect' &&
       write.entityId === binding.host.entity &&
-      binding.host.reopenMoves.includes(write.operationId);
+      (binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false);
+    const reopen =
+      leave ||
+      (write.effectKind === 'transitionStateEffect' &&
+        write.entityId === binding.host.entity &&
+        binding.host.reopenMoves.includes(write.operationId));
     const lineWrite =
       write.entityId === binding.host.lineEntity &&
       [
@@ -316,9 +467,157 @@ export async function requireNothingWaiting(
     const noun = binding.noun.charAt(0).toUpperCase() + binding.noun.slice(1);
     throw refuse(
       LINE_STOCK_SLIP_WAITING,
-      reopen
-        ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before reopening.`
-        : `${noun} slip ${waiting[0]!} is waiting. Take or discard it before changing the lines.`,
+      leave
+        ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before this move.`
+        : reopen
+          ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before reopening.`
+          : `${noun} slip ${waiting[0]!} is waiting. Take or discard it before changing the lines.`,
     );
   }
 }
+
+/** One decided move that a waiting slip could hold back (no database read). */
+export interface CustomerDecisionCandidate {
+  readonly label: string;
+  readonly choice: 'approve' | 'decline';
+  readonly take: string;
+  readonly binding: LineStockBinding;
+  /** The step the move leaves, and the record's state field. */
+  readonly fromStateId: string;
+  readonly stateFieldId: string;
+}
+
+/**
+ * BATCH-249A (HOLD-EDIT-1 review M2): which decided moves of this record
+ * type's customer links the release lists as leaving the take steps, read
+ * from the release alone. Nearly every record page has none, and then no
+ * role switch and no read happen.
+ */
+export function customerDecisionCandidates(
+  catalog: unknown,
+  links: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    readonly purpose: {
+      readonly kind: string;
+      readonly approveOperationId?: string;
+      readonly declineOperationId?: string;
+    };
+  }[],
+  entityId: string,
+): readonly CustomerDecisionCandidate[] {
+  const decide = links.filter(
+    (l) => l.entityId === entityId && l.purpose.kind === 'decide',
+  );
+  if (!decide.length) return [];
+  const bindings = frozenLineStockBindings(catalog).filter(
+    ({ binding }) => binding.host.entity === entityId,
+  );
+  if (!bindings.length) return [];
+  const operations =
+    record(catalog) && Array.isArray(catalog.operations)
+      ? catalog.operations.filter(record)
+      : [];
+  const candidates: CustomerDecisionCandidate[] = [];
+  for (const link of decide)
+    for (const [choice, operationId] of [
+      ['approve', link.purpose.approveOperationId],
+      ['decline', link.purpose.declineOperationId],
+    ] as const) {
+      if (operationId === undefined) continue;
+      const effect = operations.find((o) => o.operationId === operationId)
+        ?.effect as Row | undefined;
+      // A move whose step cannot be read is never noticed: the door's own
+      // refusal stays strict either way.
+      if (
+        effect?.kind !== 'transitionStateEffect' ||
+        typeof effect.fromStateId !== 'string' ||
+        typeof effect.stateFieldId !== 'string'
+      )
+        continue;
+      for (const { operationId: take, binding } of bindings)
+        if (binding.host.takeIn?.leaveMoves.includes(operationId) ?? false)
+          candidates.push({
+            label: link.label,
+            choice,
+            take,
+            binding,
+            fromStateId: effect.fromStateId,
+            stateFieldId: effect.stateFieldId,
+          });
+    }
+  return candidates;
+}
+
+/**
+ * HOLD-EDIT-1 (orchestrator ruling 3b): what staff read on the record when a
+ * customer's decision on a link is refused because a slip waits. The door
+ * (platform.contact_decide, migration 0203) refuses a move out of the take
+ * steps while a slip or return of the record is Ready, as a staff press is
+ * refused, and records only "Access refused"; this is the plain reason, for
+ * each decided move the release lists as leaving the take steps while one
+ * waits. BATCH-249A (review M1): only while the record stands at the step
+ * the move leaves, so a record the customer already decided on (or one at
+ * a step the move does not start from) reads no notice. Read without a
+ * write; `candidates` come from `customerDecisionCandidates`.
+ */
+export async function customerDecisionsHeldBySlip(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  candidates: readonly CustomerDecisionCandidate[],
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<readonly string[]> {
+  const notices: string[] = [];
+  if (!candidates.length) return notices;
+  const storage = new LineStockStorage(target);
+  const host = storage.entity(entityId);
+  const stateColumn = (fieldId: string) => {
+    const derived = host.derivedStateFields.find((d) => d.fieldId === fieldId);
+    return derived
+      ? quote(derived.physicalName)
+      : storage.column(host, fieldId);
+  };
+  const fields = [...new Set(candidates.map((c) => c.stateFieldId))];
+  const stored = await client.query<Record<string, string | null>>(
+    `SELECT ${fields.map((f, i) => `${stateColumn(f)}::text AS s${String(i)}`).join(', ')}
+       FROM ${storage.table(host)}
+      WHERE ${storage.id(host)} = $1
+        AND ${storage.company(host)} = $2::uuid`,
+    [recordId, company],
+  );
+  const row = stored.rows[0];
+  if (!row) return notices;
+  const stateOf = (fieldId: string) =>
+    row[`s${String(fields.indexOf(fieldId))}`];
+  for (const c of candidates) {
+    if (stateOf(c.stateFieldId) !== c.fromStateId) continue;
+    const waiting = await waitingSlipNames(
+      client,
+      storage,
+      lineStockMachines(catalog, c.take, c.binding),
+      c.binding,
+      recordId,
+      company,
+    );
+    if (waiting.length)
+      notices.push(
+        customerDecisionHeldBySlip(
+          c.label,
+          c.choice,
+          c.binding.noun,
+          waiting[0]!,
+        ),
+      );
+  }
+  return notices;
+}
+export const customerDecisionHeldBySlip = (
+  link: string,
+  choice: 'approve' | 'decline',
+  noun: string,
+  slip: string,
+) =>
+  `${link}: the customer cannot ${choice} while ${noun} slip ${slip} is waiting, and a customer who tries is refused. Take or discard the slip, then the customer can decide.`;

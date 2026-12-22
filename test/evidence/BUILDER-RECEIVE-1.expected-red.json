@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "BUILDER-RECEIVE-1",
+  "entries": [
+    {
+      "name": "builder-inflow-menu",
+      "claim": "Offer receiving on eligible documents.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "plans.includes('receive')",
+      "replacement": "false",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps an unpriced receipt distinct from a plan or issue through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps an unpriced receipt distinct from a plan or issue through both decisions",
+          "expected": "missing the unpriced receipt choice"
+        }
+      ]
+    },
+    {
+      "name": "builder-inflow-terms",
+      "claim": "Tell the owner that this adds stock without cost or journal.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "without a cost. No journal entry is created.",
+      "replacement": "with a cost.",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps an unpriced receipt distinct from a plan or issue through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps an unpriced receipt distinct from a plan or issue through both decisions",
+          "expected": "the receipt hid the stock direction or absent cost"
+        }
+      ]
+    },
+    {
+      "name": "builder-inflow-choice",
+      "claim": "Carry the stock choice through signed decisions.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "(planning || receiving",
+      "replacement": "(planning",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder keeps an unpriced receipt distinct from a plan or issue through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder keeps an unpriced receipt distinct from a plan or issue through both decisions",
+          "expected": "the signed decision lost the receive choice"
+        }
+      ]
+    },
+    {
+      "name": "builder-inflow-decision",
+      "claim": "Require human confirmation of the stock action.",
+      "file": "packages/customization/src/apply/lifecycle-receive.ts",
+      "original": "confirmation: 'humanRequired'",
+      "replacement": "confirmation: 'none'",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked receipt compiles only the approved unpriced inflow"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked receipt compiles only the approved unpriced inflow",
+          "expected": "receipt confirmation was optional"
+        }
+      ]
+    },
+    {
+      "name": "builder-inflow-direction",
+      "claim": "Post as a fresh inflow.",
+      "file": "packages/customization/src/apply/lifecycle-receive.ts",
+      "original": "effect: 'receive'",
+      "replacement": "effect: 'issue'",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked receipt compiles only the approved unpriced inflow"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked receipt compiles only the approved unpriced inflow",
+          "expected": "receipt selected a different direction"
+        }
+      ]
+    },
+    {
+      "name": "builder-inflow-cost",
+      "claim": "Post with no invented cost.",
+      "file": "packages/customization/src/apply/lifecycle-receive.ts",
+      "original": "costing: 'quantityOnly'",
+      "replacement": "costing: 'movingAverage'",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked receipt compiles only the approved unpriced inflow"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked receipt compiles only the approved unpriced inflow",
+          "expected": "receipt selected valuation"
+        }
+      ]
+    },
+    {
+      "name": "builder-inflow-freeze",
+      "claim": "Keep a posted receipt from being archived.",
+      "file": "packages/customization/src/apply/lifecycle-receive.ts",
+      "original": "['update', 'archive', 'restore']",
+      "replacement": "['update', 'restore']",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked receipt compiles only the approved unpriced inflow"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked receipt compiles only the approved unpriced inflow",
+          "expected": "receipt lost its draft guard on archive"
+        }
+      ]
+    },
+    {
+      "name": "builder-inflow-unit",
+      "claim": "Require positive quantities and the item base unit before locking a receipt.",
+      "file": "packages/customization/src/apply/lifecycle-receive.ts",
+      "original": ": requireBaseQuantity(authored, authored, line, {",
+      "replacement": ": false && requireBaseQuantity(authored, authored, line, {",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked receipt compiles only the approved unpriced inflow"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked receipt compiles only the approved unpriced inflow",
+          "expected": "receipt lacked the base unit rule on both writes"
+        }
+      ]
+    },
+    {
+      "name": "builder-inflow-time",
+      "claim": "Allow a captured instant only for the posting time.",
+      "file": "packages/canonical-model/src/date-time-field.ts",
+      "original": "path === 'operations.documentPosting.roles.effectiveAt'",
+      "replacement": "path.startsWith('operations.documentPosting.roles.')",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked receipt compiles only the approved unpriced inflow"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked receipt compiles only the approved unpriced inflow",
+          "expected": "receipt time was admitted as a quantity"
+        }
+      ]
+    },
+    {
+      "name": "builder-inflow-rebuild",
+      "claim": "Reconstruct all roles on a saved receipt.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "!!following.receiveStock",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked receipt compiles only the approved unpriced inflow"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked receipt compiles only the approved unpriced inflow",
+          "expected": "receipt could not be reconstructed"
+        }
+      ]
+    },
+    {
+      "name": "builder-inflow-access",
+      "claim": "Offer receipt design when the owner can read the source and destination.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "plan === 'receive' && !locationReadable",
+      "replacement": "plan === 'receive'",
+      "test": {
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes an unpriced receipt and staff receive five units once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
+          "name": "a signed-in owner publishes an unpriced receipt and staff receive five units once",
+          "expected": "signed-in owner could not choose to receive stock"
+        }
+      ]
+    }
+  ]
+}

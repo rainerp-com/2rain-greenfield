@@ -1,4 +1,4 @@
-// postgres-suite: postgres-38 (estimate 8 s)
+// postgres-suite: postgres-119 (estimate 6 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -180,8 +180,11 @@ test('staff decision registry', async (t) => {
             ['retry', ['retry']],
             ['grant', ['grant']],
             ['revoke', ['revoke']],
+            ['reviewer', ['appoint', 'remove']],
+            ['approver', ['appoint', 'remove']],
             ['cardCollection', ['collect']],
             ['cardMerchant', ['enable']],
+            ['connectionActivate', ['activate']],
             ['fixture', ['accept', 'decline']],
             ['fixture-either', ['accept', 'decline']],
             ['fixture-none', ['accept', 'decline']],

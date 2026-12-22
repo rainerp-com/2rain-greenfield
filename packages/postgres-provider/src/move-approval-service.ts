@@ -13,6 +13,7 @@
  * operations with a trust receipt and a worklist read model; the HTTP
  * boundary repeating case 4's byte comparison.
  */
+import { releaseLineStockHoldsOnDecline } from './line-stock-hold.js';
 import type pg from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { SurfaceDocumentEditorSchema } from '@north-star/canonical-model';
@@ -24,7 +25,12 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
-import type { RecordApprovalRequest } from '../../runtime/src/record-approvals.js';
+import type {
+  ApprovalBlocked,
+  ApprovalDeparture,
+  RecordApprovalRequest,
+} from '../../runtime/src/record-approvals.js';
+import { recordReadState } from '../../runtime/src/record-read-state.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -48,6 +54,7 @@ import type { BusinessCalendarContext } from './date-time-storage.js';
 import {
   approvalArgumentsDigest,
   approvalCompanyPredicate,
+  approverArguments,
   deciderNarrowing,
   lockApprovalRecord,
   moveApprovalImage,
@@ -310,8 +317,10 @@ export class PostgresMoveApprovalService {
       const narrowing = deciderNarrowing(view, approval.deciderPermissionId);
       if (narrowing.deny) return [];
       const requester = requesterNarrowing(view, operation);
+      const [approverRole] = approverArguments(approval);
       return [
         {
+          approver_role: approverRole,
           operation: operation.operationId,
           record_type: headerType,
           permission: approval.deciderPermissionId,
@@ -352,6 +361,16 @@ export class PostgresMoveApprovalService {
           approval_status: RecordApprovalRequest['status'];
           decided_by: string | null;
           decision_reason: string | null;
+          viewer_basis: string | null;
+          decided_as: string | null;
+          departures: readonly ApprovalDeparture[] | null;
+          approver_label: string | null;
+          deciders: readonly string[] | null;
+          blocked: ApprovalBlocked | null;
+          requested_by_name: string | null;
+          decided_by_name: string | null;
+          lapsed: RecordApprovalRequest['lapsed'] | null;
+          only_to_say: boolean | null;
         }>(
           'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb, $2::uuid, $3::uuid, $4::uuid, $5::bigint)',
           [
@@ -401,9 +420,33 @@ export class PostgresMoveApprovalService {
             ...(resolvedDateTimes ? { resolvedDateTimes } : {}),
             reviewedLine,
             requestedBy: row.requested_by,
+            ...(row.requested_by_name
+              ? { requestedByName: row.requested_by_name }
+              : {}),
             status: row.approval_status,
             decidedBy: row.decided_by,
+            ...(row.decided_by_name
+              ? { decidedByName: row.decided_by_name }
+              : {}),
             decisionReason: row.decision_reason,
+            ...(row.lapsed ? { lapsed: row.lapsed } : {}),
+            onlyToSay: row.only_to_say === true,
+            // OWNER-APPROVER-1: what the lists say about who decides.
+            ...(row.viewer_basis && row.viewer_basis !== 'selfRefused'
+              ? { viewerMayDecide: true as const }
+              : {}),
+            ...(row.decided_as === 'sole-owner'
+              ? { soleOwnerDecision: { departures: row.departures ?? [] } }
+              : {}),
+            ...(row.deciders
+              ? {
+                  approver: {
+                    label: row.approver_label,
+                    deciders: row.deciders,
+                    nobody: row.blocked,
+                  },
+                }
+              : {}),
           };
         });
       },
@@ -424,8 +467,38 @@ export class PostgresMoveApprovalService {
       ),
     );
     const requests: RecordApprovalRequest[] = [];
-    for (const { reviewedLine, ...row } of rows) {
-      if (!reviewedLine) {
+    // LABOUR-COST-1 (owner ruling 5): staged values are the record's own
+    // values, so they are shown only to a person who may read that record.
+    // The record is read through its operation's read-back (the record type's
+    // get query) as the viewer; anything but an exact read hides the values.
+    // A move's read-back is the record's get query; a change approval's
+    // operation reads back a line, so its header's own get query is used
+    // (record-read-state.ts, shared with workflow approvals).
+    const readable = (row: RecordApprovalRequest) =>
+      recordReadState(queries, view, {
+        recordType: row.recordType,
+        recordId: row.recordId,
+        companyId: row.companyId,
+        readBackQueryId: operations.find(
+          (operation) => operation.operationId === row.operationId,
+        )?.readBackQueryId,
+      });
+    for (const { reviewedLine, onlyToSay, ...unchecked } of rows) {
+      // BATCH-250A fix (review M2-c): only a policy denial is "may not
+      // read"; any other failure hides the values and is said apart.
+      const state = await readable(unchecked as RecordApprovalRequest);
+      // OWNER-APPROVER-1 (B2): the owner seat is shown a waiting request that
+      // nobody can decide only when the owner may read its record.
+      if (onlyToSay && state !== 'read') continue;
+      const row: Omit<RecordApprovalRequest, 'reviewedLine'> =
+        state === 'read'
+          ? unchecked
+          : {
+              ...unchecked,
+              valuesHidden: true as const,
+              readRefused: state,
+            };
+      if (!reviewedLine || row.valuesHidden) {
         requests.push(row);
         continue;
       }
@@ -908,7 +981,8 @@ export class PostgresMoveApprovalService {
       .query<{ id: string | null }>(
         `SELECT north_star_internal.move_approval_request(
            $1, $2, $3::uuid, $4::uuid, $5, $6, $7, $8::uuid, $9, $10::jsonb, $11,
-           $12::uuid, $13::bigint, $14, $15, $16, $17, $18, $19, $20::text[])::text AS id`,
+           $12::uuid, $13::bigint, $14, $15, $16, $17, $18, $19, $20::text[],
+           $21)::text AS id`,
         [
           row.kind,
           row.recordType,
@@ -930,6 +1004,7 @@ export class PostgresMoveApprovalService {
           target.definition.permissionId,
           row.requesterResource,
           narrowing.excluded,
+          ...approverArguments(target.approval),
         ],
       )
       .catch((error: unknown) => {
@@ -1047,7 +1122,7 @@ export class PostgresMoveApprovalService {
       }>(
         `SELECT north_star_internal.move_approval_decide(
          $1::uuid, $2, $3::uuid, $4::uuid, $5, $6, $7::uuid, $8::bigint, $9, $10, $11,
-         $12::text[]) AS outcome`,
+         $12::text[], $13) AS outcome`,
         [
           input.approvalId,
           entity.entityId,
@@ -1061,9 +1136,30 @@ export class PostgresMoveApprovalService {
           image?.digest ?? null,
           input.reason ?? null,
           narrowing.excluded,
+          ...approverArguments(target.approval),
         ],
       );
-      return outcome.rows[0]!.outcome;
+      const decided = outcome.rows[0]!.outcome;
+      // APPROVAL-COMPOSES-1 (ruling c): a declined move releases the stock
+      // the record held before the approval, in this same transaction,
+      // under the record's row lock taken above. Nobody presses Reject.
+      if (
+        decided === 'decided' &&
+        input.decision === 'DECLINED' &&
+        target.kind === 'move' &&
+        record.company !== null
+      )
+        await releaseLineStockHoldsOnDecline(
+          client,
+          storage,
+          view.projections.operation.payload,
+          context,
+          entity.entityId,
+          record.company,
+          input.recordId,
+          input.operationId,
+        );
+      return decided;
     };
     return this.#begin(
       view,
@@ -1104,13 +1200,14 @@ export class PostgresMoveApprovalService {
       );
       if (narrowing.deny) return null;
       const read = await client.query<{ staged: ApprovalReview | null }>(
-        'SELECT north_star_internal.move_approval_review($1::uuid, $2, $3::uuid, $4::uuid, $5::text[]) AS staged',
+        'SELECT north_star_internal.move_approval_review($1::uuid, $2, $3::uuid, $4::uuid, $5::text[], $6) AS staged',
         [
           input.approvalId,
           entity.entityId,
           input.recordId,
           record.company,
           narrowing.excluded,
+          ...approverArguments(target.approval),
         ],
       );
       const review = read.rows[0]?.staged;

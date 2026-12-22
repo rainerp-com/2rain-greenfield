@@ -21,6 +21,7 @@ import {
   digest,
   opaque,
   secret,
+  StaffAccessRefused,
   validateRealm,
   type StaffRealm,
 } from './staff-protocol.js';
@@ -142,6 +143,60 @@ const staffChoice = z
 export type StaffContactChoice = z.infer<typeof staffChoice>;
 export const parseContactChoice = (value: unknown) => staffChoice.parse(value);
 
+/**
+ * SIGN-SLOT-CUSTOMIZE S2 (note section 4.4): a Request signature refusal
+ * that names its cause to the staff member who asked. Shown as its sentence;
+ * every other refusal stays "Staff access could not be verified."
+ */
+export class ContactRequestRefused extends Error {
+  constructor(
+    readonly refusal:
+      'consent-revision-taken' | 'consent-changed' | 'request-changed',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+/** C12: the slot's revision was stored earlier with other words. */
+export const consentRevisionTaken = (revision: number, title: string) =>
+  new ContactRequestRefused(
+    'consent-revision-taken',
+    `Consent revision ${String(revision)} of “${title}” was stored earlier with different words, so no signature can be requested under it; in Customize, use Change consent wording to save it as a new revision.`,
+  );
+/** C13: the consent changed while the confirmation page was open. */
+export const consentChanged = () =>
+  new ContactRequestRefused(
+    'consent-changed',
+    'The consent changed while this page was open; open Request signature again.',
+  );
+/** C13g: any other term changed while the page was open. */
+export const requestChanged = () =>
+  new ContactRequestRefused(
+    'request-changed',
+    'Something on this request changed while this page was open; open Request signature again.',
+  );
+/** The consent the staff member reviewed; it chooses between C13 and C13g only. */
+export interface ReviewedConsent {
+  readonly consentId: string;
+  readonly revision: number;
+}
+export function parseReviewedConsent(
+  value: unknown,
+): ReviewedConsent | undefined {
+  if (value === undefined || value === null) return undefined;
+  check(typeof value === 'object');
+  const { consentId, revision } = value as Record<string, unknown>;
+  check(
+    typeof consentId === 'string' &&
+      consentId.length > 0 &&
+      consentId.length <= 240 &&
+      Number.isSafeInteger(revision) &&
+      (revision as number) >= 1 &&
+      (revision as number) <= 1_000_000,
+  );
+  return { consentId, revision: revision as number };
+}
+
 export interface ContactConfirmation {
   contactInvitation?: string;
   contactEnrollment?: string;
@@ -204,6 +259,13 @@ export class ContactIdentity {
       signature ? [...scope, voiding ? choice.reason : null] : scope,
     );
     const row = rows[0];
+    // C12 is checked before anything reads the terms (note section 4.4).
+    const taken = row?.terms;
+    if (
+      choice.action === 'request-signature' &&
+      taken?.refusal === 'consent-revision-taken'
+    )
+      throw consentRevisionTaken(Number(taken.revision), String(taken.title));
     check(row?.terms && row.now);
     // A void is confirmed at once: its passkey prompt has five minutes.
     const lifetime =
@@ -234,8 +296,32 @@ export class ContactIdentity {
     deadline: number,
     reviewed: string,
     requestId: string,
+    reviewedConsent?: ReviewedConsent,
   ): Promise<ContactConfirmation> {
-    const fresh = await this.review(c, session, choice, deadline, requestId);
+    const request = choice.action === 'request-signature';
+    const fresh = await this.review(
+      c,
+      session,
+      choice,
+      deadline,
+      requestId,
+    ).catch((error: unknown) => {
+      // Fresh terms NULL (the slot retired, the link or recipient changed,
+      // the session ended): C13g. C12 passes through as itself.
+      if (request && error instanceof StaffAccessRefused)
+        throw requestChanged();
+      throw error;
+    });
+    if (fresh.reviewed !== reviewed && request) {
+      // The digest decides; the reviewed consent only picks the sentence (C13, A7, K5).
+      const now = fresh.terms.consent as
+        { consentId?: unknown; revision?: unknown } | undefined;
+      throw reviewedConsent &&
+        (now?.consentId !== reviewedConsent.consentId ||
+          now?.revision !== reviewedConsent.revision)
+        ? consentChanged()
+        : requestChanged();
+    }
     check(fresh.reviewed === reviewed);
     if (
       choice.action === 'request-signature' ||

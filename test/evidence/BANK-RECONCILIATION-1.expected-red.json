@@ -1,0 +1,422 @@
+{
+  "version": 1,
+  "packet": "BANK-RECONCILIATION-1",
+  "entries": [
+    {
+      "name": "bank-deposit-once",
+      "claim": "Repeated posting: a receipt line is held by at most one live deposit, in the store itself (the race backstop behind the named pre-check); without the unique index a second live deposit item for the same receipt line is admitted.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "CREATE UNIQUE INDEX bank_deposit_items_once",
+      "replacement": "CREATE INDEX bank_deposit_items_once",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a second live deposit item for one receipt line is refused by the store itself",
+          "expected": "a receipt line was held by two live deposits: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-match-entry-once",
+      "claim": "Wrong amount: a journal line is matched to at most one statement line while live, across every reconciliation; without the unique index the same journal line clears two statement lines.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "CREATE UNIQUE INDEX bank_matches_entry_once",
+      "replacement": "CREATE INDEX bank_matches_entry_once",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a journal line is matched to at most one statement line",
+          "expected": "a journal line was matched to two statement lines: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-complete-difference",
+      "claim": "Wrong amount: a reconciliation completes only at a zero difference (opening + cleared + outstanding items - the books' bank balance at the statement end); without the check one whose every line is matched but whose books hold a bank payment that is neither on the statement nor an outstanding item completes.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "  IF (figures->>'difference')::bigint <> 0 THEN\n",
+      "replacement": "  IF false AND (figures->>'difference')::bigint <> 0 THEN\n",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a reconciliation with a non-zero difference cannot be completed",
+          "expected": "a reconciliation completed with a difference: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-match-company",
+      "claim": "Crossed company boundary: a match reads the journal line in the reconciliation's own company and on its account; without that predicate another company's bank line with the same amount is matched.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "        AND (j.company_id, j.account_id) = (r.company_id, r.bank_account_id);\n",
+      "replacement": "        AND j.account_id IS NOT NULL;\n",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "another company's journal line cannot be matched",
+          "expected": "another company's journal line was matched: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-reopen-permission",
+      "claim": "Wider grant: reopening a completed reconciliation checks its own permission bank_unreconcile; accepting bank_reconcile in its place lets a reconcile-only principal reopen it.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "    'northstar.ledger:permission.bank_unreconcile', released",
+      "replacement": "    'northstar.ledger:permission.bank_reconcile', released",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "reopening a completed reconciliation is its own permission, needs a reason and is audited",
+          "expected": "a reconcile-only principal reopened a completed reconciliation: admitted"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
+          "expected": "ledger\\.unavailable"
+        }
+      ]
+    },
+    {
+      "name": "bank-completed-locked",
+      "claim": "Silent change of reconciled facts: a completed reconciliation refuses every match change; without the state check an unmatch on a completed reconciliation is admitted.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "  r := north_star_internal.bank_open_reconciliation(head.company, args);\n  IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationLocked'; END IF;\n  FOR n IN",
+      "replacement": "  r := north_star_internal.bank_open_reconciliation(head.company, args);\n  FOR n IN",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "the review proposes exact-amount lines in the date window; confirmed matches complete at zero",
+          "expected": "a completed reconciliation's match changed: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-receipt-void-guard",
+      "claim": "Wrong amount (review defect 1): the open-item void of a receipt whose line is in a live deposit is refused; without the guard trigger the void is admitted and undeposited funds goes negative while the deposit stays posted.",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "original": "  WHEN (NEW.reason_code IN ('openItem.void','postingRule.reverse'))",
+      "replacement": "  WHEN (false)",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposited receipt cannot be voided until its deposit is voided",
+          "expected": "a deposited receipt was voided: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-statement-adds-up",
+      "claim": "Wrong amount and dead end (review defect 2): a statement must add up (opening + lines = closing) to be started; without the check a statement one cent off is started and can never complete.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "  IF closing - opening <> (SELECT coalesce",
+      "replacement": "  IF false AND closing - opening <> (SELECT coalesce",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a reconciliation with a non-zero difference cannot be completed",
+          "expected": "a statement that does not add up was started: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-difference-books",
+      "claim": "Wrong amount (review defect 3, orchestrator rulings): the difference compares the statement balance plus the outstanding items with the books' bank balance at the statement date; with the old statement-only arithmetic (closing - opening - cleared) a reconciliation completes while the books hold a bank payment that is neither on the statement nor an outstanding item, and the review figures stop reading the books.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "    'difference', r.opening_balance + cleared.amount + outstanding.amount - book.amount,\n",
+      "replacement": "    'difference', r.closing_balance - r.opening_balance - cleared.amount,\n",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a reconciliation with a non-zero difference cannot be completed",
+          "expected": "a reconciliation completed with a difference: admitted"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "the review proposes exact-amount lines in the date window; confirmed matches complete at zero",
+          "expected": "the review figures do not compare the closing balance with the books"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a month completes with an uncleared cheque listed as outstanding; it carries to the next statement",
+          "expected": "the April figures do not count the carried cheque"
+        }
+      ]
+    },
+    {
+      "name": "bank-match-voided-deposit",
+      "claim": "Wrong amount (review defect 4): a match locks the deposit row its void locks and refuses a voided deposit's entries; without the check the entry of a voided deposit is matched and could be completed.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "    IF deposit_state = 'voided'\n       AND north_star_internal.bank_entry_netted_as_of(r.company_id, (m->>'entryId')::uuid, r.period_end)\n       AND NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(args->'match', '[]')) y\n         WHERE y->>'entryId' = pair_entry::text) THEN\n      RAISE EXCEPTION 'bank.depositVoided'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a voided deposit's entries are not matched (the match shares the deposit's lock)",
+          "expected": "a voided deposit's entry was matched: admitted"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit and its return on the same statement are matched together and the month completes",
+          "expected": "a voided deposit was matched without its return"
+        }
+      ]
+    },
+    {
+      "name": "bank-deposit-before-receipt",
+      "claim": "Wrong amount (review defect 5): a deposit cannot be dated before its latest receipt; without the check undeposited funds is negative between the two dates.",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "original": "  IF day < (SELECT max((p->>'date')::date)",
+      "replacement": "  IF false AND day < (SELECT max((p->>'date')::date)",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "deposit and void dates follow the money; the voider is kept; the deposit permission is its own",
+          "expected": "a deposit dated before its receipt was admitted: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-void-principal",
+      "claim": "Missing audit row (review defect 6): the person who voids a deposit is stored on it; storing the depositor instead loses who voided. (ACCOUNTING-WIRING-2 review fixes: retargeted at 0204, which replaces the void body.)",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "      void_principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid",
+      "replacement": "      void_principal_id = x.principal_id",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "deposit and void dates follow the money; the voider is kept; the deposit permission is its own",
+          "expected": "the voider was not stored"
+        }
+      ]
+    },
+    {
+      "name": "bank-ai-pin",
+      "claim": "Wider grant (review defect 7): an AI employee's bank step is pinned to the issuance that consumed its approval (migration 0157's rule); without the bank capabilities in the pin, a grant consumed under another session commits.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "       'northstar.ledger:capability.bank_deposit', 'northstar.ledger:capability.bank_deposit_void',\n       'northstar.ledger:capability.bank_statement', 'northstar.ledger:capability.bank_match',\n       'northstar.ledger:capability.bank_line_post', 'northstar.ledger:capability.bank_complete',\n       'northstar.ledger:capability.bank_reopen', 'northstar.ledger:capability.bank_discard')",
+      "replacement": "       'northstar.ledger:capability.none')",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation-product.test.ts",
+          "name": "an AI employee's bank step is pinned to the issuance that consumed its approval",
+          "expected": "an AI employee's bank step accepted another issuance: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-deposit-permission",
+      "claim": "Wider grant: a deposit checks its own permission bank_deposit; widening it to accept bank_reconcile as well lets a reconcile-only principal post a deposit.",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "original": "    'northstar.ledger:permission.bank_deposit', released, expected_fence, operation, request_key, channel,\n    policy_version, input, ARRAY['depositId','date','bankAccountId','receipts','expectedTotal']);",
+      "replacement": "    CASE WHEN north_star_internal.ledger_may((input->>'recordId')::uuid, 'northstar.ledger:permission.bank_reconcile', 'northstar.ledger:capability.bank') THEN 'northstar.ledger:permission.bank_reconcile' ELSE 'northstar.ledger:permission.bank_deposit' END, released, expected_fence, operation, request_key, channel,\n    policy_version, input, ARRAY['depositId','date','bankAccountId','receipts','expectedTotal']);",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "deposit and void dates follow the money; the voider is kept; the deposit permission is its own",
+          "expected": "a principal without bank_deposit deposited: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-void-while-matched",
+      "claim": "Wrong amount: a deposit matched in a reconciliation cannot be voided with a void dated into a completed reconciliation of its account (or while the matching reconciliation is open); without the check a reconciled deposit is reversed inside a completed month. (ACCOUNTING-WIRING-2 review fixes, ruling B: retargeted at 0204, which replaces the void body; a void dated after the latest completed month is admitted, under its own controls.)",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "  IF EXISTS (SELECT FROM platform.bank_reconciliation_matches m\n      WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (t, e, head.company, d.entry_id) AND m.live)\n     AND (EXISTS",
+      "replacement": "  IF false AND EXISTS (SELECT FROM platform.bank_reconciliation_matches m\n      WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (t, e, head.company, d.entry_id) AND m.live)\n     AND (EXISTS",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "the review proposes exact-amount lines in the date window; confirmed matches complete at zero",
+          "expected": "a matched deposit was voided: admitted"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
+          "expected": "a deposit matched on an open reconciliation was voided"
+        }
+      ]
+    },
+    {
+      "name": "bank-line-post-bound",
+      "claim": "Repeated posting (review M1, orchestrator ruling 1), on bank_apply_line_post: a fee or interest posted from a statement line is bound to that line; without the binding row the reconciliation is discarded with the entry left behind, and the same line of the re-imported statement posts a second entry.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "  INSERT INTO platform.bank_line_posts (tenant_id, environment_id, company_id, reconciliation_id, statement_line,\n      entry_id, invocation_id)\n    VALUES (t, e, r.company_id, r.reconciliation_id, s.line_number, entry, head.invocation);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a fee posted from a statement line posts at most once: its match is undone only by reversing it, and its statement is not discarded while it is bound",
+          "expected": "a reconciliation with a posted line was discarded: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-discard-posted-bound",
+      "claim": "Repeated posting (review M1): a reconciliation is not discarded while a fee or interest posted from one of its lines is bound; without the refusal it is discarded with the entry left in the books, and the re-imported line posts again.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "  IF EXISTS (SELECT FROM platform.bank_line_posts p\n      WHERE (p.tenant_id, p.environment_id, p.reconciliation_id) = (t, e, r.reconciliation_id) AND p.live) THEN\n    RAISE EXCEPTION 'bank.postedLinesBound: %'",
+      "replacement": "  IF false AND EXISTS (SELECT FROM platform.bank_line_posts p\n      WHERE (p.tenant_id, p.environment_id, p.reconciliation_id) = (t, e, r.reconciliation_id) AND p.live) THEN\n    RAISE EXCEPTION 'bank.postedLinesBound: %'",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a fee posted from a statement line posts at most once: its match is undone only by reversing it, and its statement is not discarded while it is bound",
+          "expected": "a reconciliation with a posted line was discarded: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-line-post-matched",
+      "claim": "Repeated posting, on bank_apply_line_post: a statement line already matched is refused by name before anything is written; without the named check only the store's index (bank_matches_statement_once) stops the second post, after the writer ran, with a raw constraint error instead of the refusal.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "  IF EXISTS (SELECT FROM platform.bank_reconciliation_matches x\n      WHERE (x.tenant_id, x.environment_id, x.reconciliation_id, x.statement_line) = (t, e, r.reconciliation_id, s.line_number)\n        AND x.live) THEN RAISE EXCEPTION 'bank.statementLineMatched: %', s.line_number; END IF;\n  PERFORM north_star_internal.bank_account(head.company, r.bank_account_id);",
+      "replacement": "  PERFORM north_star_internal.bank_account(head.company, r.bank_account_id);",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a fee posted from a statement line posts at most once: its match is undone only by reversing it, and its statement is not discarded while it is bound",
+          "expected": "a matched statement line was posted again: duplicate key value violates unique constraint"
+        }
+      ]
+    },
+    {
+      "name": "bank-line-post-account-role",
+      "claim": "Wrong account, on bank_apply_line_post: a fee posts only to a bank-fees or other-expense account; without the role check a statement fee is posted against a revenue account.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "    IF counter_role IS NULL OR counter_role NOT IN ('northstar.ledger:role.bank_fees'",
+      "replacement": "    IF false AND counter_role NOT IN ('northstar.ledger:role.bank_fees'",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a fee posted from a statement line posts at most once: its match is undone only by reversing it, and its statement is not discarded while it is bound",
+          "expected": "a fee was posted to a revenue account: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-resolve-ambiguous",
+      "claim": "Wrong reconciliation (review L2, orchestrator ruling 5): a step named by bank account acts only when one reconciliation of that account qualifies; without the refusal, with a CAD and a USD statement open, a discard by account code silently picks one.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "    IF candidates > 1 THEN RAISE EXCEPTION 'bank.reconciliationAmbiguous'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a step named by bank account needs the currency when two reconciliations are open; a line date must be a date",
+          "expected": "a step by account picked one of two reconciliations: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-discard-open-only",
+      "claim": "Silent change of reconciled facts: only an open reconciliation is discarded; without the state check a completed reconciliation is discarded and its locked matches are released without a reopen.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "  IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationNotOpen'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a discard needs an open reconciliation and a reason",
+          "expected": "a completed reconciliation was discarded: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-discard-reason",
+      "claim": "Missing audit row: a discard keeps the person's typed reason; with a filled-in default reason a blank one is admitted and the audit row carries words nobody wrote.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'discard');\n  IF coalesce(jsonb_typeof(args->'reason'), 'null') NOT IN ('null', 'string')\n     OR char_length(coalesce(args->>'reason', '')) > 500 THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;\n  reason := nullif(btrim(coalesce(args->>'reason', '')), '');",
+      "replacement": "  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'discard');\n  IF coalesce(jsonb_typeof(args->'reason'), 'null') NOT IN ('null', 'string')\n     OR char_length(coalesce(args->>'reason', '')) > 500 THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;\n  reason := coalesce(nullif(btrim(coalesce(args->>'reason', '')), ''), 'Discarded');",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a discard needs an open reconciliation and a reason",
+          "expected": "a reconciliation was discarded without a reason: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-void-before-deposit",
+      "claim": "Wrong amount (review defect 5): a deposit's void cannot be dated before the deposit; without the check the bank and undeposited funds are wrong between the two dates. (ACCOUNTING-WIRING-2 review fixes: retargeted at 0204, which replaces the void body.)",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "  IF day < (SELECT x.accounting_date FROM platform.ledger_entries x\n      WHERE (x.tenant_id, x.environment_id, x.entry_id) = (t, e, d.entry_id)) THEN\n    RAISE EXCEPTION 'bank.voidBeforeDeposit'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "deposit and void dates follow the money; the voider is kept; the deposit permission is its own",
+          "expected": "a void dated before its deposit was admitted: admitted"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "OWNER-JOURNEYS-2",
+  "entries": [
+    {
+      "name": "purchase-hidden-owner-command",
+      "file": "test/helpers/staff-stored-receipt.ts",
+      "claim": "A business step of the purchase journey sent through the in-process gateway behind the page's back (here the request's Open) fails the journey as a retired shortcut (OWNER-JOURNEYS-3 re-pointed this control: the journey no longer reaches the gateway).",
+      "original": "  await pages.step('Open', ns + 'operation.' + source + '_action_open');",
+      "replacement": "  await (await staffStockCommands(f, '')).invoke(source + '_action_open', { recordId: order, expectedRevision: 1 });",
+      "test": {
+        "files": ["test/postgres/from-blank-purchase.test.ts"],
+        "namePattern": "from a blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/from-blank-purchase.test.ts",
+          "name": "from a blank company, a signed-in owner sets up and runs a purchase",
+          "expected": "a retired from-blank shortcut was used: serviceSendsOwnerCommand"
+        }
+      ]
+    },
+    {
+      "name": "sale-hidden-draft-writer",
+      "file": "test/helpers/staff-browser-fixture.ts",
+      "claim": "The draft writer production does not run, which the sale journey still relies on to save and submit each design, cannot be used without appearing on its scoreboard of debts.",
+      "original": "            fixtureHostsStaffDraftWriter(debts, run);",
+      "replacement": "            fixtureHostsStaffDraftWriter(undefined, run);",
+      "test": {
+        "files": ["test/postgres/from-blank-sale.test.ts"],
+        "namePattern": "from a blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/from-blank-sale.test.ts",
+          "name": "from a blank company, a signed-in owner sets up and runs a sale",
+          "expected": "the journey used a different set of operator or service steps"
+        }
+      ]
+    },
+    {
+      "name": "sale-revives-seeded-location",
+      "file": "test/postgres/from-blank-sale.test.ts",
+      "claim": "A retired shortcut (the fixture-seeded first location) cannot come back into a from-blank journey unnoticed: reaching it fails the journey.",
+      "original": "    { drafts: true, blank: true, debts },",
+      "replacement": "    { drafts: true, blank: false, debts },",
+      "test": {
+        "files": ["test/postgres/from-blank-sale.test.ts"],
+        "namePattern": "from a blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/from-blank-sale.test.ts",
+          "name": "from a blank company, a signed-in owner sets up and runs a sale",
+          "expected": "a retired from-blank shortcut was used: fixtureSeedsFirstLocation"
+        }
+      ]
+    },
+    {
+      "name": "purchase-author-reviews-own-design",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "claim": "In the purchase journey the reviewer is never the author: the owner, an eligible approver since install, cannot open a review of their own design.",
+      "original": "IF item->>'maker'=p::text OR EXISTS",
+      "replacement": "IF false AND EXISTS",
+      "test": {
+        "files": ["test/postgres/from-blank-purchase.test.ts"],
+        "namePattern": "from a blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/from-blank-purchase.test.ts",
+          "name": "from a blank company, a signed-in owner sets up and runs a purchase",
+          "expected": "the author reviewed their own design"
+        }
+      ]
+    }
+  ]
+}

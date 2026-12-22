@@ -1,4 +1,5 @@
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
+import type { StarterInvitation } from './starter-screen.js';
 import type {
   SurfaceLauncher,
   SurfaceList,
@@ -19,7 +20,10 @@ import {
   readDeclaredListState,
   orderedColumns,
   declaredCellText,
+  needsWithheldName,
+  startOfTodayUtc,
 } from './list-declaration.js';
+import { withheldListNames } from './withheld-names.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import {
   readCompiledSurfaceDataBinding,
@@ -52,6 +56,8 @@ export interface LauncherTile {
     readonly rows:
       | readonly { readonly record: SemanticRecordDto; readonly href: string }[]
       | null;
+    /** The label queries withheld from the person (SHARED-LISTS-2). */
+    readonly withoutLabels: ReadonlySet<string>;
   };
 }
 
@@ -68,6 +74,14 @@ export interface LauncherRenderData {
     readonly parameterId: string;
     readonly value: string;
   } | null;
+  /**
+   * UI-POLISH-1: what Today shows under its queues, read through the same
+   * Lists its tiles open and only those the person may read. Absent on any
+   * other launcher.
+   */
+  readonly digest?: LauncherDigest;
+  /** STARTER-INSTALL-1: the way to the starter app, while nothing is entered. */
+  readonly starter?: StarterInvitation;
   /** The last code scanned and why it opened nothing; null before a scan. */
   readonly scan: {
     readonly code: string;
@@ -100,8 +114,19 @@ export async function launcherMetrics(
       target.list,
       new URL(href, 'http://launcher.local'),
     );
+    const withoutLabels = await withheldListNames(
+      view,
+      queryGateway,
+      target.list,
+      scope && company ? [company] : [],
+    );
+    if (
+      needsWithheldName(target.list, state, state.viewId, withoutLabels, false)
+    )
+      continue;
     const args = declaredListArguments(target.list, state, {
       mode: 'count',
+      withoutLabels,
       now,
       queryId: binding.query.queryId,
       scopeArguments: scope ? { [scope]: company } : {},
@@ -134,6 +159,341 @@ export async function launcherMetrics(
     cards.push({ metricId: metric.metricId, label: metric.label, href, value });
   }
   return cards;
+}
+
+/** One row of Today's digest: a record from a tile's List. */
+export interface LauncherDigestRow {
+  readonly kind: string;
+  readonly title: string;
+  readonly href: string | null;
+  readonly date: string;
+  readonly instant: number;
+  readonly status: string | null;
+  readonly statusRole: string | null;
+}
+
+/**
+ * Today's digest (UI-POLISH-1): the newest documents of the Lists its tiles
+ * open, by each List's own default date order, and the open work of each
+ * tile's view whose due date falls in the next seven days. `null` says a
+ * section could not be read; `undefined` says no read ran (no company, no
+ * permission, no List to read): its panel is left out. An empty array says
+ * the read ran and nothing is there.
+ */
+export interface LauncherDigest {
+  readonly recent: readonly LauncherDigestRow[] | null | undefined;
+  readonly due: readonly LauncherDigestRow[] | null | undefined;
+}
+
+const DIGEST_ROWS = 6;
+const DIGEST_DAYS = 7;
+const DIGEST_DUE_PAGE = 25;
+/** At most this many pages of a queue are read past its late rows. */
+const DIGEST_DUE_PAGES = 8;
+
+/**
+ * Reads Today's digest through each tile's List query, under the request's
+ * policy and company, after the same eligibility check its count makes. No
+ * new read: a List the person may not read contributes nothing.
+ */
+export async function launcherDigest(
+  view: RuntimeViewContract.RequestRuntimeView,
+  launcher: SurfaceLauncher,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  company: string | null,
+  queryGateway: SemanticQueryGateway,
+  now: Date,
+  recordPage: (
+    list: CompiledSurfaceDefinition,
+  ) => CompiledSurfaceDefinition | undefined,
+  present?: Parameters<typeof declaredCellText>[2],
+): Promise<LauncherDigest> {
+  const recent: LauncherDigestRow[] = [];
+  const due: LauncherDigestRow[] = [];
+  let failed = false;
+  let recentRan = false;
+  let dueRan = false;
+  const today = startOfTodayUtc(now).getTime();
+  const horizon = today + DIGEST_DAYS * 86_400_000;
+  const seen = new Set<string>();
+  const tiles = [...launcher.tiles].sort(
+    (left, right) => left.orderKey - right.orderKey,
+  );
+  for (const tile of tiles) {
+    const surface = surfaces.find(
+      (candidate) => candidate.surfaceId === tile.surface,
+    );
+    const list = surface?.list;
+    if (!surface || !list) continue;
+    try {
+      const binding = readCompiledSurfaceDataBinding(view, surface);
+      const scope = binding.query.legalEntityScope?.operand.parameterId;
+      if (scope && !company) continue;
+      const withoutLabels = await withheldListNames(
+        view,
+        queryGateway,
+        list,
+        scope && company ? [company] : [],
+      );
+      const page = recordPage(surface);
+      const pageParameter = page ? companyParameterFor(view, page) : null;
+      const columns = orderedColumns(list);
+      const title =
+        columns.find((column) => column.role === 'title') ?? columns[0];
+      const status = columns.find((column) => column.role === 'status');
+      const dates = columns.filter((column) => column.format === 'date');
+      const sorted = list.defaultSort?.[0]?.columnId;
+      const documentDate = dates.find((column) => column.columnId === sorted);
+      // The due date is read in ascending order, so its column must be
+      // sortable (an unsortable one would be read in the List's own order),
+      // and only a tile's open-work view counts as work waiting.
+      const dueDate =
+        dates.find((column) => column.overdue && column.sortable) ??
+        dates.find((column) => column !== documentDate && column.sortable);
+      const openWork =
+        !!tile.view &&
+        list.views.some((entry) => entry.viewId === tile.view && entry.open);
+      const read = async (
+        parameters: URLSearchParams,
+        size: number,
+        pageOffset = 0,
+      ) => {
+        const state = readDeclaredListState(
+          list,
+          new URL(`http://launcher.local/?${parameters.toString()}`),
+        );
+        if (needsWithheldName(list, state, state.viewId, withoutLabels))
+          return null;
+        const args = declaredListArguments({ ...list, pageSize: size }, state, {
+          mode: 'page',
+          withoutLabels,
+          now,
+          pageOffset,
+          queryId: binding.query.queryId,
+          scopeArguments: scope ? { [scope]: company } : {},
+          viewId: state.viewId,
+        });
+        if (
+          !(await countEligible(
+            view,
+            queryGateway,
+            [binding.query.queryId, ...namedQueries(args)],
+            scope ? company : null,
+          ))
+        )
+          return null;
+        return requireSharedListResult(
+          await queryGateway.invoke(view, {
+            arguments: args,
+            queryId: binding.query.queryId,
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          }),
+        ).records;
+      };
+      const row = (
+        record: SemanticRecordDto,
+        date: NonNullable<typeof dueDate>,
+      ): LauncherDigestRow | null => {
+        const value = record.values[date.field];
+        const instant = typeof value === 'string' ? Date.parse(value) : NaN;
+        if (!Number.isFinite(instant)) return null;
+        const parameters = new URLSearchParams({
+          surface: page?.surfaceId ?? '',
+          record: record.recordId,
+        });
+        if (pageParameter && company) parameters.set(pageParameter, company);
+        return {
+          kind: surface.label,
+          title:
+            (title &&
+              declaredCellText(title, record, present, withoutLabels)) ??
+            record.recordId.slice(0, 8),
+          href: page ? `/?${parameters.toString()}` : null,
+          date: declaredCellText(date, record, present) ?? '',
+          instant,
+          status: status
+            ? declaredCellText(status, record, present, withoutLabels)
+            : null,
+          statusRole:
+            status?.statusRoles?.find(
+              (entry) => entry.value === record.values[status.field],
+            )?.role ?? null,
+        };
+      };
+      if (documentDate?.sortable && !seen.has(surface.surfaceId)) {
+        seen.add(surface.surfaceId);
+        // Newest first, whatever the List's own default direction is.
+        const records = await read(
+          new URLSearchParams({
+            surface: surface.surfaceId,
+            view: 'all',
+            sort: documentDate.columnId,
+            dir: 'desc',
+          }),
+          DIGEST_ROWS,
+        );
+        if (records) recentRan = true;
+        for (const record of records ?? []) {
+          const found = row(record, documentDate);
+          if (found) recent.push(found);
+        }
+      }
+      if (dueDate && openWork) {
+        // The List's query has no lower bound, so the late rows that sort
+        // first are paged past until the horizon: a queue holding many
+        // overdue documents still shows what is due this week.
+        for (let pageIndex = 0; pageIndex < DIGEST_DUE_PAGES; pageIndex += 1) {
+          const records = await read(
+            new URLSearchParams({
+              surface: surface.surfaceId,
+              view: tile.view!,
+              sort: dueDate.columnId,
+              dir: 'asc',
+            }),
+            DIGEST_DUE_PAGE,
+            pageIndex * DIGEST_DUE_PAGE,
+          );
+          if (!records) break;
+          dueRan = true;
+          let last = -Infinity;
+          for (const record of records) {
+            const found = row(record, dueDate);
+            if (!found) continue;
+            last = found.instant;
+            if (found.instant >= today && found.instant < horizon)
+              due.push(found);
+          }
+          if (records.length < DIGEST_DUE_PAGE || last >= horizon) break;
+        }
+      }
+    } catch {
+      failed = true;
+    }
+  }
+  const unique = (rows: LauncherDigestRow[]) =>
+    rows.filter(
+      (row, index) =>
+        rows.findIndex(
+          (other) => other.href === row.href && other.title === row.title,
+        ) === index,
+    );
+  return {
+    recent:
+      failed && recent.length === 0
+        ? null
+        : !recentRan
+          ? undefined
+          : unique(recent.sort((a, b) => b.instant - a.instant)).slice(
+              0,
+              DIGEST_ROWS,
+            ),
+    due:
+      failed && due.length === 0
+        ? null
+        : !dueRan
+          ? undefined
+          : unique(due.sort((a, b) => a.instant - b.instant)).slice(
+              0,
+              DIGEST_ROWS,
+            ),
+  };
+}
+
+/**
+ * STARTER-INSTALL-1: the first record a List shows the person, by its own
+ * query and order, or null when it shows none or may not be read.
+ */
+export async function firstListRecord(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  queryGateway: SemanticQueryGateway,
+  now: Date,
+): Promise<string | null> {
+  const list = surface.list;
+  if (!list) return null;
+  const { queryId, legalEntityScope } = readCompiledSurfaceDataBinding(
+    view,
+    surface,
+  ).query;
+  if (legalEntityScope) return null;
+  const state = readDeclaredListState(
+    list,
+    new URL(
+      `http://launcher.local/?${new URLSearchParams({ surface: surface.surfaceId }).toString()}`,
+    ),
+  );
+  // SHARED-LISTS-2: a linked name the person may not read is left out, so it
+  // never reads as "no record yet".
+  const withoutLabels = await withheldListNames(view, queryGateway, list, []);
+  if (needsWithheldName(list, state, state.viewId, withoutLabels)) return null;
+  const args = declaredListArguments({ ...list, pageSize: 1 }, state, {
+    mode: 'page',
+    withoutLabels,
+    now,
+    pageOffset: 0,
+    queryId,
+    scopeArguments: {},
+    viewId: state.viewId,
+  });
+  if (
+    !(await countEligible(
+      view,
+      queryGateway,
+      [queryId, ...namedQueries(args)],
+      null,
+    ))
+  )
+    return null;
+  const { records } = requireSharedListResult(
+    await queryGateway.invoke(view, {
+      arguments: args,
+      queryId,
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    }),
+  );
+  return records[0]?.recordId ?? null;
+}
+
+function starterInvitePanel(invite: StarterInvitation): string {
+  return (
+    '<section class="panel" data-starter-invite><h2>' +
+    (invite.live ? 'Continue the starter app' : 'Start with a ready-made app') +
+    `</h2><p>${h(invite.label)}: ` +
+    (invite.live
+      ? `${String(invite.live)} of ${String(invite.total)} steps are live.`
+      : `${String(invite.total)} steps, each one reviewed and approved.`) +
+    '</p>' +
+    (invite.first
+      ? `<p>First add a ${h(invite.first)}. Then open it and choose Customize, or come back here.</p><p><a class="primary-action" href="${h(invite.href)}">Add the first ${h(invite.first)}</a></p>`
+      : `<p><a class="primary-action" href="${h(invite.href)}">Open the starter app</a></p>`) +
+    '</section>'
+  );
+}
+
+/** Today's two digest panels, each a short table of linked records. */
+export function renderLauncherDigest(digest: LauncherDigest): string {
+  const panel = (
+    label: string,
+    rows: readonly LauncherDigestRow[] | null | undefined,
+    dateLabel: string,
+    empty: string,
+  ) => {
+    if (rows === undefined) return '';
+    const body =
+      rows === null
+        ? '<p role="status">These records are unavailable. Open a queue to try again.</p>'
+        : rows.length === 0
+          ? `<p class="muted">${h(empty)}</p>`
+          : `<div class="data-table-wrap"><table><thead><tr><th scope="col">Record</th><th scope="col">Type</th><th scope="col">${h(dateLabel)}</th><th scope="col">Status</th></tr></thead><tbody>${rows
+              .map(
+                (row) =>
+                  `<tr data-compact-card="true"><td data-column-label="Record" data-cell-role="title">${row.href ? `<a class="record-link" href="${h(row.href)}">${h(row.title)}</a>` : h(row.title)}</td><td data-column-label="Type" data-card-slot="fact-1">${h(row.kind)}</td><td data-column-label="${h(dateLabel)}" data-cell-kind="date" data-card-slot="fact-2">${h(row.date)}</td><td data-column-label="Status" data-cell-role="status">${row.status ? `<span class="status-pill"${row.statusRole ? ` data-status-role="${h(row.statusRole)}"` : ''}>${h(row.status)}</span>` : '<span class="muted">—</span>'}</td></tr>`,
+              )
+              .join('')}</tbody></table></div>`;
+    return `<section class="panel launcher-digest" aria-label="${h(label)}"><header class="panel__heading"><h2>${h(label)}</h2></header>${body}</section>`;
+  };
+  if (digest.recent === undefined && digest.due === undefined) return '';
+  return `<div class="launcher-digests" data-launcher-digest>${panel('Recent documents', digest.recent, 'Date', 'Nothing has been entered yet.')}${panel('Due this week', digest.due, 'Due', 'Nothing is due in the next seven days.')}</div>`;
 }
 
 /** Read queue or tab counts through the request's pinned query and read snapshot. */
@@ -180,8 +540,10 @@ export function companyParameterFor(
  * tile still opens its List, which says why.
  *
  * A tile whose count the principal may not read -- the List's query, or any
- * query its count reads (progress, supply, labels), ineligible under current
- * policy -- is left out (SPEED-1, orchestrator ruling): asked first by
+ * query its count reads (progress, supply), ineligible under current policy
+ * -- is left out (SPEED-1, orchestrator ruling). A withheld link name is not
+ * asked for, as the List itself opens without it (SHARED-LISTS-2), unless the
+ * view narrows by it. Eligibility is asked first by
  * the gateway's non-recording eligibility check, so a queue the person cannot
  * open never writes a denial on every page view, and a failed denial record
  * can never fail a page over its queues. `counted` limits which tiles are
@@ -225,8 +587,23 @@ export async function launcherTiles(
             list,
             new URL(`http://launcher.local/?${parameters.toString()}`),
           );
+          const withoutLabels = await withheldListNames(
+            view,
+            queryGateway,
+            list,
+            scope && company ? [company] : [],
+          );
+          const narrowedByName = needsWithheldName(
+            list,
+            state,
+            state.viewId,
+            withoutLabels,
+            false,
+          );
+          if (narrowedByName && omitIneligible) continue;
           const listArguments = declaredListArguments(list, state, {
             mode: 'count',
+            withoutLabels,
             now,
             queryId: binding.query.queryId,
             scopeArguments: scope ? { [scope]: company } : {},
@@ -254,7 +631,7 @@ export async function launcherTiles(
                 candidate.surfaceId === tile.preview!.recordSurface,
             )!;
             const targetParameter = companyParameterFor(view, page);
-            preview = { list, viewId: state.viewId, rows: null };
+            preview = { list, viewId: state.viewId, rows: null, withoutLabels };
             const result = requireSharedListResult(
               await queryGateway.invoke(view, {
                 arguments: declaredListArguments(
@@ -262,6 +639,7 @@ export async function launcherTiles(
                   state,
                   {
                     mode: 'page',
+                    withoutLabels,
                     now,
                     queryId: binding.query.queryId,
                     scopeArguments: scope ? { [scope]: company } : {},
@@ -275,6 +653,7 @@ export async function launcherTiles(
             preview = {
               list,
               viewId: state.viewId,
+              withoutLabels,
               rows: result.records.map((record) => {
                 const parameters = new URLSearchParams({
                   surface: page.surfaceId,
@@ -436,7 +815,10 @@ export function renderLauncherTiles(
     .filter((tile) => tile.preview)
     .map((tile) => {
       const preview = tile.preview!;
-      const columns = orderedColumns(preview.list, preview.viewId);
+      // RUNNING-CHARGE: a queue preview reads no charge.
+      const columns = orderedColumns(preview.list, preview.viewId).filter(
+        (column) => !column.charge,
+      );
       const body =
         preview.rows === null
           ? '<p role="status">Queue rows are unavailable. Open the queue to try again.</p>'
@@ -448,7 +830,12 @@ export function renderLauncherTiles(
                     `<tr data-record-id="${h(record.recordId)}">${columns
                       .map((column) => {
                         const value = h(
-                          declaredCellText(column, record, present) ?? '—',
+                          declaredCellText(
+                            column,
+                            record,
+                            present,
+                            preview.withoutLabels,
+                          ) ?? '—',
                         );
                         return `<td data-column-label="${h(column.label)}">${column.role === 'title' ? `<a class="record-link" href="${h(href)}">${value}</a>` : value}</td>`;
                       })
@@ -458,7 +845,11 @@ export function renderLauncherTiles(
       return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">View queue</a></header>${body}</section>`;
     })
     .join('');
-  return `<nav class="launcher-tiles" aria-label="${h(surface.label)}"><ul>${data.tiles
+  const starter = data.starter ? starterInvitePanel(data.starter) : '';
+  // Every tile left out: the page says so instead of showing nothing.
+  if (data.tiles.length === 0 && !data.metrics?.length)
+    return `${starter}<p class="launcher-empty" role="status" data-launcher-nothing>Nothing here for your role yet. Use the menu.</p>`;
+  return `${starter}<nav class="launcher-tiles" aria-label="${h(surface.label)}"><ul>${data.tiles
     .map(
       (tile) =>
         `<li><a class="launcher-tile" href="${h(tile.href)}" data-launcher-tile="${h(tile.tileId)}"><strong class="launcher-tile__label">${declaredIcon(icons.get(tile.tileId)) ? `<span class="nav-icon" aria-hidden="true">${declaredIcon(icons.get(tile.tileId))}</span>` : ''}${h(tile.label)}</strong>${tile.count === null ? '' : `<span class="launcher-tile__count" data-launcher-count>${String(tile.count)}</span>`}${tile.viewLabel ? `<span class="launcher-tile__view">${h(tile.viewLabel)}</span>` : ''}<span class="launcher-tile__description">${h(tile.description)}</span></a></li>`,
@@ -478,7 +869,7 @@ export function renderLauncherTiles(
     declaresPrimaryAction(surface) || previews
       ? ''
       : '<p class="launcher-empty">Pick a queue to start, or search for any order, document or item above.</p>'
-  }${previews}`;
+  }${previews}${data.digest ? renderLauncherDigest(data.digest) : ''}`;
 }
 
 /**

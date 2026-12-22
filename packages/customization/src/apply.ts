@@ -1,5 +1,7 @@
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
+import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
+import { changeMemberTitle } from './change-member.js';
 import { retiredBookingRules, isBookingRule } from './booking-rules.js';
 import { declareBookingRule } from './apply/booking-rule.js';
 import { retiredBookingClasses } from './booking-class.js';
@@ -11,16 +13,16 @@ import {
   supersededBoardRevisions,
 } from './board-revision.js';
 import { historicalLayout, type LayoutReplay } from './layout-revision.js';
-import type { LayoutDefinition } from '@north-star/canonical-model';
+import {
+  copyPlainData,
+  type LayoutDefinition,
+} from '@north-star/canonical-model';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
   UnsupportedCustomization,
 } from './patch.js';
-import { addCalendarViewRevision } from './apply/calendar.js';
-import { addCalendarResourceRowsRevision } from './apply/resource-rows.js';
-import { declareBookingSet } from './apply/booking-set.js';
-import { addBoardViewRevision } from './apply/board.js';
+import { applyBookingStates, bookingStatesMessage } from './booking-states.js';
 import { declareBookingClass } from './apply/booking-class.js';
 import {
   declareBookableResource,
@@ -36,15 +38,18 @@ import {
   retireSignatureSlot,
   applyCustomerLink,
 } from './apply/document.js';
-import { addDerivedValue } from './apply/derived-value.js';
+import { addDerivedValue, headerReadsStatus } from './apply/derived-value.js';
 import { declareOpenItemPosting } from './apply/open-item-posting.js';
+import { addPostingRule, endPostingRule } from './apply/posting-rule.js';
 import { declareDocumentTax } from './apply/document-tax.js';
+import { declareDocumentMatch } from './apply/document-match.js';
 import { addDateTimeField, addField } from './apply/field.js';
 import { addLayoutRevision } from './apply/layout.js';
 import { declareLifecycle, extendLifecycle } from './apply/lifecycle.js';
 import { requireApproval } from './apply/approval.js';
 import { addLinkedStep } from './apply/linked-step.js';
 import { addLineTable } from './apply/line-table.js';
+import { addPricedRecord } from './apply/priced-record.js';
 import {
   addLink,
   checkCreateTimeLinks,
@@ -56,14 +61,19 @@ import { addMetricCard } from './apply/metric-card.js';
 import {
   declareOpenItem,
   declareOpenItemApplication,
+  declareOpenItemCarryIn,
 } from './apply/open-item.js';
 import { narrowPermission } from './apply/permission.js';
+import { saveStaffRole } from './apply/staff-role.js';
 import { rebindArchivedPopup } from './popup-revision.js';
 import { addPopupActionRevision } from './apply/popup.js';
 import { addPresentationRevision } from './apply/presentation.js';
 import { addRatePlanVersion } from './apply/rate-plan.js';
 import { bindRatePlan } from './apply/billing-binding.js';
 import { declareLineStock } from './apply/line-stock.js';
+import { declareLineFill } from './apply/line-fill.js';
+import { declareStructure } from './apply/structure.js';
+import { declareItemFlow } from './apply/item-flow.js';
 import { addTimeEntries, setTimeClockRules } from './apply/time-clock.js';
 import { addWorkLog } from './apply/work-log.js';
 import { declareDocumentGeneration } from './apply/document-generation.js';
@@ -76,9 +86,17 @@ import {
   type Outcome,
   isTenantId,
   list,
+  refusal,
 } from './apply/shared.js';
 import { addValidation } from './apply/validation.js';
-import { saveWorkflow } from './apply/workflow.js';
+import { applyGuardMove } from './guard-move.js';
+import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
+import {
+  applyDescribed,
+  describedBoardSupersession,
+  isDescribedBoardRevision,
+  isDescribedPatch,
+} from './change-kinds/index.js';
 export {
   TENANT_LOCAL_PREFIX,
   type CustomizationRefusalCode,
@@ -96,12 +114,14 @@ export {
   ADD_LINK_LATER_CAPABILITY,
   addLinkLaterRefusal,
   checkCreateTimeLinks,
+  linkableBuiltInHeader,
   linkableLaterTypes,
   REQUIRED_LINK_LATER_CAPABILITY,
   requiredLinkLaterRefusal,
 } from './apply/link.js';
 export { isLineEntity, linkTarget, listColumnId } from './apply/editor.js';
 export { DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY } from './apply/document-tax.js';
+export { DOCUMENT_MATCH_TARGET_CAPABILITY } from './apply/document-match.js';
 
 /**
  * Patch application: an ordered patch chain applied to the first-party
@@ -150,25 +170,43 @@ export function applyCustomizationPatches(
   patches: readonly CustomizationPatch[],
   origins?: readonly ReplayOrigin[],
   checkLinksOnLastChange = false,
+  recheckHeaderReads: typeof headerReadsStatus = headerReadsStatus,
+  applier?: ChainApplier,
+  /**
+   * PUBLISH-SET-1: called with the authored package after each member of the
+   * LAST change when it is a change set, for the set's member sections. The
+   * whole chain is applied from the base then (no resume), so every member
+   * runs.
+   */
+  onLastSetMember?: (memberIndex: number, authored: Readonly<Json>) => void,
 ): CustomizationApplication {
-  const authored = structuredClone(base) as Json;
-  const previous: SingleCustomizationPatch[] = [];
-  const superseded = {
-    addCalendarViewRevision: supersededBoardRevisions(patches),
-    addCalendarResourceRowsRevision: supersededBoardRevisions(patches),
-    addBoardViewRevision: supersededBoardRevisions(patches),
-    addMapViewRevision: supersededBoardRevisions(patches),
-    addRecordTemplateBindingRevision: supersededBoardRevisions(
-      patches,
-      'addRecordTemplateBindingRevision',
-    ),
-  };
-  const pastReports = supersededReports(patches);
-  const retiredRules = retiredBookingRules(patches);
-  const retiredClasses = retiredBookingClasses(patches);
-  const retiredResources = retiredBookableResources(patches);
-  for (const [index, change] of patches.entries()) {
+  const decisions = chainDecisions(patches, origins);
+  const resumed = onLastSetMember
+    ? undefined
+    : applier?.[resumeFrom](
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+        decisions,
+      );
+  const authored = resumed?.authored ?? (structuredClone(base) as Json);
+  const previous: SingleCustomizationPatch[] = resumed?.previous ?? [];
+  if (applier && !resumed) applier.work.fullReplays += 1;
+  for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
+    const change = patches[index]!;
     const members = change.kind === 'changeSet' ? change.patches : [change];
+    // SHARED-RECORD-TYPE-1: a "use an existing record type" choice is
+    // resolved into ordinary members before drafting; never applied as is.
+    if (change.kind === 'changeSet' && change.reuse)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_REUSE_CHOICE_NEEDED' as const,
+        message:
+          'Resolve the "use an existing record type" choice before applying this change set.',
+        patchIndex: index,
+      });
     if (
       checkLinksOnLastChange &&
       index === patches.length - 1 &&
@@ -196,43 +234,66 @@ export function applyCustomizationPatches(
             code: 'CUSTOMIZE_LAYOUT_CONFLICT',
             message: 'The recorded layout authoring parent is missing.',
             patchIndex: index,
+            ...memberOf(change, memberIndex),
           };
       }
-      const board =
-        patch.kind === 'addCalendarViewRevision' ||
-        patch.kind === 'addCalendarResourceRowsRevision' ||
-        patch.kind === 'addBoardViewRevision' ||
-        patch.kind === 'addRecordTemplateBindingRevision' ||
-        patch.kind === 'addMapViewRevision'
-          ? {
-              check: superseded[patch.kind].has(patch.revisionId)
-                ? ('identity' as const)
-                : origin?.differentBase
-                  ? ('structural' as const)
-                  : ('authoring' as const),
-            }
-          : undefined;
+      const decision = decisions[index]![memberIndex]!;
       const effectivePatch = origin?.differentBase
         ? rebindArchivedPopup(authored, patch)
         : patch;
+      if (applier) applier.work.patchApplications += 1;
       const outcome = applyOne(
         authored,
         effectivePatch,
         previous,
         layoutReplay,
-        board,
-        ((patch.kind === 'addReportRevision' ||
-          patch.kind === 'addMeasureRevision') &&
-          pastReports.has(patch.revisionId)) ||
-          (isBookingRule(patch) && retiredRules.has(patch)) ||
-          (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)) ||
-          (patch.kind === 'declareBookableResource' &&
-            retiredResources.has(patch)),
+        decision.check ? { check: decision.check } : undefined,
+        decision.identityOnly,
         members.slice(0, memberIndex),
       );
-      if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
+      if (outcome)
+        return Object.freeze({
+          ...outcome,
+          patchIndex: index,
+          ...memberOf(change, memberIndex),
+        });
       previous.push(effectivePatch);
+      // LABOUR-COST-1 (owner ruling 4): a permission minted for a record
+      // type given by name only is born given by name only.
+      keepByNameFamilies(authored);
+      if (
+        onLastSetMember &&
+        change.kind === 'changeSet' &&
+        index === patches.length - 1
+      )
+        onLastSetMember(memberIndex, authored);
     }
+  }
+  applier?.[keep](
+    base,
+    patches,
+    origins,
+    checkLinksOnLastChange,
+    recheckHeaderReads,
+    decisions,
+    authored,
+    previous,
+  );
+  // G16-LINKED-READS-S2 fix round (finding 6; round 2, item 1): a change
+  // that breaks the package's header reads (a reclassified field, a new
+  // reader of the lines, a server writer of the header) is refused at save
+  // with the compile's sentence, not first at compile. One normalize and
+  // bind per save, on the final candidate, so a save's cost does not grow
+  // with the number of changes before it, and a change set is judged whole.
+  if (patches.length > 0) {
+    const headerReads = recheckHeaderReads(authored);
+    if (headerReads.status === 'refused')
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_TARGET_NOT_FOUND' as const,
+        message: headerReads.message,
+        patchIndex: patches.length - 1,
+      });
   }
   // A revision carrying a tenant patch is tenant-authored; the repository
   // checks the revision row against this value.
@@ -247,6 +308,21 @@ export function applyCustomizationPatches(
     permissionBindings: customPermissionBindings(authored),
     status: 'applied' as const,
   });
+}
+
+/**
+ * PUBLISH-SET-1: a refusal inside a change set names the member, by its
+ * index in the set and its plain title; a single change names none.
+ */
+function memberOf(
+  change: CustomizationPatch,
+  position: number,
+): { readonly memberIndex?: number; readonly memberTitle?: string } {
+  if (change.kind !== 'changeSet') return {};
+  return {
+    memberIndex: position,
+    memberTitle: changeMemberTitle(change.patches[position]!),
+  };
 }
 
 /** The evaluator binding every tenant-declared permission needs to compile. */
@@ -282,6 +358,14 @@ export function applyOne(
   /** The members of the same change set applied before `patch`. */
   changeSetBefore: readonly SingleCustomizationPatch[] = [],
 ): Outcome | null {
+  // CHANGE-KIND-SCAFFOLD-1: every descriptor kind dispatches to its apply.
+  if (isDescribedPatch(patch))
+    return applyDescribed(authored, patch, {
+      previous,
+      board,
+      identityOnly,
+      changeSetBefore,
+    });
   switch (patch.kind) {
     case 'addDateTimeField':
       return addDateTimeField(authored, patch, previous);
@@ -295,6 +379,12 @@ export function applyOne(
       return bindRatePlan(authored, patch, previous);
     case 'declareLineStock':
       return declareLineStock(authored, patch, previous);
+    case 'declareLineFill':
+      return declareLineFill(authored, patch);
+    case 'declareStructure':
+      return declareStructure(authored, patch);
+    case 'declareItemFlow':
+      return declareItemFlow(authored, patch);
     case 'addTimeEntries':
       return addTimeEntries(authored, patch, previous);
     case 'setTimeClockRules':
@@ -304,7 +394,9 @@ export function applyOne(
     case 'declareDocumentGeneration':
       return declareDocumentGeneration(authored, patch);
     case 'addRecordType':
-      return addRecordType(authored, patch);
+      return patch.pricedLines
+        ? addPricedRecord(authored, patch, patch.pricedLines)
+        : addRecordType(authored, patch);
     case 'addField':
       return addField(authored, patch, previous);
     case 'addChoice':
@@ -325,6 +417,10 @@ export function applyOne(
       return declareJournalCostObject(authored, patch);
     case 'declareOpenItemPosting':
       return declareOpenItemPosting(authored, patch, previous);
+    case 'addPostingRule':
+      return addPostingRule(authored, patch);
+    case 'endPostingRule':
+      return endPostingRule(authored, patch);
     case 'declareResourceBlock':
     case 'declareResourceEligibility':
       return declareBookingRule(authored, patch, previous, identityOnly);
@@ -336,10 +432,20 @@ export function applyOne(
       return declareBookingSlot(authored, patch, previous);
     case 'addBookingSlotTasks':
       return addBookingSlotTasks(authored, patch, previous);
-    case 'declareBookingSet':
-      return declareBookingSet(authored, patch);
+    case 'limitBookingStates': {
+      // BOOKING-SLOT-UI slice 3 (§3.6): the role's state limit.
+      const problem = applyBookingStates(authored, patch, previous);
+      return problem
+        ? refusal(
+            'CUSTOMIZE_BOOKING_STATES_CONFLICT',
+            bookingStatesMessage(problem),
+          )
+        : null;
+    }
     case 'declareDocumentTax':
       return declareDocumentTax(authored, patch, previous);
+    case 'declareDocumentMatch':
+      return declareDocumentMatch(authored, patch);
     case 'addRecordTemplateBindingRevision':
       return addRecordTemplateBindingRevision(authored, patch, previous, board);
     case 'addMapViewRevision':
@@ -352,12 +458,6 @@ export function applyOne(
       return addPresentationRevision(authored, patch, previous, identityOnly);
     case 'addPopupActionRevision':
       return addPopupActionRevision(authored, patch, previous);
-    case 'addCalendarViewRevision':
-      return addCalendarViewRevision(authored, patch, previous, board);
-    case 'addCalendarResourceRowsRevision':
-      return addCalendarResourceRowsRevision(authored, patch, previous, board);
-    case 'addBoardViewRevision':
-      return addBoardViewRevision(authored, patch, previous, board);
     case 'addLayoutRevision':
       return addLayoutRevision(authored, patch, previous, layoutReplay);
     case 'arrangeLayout':
@@ -370,6 +470,8 @@ export function applyOne(
       return declareOpenItem(authored, patch);
     case 'declareOpenItemApplication':
       return declareOpenItemApplication(authored, patch);
+    case 'declareOpenItemCarryIn':
+      return declareOpenItemCarryIn(authored, patch);
     case 'declareCustomerLink':
       return applyCustomerLink(authored, patch);
     case 'addDocumentTemplateRevision':
@@ -377,6 +479,8 @@ export function applyOne(
       return applyDocumentTemplate(authored, patch);
     case 'saveWorkflow':
       return saveWorkflow(authored, patch);
+    case 'saveLogicBlock':
+      return saveLogicBlock(authored, patch);
     case 'addDocumentField':
     case 'addUploadCategory':
       return addDocumentDeclaration(authored, patch);
@@ -390,8 +494,188 @@ export function applyOne(
       return addCalculatedDisplayField(authored, patch);
     case 'addValidation':
       return addValidation(authored, patch);
+    case 'guardMove':
+      return applyGuardMove(authored, patch);
     case 'narrowPermission':
     case 'unNarrowPermission':
       return narrowPermission(authored, patch);
+    case 'saveStaffRole':
+      return saveStaffRole(authored, patch);
   }
+}
+
+/** How one member is replayed, which depends on the whole chain it is in. */
+interface MemberDecision {
+  readonly check?: BoardCheck;
+  readonly identityOnly: boolean;
+}
+
+/**
+ * Per change, per member: the board check and the identity-only replay. Both
+ * read sets over the whole chain (a later revision supersedes an earlier one,
+ * a later declaration retires an earlier one), so a member's decision can
+ * change when the chain grows.
+ */
+function chainDecisions(
+  patches: readonly CustomizationPatch[],
+  origins: readonly ReplayOrigin[] | undefined,
+): readonly (readonly MemberDecision[])[] {
+  const superseded: Partial<Record<string, ReadonlySet<string>>> = {
+    ...describedBoardSupersession(() => supersededBoardRevisions(patches)),
+    addMapViewRevision: supersededBoardRevisions(patches),
+    addRecordTemplateBindingRevision: supersededBoardRevisions(
+      patches,
+      'addRecordTemplateBindingRevision',
+    ),
+  };
+  const pastReports = supersededReports(patches);
+  const retiredRules = retiredBookingRules(patches);
+  const retiredClasses = retiredBookingClasses(patches);
+  const retiredResources = retiredBookableResources(patches);
+  return patches.map((change, index) =>
+    (change.kind === 'changeSet' ? change.patches : [change]).map(
+      (patch): MemberDecision => {
+        const origin = origins?.[index];
+        const check =
+          isDescribedBoardRevision(patch) ||
+          patch.kind === 'addRecordTemplateBindingRevision' ||
+          patch.kind === 'addMapViewRevision'
+            ? superseded[patch.kind]?.has(patch.revisionId)
+              ? ('identity' as const)
+              : origin?.differentBase
+                ? ('structural' as const)
+                : ('authoring' as const)
+            : undefined;
+        const identityOnly =
+          ((patch.kind === 'addReportRevision' ||
+            patch.kind === 'addMeasureRevision') &&
+            pastReports.has(patch.revisionId)) ||
+          (isBookingRule(patch) && retiredRules.has(patch)) ||
+          (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)) ||
+          (patch.kind === 'declareBookableResource' &&
+            retiredResources.has(patch));
+        return check ? { check, identityOnly } : { identityOnly };
+      },
+    ),
+  );
+}
+
+const resumeFrom = Symbol('resumeFrom');
+const keep = Symbol('keep');
+
+/**
+ * COMPILE-PERF-2: one isolated compile request applies every prefix of its
+ * chain (steps[i] applies chain[0..i]), and each prefix replays every change
+ * before it from the base, so replay work grew with the square of the chain.
+ * An applier remembers the package as it stood after the last prefix it
+ * applied and continues from there when the next call is that prefix plus
+ * more changes: the same base and origins objects, the same change objects,
+ * the same link-check and header-read settings, and the same replay decision
+ * for every change already applied. Anything else replays from the base, as
+ * before. The continued package is the one a replay builds: the same changes
+ * applied, in order, with the same arguments, to the same package (a private
+ * copy taken before the header-read check and the provenance stamp). A
+ * remembered package is used once; a refusal leaves nothing to continue.
+ * Only the isolated worker creates one, for the life of one request.
+ */
+export interface ChainApplier {
+  /** Work counters, for the chain-work budget test. */
+  readonly work: { patchApplications: number; fullReplays: number };
+  [resumeFrom](
+    base: Readonly<Json>,
+    patches: readonly CustomizationPatch[],
+    origins: readonly ReplayOrigin[] | undefined,
+    checkLinks: boolean,
+    recheck: typeof headerReadsStatus,
+    decisions: readonly (readonly MemberDecision[])[],
+  ):
+    | {
+        readonly authored: Json;
+        readonly previous: SingleCustomizationPatch[];
+        readonly length: number;
+      }
+    | undefined;
+  [keep](
+    base: Readonly<Json>,
+    patches: readonly CustomizationPatch[],
+    origins: readonly ReplayOrigin[] | undefined,
+    checkLinks: boolean,
+    recheck: typeof headerReadsStatus,
+    decisions: readonly (readonly MemberDecision[])[],
+    authored: Json,
+    previous: readonly SingleCustomizationPatch[],
+  ): void;
+}
+
+export function createChainApplier(): ChainApplier {
+  let kept:
+    | {
+        readonly base: Readonly<Json>;
+        readonly patches: readonly CustomizationPatch[];
+        readonly origins: readonly ReplayOrigin[] | undefined;
+        readonly checkLinks: boolean;
+        readonly recheck: typeof headerReadsStatus;
+        readonly decisions: readonly string[];
+        readonly authored: Json;
+        readonly previous: readonly SingleCustomizationPatch[];
+      }
+    | undefined;
+  const decisionKeys = (decisions: readonly (readonly MemberDecision[])[]) =>
+    decisions.map((members) =>
+      members
+        .map(
+          (decision) =>
+            `${decision.check ?? '-'}/${decision.identityOnly ? 1 : 0}`,
+        )
+        .join(','),
+    );
+  return {
+    work: { patchApplications: 0, fullReplays: 0 },
+    [resumeFrom](base, patches, origins, checkLinks, recheck, decisions) {
+      const state = kept;
+      kept = undefined;
+      if (
+        !state ||
+        state.base !== base ||
+        state.origins !== origins ||
+        state.checkLinks !== checkLinks ||
+        state.recheck !== recheck ||
+        patches.length <= state.patches.length
+      )
+        return undefined;
+      const keys = decisionKeys(decisions);
+      for (let index = 0; index < state.patches.length; index += 1)
+        if (
+          patches[index] !== state.patches[index] ||
+          keys[index] !== state.decisions[index]
+        )
+          return undefined;
+      return {
+        authored: state.authored,
+        previous: [...state.previous],
+        length: state.patches.length,
+      };
+    },
+    [keep](
+      base,
+      patches,
+      origins,
+      checkLinks,
+      recheck,
+      decisions,
+      authored,
+      previous,
+    ) {
+      kept = {
+        base,
+        patches: [...patches],
+        origins,
+        checkLinks,
+        recheck,
+        decisions: decisionKeys(decisions),
+        authored: copyPlainData(authored),
+        previous: [...previous],
+      };
+    },
+  };
 }

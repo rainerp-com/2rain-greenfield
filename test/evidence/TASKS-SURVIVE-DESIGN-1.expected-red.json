@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "packet": "TASKS-SURVIVE-DESIGN-1",
+  "entries": [
+    {
+      "name": "tasks-survive-committed-sale-not-offered",
+      "claim": "A counter sale cut by a restart, committed or half done, is not offered again on its order (the second sale a person could press through). Two guards refuse it: the record's state, and since TASKS-SURVIVE-3 the unfinished journal; a half-done sale has both, so the mutation removes both, only for an action the state refuses.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      !applicable(action, data) ||",
+      "replacement": "      (!applicable(action, data) &&\n        ((gateways = { ...gateways, taskJournal: undefined }), false)) ||",
+      "test": {
+        "files": ["test/postgres/tasks-survive-today.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "b. a Task whose answer is lost after every write committed: pressed again after a restart it is unavailable; opened again it is not offered; one sale",
+          "expected": "a committed counter sale was offered again"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "c. a Task killed while its shipment write waits: the record page says who started it and which steps are done; another person cannot finish it; the person who started it finishes it with exactly the remaining steps, once",
+          "expected": "the half-done counter sale was offered again"
+        }
+      ]
+    }
+  ]
+}

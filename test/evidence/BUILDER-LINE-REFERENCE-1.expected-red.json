@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "BUILDER-LINE-REFERENCE-1",
+  "entries": [
+    {
+      "name": "line-reference-source",
+      "claim": "The server attaches the link to the new line, independently of the required parent on the header.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "entity: lineTableEntityId(entity),",
+      "replacement": "entity,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked document with an Item reference compiles its own stock issue and return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked document with an Item reference compiles its own stock issue and return",
+          "expected": "the required reference did not belong to the new line"
+        }
+      ]
+    },
+    {
+      "name": "line-reference-target",
+      "claim": "Reconstruct choices only against live independent target definitions.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "!staffLineReferenceTargets(base).some(",
+      "replacement": "false && !staffLineReferenceTargets(base).some(",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a linked document with an Item reference compiles its own stock issue and return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a linked document with an Item reference compiles its own stock issue and return",
+          "expected": "a changed line link reached staff review"
+        }
+      ]
+    },
+    {
+      "name": "line-reference-label",
+      "claim": "Both staff decisions retain the exact reviewed line reference name.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "name=\"previewLinkLabel\" value=\"${referenceName}\"",
+      "replacement": "name=\"previewLinkLabel\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder carries a required line link through save and review"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder carries a required line link through save and review",
+          "expected": "wrong reviewed link on"
+        }
+      ]
+    },
+    {
+      "name": "line-reference-grant",
+      "claim": "A staff author without Item read cannot select it for a line.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "if (eligible)\n          referenceChoices.push",
+      "replacement": "if (true)\n          referenceChoices.push",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
+          "expected": "unreadable Item was offered"
+        }
+      ]
+    },
+    {
+      "name": "line-reference-save-epoch",
+      "claim": "A read permission removed after the last form check prevents save.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "...(policyEpoch !== undefined && { policyEpoch }),",
+      "replacement": "...{},",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
+          "expected": "writer accepted stale line access at save"
+        }
+      ]
+    },
+    {
+      "name": "line-reference-submit-epoch",
+      "claim": "A read permission removed after the last form check prevents submit.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        await checkStaffAuthor(client, actor, preview.policyEpoch);\n",
+      "replacement": "        await checkStaffAuthor(client, actor, undefined);\n",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
+          "expected": "writer accepted stale line access at submit"
+        }
+      ]
+    }
+  ]
+}

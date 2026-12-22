@@ -1,3 +1,13 @@
+import {
+  allocateRelief,
+  type ReliefBucket,
+  type ReliefRow,
+} from '../../canonical-model/src/costing/allocate.js';
+import {
+  decimal,
+  roundHalfUp as rounded,
+} from '../../canonical-model/src/costing/rational.js';
+import { CostingRefused } from '../../canonical-model/src/costing/refusal.js';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
   add,
@@ -10,6 +20,7 @@ import {
   replayInventoryValue,
   zero,
   type CostMovement,
+  type FrozenCostBook,
   type Fraction,
   type ReceiptCost,
   type ValuationEffect,
@@ -45,7 +56,7 @@ export interface BookInputs {
 const wire = (v: Fraction): Rational => ({ n: String(v.n), d: String(v.d) });
 const read = (r: Rational) => fraction(BigInt(r.n), BigInt(r.d));
 const inverse = (r: Rational) => wire(neg(read(r)));
-function exponent(inputs: BookInputs, currency: string) {
+function exponent(inputs: Pick<BookInputs, 'minorUnits'>, currency: string) {
   const scale = inputs.minorUnits[currency];
   if (scale === undefined)
     throw new InventoryPostingError(
@@ -55,10 +66,6 @@ function exponent(inputs: BookInputs, currency: string) {
   return scale;
 }
 const power = (scale: number) => 10n ** BigInt(scale);
-function rounded(v: Fraction) {
-  const magnitude = v.n < 0n ? -v.n : v.n;
-  return (v.n < 0n ? -1n : 1n) * ((2n * magnitude + v.d) / (2n * v.d));
-}
 function storedEffect(cost: FrozenCost): ValuationEffect {
   const unvalued = read(cost.unvaluedQuantityDelta);
   const pools = new Map(
@@ -111,71 +118,183 @@ interface Relief {
   item: string;
   component: CostComponent;
   scaled: Fraction;
-  remainder: Fraction;
 }
 
-// A fully exhausted item has a fixed integer book balance. Reserve its exact
-// residual before apportioning the other lines of the document/currency.
-function allocate(rows: Relief[], capacity: Map<string, bigint>) {
-  let sum = zero,
-    assigned = 0n;
-  for (const row of rows) {
-    const floor = row.scaled.n / row.scaled.d;
-    row.component.minorDelta = String(-floor);
-    sum = add(sum, row.scaled);
-    assigned += floor;
-    capacity.set(row.item, capacity.get(row.item)! - floor);
+// The engine allocates positive minor-unit magnitudes per document and
+// currency. The stock writer records each issue as a negative movement.
+function allocate(
+  rows: Relief[],
+  capacity: Map<string, bigint>,
+  quantities: Map<string, Fraction>,
+) {
+  const buckets = new Map<string, ReliefBucket>();
+  for (const [item, minor] of capacity)
+    buckets.set(item, {
+      capacity: minor,
+      exhausted: quantities.get(item)!.n === 0n,
+    });
+  try {
+    const result = allocateRelief(
+      rows.map(({ id, item, scaled }) => ({ id, bucket: item, exact: scaled })),
+      buckets,
+    );
+    for (const row of rows)
+      row.component.minorDelta = String(-result.get(row.id)!);
+  } catch (error) {
+    if (!(error instanceof CostingRefused)) throw error;
+    throw new InventoryPostingError(
+      'INVENTORY_DOCUMENT_COST_POOL_INVALID',
+      'The stock relief cannot be allocated from the stored cost pool.',
+    );
   }
-  let remaining = rounded(sum) - assigned;
-  for (const row of rows.sort((a, b) => {
-    const d = add(b.remainder, neg(a.remainder)).n;
-    return d === 0n ? (a.id < b.id ? -1 : 1) : d > 0n ? 1 : -1;
-  })) {
-    if (!remaining) break;
-    if (!row.remainder.n || !capacity.get(row.item)) continue;
-    row.component.minorDelta = String(BigInt(row.component.minorDelta) - 1n);
-    capacity.set(row.item, capacity.get(row.item)! - 1n);
-    remaining--;
-  }
-  if (remaining) throw new Error('Unallocatable stock relief');
 }
 
-export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
-  const ordered = [...proposed].sort(compareCostMovements);
-  const first = ordered[0]!;
+function checkCostOrder(inputs: BookInputs, proposed: CostMovement[]) {
   const affected = new Set(proposed.map((m) => m.item));
   for (const m of inputs.history) {
     if (
       affected.has(m.item) &&
       (inputs.facts.has(m.id) || m.sourceType === 'goodsReceipt') &&
-      ordered.some(
+      proposed.some(
         (line) => line.item === m.item && compareCostMovements(line, m) < 0,
       )
     )
       throw new InventoryPostingError(
         'INVENTORY_DOCUMENT_COST_ORDER',
-        'Valued stock must follow its existing cost facts.',
+        'Stock of this item has already moved at a later date and time, and its cost is fixed. Enter a date and time after that, then try again.',
       );
   }
+  return affected;
+}
+
+function invalidReceipt(): never {
+  throw new InventoryPostingError(
+    'INVENTORY_POSTING_INPUT_INVALID',
+    'Each fresh receipt requires one positive quantity and a nonnegative actual unit cost for each line.',
+  );
+}
+
+function receiptDecimal(value: string) {
+  if (typeof value !== 'string') return invalidReceipt();
+  try {
+    return decimal(value);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return invalidReceipt();
+  }
+}
+
+/** Record actual cost on the original typed line. No value comes from an
+ * order estimate or from the pool this receipt is about to enter. */
+export function freezeReceiptCosts(
+  inputs: BookInputs,
+  proposed: CostMovement[],
+  prices: ReadonlyMap<string, { unitCost: string; currency: string }>,
+): Record<string, FrozenCost> {
+  const first = proposed[0];
+  if (!first?.sourceId || prices.size !== proposed.length)
+    return invalidReceipt();
+  const ids = new Set<string>();
+  const costs = new Map<string, FrozenCost>();
+  const groups = new Map<string, ReliefRow[]>();
+  for (const movement of proposed) {
+    const line = movement.sourceLine;
+    const price = prices.get(line);
+    if (
+      !price ||
+      !line ||
+      costs.has(line) ||
+      !movement.id ||
+      ids.has(movement.id) ||
+      movement.sourceId !== first.sourceId ||
+      movement.sourceType !== 'documentStock' ||
+      movement.role !== 'receive' ||
+      movement.reversal !== null
+    )
+      return invalidReceipt();
+    ids.add(movement.id);
+    const quantity = receiptDecimal(movement.quantity);
+    const unitCost = receiptDecimal(price.unitCost);
+    if (quantity.n <= 0n || unitCost.n < 0n) return invalidReceipt();
+    const { currency } = price;
+    if (
+      !/^[A-Z]{3}$/u.test(currency) ||
+      !Object.hasOwn(inputs.minorUnits, currency)
+    )
+      throw new InventoryPostingError(
+        'INVENTORY_DOCUMENT_COST_CURRENCY',
+        'Currency has no declared minor unit.',
+      );
+    const minorScale = exponent(inputs, currency);
+    const value = multiply(quantity, unitCost);
+    const component: CostComponent = {
+      currency,
+      minorScale,
+      coveredQuantityDelta: wire(quantity),
+      unitCost: wire(unitCost),
+      valueDelta: wire(value),
+      minorDelta: '0',
+    };
+    costs.set(line, {
+      disposition: 'complete',
+      coverageReason: null,
+      unvaluedQuantityDelta: wire(zero),
+      components: [component],
+    });
+    const rows = groups.get(currency) ?? [];
+    rows.push({
+      id: line,
+      bucket: currency,
+      exact: multiply(value, fraction(power(minorScale))),
+    });
+    groups.set(currency, rows);
+  }
+  checkCostOrder(inputs, proposed);
+  // One open bucket per currency lets the shared allocator round the
+  // document once and break equal remainders by stable source line ID.
+  for (const [currency, rows] of groups) {
+    const capacity = rounded(
+      rows.reduce((sum, row) => add(sum, row.exact), zero),
+    );
+    const allocations = allocateRelief(
+      rows,
+      new Map([[currency, { capacity, exhausted: false }]]),
+    );
+    for (const [line, minor] of allocations)
+      costs.get(line)!.components[0]!.minorDelta = String(minor);
+  }
+  return Object.fromEntries(costs);
+}
+
+/** The stored costs as the replay reads them, in the currency's minor unit:
+ * one reading for the posting kernel and for the inventory value page. */
+export function frozenCostBook(
+  facts: ReadonlyMap<string, FrozenCost>,
+  minorUnits: BookInputs['minorUnits'],
+) {
+  return {
+    stored: new Map([...facts].map(([id, c]) => [id, storedEffect(c)])),
+    poisoned: new Set(
+      [...facts]
+        .filter(([, c]) => c.coverageReason === invalidPool)
+        .map(([id]) => id),
+    ),
+    round: (v: Fraction, currency: string) => {
+      const scale = power(exponent({ minorUnits }, currency));
+      return fraction(rounded(multiply(v, fraction(scale))), scale);
+    },
+  } satisfies FrozenCostBook;
+}
+
+export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
+  const ordered = [...proposed].sort(compareCostMovements);
+  const first = ordered[0]!;
+  const affected = checkCostOrder(inputs, ordered);
   const prior = inputs.history.filter(
     (m) => affected.has(m.item) && compareCostMovements(m, first) < 0,
   );
-  const stored = new Map(
-    [...inputs.facts].map(([id, c]) => [id, storedEffect(c)]),
-  );
-  const poisoned = new Set(
-    [...inputs.facts]
-      .filter(([, c]) => c.coverageReason === invalidPool)
-      .map(([id]) => id),
-  );
-  const book = {
-    stored,
-    poisoned,
-    round: (v: Fraction, currency: string) => {
-      const scale = power(exponent(inputs, currency));
-      return fraction(rounded(multiply(v, fraction(scale))), scale);
-    },
-  };
+  const book = frozenCostBook(inputs.facts, inputs.minorUnits);
+  const { stored, poisoned } = book;
   const base = replayInventoryValue(
     prior,
     inputs.receipts,
@@ -242,7 +361,6 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
         item: m.item,
         component,
         scaled,
-        remainder: fraction(scaled.n % scaled.d, scaled.d),
       });
       relief.set(currency, rows);
       capacities.set(currency, cap);
@@ -253,19 +371,8 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
     }
     costs[m.sourceLine] = cost;
   }
-  for (const [currency, rows] of relief) {
-    const cap = capacities.get(currency)!;
-    for (const [item, q] of quantities)
-      if (q.n === 0n)
-        allocate(
-          rows.filter((r) => r.item === item),
-          cap,
-        );
-    allocate(
-      rows.filter((r) => quantities.get(r.item)!.n !== 0n),
-      cap,
-    );
-  }
+  for (const [currency, rows] of relief)
+    allocate(rows, capacities.get(currency)!, quantities);
   for (const m of ordered) {
     const cost = costs[m.sourceLine]!;
     stored.set(m.id, storedEffect(cost));

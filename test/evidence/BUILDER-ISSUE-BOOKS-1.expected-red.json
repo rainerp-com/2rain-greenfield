@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "BUILDER-ISSUE-BOOKS-1",
+  "entries": [
+    {
+      "name": "document-books-setup",
+      "claim": "Require a released route before offering a booked document.",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "original": "IF enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes",
+      "replacement": "IF false AND enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"],
+        "namePattern": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return",
+          "expected": "review accepted a document route before setup"
+        }
+      ]
+    },
+    {
+      "name": "document-books-review",
+      "claim": "Disclose the expense before posting the chosen value.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": "Debit cost of sales and credit inventory using the confirmed value.",
+      "replacement": "Credit inventory using the confirmed value.",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"],
+        "namePattern": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return",
+          "expected": "review omitted cost of sales"
+        }
+      ]
+    },
+    {
+      "name": "document-books-return-review",
+      "claim": "Disclose restoration of the inventory asset before confirming a return.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": "Restore inventory and reverse the original cost of sales exactly as it was posted",
+      "replacement": "Reverse the original cost of sales exactly as it was posted",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"],
+        "namePattern": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return",
+          "expected": "review omitted inventory"
+        }
+      ]
+    },
+    {
+      "name": "document-books-retire",
+      "claim": "Wait for a retiring account before deciding that a return may post.",
+      "file": "db/migrations/0224_unit_stock_books.sql",
+      "original": "AND account_id IN (b.asset_account,counter_account) ORDER BY account_id FOR SHARE;",
+      "replacement": "AND account_id IN (b.asset_account,counter_account) ORDER BY account_id;",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"],
+        "namePattern": "an account retirement during a confirmed stock return holds the journal"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an account retirement during a confirmed stock return holds the journal",
+          "expected": "retiring the account must hold the return without a journal"
+        }
+      ]
+    },
+    {
+      "name": "document-books-cost",
+      "claim": "Count the confirmed issue in the reconciliation even while its invoice is open.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "k.minor_delta::bigint AS minor,coalesce(o.entry_id,x.entry_id) AS entry",
+      "replacement": "CASE WHEN m.effect='issue' THEN 0 ELSE k.minor_delta::bigint END AS minor,coalesce(o.entry_id,x.entry_id) AS entry",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"],
+        "namePattern": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return",
+          "expected": "confirmed issue did not reconcile to the stock books"
+        }
+      ]
+    },
+    {
+      "name": "document-books-mirror",
+      "claim": "Count all the restored cost after settlement.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "k.minor_delta::bigint AS minor,coalesce(o.entry_id,x.entry_id) AS entry",
+      "replacement": "CASE WHEN m.effect='return' THEN 0 ELSE k.minor_delta::bigint END AS minor,coalesce(o.entry_id,x.entry_id) AS entry",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"],
+        "namePattern": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an enrolled Builder demand document reconciles stock cost with a settled invoice and full return",
+          "expected": "confirmed return did not reconcile to the stock books"
+        }
+      ]
+    },
+    {
+      "name": "document-books-release",
+      "claim": "Do not release a held return until both stock accounts are active.",
+      "file": "db/migrations/0202_stock_issue_cost_object.sql",
+      "original": "IF reason='stock.release' AND original IS NOT NULL AND EXISTS (",
+      "replacement": "IF false AND reason='stock.release' AND original IS NOT NULL AND EXISTS (",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"],
+        "namePattern": "an account retirement during a confirmed stock return holds the journal"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an account retirement during a confirmed stock return holds the journal",
+          "expected": "release bypassed the inactive stock account"
+        }
+      ]
+    }
+  ]
+}

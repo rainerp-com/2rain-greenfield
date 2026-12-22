@@ -107,7 +107,7 @@ post to a control role. Qualifiers come from a stored field: `tax_payable[compon
 **Canadian starter (owner N2).** The 1a starter chart and tax codes cover GST plus PST for BC, SK and MB (Manitoba's
 RST). Starter default: GST is recoverable only for a GST-registered company (registration is tax-lane company data),
 posting to `tax_recoverable`; for an unregistered small supplier it is a cost. PST/RST is not recoverable and posts to
-**the line's own eligible debit role**. A stock bill can match original receipt clearing only under the 2026-11-29 amendment. The poster posts the frozen
+**the line's own eligible debit role**. A stock bill can match original receipt clearing only under the 2026-11-29 amendment and the 2026-12-11 amendment. The poster posts the frozen
 recoverable amount per component (§10), so a partial claim such as 50% on meals needs no arithmetic here. Rates and
 recoverability are tax-lane data, not this ADR, and a company can change them. HST and QST provinces follow.
 
@@ -125,6 +125,10 @@ New platform tables in `db/migrations` (number taken at merge per MIGRATION-RULE
   Its target entity ID and record UUID form the canonical `costObject` member in that company's immutable interned set.
   Income and expense lines admit the member. Empty optional links produce SQL NULL. An unreadable assignment refuses.
   The writer copies original sets on reversal. The counterparty column remains reserved and NULL.
+- **Dimension kinds (ME-3a, 2026-12-11).** A release may declare up to three more kinds (`ledgerDimensions`, e.g.
+  department, class, location) beside the cost object; a set holds one to four members, one per kind, sorted by kind ID.
+  **Ruling change:** X21's "refuse tenant-shared targets" now holds for `costObject` only; other kinds may target a
+  tenant-shared type, read under that type's get permission. A one-member cost-object set keeps its bytes and set ID.
 - **Money (owner door 1, ratified 2026-11-25).** Side plus a positive `bigint` count of the currency's own smallest
   unit, its ISO 4217 minor-unit exponent (cents for CAD, USD and EUR; zero- and three-decimal currencies work the same
   way). Each line carries its currency, so the exponent is fixed by the currency through a pinned platform currency
@@ -318,7 +322,7 @@ earnings" row. Aging comes from subledger open items, never the GL.
 | Periods / close | Closed-through date; close waits for "posted through" | Lock-order and close tests; two companies |
 | Posting and reversal | Desired minus posted; correction only by a new entry, re-post or reclass | Append-only trigger; unique key |
 | Currency | Separate per currency; `currency_clearing` per currency; no rate, no gain or loss | Storage check; compiler one-currency rule |
-| Dimensions | Company, plus one declared cost object on income and expense lines | Scoped set FK and role guard. The monthly P&L includes Unassigned and the cutover date, or withholds the breakdown if a target is unreadable or totals disagree with balances. |
+| Dimensions | Company, plus up to four declared kinds (cost object included) on income and expense lines | Scoped set FK and role guard. The monthly P&L includes Unassigned and the cutover date, or withholds the breakdown if a target is unreadable or totals disagree with balances. |
 | Reconciliation | Nightly projection verify; GL control total versus aging; QBO reconcile | Production callers tested |
 | Permissions | Chart, map, books start, close, reopen, re-post, reclass, manual journal and send are confirmation-class with write or confirm grants, bound to fence and digest | Gateway tests; no runtime grants |
 | Audit | Every entry carries rule, map and source version and inputs digest; operations write trust rows | Catalog test of revocations |
@@ -423,3 +427,25 @@ Billing-origin advance periods retain §1's deferral treatment and await the def
 - **§1.** A company may opt in after books start with zero movements and zero balances on its designated asset and receipt-clearing accounts. Only enrolled companies may automatically recognize inventory value and cost of sales. Stock quantities and immutable book-cost facts remain separate. QuickBooks receives the resulting journal entries only.
 - **§3.** The dedicated clearing account is designated by account ID within the company. Receipts debit the asset and credit clearing. An issue may debit cost of sales and credit the asset. Direct payable counters for inventory asset and cost of sales are refused in every company. A matched bill may debit only the original clearing entitlement for its exact base plus frozen non-recoverable tax, including PST/RST. A difference requires separate confirmed resolution.
 - **§6.** One stock transaction owes one auditable disposition. An entry uses the complete frozen evidence and the common writer. A full reversal mirrors the original stored lines. Every writer touching a designated asset or clearing account in either direction must read a matching obligation or entitlement claimed in that transaction. Outstanding entitlements protect the original account through remaps.
+
+### 2026-12-11 amendment to §3 · A matched bill's difference posts to price variance
+
+Owner approval 2026-12-11 ~03:03Z (INV-VALUATION-DESIGN design read, owner addendum, D5: "bill-vs-receipt
+difference to a variance account"); design `docs/design-notes/BILL-CLAIM.md` §3.3-§3.4 and its design read.
+
+- **§3, replacing "A difference requires separate confirmed resolution."** The sentence before it stays in force:
+  a matched bill debits only the original clearing entitlement, which is the receipt's exact base plus the frozen
+  non-recoverable tax that receipt carried. A matched bill stock line debits that entitlement for its relief, never for
+  its own line cost, and the price difference (line base − relief) posts in the same entry to
+  `purchase_price_variance`. The issue review, and
+  beyond the owner's tolerance P2P's variance decision, is the confirmed resolution.
+- **Relief.** For an entitlement with Rq units and Rm minor units still open, a line of q units relieves
+  roundHalfUp(Rm × q / Rq): exact rational, one rounding, so the last units take the rest and a fully billed receipt
+  relieves exactly its amount. Rq = 0 implies Rm = 0 (one direction): relief may be 0 while units remain, and that
+  line goes wholly to variance. A void restores the stored settlement, never a recomputed one.
+- **Difference.** v = line base + frozen non-recoverable tax − relief; it may be a credit. The line's non-recoverable
+  tax is kept separately from the price difference. Whether it is expensed as variance or carried in receipt cost is
+  a declared setting with a Recommended preset (BILL-CLAIM design read amendment 28); **open: accountant pending**,
+  not ruled by this amendment. No pool, revaluation or relief reads a bill price.
+- The arithmetic is `packages/canonical-model/src/clearing-relief.ts` (BC-0). The role ID itself stays behind
+  door 2: it is added by LEDGER-STARTER-3 and posts nothing until the owner ratifies it.

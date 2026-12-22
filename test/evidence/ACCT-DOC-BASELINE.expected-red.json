@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "ACCT-DOC-BASELINE",
+  "entries": [
+    {
+      "name": "acct-doc-baseline-half-down",
+      "claim": "Half-up rounding is pinned: rounding a half cent down turns the dimes' tax to 0.00 on the engine and moves the successor's 0.02.",
+      "file": "packages/postgres-provider/src/commercial-amounts.ts",
+      "original": "(magnitude % divisor) * 2n >= divisor ? quotient + 1n : quotient",
+      "replacement": "(magnitude % divisor) * 2n > divisor ? quotient + 1n : quotient",
+      "test": {
+        "files": [
+          "test/unit/acct-doc-baseline.test.ts",
+          "test/postgres/acct-doc-baseline.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/acct-doc-baseline.test.ts",
+          "name": "ACCT-DOC-BASELINE dimes: three 0.10 lines at 5% round per line to 0.03 tax, 0.33 total",
+          "expected": "\\+ +'0\\.00'"
+        },
+        {
+          "file": "test/unit/acct-doc-baseline.test.ts",
+          "name": "ACCT-DOC-BASELINE against the X35 successor: every component derived with taxOn, every journal leg tied to its component, every difference named",
+          "expected": "'0\\.02' !== '0\\.01'"
+        },
+        {
+          "file": "test/postgres/acct-doc-baseline.test.ts",
+          "name": "dimes: three 0.10 lines at 5% round per line to 0.03",
+          "expected": "\\+ +tax: '0\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-baseline-charge-tax-dropped",
+      "claim": "Charge tax is in the document tax: dropping it makes the engine compute 132.00 for the 134.40 bill (tax 12.00) and 53.60 for the 56.00 bill.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "      ...charges.map((charge) => charge!.taxCents),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/acct-doc-baseline.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/acct-doc-baseline.test.ts",
+          "name": "bill: 134.39 refused, 134.40 posted, matched, 50.00 paid, 84.41 refused, landed 96.00/24.00",
+          "expected": "differs from the computed bill total 132\\.00"
+        },
+        {
+          "file": "test/postgres/acct-doc-baseline.test.ts",
+          "name": "void: three equal freight portions, then the unsettled bill voided",
+          "expected": "differs from the computed bill total 53\\.60"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-baseline-balance-off-by-one",
+      "claim": "A payment one cent over the open balance is refused on both sides (112.81 against 112.80; 84.41 against 84.40).",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "    if (amount > balance)\n",
+      "replacement": "    if (amount > balance + 1n)\n",
+      "test": {
+        "files": ["test/postgres/acct-doc-baseline.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/acct-doc-baseline.test.ts",
+          "name": "sale: 235.20 invoiced, 100.00 paid, 22.40 credited, 112.81 refused, cost and margin",
+          "expected": "a customer payment one cent over the open balance was accepted"
+        },
+        {
+          "file": "test/postgres/acct-doc-baseline.test.ts",
+          "name": "bill: 134.39 refused, 134.40 posted, matched, 50.00 paid, 84.41 refused, landed 96.00/24.00",
+          "expected": "a vendor payment one cent over the open balance was accepted"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-baseline-stated-total-unchecked",
+      "claim": "The supplier total 134.39 is refused against the computed 134.40.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "      if (stated !== total)\n",
+      "replacement": "      if (false)\n",
+      "test": {
+        "files": ["test/postgres/acct-doc-baseline.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/acct-doc-baseline.test.ts",
+          "name": "bill: 134.39 refused, 134.40 posted, matched, 50.00 paid, 84.41 refused, landed 96.00/24.00",
+          "expected": "a supplier total one cent off the computed total was accepted"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-baseline-ledger-row-mid-journey",
+      "claim": "The books check observes the tables: a ledger row written (as the database owner, at the fixture boundary) before each customer payment post turns it red. No production path can write these tables without an open-item grant, so the row is injected there.",
+      "file": "test/helpers/order-entry-fixture.ts",
+      "original": "      (view) => {\n        const operationId = `${ns}:operation.${local}`;",
+      "replacement": "      async (view) => {\n        if (local === 'customer_payment_post')\n          await pool.query(\n            `WITH company AS (INSERT INTO platform.ledger_companies (tenant_id, environment_id, company_id) SELECT tenant_id, id, $1::uuid FROM platform.environments ORDER BY created_at LIMIT 1 RETURNING tenant_id, environment_id, company_id) INSERT INTO platform.ledger_entry_counters (tenant_id, environment_id, company_id) SELECT tenant_id, environment_id, company_id FROM company`,\n            [randomUUID()],\n          );\n        const operationId = `${ns}:operation.${local}`;",
+      "test": {
+        "files": ["test/postgres/acct-doc-baseline.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/acct-doc-baseline.test.ts",
+          "name": "books: nothing written to any ledger, open-item or document-tax table",
+          "expected": "\\+ +'platform\\.ledger_entry_counters': [1-9]"
+        }
+      ]
+    }
+  ]
+}

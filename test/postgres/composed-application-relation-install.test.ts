@@ -1,7 +1,6 @@
 // postgres-suite: postgres-composed-relation-install
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
@@ -11,7 +10,10 @@ import { ModuleRuntimeInterpreterError } from '../../packages/postgres-provider/
 import { type ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { RequestRuntimeViewLoadError } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 import {
   appendCompanyColumnSuccessor,
   appendRelationSuccessor,
@@ -29,14 +31,11 @@ import {
   relationInstallBase,
   storageTarget,
 } from '../helpers/composed-application-suite.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
-// ADR-0066 pre-tenant re-baseline. The recorded lineage now has ONE entry, so
-// the fresh install above crosses a single edge -- the bootstrap to the head --
-// and creates every table whole. The storage history the old many-entry lineage
-// replayed is constructed here instead of being retained: the recorded head,
-// then a successor that adds one optional field to a company-scoped entity
-// (`appendCompanyColumnSuccessor`). That restores three facts the recorded
-// history used to carry:
+// ADR-0066 allows re-baselining the recorded lineage. Whatever its current
+// length, appendCompanyColumnSuccessor adds one optional field to a
+// company-scoped entity after the recorded head. This always exercises:
 //   - a first tenant's fresh install crosses more than one edge, and every
 //     non-serving release -- the recorded head included -- refuses serving and
 //     is bound to its exact edge;
@@ -47,13 +46,13 @@ import {
 //     (SALES-PARITY `replayed-create-keeps-later-column-grants`).
 test(
   'a fresh install replays a synthetic storage history: every intermediate refuses serving, an added company column is granted, and a second tenant replaying the earlier create keeps that grant',
-  { timeout: 300_000 },
+  { timeout: 600_000 },
   async () => {
     await withEphemeralPostgres(
       'rebaseline-storage-history',
       async ({ connection, pool }) => {
-        const compiledApplication = JSON.parse(
-          await readFile(compiledArtifactPath, 'utf8'),
+        const compiledApplication = readCompiledRelease(
+          compiledArtifactPath,
         ) as unknown;
         const recorded = parseCompiledApplication(compiledApplication);
         const lineage = appendCompanyColumnSuccessor(compiledApplication);
@@ -157,6 +156,9 @@ test(
           await first.close();
         }
       },
+      // Replaying the whole lineage plus the synthetic successor for two
+      // tenants filled the default 256 MB volume (SQLSTATE 53100).
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );
@@ -169,7 +171,7 @@ test(
       'relation-install',
       async ({ connection, pool }) => {
         const base = relationInstallBase(
-          JSON.parse(await readFile(compiledArtifactPath, 'utf8')) as unknown,
+          readCompiledRelease(compiledArtifactPath) as unknown,
         );
         const head = appendRelationSuccessor(base);
         const storage = storageTarget(

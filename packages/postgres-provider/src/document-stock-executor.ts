@@ -35,6 +35,7 @@ import {
 } from './inventory-posting-service.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
 const object = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -196,7 +197,8 @@ export class DocumentStockExecutor {
         id: l.id,
         item: l.itemId,
         unit: l.unitId,
-        quantity: binding.original ? l.quantity : '-' + l.quantity,
+        quantity:
+          binding.block.effect === 'issue' ? '-' + l.quantity : l.quantity,
         effectiveAt: image.effectiveAt,
         recordedAt,
         sourceType: 'documentStock',
@@ -218,13 +220,76 @@ export class DocumentStockExecutor {
               request.company,
               proposed,
               request.view.release.releaseId,
+              image.lines,
             ),
           ),
       );
     };
     const valued =
-      binding.block.costing === 'movingAverage'
-        ? await reviewCost()
+      binding.block.costing !== 'quantityOnly' ? await reviewCost() : undefined;
+    const journalSummary = () => {
+      if (!valued?.stockJournal) return '';
+      const hold = ' Closed books or inactive accounts hold the journal.';
+      if (binding.price) {
+        const values = image.lines.map(
+          (line) => valued.costs[line.id]!.components[0]!.minorDelta,
+        );
+        if (values.every((value) => value === '0'))
+          return '. The rounded value is zero. Record stock without a journal entry or supplier bill.';
+        return (
+          '. Debit inventory and credit the accrued liability for goods received but not yet billed. This creates no supplier bill.' +
+          hold +
+          (values.includes('0')
+            ? ' Lines with zero booked value have no journal entries.'
+            : '')
+        );
+      }
+      // COST-OBJECT-SOURCES-1: the issue names its record on the cost line.
+      // COST-OBJECT-SOURCES-2 (review L3): a return mirrors the original
+      // entry exactly, record or none, whatever the current release says,
+      // so its sentence does not read the current release.
+      const named =
+        'costObjectLink' in binding.block &&
+        binding.block.costObjectLink !== undefined;
+      return (
+        (image.original
+          ? '. Restore inventory and reverse the original cost of sales exactly as it was posted, on the same record when the take recorded one.'
+          : named
+            ? '. Debit cost of sales on the record these lines are taken for and credit inventory using the confirmed value.'
+            : '. Debit cost of sales and credit inventory using the confirmed value.') +
+        hold
+      );
+    };
+    // UI-GAPS-1: the rows name each linked record as the person may see it.
+    // Display only -- the input, its digests and the grant stay on the ids.
+    const label = async (link: DocumentStockBinding['item'], ids: string[]) =>
+      readRecordLabels(
+        this.service.queryGateway,
+        request.view,
+        link.target.entityId,
+        ids,
+        request.company,
+        !!binding.original,
+      );
+    const [items, locations, costs] = await Promise.all([
+      label(
+        binding.item,
+        image.lines.map((l) => l.itemId),
+      ),
+      label(
+        binding.location,
+        image.lines.map((l) => l.locationId),
+      ),
+      label(
+        binding.cost,
+        image.lines.map((l) => l.costId),
+      ),
+    ]);
+    const original =
+      binding.original && image.original
+        ? (await label(binding.original.link, [image.original.record])).get(
+            image.original.record,
+          )!
         : undefined;
     return {
       input: {
@@ -234,27 +299,38 @@ export class DocumentStockExecutor {
           company: request.company,
           lineSetDigest: image.digest,
           ...(valued
-            ? { costDigest: valued.digest, figuresDigest: valued.figuresDigest }
+            ? {
+                costDigest: valued.digest,
+                figuresDigest: valued.figuresDigest,
+                ...(valued.stockJournal ? { stockJournal: true } : {}),
+              }
             : {}),
         },
       },
-      summary: image.original
-        ? `Return all stock from issue ${image.original.record} effective ${image.effectiveAt}`
-        : 'Issue stock effective ' + image.effectiveAt,
+      summary:
+        (binding.block.effect === 'receive'
+          ? (binding.block.costing === 'actual'
+              ? 'Receive stock at actual cost effective '
+              : 'Receive stock without a cost effective ') + image.effectiveAt
+          : image.original
+            ? `Return all stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
+            : 'Issue stock effective ' + image.effectiveAt) + journalSummary(),
       columns: [
         'Item',
         'Location',
         'Quantity',
         'Base unit',
         'Cost object',
+        ...(binding.price ? ['Unit cost'] : []),
         ...(valued ? ['Coverage', 'Frozen value', 'Uncovered quantity'] : []),
       ],
       rows: image.lines.map((l) => [
-        l.itemId,
-        l.locationId,
+        items.get(l.itemId)!,
+        locations.get(l.locationId)!,
         l.quantity,
         l.unitId,
-        l.costId,
+        costs.get(l.costId)!,
+        ...(binding.price ? [l.currency + ' ' + l.unitCost] : []),
         ...(valued
           ? (() => {
               const c = valued.costs[l.id]!;
@@ -293,8 +369,12 @@ export class DocumentStockExecutor {
       !object(v.arguments) ||
       !uuid(v.arguments.company) ||
       typeof v.arguments.lineSetDigest !== 'string' ||
-      (binding.block.costing === 'movingAverage'
-        ? Object.keys(v.arguments).length !== 4 ||
+      ('stockJournal' in v.arguments &&
+        (v.arguments.stockJournal !== true ||
+          binding.block.costing === 'quantityOnly')) ||
+      (binding.block.costing !== 'quantityOnly'
+        ? Object.keys(v.arguments).length !==
+            (v.arguments.stockJournal === true ? 5 : 4) ||
           typeof v.arguments.figuresDigest !== 'string' ||
           !/^[a-f0-9]{64}$/u.test(v.arguments.figuresDigest) ||
           typeof v.arguments.costDigest !== 'string' ||
@@ -374,6 +454,9 @@ export class DocumentStockExecutor {
         p.image.digest,
         channel,
         JSON.stringify({
+          ...(p.binding.block.effect === 'receive' && {
+            effect: p.binding.block.effect,
+          }),
           ...(p.image.original
             ? {
                 originalTransaction: p.image.original.transaction,
@@ -386,6 +469,9 @@ export class DocumentStockExecutor {
             ? {
                 costDigest: p.image.costDigest,
                 figuresDigest: request.input.arguments.figuresDigest,
+                ...(request.input.arguments.stockJournal === true
+                  ? { stockJournal: true }
+                  : {}),
               }
             : {}),
           lines: p.image.lines,

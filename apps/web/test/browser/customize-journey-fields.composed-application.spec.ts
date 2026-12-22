@@ -1,9 +1,31 @@
+import { performance } from 'node:perf_hooks';
 import { expect, test } from '@playwright/test';
+import pg from 'pg';
 import { startComposedApplication } from '../../../api/src/composition-root.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../../../../test/helpers/postgres.js';
+
+// CI-FLAKES-1 (class B): twice in CI (runs 48556665212, 48436211047) a draft
+// POST forked its compile sandbox and never answered, and the test ran to its
+// 600 s bound with no further sign. A failed or timed-out journey now prints
+// what the database and this worker were doing, so the next one names its wait.
+// Printed once: inside the journey on a thrown step (before the container is
+// removed), or after a test timeout, when the journey is still pending.
+let diagnose: (() => Promise<unknown>) | undefined;
+async function reportStall(url: string): Promise<void> {
+  const run = diagnose;
+  diagnose = undefined;
+  if (!run) return;
+  const state = await run().catch((error: unknown) => String(error));
+  console.error('CUSTOMIZE_JOURNEY_STALLED', url, JSON.stringify(state));
+}
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus)
+    await reportStall(page.url());
+  diagnose = undefined;
+});
 
 for (const target of ['purchase_order', 'party'] as const) {
   test(`a field added to ${target} can be entered under More details and read on the saved record`, async ({
@@ -13,6 +35,31 @@ for (const target of ['purchase_order', 'party'] as const) {
     await withEphemeralPostgres(
       'customize-' + target.replaceAll('_', '-'),
       async ({ connection }) => {
+        diagnose = async () => {
+          const client = new pg.Client({
+            host: connection.host,
+            port: connection.port,
+            user: connection.user,
+            database: 'postgres',
+          });
+          await client.connect();
+          try {
+            const backends = await client.query(
+              `SELECT pid, usename, datname, state, wait_event_type, wait_event,
+                      round(extract(epoch FROM now() - state_change)) AS seconds,
+                      pg_blocking_pids(pid) AS blocked_by,
+                      left(regexp_replace(query, '\\s+', ' ', 'g'), 300) AS query
+                 FROM pg_stat_activity
+                WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()`,
+            );
+            return {
+              backends: backends.rows,
+              workerResources: process.getActiveResourcesInfo(),
+            };
+          } finally {
+            await client.end();
+          }
+        };
         const app = await startComposedApplication({
           databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
           tenantSlug: 'customize-field',
@@ -20,22 +67,68 @@ for (const target of ['purchase_order', 'party'] as const) {
           seedProfile: 'distributor',
         });
         try {
+          const fields = [
+            { label: 'Person ordering', value: 'Morgan Bell', type: 'text' },
+            ...(target === 'party'
+              ? [{ label: 'Visit count', value: '37', type: 'number' }]
+              : []),
+          ];
+          const start = performance.now();
           await page.goto(app.baseUrl + '/?customize');
           const form = page.locator('[data-customize-form="addField"]');
           await form
             .locator('[name="entity"]')
             .selectOption('northstar.app:entity.' + target);
-          await form.locator('[name="field_1_label"]').fill('Person ordering');
-          await form.getByRole('button', { name: 'Draft this field' }).click();
-          await page
-            .getByRole('button', { name: 'Approve', exact: true })
+          if (fields.length > 1)
+            await form
+              .getByText('Add more fields to this record type', { exact: true })
+              .click();
+          for (const [i, field] of fields.entries()) {
+            const n = String(i + 1);
+            await form
+              .getByLabel(i === 0 ? 'Field name' : `Field ${n} name`, {
+                exact: true,
+              })
+              .fill(field.label);
+            if (field.type === 'number')
+              await form
+                .getByLabel(`Field ${n} type`, { exact: true })
+                .selectOption({ label: 'Whole number' });
+          }
+          const entered = performance.now();
+          await form
+            .getByRole('button', { name: 'Draft fields' })
             .click({ timeout: 180_000 });
-          await page
-            .getByRole('button', { name: 'Activate now' })
-            .click({ timeout: 180_000 });
+          const approve = page.getByRole('button', {
+            name: 'Approve',
+            exact: true,
+          });
+          await expect(approve).toBeVisible({ timeout: 180_000 });
+          const drafted = performance.now();
+          for (const field of fields)
+            await expect(
+              page.locator('[data-customize-diff] pre'),
+            ).toContainText(field.label);
+          await approve.click({ timeout: 180_000 });
+          const activate = page.getByRole('button', { name: 'Activate now' });
+          await expect(activate).toBeVisible({ timeout: 180_000 });
+          const reviewed = performance.now();
+          await activate.click({ timeout: 180_000 });
           await expect(
             page.locator('[data-customize-result="activated"]'),
           ).toBeVisible({ timeout: 180_000 });
+          console.log(
+            'CUSTOMIZE_FIELD_MS',
+            target,
+            fields.map(({ type }) => type).join('+'),
+            JSON.stringify({
+              openAndEnter: Math.round(entered - start),
+              draft: Math.round(drafted - entered),
+              approve: Math.round(reviewed - drafted),
+              activate: Math.round(performance.now() - reviewed),
+            }),
+          );
+
           const surface = (role: string) =>
             app.baseUrl +
             '/?surface=' +
@@ -76,9 +169,12 @@ for (const target of ['purchase_order', 'party'] as const) {
             'More details',
           );
           await details.locator('summary').click();
-          await details
-            .getByLabel('Person ordering', { exact: true })
-            .fill('Morgan Bell');
+          for (const { label, value, type } of fields) {
+            const input = details.getByLabel(label, { exact: true });
+            if (type === 'number')
+              await expect(input).toHaveAttribute('type', 'number');
+            await input.fill(value);
+          }
           await page
             .getByRole('button', {
               name: target === 'party' ? 'Save' : 'Save draft',
@@ -93,17 +189,20 @@ for (const target of ['purchase_order', 'party'] as const) {
             await page.getByRole('link', { name: /C2-PARTY/u }).click();
           }
           await expect(page).toHaveURL(new RegExp(target + '_detail', 'u'));
+          if (target === 'party') await page.reload();
           const panel = page.locator('[data-composition-fields]');
           const more = panel
             .locator('details')
             .filter({ has: page.getByText('Morgan Bell', { exact: true }) });
           if (await more.count()) await more.locator('summary').click();
-          await expect(
-            panel.getByText('Person ordering', { exact: true }),
-          ).toBeVisible();
-          await expect(
-            panel.getByText('Morgan Bell', { exact: true }),
-          ).toBeVisible();
+          for (const { label, value } of fields) {
+            const pair = panel
+              .locator('dl > div')
+              .filter({ has: page.getByText(label, { exact: true }) });
+            await expect(pair.locator('dt')).toBeVisible();
+            await expect(pair.locator('dd')).toBeVisible();
+            await expect(pair.locator('dd')).toHaveText(value);
+          }
           if (target === 'purchase_order') {
             await page.goto(app.baseUrl + '/?customize');
             const chooser = page.locator(
@@ -125,7 +224,7 @@ for (const target of ['purchase_order', 'party'] as const) {
             }
             await arrangement
               .getByRole('button', { name: 'Draft this arrangement' })
-              .click();
+              .click({ timeout: 180_000 });
             await page
               .getByRole('button', { name: 'Approve', exact: true })
               .click({ timeout: 180_000 });
@@ -149,7 +248,7 @@ for (const target of ['purchase_order', 'party'] as const) {
             await page.goto(app.baseUrl + '/?customize');
             await page
               .getByRole('button', { name: 'Roll back the latest change' })
-              .click();
+              .click({ timeout: 180_000 });
             await expect(
               page.locator('[data-customize-result="rolledBack"]'),
             ).toBeVisible({ timeout: 180_000 });
@@ -158,6 +257,9 @@ for (const target of ['purchase_order', 'party'] as const) {
             await expect(personOrdering).toHaveCount(0);
             await expect(notes).toHaveCount(0);
           }
+        } catch (error) {
+          await reportStall(page.url());
+          throw error;
         } finally {
           await app.close();
         }

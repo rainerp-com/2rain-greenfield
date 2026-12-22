@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BUILDER-PREVIEW-1",
+  "entries": [
+    {
+      "name": "builder-author-switch",
+      "claim": "A staff owner with the record read and no author grant is not offered the entry.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "'SELECT 1 WHERE EXISTS (SELECT FROM platform.customization_permission_roles())'",
+      "replacement": "'SELECT 1'",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff field preview requires a live environment author and a readable record and leaves no stored changes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff field preview requires a live environment author and a readable record and leaves no stored changes",
+          "expected": "non-author was offered the preview"
+        }
+      ]
+    },
+    {
+      "name": "builder-author-grant",
+      "claim": "Server-side authoring requires the live unscoped author grant on direct navigation.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "            AND pointer.physical_fence = pointer.fence\n            AND EXISTS (SELECT FROM platform.customization_permission_roles())`",
+      "replacement": "            AND pointer.physical_fence = pointer.fence\n            AND TRUE`",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff field preview requires a live environment author and a readable record and leaves no stored changes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff field preview requires a live environment author and a readable record and leaves no stored changes",
+          "expected": "non-author opened the preview"
+        }
+      ]
+    },
+    {
+      "name": "builder-preview-stale",
+      "claim": "A preview from an older page is refused before evaluating the proposed label.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "if (reads.preview && base !== reads.preview.base)",
+      "replacement": "if (reads.preview && false)",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff field preview requires a live environment author and a readable record and leaves no stored changes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff field preview requires a live environment author and a readable record and leaves no stored changes",
+          "expected": "a stale preview was offered"
+        }
+      ]
+    },
+    {
+      "name": "builder-preview-revoke",
+      "claim": "The page discards the proposed field when the live policy changes during the record read.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "if (cleanupError) throw cleanupError;\n    if (live !== this.#policyVersion)\n      throw new ReadSnapshotPolicyChangedError(\n        'the live policy changed while the page was read',\n      );",
+      "replacement": "if (cleanupError) throw cleanupError;\n    if (false)\n      throw new ReadSnapshotPolicyChangedError(\n        'the live policy changed while the page was read',\n      );",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff field preview requires a live environment author and a readable record and leaves no stored changes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff field preview requires a live environment author and a readable record and leaves no stored changes",
+          "expected": "revoked preview escaped the snapshot"
+        }
+      ]
+    }
+  ]
+}

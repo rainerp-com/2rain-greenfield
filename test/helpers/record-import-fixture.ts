@@ -21,6 +21,7 @@ import { acknowledgementForBase } from './reports-preceding-release.js';
 import { withoutCommerceReaders } from './without-stated-total.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
 import { withoutCapabilityMoves } from './without-capability-moves.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 const ns = 'northstar.app:';
 export const customer = 'custom_customer_import';
 export const keyless = 'custom_delivery_note';
@@ -166,7 +167,7 @@ export function importApplication({ isolateReader = false } = {}) {
   );
   const normalizedDefinitionBytes = Buffer.from(canonicalize(definition));
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const approval = acknowledgementForBase(base);
   const compiled = compileApplicationRelease(

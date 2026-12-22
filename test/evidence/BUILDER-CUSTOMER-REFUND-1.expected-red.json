@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "packet": "BUILDER-CUSTOMER-REFUND-1",
+  "entries": [
+    {
+      "name": "refund-credit-direction",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Offer only receivable credits, never a supplier payment.",
+      "original": "if (item.direction !== 'receivable') continue;",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund offers only posted receivable credits with a readable customer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund offers only posted receivable credits with a readable customer",
+          "expected": "refund offered a payable credit as a customer credit"
+        }
+      ]
+    },
+    {
+      "name": "refund-credit-side",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Offer only credit-side items as customer credits.",
+      "original": "item.side !== 'credit'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund offers only posted receivable credits with a readable customer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund offers only posted receivable credits with a readable customer",
+          "expected": "refund offered a debit-side invoice as a customer credit"
+        }
+      ]
+    },
+    {
+      "name": "refund-credit-posted",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Offer only credits whose issue posted.",
+      "original": "!item.posting",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund offers only posted receivable credits with a readable customer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund offers only posted receivable credits with a readable customer",
+          "expected": "refund offered a credit that never posted"
+        }
+      ]
+    },
+    {
+      "name": "refund-cash-default",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Refuse a refund whose counter is not cash.",
+      "original": "role.defaultRoleId !== CASH",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund check refuses every counter but cash"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund check refuses every counter but cash",
+          "expected": "refund check accepted a revenue counter"
+        }
+      ]
+    },
+    {
+      "name": "refund-cash-only",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Refuse a refund that offers a second counter.",
+      "original": "role.allowedRoleIds.length !== 1",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund check refuses every counter but cash"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund check refuses every counter but cash",
+          "expected": "refund check accepted a second counter"
+        }
+      ]
+    },
+    {
+      "name": "refund-source-posted",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Refuse an application from a credit that never posted.",
+      "original": "!source.posting",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund check refuses every counter but cash"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund check refuses every counter but cash",
+          "expected": "refund check accepted a credit that never posted"
+        }
+      ]
+    },
+    {
+      "name": "refund-debit-side",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Refuse a credit-side type as the refund.",
+      "original": "item.direction !== 'receivable' || item.side !== 'debit'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund check refuses every counter but cash"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund check refuses every counter but cash",
+          "expected": "refund check accepted a customer credit as a refund"
+        }
+      ]
+    },
+    {
+      "name": "refund-gate-admits-cash",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "The tied refund, and only it, gains the cash counter.",
+      "original": "? [...postingRoles(shape), CASH]",
+      "replacement": "? postingRoles(shape)",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund draft posts Dr receivable / Cr cash and applies the credit to it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund draft posts Dr receivable / Cr cash and applies the credit to it",
+          "expected": "refund draft did not apply"
+        }
+      ]
+    },
+    {
+      "name": "refund-gate-application",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "Refuse cash on a receivable debit no application ties to a credit.",
+      "original": "applications.length > 0 &&",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund cash counter needs the application to a posted credit of the same customer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund cash counter needs the application to a posted credit of the same customer",
+          "expected": "cash counter admitted without an application to a credit"
+        }
+      ]
+    },
+    {
+      "name": "refund-gate-credit-posted",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "Refuse cash when the tied credit never posted.",
+      "original": "posted(credit.entityId) &&",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund cash counter needs the application to a posted credit of the same customer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund cash counter needs the application to a posted credit of the same customer",
+          "expected": "cash counter admitted against a credit that never posted"
+        }
+      ]
+    },
+    {
+      "name": "refund-gate-same-customer",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "Refuse cash when the refund names another customer type.",
+      "original": "party(credit) === customer",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund cash counter needs the application to a posted credit of the same customer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund cash counter needs the application to a posted credit of the same customer",
+          "expected": "cash counter admitted for a refund naming another customer type"
+        }
+      ]
+    },
+    {
+      "name": "refund-application-posted-source",
+      "file": "packages/customization/src/open-item-role.ts",
+      "claim": "Refuse an application from an unposted credit into a cash refund, whenever it is added.",
+      "original": "cashRefund &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund refuses a later application from an unposted credit, in one change, a later change and replay"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund refuses a later application from an unposted credit, in one change, a later change and replay",
+          "expected": "refund accepted an unposted credit in the same change"
+        }
+      ]
+    },
+    {
+      "name": "refund-not-an-invoice",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Keep a posted receivable cash-out debit out of the invoices a receipt can settle.",
+      "original": "item.posting.counterRole.allowedRoleIds.includes(",
+      "replacement": "false && item.posting.counterRole.allowedRoleIds.includes(",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund is never offered as an invoice for a new receipt"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund is never offered as an invoice for a new receipt",
+          "expected": "a refund was offered as an invoice to settle"
+        }
+      ]
+    }
+  ]
+}

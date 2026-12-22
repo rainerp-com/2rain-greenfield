@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "P2P-MATCH-PATH-1",
+  "entries": [
+    {
+      "name": "delivery-path-binder",
+      "claim": "A receipt with confirmation removed no longer qualifies.",
+      "file": "packages/canonical-model/src/posted-delivery.ts",
+      "original": "if (bindProgress(revision).status !== 'bound') return null;",
+      "replacement": "if (false) return null;",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "the path bypassed the progress binder"
+        }
+      ]
+    },
+    {
+      "name": "delivery-path-priced",
+      "claim": "An unpriced inflow must not supply a posted price.",
+      "file": "packages/canonical-model/src/posted-delivery.ts",
+      "original": "block?.bindingVersion !== STOCK_PRICED_RECEIVE_BINDING_VERSION",
+      "replacement": "!block",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "a quantity-only receipt offered a posted price"
+        }
+      ]
+    },
+    {
+      "name": "delivery-path-plan",
+      "claim": "There must be an eligible supply plan for the same operation.",
+      "file": "packages/canonical-model/src/posted-delivery.ts",
+      "original": "  if (\n    flows.length !== 1 ||\n    !flow ||\n    flow.direction !== 'supply' ||\n    flow.parentRelationId !== path.hostParentRelationId ||\n    flow.itemRelationId !== path.hostItemRelationId ||\n    flow.quantityFieldId !== path.hostQuantityFieldId\n  )\n    return null;",
+      "replacement": "  if (false) return null;",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "a receipt outside the supply plan was selected"
+        }
+      ]
+    },
+    {
+      "name": "delivery-path-delivery",
+      "claim": "Do not substitute order lines for delivery lines.",
+      "file": "packages/canonical-model/src/posted-delivery.ts",
+      "original": "deliveryLineEntityId: path.lineEntityId,",
+      "replacement": "deliveryLineEntityId: path.hostLineEntityId,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "the charge resolved a different order or delivery"
+        }
+      ]
+    },
+    {
+      "name": "delivery-path-order",
+      "claim": "Resolve the actual parent of the order line.",
+      "file": "packages/canonical-model/src/posted-delivery.ts",
+      "original": "orderEntityId: parent.targetEntity.targetId,",
+      "replacement": "orderEntityId: path.slipEntityId,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "the charge resolved a different order or delivery"
+        }
+      ]
+    },
+    {
+      "name": "delivery-path-measure",
+      "claim": "Use the measure which authorized this delivery.",
+      "file": "packages/canonical-model/src/posted-delivery.ts",
+      "original": "measureId: measure.id,",
+      "replacement": "measureId: link.id,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "the charge resolved a different order or delivery"
+        }
+      ]
+    },
+    {
+      "name": "delivery-path-link",
+      "claim": "Select the earlier progress link on the receipt, not the relation.",
+      "file": "packages/canonical-model/src/posted-delivery.ts",
+      "original": "linkId: link.id,",
+      "replacement": "linkId: link.sourceRelation,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "the charge resolved a different order or delivery"
+        }
+      ]
+    },
+    {
+      "name": "delivery-path-cost",
+      "claim": "Use the field containing the frozen unit cost.",
+      "file": "packages/canonical-model/src/posted-delivery.ts",
+      "original": "deliveryUnitCostFieldId: block.roles.unitCost!,",
+      "replacement": "deliveryUnitCostFieldId: block.roles.quantity!,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "the charge resolved a different order or delivery"
+        }
+      ]
+    },
+    {
+      "name": "delivery-path-currency",
+      "claim": "Use the declared currency on this receipt.",
+      "file": "packages/canonical-model/src/posted-delivery.ts",
+      "original": "deliveryCurrencyFieldId: block.roles.currency!,",
+      "replacement": "deliveryCurrencyFieldId: block.roles.unit!,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "the charge resolved a different order or delivery"
+        }
+      ]
+    },
+    {
+      "name": "delivery-path-item",
+      "claim": "Use the declared item reference of the ordered line.",
+      "file": "packages/canonical-model/src/posted-delivery.ts",
+      "original": "orderItemRelationId: path.hostItemRelationId,",
+      "replacement": "orderItemRelationId: path.lineItemRelationId,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "the charge resolved a different order or delivery"
+        }
+      ]
+    }
+  ]
+}

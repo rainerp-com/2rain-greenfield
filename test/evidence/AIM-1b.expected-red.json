@@ -1,0 +1,636 @@
+{
+  "version": 1,
+  "packet": "AIM-1b",
+  "entries": [
+    {
+      "name": "aim1b-amount-read-as-number",
+      "claim": "Amounts are read as exact decimals, never through a JavaScript Number: 90071992547409.93 CAD is 9007199254740993 minor units.",
+      "file": "packages/runtime/src/import-profile/exact-decimal.ts",
+      "original": "const units = BigInt(integerDigits + fractionDigits);",
+      "replacement": "const units = BigInt(Math.round(Number(`${integerDigits}.${fractionDigits || '0'}`) * 10 ** fractionDigits.length));",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^amounts\\ are\\ exact\\ decimals:\\ 90071992547409\\.93\\ CAD\\ is\\ 9007199254740993\\ minor\\ units$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "amounts are exact decimals: 90071992547409.93 CAD is 9007199254740993 minor units",
+          "expected": "minorUnits: '9007199254864444'"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-total-label-guard-removed",
+      "claim": "Subtotal and grand-total rows of a report layout are never data rows, so totals are not doubled.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "const TOTAL_LABEL =\n  /^(?:grand\\s*)?(?:sub[\\s-]*)?totals?\\b|\\b(?:sub[\\s-]*)?totals?$|^sum\\b/iu;",
+      "replacement": "const TOTAL_LABEL =\n  /(?!)/u;",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^report\\ title\\ rows,\\ group\\ headers,\\ subtotal\\ and\\ grand\\-total\\ rows\\ are\\ not\\ data$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "report title rows, group headers, subtotal and grand-total rows are not data",
+          "expected": "\\+   18,"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-own-total-agreement",
+      "claim": "A file total that disagrees with the sum of its rows is reported as disagreeing, never as agreeing.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "agrees = only !== undefined && equal(ownValue, sumIn(only));",
+      "replacement": "agrees = true;",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^a\\ file\\ total\\ that\\ disagrees\\ with\\ its\\ rows\\ is\\ flagged\\ and\\ is\\ not\\ data$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "a file total that disagrees with its rows is flagged and is not data",
+          "expected": "\\+   agrees: true,"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-open-read-as-gross",
+      "claim": "A still-open money column is reported open, never gross.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "    else if (OPEN_WORDS.test(name)) strong.set(index, 'open');",
+      "replacement": "    else if (OPEN_WORDS.test(name)) strong.set(index, 'gross');",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^each\\ money\\ column\\ says\\ gross,\\ open\\ or\\ unknown$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "each money column says gross, open or unknown",
+          "expected": "'gross' !== 'open'"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-date-order-guessed",
+      "claim": "A date column readable day-first and month-first is ambiguous, never guessed.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "  if (monthFirst && !dayFirst) return 'monthFirst';\n  return 'ambiguous';",
+      "replacement": "  if (monthFirst && !dayFirst) return 'monthFirst';\n  return 'monthFirst';",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^a\\ date\\ that\\ could\\ be\\ day\\-first\\ or\\ month\\-first\\ is\\ ambiguous,\\ never\\ guessed$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "a date that could be day-first or month-first is ambiguous, never guessed",
+          "expected": "\\+ 'monthFirst'"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-keyless-row-identity",
+      "claim": "A table with no source key is flagged as having no stable row identity (a re-sorted file would otherwise duplicate).",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "      ? { stable: false, reason: 'noSourceKey' }",
+      "replacement": "      ? { stable: true, key: [] }",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^a\\ keyless\\ table\\ has\\ no\\ stable\\ row\\ identity,\\ re\\-sorted\\ or\\ not$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "a keyless table has no stable row identity, re-sorted or not",
+          "expected": "\\+   stable: true"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-secret-column-kept",
+      "claim": "A secret-shaped column is dropped from the profile and its samples: the canary never appears.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "    if (isSecretShapedName(name) || secretValues.length * 2 > texts.length) {",
+      "replacement": "    if (false) {",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^a\\ secret\\-shaped\\ column\\ keeps\\ only\\ its\\ index\\ and\\ name$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "a secret-shaped column keeps only its index and name",
+          "expected": "\\+     'pw-1',"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f1-total-label-narrow",
+      "claim": "Finding 1: Totals, Subtotal, Sub-total and Grand Total rows are total labels; a missed label doubles the sum.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "const TOTAL_LABEL =\n  /^(?:grand\\s*)?(?:sub[\\s-]*)?totals?\\b|\\b(?:sub[\\s-]*)?totals?$|^sum\\b/iu;",
+      "replacement": "const TOTAL_LABEL =\n  /^(?:grand\\s+)?total\\b|\\btotal$/iu;",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 1a:\\ a\\ \"Totals\"\\ row\\ is\\ not\\ data\\ and\\ the\\ sum\\ is\\ not\\ doubled$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 1a: a \"Totals\" row is not data and the sum is not doubled",
+          "expected": "F1a: Totals row is data"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f1-total-text-cells",
+      "claim": "Finding 1: a total row that carries a currency or text cell is still a total (not a data row that doubles the sum).",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "      (!isFull(line) || onlyNumbers(line)),",
+      "replacement": "      onlyNumbers(line),",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 1b:\\ a\\ total\\ row\\ that\\ carries\\ a\\ currency\\ or\\ text\\ cell\\ is\\ still\\ a\\ total$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 1b: a total row that carries a currency or text cell is still a total",
+          "expected": "F1b: total with text is data"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f1-arithmetic-flag",
+      "claim": "Finding 1: a total row the label rule misses is flagged possibleTotalRow by arithmetic alone, never silent.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "(nonZero && (matches(line, before) || matches(line, run)))",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 1d:\\ a\\ total\\ row\\ the\\ label\\ rule\\ misses\\ is\\ flagged,\\ never\\ silent$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 1d: a total row the label rule misses is flagged, never silent",
+          "expected": "F1d: unlabelled total is silent"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f2-any-three-letters",
+      "claim": "Finding 2: only an ISO 4217 code marks a currency; INV1001 is not an amount in currency INV.",
+      "file": "packages/runtime/src/import-profile/exact-decimal.ts",
+      "original": "      ISO_4217_CODES.has(code[1] ?? '') &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 2:\\ only\\ ISO\\ 4217\\ codes\\ mark\\ a\\ currency;\\ INV1001\\ is\\ a\\ key,\\ 5\\ PCS\\ is\\ not\\ money$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 2: only ISO 4217 codes mark a currency; INV1001 is a key, 5 PCS is not money",
+          "expected": "F2: INV1001 read as money"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f3-currency-defaulted",
+      "claim": "Finding 3: an unreadable currency cell is a bad row kept out of every total, never relabelled as the company currency.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "        if (!ISO_4217_CODES.has(written)) {",
+      "replacement": "        if (!ISO_4217_CODES.has(written)) {\n          return options.companyCurrency;",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 3:\\ an\\ unreadable\\ currency\\ cell\\ keeps\\ its\\ row\\ out\\ of\\ every\\ total$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 3: an unreadable currency cell keeps its row out of every total",
+          "expected": "F3: unreadable currency relabelled"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f4-qualifier-ignored",
+      "claim": "Finding 4: a qualified money name (Amount Paid, Tax Amount, Discount Amount) is never gross.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "    if (ROLE_QUALIFIERS.test(name)) strong.set(index, 'unknown');",
+      "replacement": "    if (false) strong.set(index, 'unknown');",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 4:\\ gross\\ or\\ open\\ is\\ never\\ guessed\\ from\\ a\\ qualified\\ or\\ bare\\ name$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 4: gross or open is never guessed from a qualified or bare name",
+          "expected": "F4: qualified name read as gross"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f4-bare-total-gross",
+      "claim": "Finding 4: a bare Total is gross only beside an open column (an aging report's Total is unknown).",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "roles.set(index, has(index, 'open', 'bareOpen') ? 'gross' : 'unknown');",
+      "replacement": "roles.set(index, 'gross');",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 4:\\ gross\\ or\\ open\\ is\\ never\\ guessed\\ from\\ a\\ qualified\\ or\\ bare\\ name$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 4: gross or open is never guessed from a qualified or bare name",
+          "expected": "F4: bare Total read as gross"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f4-quantity-as-money",
+      "claim": "Finding 4: a quantity word beats a money word for typing (Total Qty is not summed as money).",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "(MONEY_WORDS.test(name) && !QUANTITY_WORDS.test(name));",
+      "replacement": "MONEY_WORDS.test(name);",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 4:\\ gross\\ or\\ open\\ is\\ never\\ guessed\\ from\\ a\\ qualified\\ or\\ bare\\ name$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 4: gross or open is never guessed from a qualified or bare name",
+          "expected": "F4: quantity read as money"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f5-name-substring",
+      "claim": "Finding 5: secret names match INTEGRATIONS I3 by substring (Passwords, USERPASSWORD, accesstoken, API Keys).",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "  if (SECRET_STEMS.some((stem) => squashed.includes(stem))) return true;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 5:\\ secret\\ names\\ match\\ I3\\ by\\ substring;\\ short\\ words\\ only\\ as\\ whole\\ tokens$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 5: secret names match I3 by substring; short words only as whole tokens",
+          "expected": "F5: secret name missed"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f6-header-name-published",
+      "claim": "Finding 6: a credential-shaped header cell is never published as a column name.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "    return text === '' || isSecretShapedValue(text)",
+      "replacement": "    return text === ''",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 6a:\\ a\\ credential\\-shaped\\ header\\ cell\\ is\\ never\\ published\\ as\\ a\\ column\\ name$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 6a: a credential-shaped header cell is never published as a column name",
+          "expected": "F6a: token published as a name"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f6-header-uncertain",
+      "claim": "Finding 6: a data row taken as the header is flagged headerUncertain.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "        uncertain: skipped || headerLooksLikeData(line, lines.slice(index + 1)),",
+      "replacement": "        uncertain: skipped,",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 6b:\\ a\\ data\\ row\\ taken\\ as\\ the\\ header\\ is\\ flagged\\ headerUncertain$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 6b: a data row taken as the header is flagged headerUncertain",
+          "expected": "F6b: data row taken as header silently"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f7-total-station-dropped",
+      "claim": "Finding 7: a full row labelled Total whose numbers are not a sum stays data (marked), never excluded.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "    } else if (isFull(line)) {",
+      "replacement": "    } else if (false) {",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 7:\\ an\\ item\\ named\\ \"Total\\ \\.\\.\\.\"\\ whose\\ numbers\\ are\\ not\\ a\\ sum\\ stays\\ data,\\ marked$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 7: an item named \"Total ...\" whose numbers are not a sum stays data, marked",
+          "expected": "F7: Total Station dropped"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f8-one-value-decides",
+      "claim": "Finding 8: one credential-shaped value does not make a column secret (key and relations kept).",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "secretValues.length * 2 > texts.length",
+      "replacement": "secretValues.length > 0",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 8b:\\ one\\ credential\\-shaped\\ value\\ does\\ not\\ decide\\ a\\ column,\\ and\\ is\\ never\\ published$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 8b: one credential-shaped value does not decide a column, and is never published",
+          "expected": "F8b: one value decided"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f8-secret-sample-published",
+      "claim": "Finding 8: a credential-shaped value in a kept column is never published as a sample.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": ".filter((text) => !isSecretShapedValue(text))",
+      "replacement": ".filter(() => true)",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 8b:\\ one\\ credential\\-shaped\\ value\\ does\\ not\\ decide\\ a\\ column,\\ and\\ is\\ never\\ published$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 8b: one credential-shaped value does not decide a column, and is never published",
+          "expected": "F8b: credential value published"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f8-ean-is-card",
+      "claim": "Finding 8: an EAN-13 barcode column is not a card-number column (15-19 digits).",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "      digits.length >= 15 &&",
+      "replacement": "      digits.length >= 13 &&",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 8a:\\ barcodes\\ and\\ UUIDs\\ are\\ not\\ secrets$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 8a: barcodes and UUIDs are not secrets",
+          "expected": "F8a: EAN-13 is secret"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f8-uuid-secret",
+      "claim": "Finding 8: a canonical UUID id column is not secret.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "  if (UUID.test(text)) return false;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 8a:\\ barcodes\\ and\\ UUIDs\\ are\\ not\\ secrets$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 8a: barcodes and UUIDs are not secrets",
+          "expected": "F8a: UUID is secret"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f9-currencies-added",
+      "claim": "Finding 9: an own total is never compared with a sum across currencies.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "else if (byCurrency.size > 1) {",
+      "replacement": "else if (false) {",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 9:\\ an\\ own\\ total\\ is\\ compared\\ per\\ currency,\\ never\\ across\\ currencies$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 9: an own total is compared per currency, never across currencies",
+          "expected": "F9: currencies added together"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f10-exponent-unbounded",
+      "claim": "Finding 10: a stored number with an exponent beyond double range is not read (no unbounded bigint work).",
+      "file": "packages/runtime/src/import-profile/exact-decimal.ts",
+      "original": "    if (!(Math.abs(shift) <= MAX_EXPONENT)) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 10:\\ a\\ stored\\ number\\ with\\ an\\ exponent\\ beyond\\ double\\ range\\ is\\ not\\ a\\ number$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 10: a stored number with an exponent beyond double range is not a number",
+          "expected": "F10: huge exponent read"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f11-column-code",
+      "claim": "Finding 11: more than 64 columns is refused with aiImport.tooManyColumns.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "      'aiImport.tooManyColumns',\n      `${table.sheet}: more than ${FILE_TABLE_LIMITS.columns} columns`,",
+      "replacement": "      'aiImport.tooManyRows',\n      `${table.sheet}: more than ${FILE_TABLE_LIMITS.columns} columns`,",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 11:\\ more\\ than\\ 64\\ columns\\ is\\ refused\\ with\\ its\\ own\\ code$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 11: more than 64 columns is refused with its own code",
+          "expected": "F11: column limit code"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f12-amount-scale-silent",
+      "claim": "Claim 1 (finding 12): a value with more decimals than its currency is a bad row.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "              badRows.push({ row: line.row, reason: 'amountScale', column });\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^bad\\ rows:\\ more\\ decimals\\ than\\ the\\ currency,\\ extra\\ cells;\\ currencies\\ are\\ never\\ converted$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "bad rows: more decimals than the currency, extra cells; currencies are never converted",
+          "expected": "-   '2:amountScale',"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f12-full-row-total",
+      "claim": "Claim 2 (finding 12): a Total ... name on a full data row with text stays data even when its number is the sum above.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "      (!isFull(line) || onlyNumbers(line)),",
+      "replacement": "      true,",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^a\\ \"Total\\ \\.\\.\\.\"\\ name\\ on\\ a\\ full\\ data\\ row\\ stays\\ data$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "a \"Total ...\" name on a full data row stays data",
+          "expected": "claim 2: full named row is data"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f12-value-secret",
+      "claim": "Claim 6 (finding 12): a column whose values are mostly credential-shaped is secret: no samples, key or relation.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "    if (isSecretShapedName(name) || secretValues.length * 2 > texts.length) {",
+      "replacement": "    if (isSecretShapedName(name)) {",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^a\\ column\\ whose\\ values\\ look\\ like\\ credentials\\ is\\ secret\\ whatever\\ its\\ name$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "a column whose values look like credentials is secret whatever its name",
+          "expected": "\\+   secret: false,"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f12-row-limit",
+      "claim": "Claim 7 (finding 12): the profiler refuses a table beyond FILL's 500 rows.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "  if (table.rows.length > FILE_TABLE_LIMITS.rows) {",
+      "replacement": "  if (false) {",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^the\\ profiler\\ stays\\ inside\\ the\\ FileTable\\ limits$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "the profiler stays inside the FileTable limits",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f13-not-unique-stable",
+      "claim": "Finding 13: a key with blanks or duplicates is not a stable row identity.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "        ? { stable: false, reason: 'keyNotUnique', key: primary.columns }",
+      "replacement": "        ? { stable: true, key: primary.columns }",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^keys,\\ blank\\ keys\\ and\\ folded\\ duplicates\\ \\(C\\-007\\ /\\ c\\-007\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "keys, blank keys and folded duplicates (C-007 / c-007)",
+          "expected": "\\+   stable: true"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f13-free-text-stable",
+      "claim": "Finding 13: a unique free-text column is not taken as the file's row identity.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "          ? { stable: false, reason: 'keyNotNamed', key: primary.columns }",
+      "replacement": "          ? { stable: true, key: primary.columns }",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 13:\\ a\\ unique\\ free\\-text\\ column\\ is\\ a\\ candidate,\\ not\\ a\\ stable\\ row\\ identity$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 13: a unique free-text column is a candidate, not a stable row identity",
+          "expected": "F13: free text taken as identity"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f14-group-header",
+      "claim": "Finding 14: a one-cell data row is not dropped as a group header unless it heads a group.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "    if (named || mostlyEmpty(column)) kinds[index] = 'groupHeader';",
+      "replacement": "    kinds[index] = 'groupHeader';",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 14:\\ a\\ one\\-cell\\ data\\ row\\ is\\ not\\ a\\ group\\ header\\ unless\\ it\\ heads\\ a\\ group$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 14: a one-cell data row is not a group header unless it heads a group",
+          "expected": "F14: one-cell data row dropped"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-f15-title-header",
+      "claim": "Finding 15: a two-cell title row is not taken as the header of a wider table.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "    if (widthOf(line) >= modeOf(following)) {",
+      "replacement": "    if (true) {",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^finding\\ 15:\\ a\\ title\\ row\\ of\\ two\\ text\\ cells\\ is\\ not\\ the\\ header\\ of\\ a\\ wider\\ table$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "finding 15: a title row of two text cells is not the header of a wider table",
+          "expected": "F15: title row taken as header"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-dl-licence-secret",
+      "claim": "A driver's-licence column (AIM-0 gold: rental-repair \"DL #\") is secret: only its index and name are published, never its values.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "  'cvc',\n  'dl',\n]);",
+      "replacement": "  'cvc',\n]);",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^the\\ AIM\\-0\\ corpus:\\ the\\ profiler\\ never\\ silently\\ contradicts\\ the\\ gold\\ answers$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "the AIM-0 corpus: the profiler never silently contradicts the gold answers",
+          "expected": "rental-repair/customers: DL # not secret"
+        }
+      ]
+    }
+  ]
+}

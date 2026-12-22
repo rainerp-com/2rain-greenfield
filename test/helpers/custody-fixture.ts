@@ -13,6 +13,7 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { compileOpenItems } from './open-item-fixture.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
 import type { Authored } from './line-totals-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const ns = 'northstar.app:';
 const id = (prefix: string, local: string) => ns + prefix + '.custom_' + local;
@@ -329,7 +330,7 @@ export function custodyApplication() {
     ),
   );
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   return {
     schemaVersion: 'northstar.web:compiled-application-release/v1',

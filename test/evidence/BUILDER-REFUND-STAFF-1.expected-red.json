@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-REFUND-STAFF-1",
+  "entries": [
+    {
+      "name": "refund-staff-live-read",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "claim": "Offer a credit only when the actor can read it and its customer now.",
+      "original": "if ((await queries.previewEligibility(view, id, null)) !== 'eligible') {",
+      "replacement": "if (false) {",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "staff refund preview refuses hidden, altered and stale choices"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "staff refund preview refuses hidden, altered and stale choices",
+          "expected": "staff refund preview accepted an unreadable credit"
+        }
+      ]
+    },
+    {
+      "name": "refund-staff-exact-terms",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Read exactly the four choices; refuse any altered request.",
+      "original": "(Object.keys(input).sort().join() !== REQUEST_KEYS.join() &&\n      (Object.keys(input).sort().join() !== TARGET_ISSUE_KEYS.join() ||\n        input.targetIssue !== true)) ||",
+      "replacement": "('targetIssue' in input && (Object.keys(input).sort().join() !== TARGET_ISSUE_KEYS.join() || input.targetIssue !== true)) ||",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "staff refund preview refuses hidden, altered and stale choices"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "staff refund preview refuses hidden, altered and stale choices",
+          "expected": "staff refund preview accepted an extra term"
+        }
+      ]
+    }
+  ]
+}

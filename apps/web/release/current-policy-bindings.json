@@ -9,12 +9,27 @@
       },
       {
         "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_books_close",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_books_reopen",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
         "permissionId": "northstar.app:permission.bookkeeping_books_start_set",
         "resource": "northstar.app:entity.legal_entity"
       },
       {
         "action": "transition",
         "permissionId": "northstar.app:permission.bookkeeping_chart_setup",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_stock_setup",
         "resource": "northstar.app:entity.legal_entity"
       },
       {
@@ -83,8 +98,58 @@
         "resource": "northstar.app:entity.bookkeeping_draft"
       },
       {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_recognition_run",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
         "action": "read",
         "permissionId": "northstar.app:permission.bookkeeping_report_read",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_bank_deposit",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_bank_reconcile",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_bank_unreconcile",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_fixed_asset_configure",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_fixed_asset_depreciate",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_fixed_asset_dispose",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_intercompany_designate",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_intercompany_post",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_intercompany_reverse",
         "resource": "northstar.app:entity.legal_entity"
       },
       {

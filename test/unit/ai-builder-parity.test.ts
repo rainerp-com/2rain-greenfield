@@ -1,0 +1,1390 @@
+/**
+ * AI-BUILDER-PARITY-1: the parity matrix between the visual builder and the
+ * AI drafter. Owner rule: AI and Customize propose the same editable change
+ * through the same permissions, preview, review and release.
+ *
+ * The rows are ENUMERATED FROM THE BUILDER'S OWN OPTION SETS, never typed
+ * from memory: every form the Customize screen drafts (its `submission.kind`
+ * branches and `patchFromForm` cases), every mode of the contextual staff
+ * builder (`staff-field-preview.ts`: plain field types, linked documents and
+ * their stock plans, charge, chain, receipt, payable, refund) and every
+ * report-page form. A matrix that drops a variation fails (the expected-red
+ * control in test/evidence/AI-BUILDER-PARITY-1.expected-red.json).
+ *
+ * Each row is one of:
+ *  - measured: the builder's own draft function and the drafter's real entry
+ *    point (draftPatchFromRequest, scripted model: no key, no spend) produce
+ *    the same canonical bytes here;
+ *  - via: the drafter path calls the builder's own function (checked in the
+ *    drafter source), bytes compared in that kind's own test, not here;
+ *  - member: the drafter's input IS the patch member schema the form emits;
+ *  - unmeasured: the drafter has its own conversion; not compared yet;
+ *  - gap: the drafter cannot produce this variation today (named, counted);
+ *  - exception: one of the six frozen DRAFTER_EXCEPTIONS.
+ * Closing a gap is one line: change its status to `measured` with a fixture.
+ */
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { patchFromForm } from '../../apps/web/src/customize-screen.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  STAFF_FIELD_TYPES,
+  STAFF_STOCK_PLANS,
+  type StaffLineValueType,
+  type StaffStockPlan,
+} from '../../packages/canonical-model/src/record-members.js';
+import {
+  draftCustomerLink,
+  draftCustomerUploadLink,
+} from '../../packages/customization/src/customer-link.js';
+import {
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  CUSTOMIZATION_MEMBER_SCHEMAS,
+  CUSTOMIZATION_PATCH_KINDS,
+  CustomizationPatchSchema,
+  DRAFT_CUSTOMIZATION_TOOL,
+  DRAFTER_EXCEPTIONS,
+  DRAFTER_KINDS,
+  applyCustomizationPatches,
+  customizationTargets,
+  draftDocumentGeneration,
+  draftingSystemPrompt,
+  drafterKindsOf,
+  draftLineBilling,
+  draftLinkedDocument,
+  draftMoveKinds,
+  draftLineStockEdit,
+  draftPatchFromRequest,
+  draftStockedBooking,
+  lineBillingKey,
+  parseCustomizationPatch,
+  preparePatchForRecording,
+  proposeLinkedDocument,
+  type CustomizationPatchKind,
+  type CustomizationTargets,
+  type DraftingModel,
+  type LinkedDocumentChoice,
+} from '../../packages/customization/src/index.js';
+import {
+  DOCGEN_BILL,
+  docgenBillTypes,
+  docgenTypes,
+  raiseRepairOrder,
+} from '../helpers/docgen-fixture.js';
+import { hostChange, lineStockMember } from '../helpers/line-stock-fixture.js';
+import { asSelection, selectionModel } from '../helpers/new-record-proposal.js';
+import { billableTypes } from '../helpers/billable-fixture.js';
+import {
+  RATED,
+  ratedFormulas,
+  ratedLinkedTypes,
+  ratedSources,
+  ratedTypes,
+} from '../helpers/rated-fixture.js';
+import { draftCollect } from '../../packages/customization/src/collect-draft.js';
+
+type Row = Record<string, unknown>;
+type Pair = { builder: unknown; ai: unknown };
+type Status =
+  | { readonly measured: () => Promise<Pair> }
+  | { readonly via: string }
+  | { readonly member: true }
+  | { readonly unmeasured: string }
+  | { readonly gap: string }
+  | { readonly exception: true };
+interface Variation {
+  readonly kind: CustomizationPatchKind;
+  readonly status: Status;
+}
+
+const ns = 'northstar.app:';
+const read = (path: string) => readFileSync(path, 'utf8');
+const SCREEN = read('apps/web/src/customize-screen.ts');
+const STAFF = read('packages/postgres-provider/src/staff-field-preview.ts');
+const REPORT = read('apps/web/src/customize-report.ts');
+const DRAFTER = read('packages/customization/src/ai-draft.ts');
+const CHANGE_KINDS_DIR = 'packages/customization/src/change-kinds';
+const appBase = JSON.parse(read('apps/web/release/app.authored.json')) as Row;
+const bytes = (value: unknown) => JSON.stringify(value);
+
+// ------------------------------------------------ the builder's option sets
+
+/** Every form the Customize screen drafts, by its own submission kinds. */
+function screenForms(): string[] {
+  const start = SCREEN.indexOf('export function patchFromForm(');
+  const body = SCREEN.slice(start, SCREEN.indexOf('\n}\n', start));
+  return [
+    ...new Set([
+      ...[...SCREEN.matchAll(/submission\.kind === '(\w+)'/gu)].map(
+        (m) => m[1]!,
+      ),
+      ...[...body.matchAll(/case '(\w+)':/gu)].map((m) => m[1]!),
+    ]),
+  ].sort();
+}
+/**
+ * Forms whose one submission kind drafts several variations, each keyed by
+ * the field the screen branches on (asserted present in the screen source).
+ */
+const SCREEN_SPLITS: Readonly<
+  Record<string, Readonly<Record<string, string>>>
+> = {
+  declareDocumentGeneration: {
+    create: 'documentGenerationSubmission(',
+    bill: 'submission.billMapping',
+    collect: 'submission.collectInvoice',
+  },
+  addBookingSlotTasks: {
+    tasks: 'draftBookingSlotTasksChoice(',
+    stock: 'submission.stockAction',
+  },
+  declareCustomerLink: {
+    view: "submission.kind === 'declareCustomerLink'",
+    decide: 'submission.approveOperationId',
+    sign: 'submission.signatureFieldId',
+    submitFiles:
+      "submission.kind === 'declareCustomerLink' && submission.fieldId",
+  },
+};
+/** The contextual staff builder's modes, by the target keys it branches on. */
+function staffModes(): string[] {
+  const modes = new Set(
+    [
+      ...STAFF.matchAll(
+        /target\.(booking|charge|chain|payable|receipt|document|additions)\b/gu,
+      ),
+    ].map((m) => m[1]!),
+  );
+  assert.ok(STAFF.includes('customerCreditRefundPreview('));
+  modes.add('refund');
+  assert.ok(STAFF.includes('draftReceiptPayable('));
+  modes.add('chargeWithReceipt');
+  modes.add('field');
+  return [...modes].sort();
+}
+/** A linked document's own option set: lines alone, each stock plan, and its add-ons. */
+const DOCUMENT_ADDONS = [
+  'invoice',
+  'stockLimitLabel',
+  'progressLabel',
+  // OWNER-REPAIR-1: the three boxes of a new record with lines.
+  'openApproval',
+  'recordCost',
+  'timeEntries',
+] as const;
+function expectedKeys(): string[] {
+  const keys: string[] = [];
+  for (const form of screenForms()) {
+    const split = SCREEN_SPLITS[form];
+    if (!split) keys.push(`screen ${form}`);
+    else
+      for (const [variation, marker] of Object.entries(split)) {
+        assert.ok(SCREEN.includes(marker), `${form}: ${marker}`);
+        keys.push(`screen ${form} · ${variation}`);
+      }
+  }
+  for (const mode of staffModes()) {
+    if (mode === 'field')
+      for (const type of STAFF_FIELD_TYPES) keys.push(`staff field · ${type}`);
+    else if (mode === 'document') {
+      keys.push('staff document · lines');
+      for (const plan of STAFF_STOCK_PLANS)
+        keys.push(`staff document · stock ${plan}`);
+      for (const addon of DOCUMENT_ADDONS) {
+        assert.ok(STAFF.includes(`target.document.${addon}`), addon);
+        keys.push(`staff document · ${addon}`);
+      }
+    } else keys.push(`staff ${mode}`);
+  }
+  for (const call of ['draftReport', 'draftMeasure']) {
+    assert.ok(REPORT.includes(call + '('));
+    keys.push(`report ${call}`);
+  }
+  return keys.sort();
+}
+
+// ------------------------------------------------------------- fixtures
+
+function scripted(kind: string, input: unknown): DraftingModel {
+  const answers = [
+    {
+      name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      // The kinds the answer uses (a change set's members), as a model would.
+      input: {
+        kinds: [
+          ...new Set(
+            [kind, ...drafterKindsOf(input)].filter((k) => k !== 'changeSet'),
+          ),
+        ],
+      },
+    },
+    { name: DRAFT_CUSTOMIZATION_TOOL, input },
+  ];
+  let index = 0;
+  return {
+    modelId: 'ai-builder-parity-scripted',
+    next() {
+      const answer = answers[index++];
+      return Promise.resolve({
+        text: answer ? '' : 'no tool',
+        toolCalls: answer ? [{ id: `c${String(index)}`, ...answer }] : [],
+      });
+    },
+  };
+}
+/** The drafter's real entry point; returns the parsed patch or fails. */
+async function aiPatch(
+  targets: CustomizationTargets,
+  kind: string,
+  input: unknown,
+  definition?: Row,
+): Promise<unknown> {
+  const result = await draftPatchFromRequest(
+    scripted(kind, input),
+    'Make the change the owner asked for',
+    targets,
+    ...(definition ? [{ definition }] : []),
+  );
+  assert.ok(
+    'status' in result && result.status === 'parsed',
+    `the drafter did not produce ${kind}: ${JSON.stringify(result).slice(0, 600)}`,
+  );
+  return result.patch;
+}
+function parsed(member: unknown): unknown {
+  const result = parseCustomizationPatch(member);
+  assert.ok(result.status === 'parsed', JSON.stringify(result).slice(0, 600));
+  return result.patch;
+}
+function appliedOver(on: Row, ...members: unknown[]): Row {
+  const result = applyCustomizationPatches(
+    on as never,
+    members.map((m) =>
+      preparePatchForRecording(CustomizationPatchSchema.parse(m)),
+    ),
+    undefined,
+    true,
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result).slice(0, 600));
+  return result.authored as Row;
+}
+const targetsOf = (authored: Row) =>
+  customizationTargets(
+    normalizeApplicationPackage(authored) as unknown as Parameters<
+      typeof customizationTargets
+    >[0],
+  );
+
+/** A record type with a contact, a lifecycle, a published template and a files field. */
+const linkFixture = (() => {
+  const entity = ns + 'entity.custom_repair_estimate';
+  const contact = ns + 'relation.custom_repair_estimate_approver';
+  const revisionId = ns + 'revision.custom_repair_estimate_1';
+  const filesField = ns + 'field.custom_repair_estimate_photos';
+  const category = ns + 'category.custom_repair_estimate_customer_photo';
+  const authored = appliedOver(
+    appliedOver(
+      appBase,
+      {
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addRecordType',
+            label: 'Repair estimate',
+            companyOwnership: 'entityOwned',
+            fields: [{ label: 'Name', type: 'text', required: true }],
+          },
+          {
+            kind: 'addLink',
+            entity,
+            target: ns + 'entity.party',
+            recipientScope: 'tenantShared',
+            label: 'Approver',
+            required: false,
+          },
+          {
+            kind: 'addLineTable',
+            entity,
+            label: 'Lines',
+            fields: [{ label: 'Description', type: 'text', required: true }],
+          },
+        ],
+      },
+      {
+        kind: 'declareLifecycle',
+        entity,
+        initial: 'Awaiting customer',
+        states: [
+          { label: 'Awaiting customer' },
+          { label: 'Accepted' },
+          { label: 'Turned down' },
+        ],
+        transitions: [
+          { label: 'Accept', from: 'Awaiting customer', to: 'Accepted' },
+          { label: 'Turn down', from: 'Awaiting customer', to: 'Turned down' },
+          { label: 'Reopen', from: 'Accepted', to: 'Awaiting customer' },
+        ],
+      },
+    ),
+    {
+      kind: 'addDocumentTemplateRevision',
+      schemaVersion: 'northstar.document-template-revision/v1',
+      templateId: ns + 'template.custom_repair_estimate',
+      revisionId,
+      previousRevisionId: null,
+      entityId: entity,
+      label: 'Repair estimate for decision',
+      documentKind: 'workOrder',
+      headerQueryId: ns + 'query.custom_repair_estimate_get',
+      identityFieldId: ns + 'field.custom_repair_estimate_name',
+      currencyFieldId: null,
+      format: {
+        locale: 'en-CA',
+        timeZone: 'America/Edmonton',
+        currency: 'CAD',
+        dateStyle: 'medium',
+        numberGrouping: true,
+        pageSize: 'LETTER',
+      },
+      layout: [
+        { kind: 'heading', text: 'Repair estimate' },
+        {
+          kind: 'field',
+          label: 'Reference',
+          fieldId: ns + 'field.custom_repair_estimate_name',
+        },
+      ],
+      pageNumbers: true,
+    },
+    {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addDocumentField',
+          schemaVersion: 'northstar.document-field/v1',
+          type: 'files',
+          entityId: entity,
+          fieldId: filesField,
+          label: 'Photos',
+          maxCount: 10,
+          required: false,
+          allowedCategoryIds: [category],
+        },
+        {
+          kind: 'addUploadCategory',
+          schemaVersion: 'northstar.document-category/v1',
+          categoryId: category,
+          entityId: entity,
+          fieldId: filesField,
+          label: 'Customer photo',
+          contentTypes: ['image/jpeg'],
+          maxBytes: 5_000_000,
+          maxCount: 5,
+          required: false,
+          retentionClass: ns + 'retention.standard',
+          visibility: 'customer',
+          documentExpiryDate: null,
+        },
+      ],
+    },
+  );
+  const targets = targetsOf(authored);
+  const publication = targets.customerLinkTargets?.find(
+    (t) => t.revisionId === revisionId,
+  );
+  assert.ok(publication?.moves, 'the estimate offers its moves');
+  const move = (label: string) =>
+    publication.moves!.find((m) => m.label === label)!.operationId;
+  const base = {
+    kind: 'declareCustomerLink',
+    label: 'Estimate for the approver',
+    revisionId,
+    contactRelationId: contact,
+    maximumLifetimeHours: 8,
+  };
+  return {
+    targets,
+    view: base,
+    decide: {
+      ...base,
+      label: 'Estimate decision',
+      approveOperationId: move('Accept'),
+      declineOperationId: move('Turn down'),
+    },
+    upload: {
+      kind: 'declareCustomerLink',
+      label: 'Send us photos',
+      fieldId: filesField,
+      categoryIds: [category],
+      contactRelationId: contact,
+      maximumLifetimeHours: 12,
+    },
+  };
+})();
+
+/** A linked request with priced lines and an invoice type the billing button can draft. */
+function billingFixture() {
+  const request = draftLinkedDocument(
+    appBase,
+    ns + 'entity.location',
+    'Outgoing requests',
+    'number',
+    {
+      linesLabel: 'Entries',
+      valueLabel: 'Requested',
+      columns: [
+        { label: 'Unit rate', format: 'exactDecimal' },
+        { label: 'Charge', format: 'money' },
+      ],
+      headerReference: { label: 'Customer', target: ns + 'entity.party' },
+      reference: { label: 'Product', target: ns + 'entity.item' },
+      stock: 'demandAndTake',
+    },
+  );
+  const invoice = {
+    kind: 'changeSet',
+    patches: [
+      ...docgenBillTypes()
+        .patches.slice(1, 6)
+        .map((member) =>
+          member.kind === 'addLink'
+            ? { ...member, target: ns + 'entity.party' }
+            : member,
+        ),
+      {
+        kind: 'declareOpenItemPosting',
+        entity: DOCGEN_BILL.invoice,
+        defaultRoleId: 'northstar.ledger:role.revenue',
+        allowedRoleIds: ['northstar.ledger:role.revenue'],
+      },
+    ],
+  };
+  const targets = targetsOf(appliedOver(appBase, request, invoice));
+  const offered = targets.lineBilling ?? [];
+  assert.ok(offered.length > 0, 'the billing button is offered');
+  return { targets, key: lineBillingKey(offered[0]!) };
+}
+
+const measured = (run: () => Promise<Pair>) => ({ measured: run });
+function lazy<T>(make: () => T) {
+  let made: { value: T } | undefined;
+  return () => (made ??= { value: make() }).value;
+}
+
+// ---------------------------------------------------------------- matrix
+
+/**
+ * AI-NEW-RECORD-1: "New record with lines". The builder side is the form's own
+ * draftLinkedDocument over the typed choices; the AI side is the signed-in
+ * Builder's assistant (proposeLinkedDocument, scripted model), whose answer
+ * fills in the same form.
+ */
+const PARTY = { target: ns + 'entity.party', label: 'Customer' };
+const ITEM = { target: ns + 'entity.item', label: 'Product' };
+const LOCATION = { target: ns + 'entity.location', label: 'Location' };
+const typedDocument = (document: Partial<LinkedDocumentChoice> = {}) => ({
+  label: 'Jobs',
+  fieldType: 'exactDecimal' as const,
+  document: {
+    linesLabel: 'Work lines',
+    valueLabel: 'Quantity',
+    columns: [{ label: 'Charge', format: 'money' as const }],
+    headerReference: PARTY,
+    reference: ITEM,
+    ...document,
+  },
+});
+/** A published supply plan with a Unit on each line, to receive against. */
+const supplied = lazy(() =>
+  appliedOver(
+    appBase,
+    draftLinkedDocument(
+      appBase,
+      LOCATION.target,
+      'Purchases',
+      'exactDecimal',
+      typedDocument({
+        columns: [{ label: 'Unit', format: 'shortCode' }],
+        stock: 'supply',
+      }).document,
+    ),
+  ),
+);
+const PURCHASE = { target: ns + 'entity.custom_purchases', label: 'Purchase' };
+const newRecord = (
+  document: Partial<LinkedDocumentChoice> = {},
+  on: () => Row = () => appBase,
+  readable = [PARTY, ITEM, LOCATION],
+) =>
+  measured(async () => {
+    const typed = typedDocument(document);
+    const authored = on();
+    const answer = await proposeLinkedDocument(
+      selectionModel([asSelection(typed)]),
+      'Make the record the owner asked for',
+      {
+        definition: normalizeApplicationPackage(authored) as unknown as Row,
+        parent: LOCATION,
+        readable,
+      },
+    );
+    assert.ok(answer.status === 'proposed', JSON.stringify(answer));
+    const change = (choice: {
+      label: string;
+      fieldType: StaffLineValueType;
+      document: LinkedDocumentChoice;
+    }) =>
+      draftLinkedDocument(
+        authored,
+        LOCATION.target,
+        choice.label,
+        choice.fieldType,
+        choice.document,
+      );
+    return { builder: change(typed), ai: parsed(change(answer)) };
+  });
+const receiving = {
+  columns: [],
+  headerReference: PURCHASE,
+};
+/** One full set of choices for each stock action of the form. */
+const NEW_RECORD_STOCK: Readonly<Record<StaffStockPlan, Status>> = {
+  supply: newRecord({ stock: 'supply' }),
+  demand: newRecord({ stock: 'demand' }),
+  demandAndTake: newRecord({ stock: 'demandAndTake' }),
+  demandAndTakeWithCost: newRecord({ stock: 'demandAndTakeWithCost' }),
+  receive: newRecord({ ...receiving, stock: 'receive' }, supplied, [
+    ITEM,
+    PURCHASE,
+  ]),
+  receiveAgainstLines: newRecord(
+    { ...receiving, stock: 'receiveAgainstLines' },
+    supplied,
+    [ITEM, PURCHASE],
+  ),
+  receiveAgainstSupply: newRecord(
+    { ...receiving, stock: 'receiveAgainstSupply', enteredUnits: true },
+    supplied,
+    [ITEM, PURCHASE],
+  ),
+  receiveAgainstSupplyWithCost: newRecord(
+    { ...receiving, stock: 'receiveAgainstSupplyWithCost' },
+    supplied,
+    [ITEM, PURCHASE],
+  ),
+};
+const BILLED = {
+  label: 'Customer bill',
+  amountLabel: 'Charge',
+  prefix: 'CB',
+  receipt: {
+    label: 'Customer receipt',
+    prefix: 'RC',
+    applicationLabel: 'Payment allocation',
+  },
+};
+const GAP_STAFF_SETTLEMENT = (fn: string) =>
+  `The contextual staff builder drafts this with ${fn} over its readable picker lists; the drafter has no changeSet selection for it. Follow-up: a guided selection rebuilt with ${fn}, like supplierSettlement.`;
+
+export const MATRIX: Readonly<Record<string, Variation>> = {
+  // ---------------------------------------------- Customize screen forms
+  'screen addAddressField': {
+    kind: 'addAddressField',
+    status: {
+      unmeasured:
+        'The screen writes the member inline; the drafter builds it with addressFieldMember.',
+    },
+  },
+  'screen addBoardViewRevision': {
+    kind: 'addBoardViewRevision',
+    status: { via: 'draftBoardRevision' },
+  },
+  'screen addBookingSlotTasks · stock': {
+    kind: 'addBookingSlotTasks',
+    status: { via: 'draftSlotStock' },
+  },
+  'screen addBookingSlotTasks · tasks': {
+    kind: 'addBookingSlotTasks',
+    status: { via: 'draftBookingSlotTasksChoice' },
+  },
+  'screen declareBookingSlot': {
+    kind: 'declareBookingSlot',
+    status: { via: 'draftBookingSlot' },
+  },
+  'screen addCalculatedDisplayField': {
+    kind: 'addCalculatedDisplayField',
+    status: { via: 'calculatedDisplayDraft' },
+  },
+  'screen addCalendarViewRevision': {
+    kind: 'addCalendarViewRevision',
+    status: { via: 'draftCalendarRevision' },
+  },
+  'screen addChoice': { kind: 'addChoice', status: { member: true } },
+  'screen addDateTimeField': {
+    kind: 'addDateTimeField',
+    status: { member: true },
+  },
+  'screen addDocumentField': {
+    kind: 'addDocumentField',
+    status: {
+      unmeasured:
+        'The screen writes the files field inline; the drafter builds it with documentFieldMembers.',
+    },
+  },
+  'screen addDocumentTemplateRevision': {
+    kind: 'addDocumentTemplateRevision',
+    status: {
+      unmeasured:
+        'The screen builds the revision from its form (document-template-form.ts); the drafter with draftDocumentTemplate.',
+    },
+  },
+  'screen addField': {
+    kind: 'addField',
+    status: measured(async () => {
+      const form = {
+        kind: 'addField',
+        entity: ns + 'entity.location',
+        field_1_label: 'Dock notes',
+        field_1_type: 'text',
+        field_2_label: 'Bay',
+        field_2_type: 'choice',
+        field_2_options: 'North, South',
+      };
+      const builder = patchFromForm(form as never);
+      return {
+        builder: parsed(builder),
+        ai: await aiPatch(targetsOf(appBase), 'addField', builder),
+      };
+    }),
+  },
+  'screen addLayoutRevision': {
+    kind: 'addLayoutRevision',
+    status: { via: 'layoutCommand' },
+  },
+  'screen addLink': {
+    kind: 'addLink',
+    status: measured(async () => {
+      // A link added later to a record type you built (optional only).
+      const builder = patchFromForm({
+        kind: 'addLink',
+        entity: ns + 'entity.custom_repair_estimate',
+        label: 'Site contact',
+        target: ns + 'entity.party',
+      } as never);
+      return {
+        builder: parsed(builder),
+        ai: await aiPatch(linkFixture.targets, 'addLink', builder),
+      };
+    }),
+  },
+  // POSTING-RULES-3: "When <record> posts to the books" and its end draft
+  // the member itself, the drafter's own input (batch-246 review L5 closed).
+  'screen addPostingRule': {
+    kind: 'addPostingRule',
+    status: { member: true },
+  },
+  'screen endPostingRule': {
+    kind: 'endPostingRule',
+    status: { member: true },
+  },
+  'screen addLinkedStep': {
+    kind: 'addLinkedStep',
+    status: { via: 'draftLinkedStep' },
+  },
+  'screen addMapPlacement': {
+    kind: 'addMapPlacement',
+    status: {
+      unmeasured:
+        'The screen writes the placement inline; the drafter builds it with mapPlacementMember.',
+    },
+  },
+  'screen addMapViewRevision': {
+    kind: 'addMapViewRevision',
+    status: { via: 'draftMapRevision' },
+  },
+  'screen addMeasureRevision': {
+    kind: 'addMeasureRevision',
+    status: { via: 'draftMeasure' },
+  },
+  'screen addMetricCard': { kind: 'addMetricCard', status: { member: true } },
+  'screen addPopupActionRevision': {
+    kind: 'addPopupActionRevision',
+    status: { via: 'popupCommand' },
+  },
+  'screen addRatio': {
+    kind: 'addCalculatedDisplayField',
+    status: {
+      unmeasured:
+        'The screen drafts a ratio with ratioDraft; the drafter drafts calculated displays with calculatedDisplayDraft and has no ratio choice.',
+    },
+  },
+  'screen addRecordTemplateBindingRevision': {
+    kind: 'addRecordTemplateBindingRevision',
+    status: { via: 'draftTemplateBinding' },
+  },
+  'screen addRecordType': {
+    kind: 'addRecordType',
+    status: measured(async () => {
+      const builder = patchFromForm({
+        kind: 'addRecordType',
+        label: 'Service visit',
+        companyOwnership: 'entityOwned',
+        field_1_label: 'Summary',
+        field_1_type: 'text',
+        field_1_required: 'on',
+        link_1_label: 'Customer',
+        link_1_target: ns + 'entity.party',
+        lines_label: 'Parts',
+        line_1_label: 'Part',
+        line_1_type: 'text',
+        initial: 'Booked',
+        state_1_label: 'Booked',
+        state_2_label: 'Done',
+        transition_1_label: 'Finish',
+        transition_1_from: 'Booked',
+        transition_1_to: 'Done',
+      } as never);
+      return {
+        builder: parsed(builder),
+        ai: await aiPatch(targetsOf(appBase), 'addRecordType', builder),
+      };
+    }),
+  },
+  'screen addReportRevision': {
+    kind: 'addReportRevision',
+    status: { via: 'draftReport' },
+  },
+  'screen addSignatureSlot': {
+    kind: 'addDocumentField',
+    status: { via: 'draftSignatureSlot' },
+  },
+  'screen addStageTotal': {
+    kind: 'addDerivedValue',
+    status: { member: true },
+  },
+  'screen addTimeEntries': {
+    kind: 'addTimeEntries',
+    status: { exception: true },
+  },
+  'screen addTimeTotal': { kind: 'addDerivedValue', status: { member: true } },
+  // UNIVERSAL-CALCULATIONS-1: the formula editor drafts addDerivedValue,
+  // which the drafter emits directly (listed at the RATED-SOURCES-1 merge).
+  'screen addFormula': { kind: 'addDerivedValue', status: { member: true } },
+  'screen addTimelineViewRevision': {
+    kind: 'addTimelineViewRevision',
+    status: { via: 'draftTimelineViewFromInput' },
+  },
+  'screen addValidation': {
+    kind: 'addValidation',
+    status: { via: 'literalValidationDraft' },
+  },
+  'screen addWorkLog': { kind: 'addWorkLog', status: { exception: true } },
+  'screen amendSignatureConsent': {
+    kind: 'amendSignatureConsent',
+    status: { via: 'consentAmendMembers' },
+  },
+  'screen arrangeLayout': { kind: 'arrangeLayout', status: { member: true } },
+  'screen bindRatePlan': {
+    kind: 'bindRatePlan',
+    status: { via: 'draftRatePlanBinding' },
+  },
+  'screen declareCustomerLink · view': {
+    kind: 'declareCustomerLink',
+    status: measured(async () => ({
+      builder: draftCustomerLink(
+        linkFixture.targets.customerLinkTargets ?? [],
+        linkFixture.view,
+      ),
+      ai: await aiPatch(
+        linkFixture.targets,
+        'declareCustomerLink',
+        linkFixture.view,
+      ),
+    })),
+  },
+  'screen declareCustomerLink · decide': {
+    kind: 'declareCustomerLink',
+    status: measured(async () => ({
+      builder: draftCustomerLink(
+        linkFixture.targets.customerLinkTargets ?? [],
+        linkFixture.decide,
+      ),
+      ai: await aiPatch(
+        linkFixture.targets,
+        'declareCustomerLink',
+        linkFixture.decide,
+      ),
+    })),
+  },
+  'screen declareCustomerLink · sign': {
+    kind: 'declareCustomerLink',
+    status: { via: 'draftCustomerLinkFromInput' },
+  },
+  'screen declareCustomerLink · submitFiles': {
+    kind: 'declareCustomerLink',
+    status: measured(async () => ({
+      builder: draftCustomerUploadLink(
+        linkFixture.targets.customerUploadTargets ?? [],
+        linkFixture.upload,
+      ),
+      ai: await aiPatch(
+        linkFixture.targets,
+        'declareCustomerLink',
+        linkFixture.upload,
+      ),
+    })),
+  },
+  // RESOURCE-ALLOCATION-1 (review fix): the screen's resource-plan form drafts
+  // through draftResourcePlanChange, which builds on draftResourceBlock, the
+  // function the drafter calls; the plan bytes are compared in
+  // test/unit/resource-allocation.test.ts, not here (batch 245).
+  'screen declareResourceBlock': {
+    kind: 'declareResourceBlock',
+    status: {
+      unmeasured:
+        'the screen wraps draftResourceBlock in draftResourcePlanChange; the drafter calls draftResourceBlock directly',
+    },
+  },
+  'screen declareDocumentGeneration · create': {
+    kind: 'declareDocumentGeneration',
+    status: measured(async () => {
+      const member = raiseRepairOrder() as Row;
+      const target = member.target as Row;
+      const lines = target.lines as Row | undefined;
+      const choice = {
+        kind: 'declareDocumentGeneration',
+        label: member.label,
+        raiseFrom: member.source,
+        creates: target.entity,
+        backLink: target.backLink,
+        copy: target.header,
+        ...(lines && {
+          copyLines: { from: lines.from, to: lines.to, copy: lines.map },
+        }),
+        repeat: target.repeat,
+      };
+      const targets = targetsOf(appliedOver(appBase, docgenTypes()));
+      return {
+        builder: draftDocumentGeneration(
+          targets.documentGenerations ?? [],
+          choice,
+        ),
+        ai: await aiPatch(targets, 'declareDocumentGeneration', choice),
+      };
+    }),
+  },
+  'screen declareDocumentGeneration · bill': {
+    kind: 'declareDocumentGeneration',
+    status: measured(async () => {
+      const { targets, key } = billingFixture();
+      return {
+        builder: draftLineBilling(targets.lineBilling ?? [], key, 'Bill lines')
+          .member,
+        ai: await aiPatch(targets, 'declareDocumentGeneration', {
+          kind: 'declareDocumentGeneration',
+          label: 'Bill lines',
+          billMapping: key,
+        }),
+      };
+    }),
+  },
+  // RATED-SOURCES-1: the collect form and the drafter's collect choice.
+  'screen declareDocumentGeneration · collect': {
+    kind: 'declareDocumentGeneration',
+    status: measured(async () => {
+      const targets = targetsOf(
+        appliedOver(
+          appBase,
+          ...billableTypes(),
+          ratedTypes(),
+          ratedLinkedTypes(),
+          ratedFormulas(),
+        ),
+      );
+      const collect = {
+        invoice: RATED.invoice,
+        period: {
+          from: RATED.field('invoice_period_from'),
+          to: RATED.field('invoice_period_to'),
+        },
+        sources: ratedSources(),
+      };
+      return {
+        builder: draftCollect(
+          targets.collect ?? [],
+          'Collect billable',
+          collect,
+        ),
+        ai: await aiPatch(targets, 'declareDocumentGeneration', {
+          kind: 'declareDocumentGeneration',
+          label: 'Collect billable',
+          collect,
+        }),
+      };
+    }),
+  },
+  'screen declareJournalCostObject': {
+    kind: 'declareJournalCostObject',
+    status: { member: true },
+  },
+  'screen declareLineFill': {
+    kind: 'declareLineFill',
+    status: {
+      unmeasured:
+        'The screen drafts a fill with lineFillSubmission over one listed offer; the drafter with lineFillMember over the same offers.',
+    },
+  },
+  'screen declareLineStock': {
+    kind: 'declareLineStock',
+    status: { via: 'draftLineStock' },
+  },
+  // MOVE-KIND-1: "What a move means" drafts an extendLifecycle meaning;
+  // the drafter proposes the same member with the same labels.
+  'screen declareMoveKinds': {
+    kind: 'extendLifecycle',
+    status: measured(async () => {
+      const targets = linkFixture.targets;
+      const builder = draftMoveKinds(
+        targets.moveKinds ?? [],
+        ns + 'entity.custom_repair_estimate',
+        ['Turn down'],
+      );
+      return {
+        builder: parsed(builder),
+        ai: await aiPatch(targets, 'extendLifecycle', builder),
+      };
+    }),
+  },
+  // HOLD-EDIT-1: "How <record> holds stock" drafts an extendLifecycle with
+  // stock; the drafter proposes the same member with the same labels.
+  'screen editLineStock': {
+    kind: 'extendLifecycle',
+    status: measured(async () => {
+      const authored = appliedOver(
+        appBase,
+        hostChange(),
+        lineStockMember(
+          { noun: 'parts' },
+          {
+            take: {
+              when: 'button',
+              inStates: [ns + 'state.custom_repair_order_parts_used'],
+            },
+            hold: {
+              on: [ns + 'operation.custom_repair_order_action_parts_used'],
+              releaseOn: [
+                ns + 'operation.custom_repair_order_action_cancel',
+                ns + 'operation.custom_repair_order_action_invoice',
+              ],
+            },
+          },
+        ),
+      );
+      const targets = targetsOf(authored);
+      const [target] = targets.lineStockEdits ?? [];
+      const shown = Object.fromEntries(
+        target!.moves.map((m) => [m.label, m.does]),
+      );
+      const builder = draftLineStockEdit(targets.lineStockEdits ?? [], {
+        lines: target!.lines,
+        moves: { ...shown, Reopen: 'releases' },
+        shown,
+      });
+      return {
+        builder: parsed(builder),
+        ai: await aiPatch(targets, 'extendLifecycle', builder),
+      };
+    }),
+  },
+  'screen declareOpenItemPosting': {
+    kind: 'declareOpenItemPosting',
+    status: {
+      unmeasured:
+        'The screen writes the member inline; the drafter converts its own OpenItemPostingChoiceSchema.',
+    },
+  },
+  'screen declareStructure': {
+    kind: 'declareStructure',
+    status: { member: true },
+  },
+  'screen extendRecordType': { kind: 'addLineTable', status: { member: true } },
+  'screen guardMove': {
+    kind: 'guardMove',
+    status: {
+      unmeasured:
+        'The screen builds the guard inline from the listed move and stages; the drafter with guardMoveMember.',
+    },
+  },
+  'screen limitBookingStates': {
+    kind: 'limitBookingStates',
+    status: { via: 'draftBookingStates' },
+  },
+  'screen narrowPermission': {
+    kind: 'narrowPermission',
+    status: { member: true },
+  },
+  'screen retireDocumentTemplate': {
+    kind: 'retireDocumentTemplate',
+    status: {
+      unmeasured:
+        'The screen writes the retirement inline; the drafter with draftDocumentTemplateRetirement.',
+    },
+  },
+  'screen retireSignatureSlot': {
+    kind: 'retireSignatureSlot',
+    status: { exception: true },
+  },
+  'screen saveListView': { kind: 'saveListView', status: { member: true } },
+  // SANDBOXED-LOGIC-1: the calculation form and the drafter both emit the
+  // `saveLogicBlock` member itself (its bytes: test/unit/logic-block.test.ts).
+  'screen saveLogicBlock': {
+    kind: 'saveLogicBlock',
+    status: { member: true },
+  },
+  'screen setTimeClockRules': {
+    kind: 'setTimeClockRules',
+    status: { exception: true },
+  },
+  'screen unNarrowPermission': {
+    kind: 'unNarrowPermission',
+    status: { member: true },
+  },
+  // ------------------------------------------- the contextual staff builder
+  ...Object.fromEntries(
+    STAFF_FIELD_TYPES.map((type) => [
+      `staff field · ${type}`,
+      {
+        kind: 'addField',
+        status: measured(async () => {
+          // The staff preview's own plain-field member (staff-field-preview.ts).
+          const builder = {
+            kind: 'addField',
+            entity: ns + 'entity.location',
+            field: { type, label: 'Gate code' },
+            screens: 'record',
+          };
+          assert.ok(STAFF.includes("screens: 'record'"));
+          return {
+            builder: parsed(builder),
+            ai: await aiPatch(targetsOf(appBase), 'addField', builder),
+          };
+        }),
+      } satisfies Variation,
+    ]),
+  ),
+  'staff document · lines': {
+    kind: 'changeSet',
+    status: newRecord(),
+  },
+  ...Object.fromEntries(
+    STAFF_STOCK_PLANS.map((plan) => [
+      `staff document · stock ${plan}`,
+      { kind: 'changeSet', status: NEW_RECORD_STOCK[plan] } as Variation,
+    ]),
+  ),
+  'staff document · invoice': {
+    kind: 'changeSet',
+    status: newRecord({ stock: 'demandAndTakeWithCost', invoice: BILLED }),
+  },
+  'staff document · stockLimitLabel': {
+    kind: 'changeSet',
+    status: newRecord({ stock: 'demandAndTake', stockLimitLabel: 'Per slip' }),
+  },
+  'staff document · progressLabel': {
+    kind: 'changeSet',
+    status: newRecord({
+      stock: 'supply',
+      progressLabel: 'Confirmations',
+      progressBaseUnit: true,
+      progressRateLabel: 'Quoted rate',
+    }),
+  },
+  // UNIT-STOCK-2: the assistant drafts the same members, each read over the
+  // ones before it, so one request makes the whole design.
+  'staff booking': {
+    kind: 'changeSet',
+    status: measured(async () => {
+      const design = draftStockedBooking(appBase, 'Visit', {
+        record: 'Tool',
+        itemLink: 'Stock item',
+        homeLink: 'Kept at',
+        outLink: 'Out at',
+        lateDays: 3,
+      });
+      assert.ok(design?.kind === 'changeSet');
+      const [tool, item, home, out, visit] = design.patches;
+      const slotId = `${ns}slot.custom_visit_tool`;
+      const link = (name: string) => `${ns}relation.custom_tool_${name}`;
+      return {
+        builder: parsed(design),
+        ai: await aiPatch(
+          targetsOf(appBase),
+          'changeSet',
+          {
+            kind: 'changeSet',
+            patches: [
+              tool,
+              item,
+              home,
+              out,
+              visit,
+              {
+                kind: 'declareBookableResource',
+                bookableResource: {
+                  action: 'declare',
+                  entityId: `${ns}entity.custom_tool`,
+                },
+              },
+              {
+                kind: 'declareBookingSlot',
+                bookingSlot: {
+                  action: 'declare',
+                  ownerEntityId: `${ns}entity.custom_visit`,
+                  resourceEntityId: `${ns}entity.custom_tool`,
+                  role: 'tool',
+                  roleLabel: 'Tool',
+                  fulfilment: 'tracked',
+                  maxBackdateDays: 3,
+                },
+              },
+              {
+                kind: 'addBookingSlotTasks',
+                bookingSlotTasks: {
+                  action: 'linkStock',
+                  slotId,
+                  item: link('stock_item'),
+                  location: link('kept_at'),
+                  outLocation: link('out_at'),
+                },
+              },
+            ],
+          },
+          normalizeApplicationPackage(appBase) as unknown as Row,
+        ),
+      };
+    }),
+  },
+  'staff document · openApproval': {
+    kind: 'requireApproval',
+    status: newRecord({ stock: 'demandAndTake', openApproval: true }),
+  },
+  'staff document · recordCost': {
+    kind: 'declareJournalCostObject',
+    status: newRecord({ stock: 'demandAndTakeWithCost', recordCost: true }),
+  },
+  // Every box, the invoice and its payment together. Time entries stay one of
+  // the frozen exceptions for a record type that already exists.
+  'staff document · timeEntries': {
+    kind: 'addTimeEntries',
+    status: newRecord({
+      stock: 'demandAndTakeWithCost',
+      openApproval: true,
+      recordCost: true,
+      timeEntries: true,
+      invoice: BILLED,
+    }),
+  },
+  'staff charge': {
+    kind: 'declareDocumentMatch',
+    status: { gap: GAP_STAFF_SETTLEMENT('draftChargeRecord') },
+  },
+  'staff chargeWithReceipt': {
+    kind: 'declareOpenItemApplication',
+    status: { gap: GAP_STAFF_SETTLEMENT('draftReceiptPayable') },
+  },
+  'staff chain': {
+    kind: 'changeSet',
+    status: { gap: GAP_STAFF_SETTLEMENT('draftProgressChain') },
+  },
+  'staff receipt': {
+    kind: 'declareOpenItemApplication',
+    status: { gap: GAP_STAFF_SETTLEMENT('draftSettlement') },
+  },
+  'staff payable': {
+    kind: 'changeSet',
+    status: { via: 'draftSupplierSettlement' },
+  },
+  // BUILDER-EXISTING-1: "Add to <record type>"; bytes compared in
+  // record-additions.test.ts.
+  'staff additions': {
+    kind: 'changeSet',
+    status: { via: 'draftRecordAdditions' },
+  },
+  'staff refund': {
+    kind: 'changeSet',
+    status: { via: 'customerCreditRefundPreview' },
+  },
+  // ------------------------------------------------------- report page
+  'report draftReport': {
+    kind: 'addReportRevision',
+    status: { via: 'draftReport' },
+  },
+  'report draftMeasure': {
+    kind: 'addMeasureRevision',
+    status: { via: 'draftMeasure' },
+  },
+};
+
+/**
+ * Patch kinds no builder form drafts (AI drafting or the typed change only),
+ * so the matrix has no builder variation for them.
+ */
+const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
+  'declareResourceEligibility',
+  'declareBookingClass',
+  'addRatePlanVersion',
+  'declareItemFlow',
+  'addUploadCategory',
+  'extendLifecycle',
+  'requireApproval',
+  'declareDocumentTax',
+  'addPresentationRevision',
+  'addCalendarResourceRowsRevision',
+  'declareBookingSet',
+  'declareOpenItemCarryIn',
+  'saveWorkflow',
+  // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
+  // outside the enumerated builder option sets (batch 245).
+  'saveStaffRole',
+  // LABOUR-COST-1: its form is the declarative descriptor form
+  // (renderChangeKindForm), which proposes through changeKindMembers, the
+  // drafter's own conversion; form-drafter parity is asserted in
+  // declare-permission-by-name-customize.test.ts.
+  'declarePermissionByName',
+  // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
+  // is asserted in declare-labour-cost-customize.test.ts.
+  'declareLabourCost',
+];
+/** Kinds the screen drafts only as members of another form's change set. */
+const INSIDE_FORMS: readonly CustomizationPatchKind[] = [
+  'declareLifecycle', // addRecordType / extendRecordType
+  'declareBookableResource', // declareBookingSlot, for a type no role books yet
+  'declareOpenItem', // the contextual staff builder's invoice
+];
+
+// ----------------------------------------------------------------- tests
+
+const statusOf = (v: Variation) => Object.keys(v.status)[0]!;
+const named = (status: string) =>
+  Object.entries(MATRIX).filter(([, v]) => statusOf(v) === status);
+
+test('the matrix lists exactly the variations the builder can produce (none dropped, none invented)', () => {
+  const expected = expectedKeys();
+  const listed = Object.keys(MATRIX).sort();
+  const dropped = expected.filter((key) => !listed.includes(key));
+  const invented = listed.filter((key) => !expected.includes(key));
+  assert.deepEqual(dropped, [], 'variation dropped from the matrix');
+  assert.deepEqual(invented, [], 'variation the builder does not produce');
+});
+
+test('every change kind is in the matrix, a no-builder kind, or a frozen exception', () => {
+  const covered = new Set<string>([
+    ...Object.values(MATRIX).map((v) => v.kind),
+    ...NO_BUILDER_FORM,
+    ...INSIDE_FORMS,
+    ...Object.keys(DRAFTER_EXCEPTIONS),
+    'changeSet',
+  ]);
+  const missing = CUSTOMIZATION_PATCH_KINDS.filter((k) => !covered.has(k));
+  assert.deepEqual(missing, []);
+});
+
+test('the six drafter exceptions are frozen, and the matrix exceptions are among them', () => {
+  assert.deepEqual(Object.keys(DRAFTER_EXCEPTIONS).sort(), [
+    'addTimeEntries',
+    'addWorkLog',
+    'declareItemFlow',
+    'declareOpenItemCarryIn',
+    'retireSignatureSlot',
+    'setTimeClockRules',
+  ]);
+  for (const [key, v] of named('exception'))
+    assert.ok(v.kind in DRAFTER_EXCEPTIONS, key);
+});
+
+test('a "via" row: the drafter path calls the builder\'s own function', () => {
+  // CHANGE-KIND-SCAFFOLD-1: the drafter converts a descriptor kind (board,
+  // calendar, resource rows, timeline, booking set) through that kind's own
+  // descriptor, so the descriptors are part of the drafter path.
+  assert.match(
+    DRAFTER,
+    /\bchangeKindDescriptor\(kindOf\(input\)\)\?\.drafter\.toMembers\b/u,
+  );
+  const descriptors = readdirSync(CHANGE_KINDS_DIR)
+    .filter((name) => name.endsWith('.ts'))
+    .sort()
+    .map((name) => read(`${CHANGE_KINDS_DIR}/${name}`))
+    .join('\n');
+  const sources =
+    DRAFTER +
+    descriptors +
+    read('packages/customization/src/customer-link.ts') +
+    read('packages/customization/src/timeline-view-revision.ts');
+  for (const [key, v] of named('via')) {
+    const fn = (v.status as { via: string }).via;
+    const call = new RegExp(`(?<!function )\\b${fn}\\(`, 'u');
+    assert.ok(call.test(sources), `${key}: the drafter never calls ${fn}`);
+    assert.ok(
+      call.test(SCREEN + STAFF + REPORT) ||
+        // The drafter's own entry for the screen's two link builders.
+        fn === 'draftCustomerLinkFromInput' ||
+        // The timeline drafter fills defaults, then calls the screen's builder.
+        fn === 'draftTimelineViewFromInput' ||
+        // Both consent paths build the amendment with the same core.
+        fn === 'consentAmendMembers',
+      `${key}: the builder never calls ${fn}`,
+    );
+  }
+});
+
+test('a "member" row: the drafter input is the patch member schema itself', () => {
+  for (const [key, v] of named('member')) {
+    const spec = (DRAFTER_KINDS as Record<string, { input: unknown }>)[v.kind];
+    assert.ok(spec, `${key}: ${v.kind} is not drafted`);
+    assert.equal(
+      spec.input,
+      CUSTOMIZATION_MEMBER_SCHEMAS[v.kind],
+      `${key}: ${v.kind} is drafted through its own conversion`,
+    );
+  }
+});
+
+for (const [key, v] of named('measured'))
+  test(`measured: ${key} — the builder and the drafter produce the same bytes`, async () => {
+    const { builder, ai } = await (
+      v.status as { measured: () => Promise<Pair> }
+    ).measured();
+    assert.equal(bytes(ai), bytes(parsed(builder)));
+  });
+
+test('the drafter prompt lists the billing and Request files choices it now drafts', () => {
+  const prompt = draftingSystemPrompt(linkFixture.targets);
+  assert.match(prompt, /Files a contact can be asked to upload/u);
+  assert.match(
+    draftingSystemPrompt(billingFixture().targets),
+    /Billing buttons that draft a separate invoice/u,
+  );
+});
+
+test('the counted gaps and unmeasured rows (closing one is a one-line status change)', () => {
+  const gaps = named('gap').map(([key]) => key);
+  const unmeasured = named('unmeasured').map(([key]) => key);
+  console.log(
+    `parity matrix: ${String(Object.keys(MATRIX).length)} variations; ` +
+      ['measured', 'via', 'member', 'unmeasured', 'gap', 'exception']
+        .map((s) => `${s} ${String(named(s).length)}`)
+        .join(', '),
+  );
+  // AI-NEW-RECORD-1 closed the twelve of "New record with lines".
+  assert.deepEqual(gaps, [
+    'staff charge',
+    'staff chargeWithReceipt',
+    'staff chain',
+    'staff receipt',
+  ]);
+  assert.equal(gaps.length, 4);
+  // Batch 245: + 'screen declareResourceBlock' (RESOURCE-ALLOCATION-1).
+  assert.equal(unmeasured.length, 10);
+});

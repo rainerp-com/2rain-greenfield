@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "CI-EVIDENCE-ATTEMPT-1",
+  "entries": [
+    {
+      "name": "executed-file-prior-attempt",
+      "claim": "An executed-file download must exclude earlier attempts of the same commit.",
+      "file": ".github/workflows/ci.yml",
+      "original": "pattern: reachability-*[9]-${{ github.sha }}-attempt-${{ github.run_attempt }}",
+      "replacement": "pattern: reachability-*[9]-${{ github.sha }}-attempt-*",
+      "test": {
+        "files": ["test/architecture/test-reachability.test.ts"],
+        "namePattern": "CI assigns each executed-file artifact to one bounded download"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/test-reachability.test.ts",
+          "name": "CI assigns each executed-file artifact to one bounded download",
+          "expected": "download also accepts earlier attempt"
+        }
+      ]
+    },
+    {
+      "name": "language-prior-attempt",
+      "claim": "A language coverage download must exclude earlier attempts of the same commit.",
+      "file": ".github/workflows/ci.yml",
+      "original": "pattern: language-coverage-receipts-*-${{ github.sha }}-attempt-${{ github.run_attempt }}",
+      "replacement": "pattern: language-coverage-receipts-*-${{ github.sha }}-attempt-*",
+      "test": {
+        "files": ["test/architecture/test-reachability.test.ts"],
+        "namePattern": "language coverage downloads only the current attempt for each suite"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/test-reachability.test.ts",
+          "name": "language coverage downloads only the current attempt for each suite",
+          "expected": "stale language coverage input"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,292 @@
+{
+  "version": 1,
+  "packet": "CUSTOM-RESERVATION-SOURCE-1",
+  "entries": [
+    {
+      "name": "hold-never-over-free",
+      "claim": "A hold move never holds more than is free at the place in the record's company; it refuses and holds nothing.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "      if (free < need)",
+      "replacement": "      if (free < need && false)",
+      "test": {
+        "files": ["test/postgres/line-stock-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "a customer order is not held at Quote, and cannot hold more than is free after the job",
+          "expected": "'succeeded: '"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "cancelling the order releases its hold once, and only its own",
+          "expected": "MODULE_REVISION_CONFLICT"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "the slip takes what the hold kept, and the kernel confirms it",
+          "expected": "FULFILLMENT_RESERVATION_SHORTAGE"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "another company's order cannot hold this company's stock at the same place",
+          "expected": "'succeeded: '"
+        }
+      ]
+    },
+    {
+      "name": "hold-released-on-cancel",
+      "claim": "A release move the owner chose (a cancellation) releases every live hold of the record. APPROVAL-COMPOSES-1 review round 4 (rule A): only a declared release does.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "      if (hold.releaseMoves.includes(write.operationId)) return 'release';\n",
+      "replacement": "      if (false) return 'release';\n",
+      "test": {
+        "files": ["test/postgres/line-stock-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "cancelling the order releases its hold once, and only its own",
+          "expected": "reservation_state_active"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "lines cannot change while held; reopening releases, the step again holds the same quantity, not twice",
+          "expected": "\\+   \\{"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "another company's order cannot hold this company's stock at the same place",
+          "expected": "Only 0 of OFF-100 is free at this location; line 1 needs 4"
+        }
+      ]
+    },
+    {
+      "name": "hold-release-own-record-once",
+      "claim": "A release move frees only its own record's holds, never another record's in the same company.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL\n        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "replacement": "        AND (true OR ${cols.record} = $4) AND ${cols.orderLine} IS NULL\n        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/line-stock-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "cancelling the order releases its hold once, and only its own",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "lines cannot change while held; reopening releases, the step again holds the same quantity, not twice",
+          "expected": "MODULE_OPERATION_PRECONDITION_REFUSED"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "the slip takes what the hold kept, and the kernel confirms it",
+          "expected": "\\+ \\[\\]"
+        }
+      ]
+    },
+    {
+      "name": "hold-company-stock-only",
+      "claim": "A hold counts only the record's own company's stock; another company's stock at the same place is never held.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "        AND ${qf(balance.legalEntity!.column)} = $3",
+      "replacement": "        AND (true OR ${qf(balance.legalEntity!.column)} = $3)",
+      "test": {
+        "files": ["test/postgres/line-stock-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "another company's order cannot hold this company's stock at the same place",
+          "expected": "'succeeded: '"
+        }
+      ]
+    },
+    {
+      "name": "hold-kept-until-posted",
+      "claim": "Preparing a slip relieves no hold: while the slip waits the stock stays held for its record, so a second record cannot hold it; only the slip's posting relieves the hold.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "  // CUSTOM-RESERVATION-SOURCE-1: preparing relieves no hold. The stock",
+      "replacement": "  await (\n    await import('./line-stock-hold.js')\n  ).releaseLineStockHoldsOf(\n    client,\n    input.target,\n    { tenantId: input.tenantId, environmentId: input.environmentId },\n    company,\n    hostId,\n    'Taken on a slip',\n  );\n  // CUSTOM-RESERVATION-SOURCE-1: preparing relieves no hold. The stock",
+      "test": {
+        "files": ["test/postgres/line-stock-hold-window.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a prepared slip keeps the hold: a second record cannot hold the same stock until the slip is posted",
+          "expected": "'succeeded: '"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a discarded or stale slip leaves the hold in place, and says so",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a partial slip relieves only what it posts; the rest stays held on a new row",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a release move racing a partial slip posting leaves no hold behind",
+          "expected": "-   \\[\\n-     'northstar\\.app:option\\.reservation_state_released',\\n-     '3',"
+        }
+      ]
+    },
+    {
+      "name": "hold-identity-locks",
+      "claim": "Two hold moves (or a hold move and a first-party reservation) on the last units of one stock identity never both keep them: hold moves take the stock identity locks.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "  if (identities.length) await acquireStockIdentityLocks(client, identities);",
+      "replacement": "  if (identities.length && false)\n    await acquireStockIdentityLocks(client, identities);",
+      "test": {
+        "files": ["test/postgres/line-stock-hold-window.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "two records holding the last units at once: exactly one holds",
+          "expected": "round 1"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a hold racing a first-party reservation of the last units: exactly one keeps them",
+          "expected": "the sessions never queued|\\[\"succeeded: \",\"succeeded: \"\\]"
+        }
+      ]
+    },
+    {
+      "name": "hold-release-once",
+      "claim": "A second release of a record frees nothing more: it moves no released hold again and writes no second transition or coverage.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "replacement": "        AND (true OR ${cols.state} = $7) AND archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/line-stock-hold-window.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a second release move releases nothing and writes nothing",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hold-release-company",
+      "claim": "A release touches only holds in the record's own company, never another company's hold of a record with the same ID.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3\n        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL\n        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "replacement": "      WHERE tenant_id = $1 AND environment_id = $2 AND (true OR ${cols.company} = $3)\n        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL\n        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/line-stock-hold-window.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a release never touches another company's hold of a record with the same ID",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hold-relief-record-lock",
+      "claim": "A release move racing a partial slip posting leaves no hold behind (review defect 1): the posting locks the holding record's row before it reads and relieves the holds, so a Close (or Cancel) that runs meanwhile waits and then sees the rest the posting held again. The mutant drops the record lock; the Close's UPDATE re-checks only the old row and the new row of 3 stays Active on a closed record.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "        AND ${storage.company(storage.entity(binding.host.entity))} = $2::uuid\n      FOR UPDATE`,\n",
+      "replacement": "        AND ${storage.company(storage.entity(binding.host.entity))} = $2::uuid\n      `,\n",
+      "test": {
+        "files": ["test/postgres/line-stock-hold-window.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a release move racing a partial slip posting leaves no hold behind",
+          "expected": "\\+   '3'"
+        }
+      ]
+    },
+    {
+      "name": "hold-relief-credit",
+      "claim": "The kernel half: the posting credits the record's own relieved holds in its live-reservation check, so a slip that takes the stock its own record holds is not refused as eating a reservation. The mutant passes no credit; the slip that takes the last 10 its record holds is refused.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "        lineStockHoldReliefAt(holdRelief),\n",
+      "replacement": "        new Map<string, bigint>(),\n",
+      "test": {
+        "files": ["test/postgres/line-stock-hold-window.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a prepared slip keeps the hold: a second record cannot hold the same stock until the slip is posted",
+          "expected": "FULFILLMENT_RESERVATION_SHORTAGE: Stock-reducing posting would consume inventory held by live reservations"
+        }
+      ]
+    },
+    {
+      "name": "hold-relief-applied",
+      "claim": "The kernel half: a posted slip relieves its record's hold in the posting transaction, so no hold survives a posted slip. The mutant skips the relief; the hold is still Active after its slip is posted.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "            await applyLineStockHoldRelief(client, holdRelief),\n",
+      "replacement": "            [],\n",
+      "test": {
+        "files": ["test/postgres/line-stock-hold-window.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a prepared slip keeps the hold: a second record cannot hold the same stock until the slip is posted",
+          "expected": "\\+   'northstar\\.app:option\\.reservation_state_active',"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a partial slip relieves only what it posts; the rest stays held on a new row",
+          "expected": "\\+   '5'"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a release move racing a partial slip posting leaves no hold behind",
+          "expected": "-   \\[\\n-     'northstar\\.app:option\\.reservation_state_released',\\n-     '3',"
+        }
+      ]
+    },
+    {
+      "name": "hold-put-back-held-again",
+      "claim": "After a confirmed put-back of a record still in a holding step, the returned quantity is held for it again in the posting transaction (review defect 2, ruling b). The mutant holds nothing again; the 6 put back are free for anyone.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "  if (relief.putBack)\n    return applyPutBackHold(client, { ...relief, putBack: relief.putBack });\n",
+      "replacement": "  if (relief.putBack) return [];\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "after the approval Take prepares a slip; while it waits the record cannot leave the take steps",
+          "expected": "\\+ \\[\\]"
+        }
+      ]
+    },
+    {
+      "name": "hold-reopen-holds-again",
+      "claim": "A Reopen out of Cancelled back into a holding step holds again, and refuses in plain words when the stock is now short. APPROVAL-COMPOSES-1 review round 4 (rule A): it does because the owner declared it a hold move, as every declared hold move places, not only the first. The mutant places only on the first declared hold move (Confirm); the Reopen succeeds with nothing held.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "      if (hold.placeMoves.includes(write.operationId)) return 'place';\n",
+      "replacement": "      if (hold.placeMoves.indexOf(write.operationId) === 0) return 'place';\n",
+      "test": {
+        "files": ["test/postgres/line-stock-hold-window.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "ruling (a): a Reopen out of Cancelled holds again, and says plainly when the stock is short",
+          "expected": "\\+ 'succeeded: '"
+        }
+      ]
+    }
+  ]
+}

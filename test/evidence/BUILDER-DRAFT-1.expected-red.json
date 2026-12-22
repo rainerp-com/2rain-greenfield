@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "BUILDER-DRAFT-1",
+  "entries": [
+    {
+      "name": "staff-draft-reuse-revoked",
+      "claim": "A signed-in staff member cannot retrieve the existing draft on retry after losing the Customize author grant.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "          await checkStaffAuthor(client, context, preview?.policyEpoch);",
+      "replacement": "          // Omit the author check on the existing proposal lookup.",
+      "test": {
+        "files": ["test/postgres/release-approval.test.ts"],
+        "namePattern": "G1-P4a PostgreSQL contracts and trusted approval service"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/release-approval.test.ts",
+          "name": "production Customize drafts use the authenticated pilot proposal writer",
+          "expected": "revoked staff author reused a matching proposal"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "packet": "COST-OBJECT-SOURCES-1",
+  "entries": [
+    {
+      "name": "cos1-issue-keeps-record",
+      "claim": "A take whose issue declares costObjectLink stores its record on its cost-of-sales line; it never posts that cost without the record.",
+      "file": "db/migrations/0202_stock_issue_cost_object.sql",
+      "original": "named ? m.operation_id AND m.cost_object_record_id IS NOT NULL",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/stock-issue-cost-object.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "the take stores its record on the cost line",
+          "expected": "the cost line lost its record"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "the panel counts the part once, as parts",
+          "expected": "the panel counted a part twice or left it out"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "a put back reverses the cost on the same record",
+          "expected": "the return credited another record"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "released by a person who may not read its record, it is refused in plain words and nothing posts",
+          "expected": "the held take posted without its record"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "released by a person who may read it, the cost posts on the record",
+          "expected": "the take was no longer held"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "parts and other cost on one record add up to its cost",
+          "expected": "parts and other cost did not partition"
+        }
+      ]
+    },
+    {
+      "name": "cos1-return-same-record",
+      "claim": "A put back reverses the cost on the same record the take named, never on another or none: its claimed mirror legs carry the original records, or the writer refuses the return. The mutant strips the records from the claimed legs, so the writer refuses the return (ledger.originClaimRequired) and the test meets that refusal before its \"credited another record\" assertion (HOLD-WRITERS-1, review L10).",
+      "file": "db/migrations/0202_stock_issue_cost_object.sql",
+      "original": "      CASE WHEN s.set_id IS NULL THEN '{}'::jsonb ELSE north_star_internal.ledger_dimension_split(s.members) END\n      ORDER BY l.line_number) INTO legs",
+      "replacement": "      '{}'::jsonb\n      ORDER BY l.line_number) INTO legs",
+      "test": {
+        "files": ["test/postgres/stock-issue-cost-object.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "a put back reverses the cost on the same record",
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
+        }
+      ]
+    },
+    {
+      "name": "cos1-panel-once",
+      "claim": "The panel counts each part once: parts and other cost partition the record's cost lines.",
+      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "original": "'otherCost',round((cost - parts) /",
+      "replacement": "'otherCost',round(cost /",
+      "test": {
+        "files": ["test/postgres/stock-issue-cost-object.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "the panel counts the part once, as parts",
+          "expected": "the panel counted a part twice or left it out"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "parts and other cost on one record add up to its cost",
+          "expected": "parts and other cost did not partition"
+        }
+      ]
+    },
+    {
+      "name": "cos1-panel-not-included",
+      "claim": "Parts taken for the record whose cost is not in its figures are counted, so the panel says so instead of showing a margin that silently leaves them out.",
+      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "original": "        AND m.effect='issue'\n",
+      "replacement": "        AND false\n",
+      "test": {
+        "files": ["test/postgres/stock-issue-cost-object.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "without stock accounting a take posts nothing and the panel says its part cost is not included",
+          "expected": "the panel did not count the part as not included"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "the take waits without a journal",
+          "expected": "a held take was counted, or not said"
+        }
+      ]
+    },
+    {
+      "name": "cos1-compile-own-record",
+      "claim": "The compiler refuses a costObjectLink other than the issue's own record link, so a take cannot post its cost on a record it was not taken for.",
+      "file": "packages/canonical-model/src/document-posting.ts",
+      "original": "        b.roles.costObject !== b.costObjectLink ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/stock-issue-cost-object.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/stock-issue-cost-object.test.ts",
+          "name": "the take compiles; the compiler refuses a link that is not the issue’s own record",
+          "expected": "failed"
+        }
+      ]
+    }
+  ]
+}

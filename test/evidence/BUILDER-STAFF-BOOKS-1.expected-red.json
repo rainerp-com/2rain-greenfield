@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STAFF-BOOKS-1",
+  "entries": [
+    {
+      "name": "staff-books-direction",
+      "claim": "A staff member sees which accounts the published return reverses.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": "Restore inventory and reverse the original cost of sales exactly as it was posted",
+      "replacement": "Reduce inventory and increase cost of sales exactly as it was posted",
+      "test": {
+        "files": ["test/postgres/staff-stock-planning-part-2.test.ts"],
+        "namePattern": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stock-planning-part-2.test.ts",
+          "name": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost",
+          "expected": "the signed-in review omitted the journal direction"
+        }
+      ]
+    }
+  ]
+}

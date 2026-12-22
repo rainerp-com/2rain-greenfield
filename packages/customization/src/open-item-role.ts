@@ -1,6 +1,8 @@
 import {
   CanonicalIdSchema,
+  HELD_MONEY_ROLE,
   OPEN_ITEM_APPLY_CAPABILITY,
+  OPEN_ITEM_CARRY_IN_CAPABILITY,
   OPEN_ITEM_ISSUE_CAPABILITY,
   OPEN_ITEM_UNAPPLY_CAPABILITY,
   OPEN_ITEM_VOID_CAPABILITY,
@@ -82,9 +84,35 @@ export const DeclareOpenItemApplicationSchema = z.strictObject({
   /** Its required link to the debit-side item the amount settles. */
   target: id,
   amountField: id,
+  /**
+   * OPEN-ITEM-TARGET-AUTHOR-1 (opt-in, written only as `true`): the target
+   * type's own issue becomes the one person-confirmed operation that issues
+   * the target and applies one named, already posted source to it for its
+   * whole total (`targetIssue`, `openItem.issueApply/v2`), so the target is
+   * never posted alone. Absent, the declaration is exactly as before.
+   */
+  targetIssue: z.literal(true).optional(),
+});
+
+/**
+ * OO-2a (OPENING-OPEN-ITEMS note §2): give a declared open-item type its
+ * carry-in, the person-confirmed action that brings an item still open at
+ * cut-over into the books for the amount still owed. Needs the type's posting
+ * rule (declareOpenItemPosting) first. `legacyGrossField` keeps the old
+ * system's original gross as evidence; it is never posted.
+ */
+export const DeclareOpenItemCarryInSchema = z.strictObject({
+  kind: z.literal('declareOpenItemCarryIn'),
+  /** A tenant record type already declared an open item. */
+  entity: id,
+  /** An optional money field of the type for the original gross. */
+  legacyGrossField: id.optional(),
 });
 
 export type DeclareOpenItem = z.infer<typeof DeclareOpenItemSchema>;
+export type DeclareOpenItemCarryIn = z.infer<
+  typeof DeclareOpenItemCarryInSchema
+>;
 export type DeclareOpenItemApplication = z.infer<
   typeof DeclareOpenItemApplicationSchema
 >;
@@ -101,6 +129,10 @@ const ref = (kind: string, targetId: string) => ({
 /** The refusal of a second declaration (upgrade replay reads it as a collision). */
 export const OPEN_ITEM_ROLE_DECLARED =
   'This record type already has its open-item role: its direction, side and number series are fixed once declared.';
+
+/** The refusal of a second carry-in (upgrade replay reads it as a collision). */
+export const OPEN_ITEM_CARRY_IN_DECLARED =
+  'This open-item type already has its carry-in.';
 
 /** A refusal message; the caller wraps it in CUSTOMIZE_OPEN_ITEM_CONFLICT. */
 export type OpenItemRoleProblem = string;
@@ -421,6 +453,28 @@ export function applyDeclareOpenItemApplication(
   // A payable-side document never settles a receivable one.
   if (source.direction !== target.direction)
     return 'An application stays within one direction: a payable never settles a receivable.';
+  // BUILDER-CUSTOMER-REFUND-1: a receivable debit crediting cash pays the
+  // customer back. Every credit applied to it must already have posted, or
+  // the refund would pay out a credit the books never recorded. Checked at
+  // each application, so a later change or a replay cannot append one.
+  const postings = rows(authored, 'openItemPostings');
+  const cashRefund = postings.some(
+    (rule) =>
+      rule.openItemEntityId === target.entityId &&
+      target.direction === 'receivable' &&
+      (
+        (rule.counterRole as Json | undefined)?.allowedRoleIds as
+          unknown[] | undefined
+      )?.some(
+        // DEPOSIT-HOLD-1: nor may money be held that the books never took in.
+        (id) => id === 'northstar.ledger:role.cash' || id === HELD_MONEY_ROLE,
+      ),
+  );
+  if (
+    cashRefund &&
+    !postings.some((rule) => rule.openItemEntityId === source.entityId)
+  )
+    return 'A refund or a hold draws only on a customer credit that has posted.';
   const other = relations.find(
     (relation) =>
       targetOf(relation.sourceEntity) === patch.entity &&
@@ -437,6 +491,28 @@ export function applyDeclareOpenItemApplication(
   const archive = operationOf(authored, operationId('archive'));
   if (!create || !archive)
     return 'The record type keeps its generated create and archive.';
+  // OPEN-ITEM-TARGET-AUTHOR-1: the target's own issue is the combined
+  // operation. The binder checks the rest (both postings, the unapply, the
+  // target's void, no carry-in) on the finished definition.
+  const targetIssue =
+    patch.targetIssue === true
+      ? String((target.issue as Json | undefined)?.operationId ?? '')
+      : undefined;
+  if (targetIssue !== undefined) {
+    if (!targetIssue || !operationOf(authored, targetIssue))
+      return 'Target issue needs the target type’s own issue action.';
+    if (!target.void)
+      return 'Target issue needs the target type’s void, so a mistaken target can be corrected.';
+    if (target.carryIn !== undefined)
+      return 'A target issued with its application has no carry-in: it would post alone.';
+    if (
+      rows(authored, 'openItemApplications').some(
+        (other) =>
+          (other.targetIssue as Json | undefined)?.operationId === targetIssue,
+      )
+    )
+      return 'One application issues each target type.';
+  }
 
   // Only the core writes an application: every field but the amount is
   // optional (the record type's name included).
@@ -469,7 +545,72 @@ export function applyDeclareOpenItemApplication(
       amountFieldId: patch.amountField,
       applyOperationId: String(create.operationId),
       unapplyOperationId: String(archive.operationId),
+      ...(targetIssue === undefined
+        ? {}
+        : { targetIssue: { operationId: targetIssue } }),
     },
   ];
+  return null;
+}
+
+export function applyDeclareOpenItemCarryIn(
+  authored: Json,
+  patch: DeclareOpenItemCarryIn,
+): OpenItemRoleProblem | null {
+  const items = rows(authored, 'openItems');
+  const item = items.find((entry) => entry.entityId === patch.entity);
+  if (!item || !isTenantLocal(patch.entity))
+    return 'Declare this record type an open item first (declareOpenItem).';
+  if (item.carryIn !== undefined) return OPEN_ITEM_CARRY_IN_DECLARED;
+  if (
+    !rows(authored, 'openItemPostings').some(
+      (rule) => rule.openItemEntityId === patch.entity,
+    )
+  )
+    return 'openItem.carryInWithoutPosting: a carry-in posts under the type’s own posting rule; declare its posting first (declareOpenItemPosting).';
+  if (
+    patch.legacyGrossField !== undefined &&
+    !fieldOf(authored, patch.entity, patch.legacyGrossField)
+  )
+    return `The field ${patch.legacyGrossField} is not a field of this record type.`;
+  const issue = operationOf(
+    authored,
+    String((item.issue as Json | undefined)?.operationId),
+  );
+  if (!issue) return 'The record type keeps its issue action.';
+  const namespace = String((authored.package as Json).namespace);
+  const operationId = `${namespace}:operation.${entityLocal(patch.entity)}_action_carry_in`;
+  if (operationOf(authored, operationId))
+    return `The action ${operationId} already exists.`;
+  // The issue's read-back, module and permission, under its own operation.
+  const carry: Json = { ...structuredClone(issue), operationId };
+  carry.label = 'Carry in';
+  toCore(carry, OPEN_ITEM_CARRY_IN_CAPABILITY);
+  authored.operations = [...rows(authored, 'operations'), carry];
+  requireCapabilities(authored, [OPEN_ITEM_CARRY_IN_CAPABILITY]);
+  if (patch.legacyGrossField !== undefined)
+    // Written only by the carry-in, so no editor offers it.
+    for (const surface of rows(authored, 'surfaces')) {
+      const editor = surface.documentEditor as Json | undefined;
+      if (!editor) continue;
+      for (const key of ['headerFields', 'lineFields', 'createValues'])
+        if (Array.isArray(editor[key]))
+          editor[key] = (editor[key] as Json[]).filter(
+            (entry) => entry.fieldId !== patch.legacyGrossField,
+          );
+    }
+  authored.openItems = items.map((entry) =>
+    entry === item
+      ? {
+          ...entry,
+          carryIn: {
+            operationId,
+            ...(patch.legacyGrossField === undefined
+              ? {}
+              : { legacyGrossFieldId: patch.legacyGrossField }),
+          },
+        }
+      : entry,
+  );
   return null;
 }
