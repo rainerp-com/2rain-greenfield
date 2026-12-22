@@ -156,8 +156,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
 -- What the deposit page shows. The payments are 0211's candidates, the same
 -- function the ledger's own list uses; per currency their total stands beside
--- the balance of the undeposited-funds accounts, so a difference is seen.
-CREATE FUNCTION platform.bank_deposit_review(company uuid, released uuid, pinned_fence bigint)
+-- the balance of the undeposited-funds accounts, so a difference is seen. The
+-- last 50 standing deposits are listed; `asked` adds an older one by its number.
+CREATE FUNCTION platform.bank_deposit_review(company uuid, released uuid, pinned_fence bigint, asked text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   waiting jsonb := platform.bank_deposit_candidates(company,released,pinned_fence); BEGIN
@@ -185,21 +186,25 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'accounts', (SELECT coalesce(jsonb_agg(jsonb_build_object('code',a.account_code,'label',a.label) ORDER BY a.account_code),'[]')
       FROM platform.ledger_accounts a WHERE (a.tenant_id,a.environment_id,a.company_id,a.kind_role_id)
         =(t,e,company,'northstar.ledger:role.cash') AND a.active),
-    'deposits', (SELECT coalesce(jsonb_agg(d.shown ORDER BY d.entry_number DESC),'[]') FROM (
-      SELECT x.entry_number, jsonb_build_object('entryNumber',x.entry_number,'date',to_char(x.accounting_date,'YYYY-MM-DD'),
+    'moreDeposits', (SELECT count(*) > 50 FROM platform.bank_deposits d
+      WHERE (d.tenant_id,d.environment_id,d.company_id,d.state)=(t,e,company,'posted')),
+    'deposits', (SELECT coalesce(jsonb_agg(jsonb_build_object('entryNumber',d.entry_number,'date',to_char(d.accounting_date,'YYYY-MM-DD'),
           'currency',d.currency_code,'minorUnit',c.minor_unit,'total',d.total::text,'account',a.account_code||' '||a.label,
           'payments',(SELECT count(*) FROM platform.bank_deposit_items i
-            WHERE (i.tenant_id,i.environment_id,i.company_id,i.deposit_id)=(t,e,company,d.deposit_id) AND i.live)) AS shown
-        FROM platform.bank_deposits d
-        JOIN platform.ledger_entries x ON (x.tenant_id,x.environment_id,x.company_id,x.entry_id)=(t,e,company,d.entry_id)
+            WHERE (i.tenant_id,i.environment_id,i.company_id,i.deposit_id)=(t,e,company,d.deposit_id) AND i.live))
+          ORDER BY d.entry_number DESC),'[]')
+      FROM (SELECT x.entry_number, x.accounting_date, b.deposit_id, b.bank_account_id, b.currency_code, b.total,
+            row_number() OVER (ORDER BY x.entry_number DESC) AS place
+          FROM platform.bank_deposits b JOIN platform.ledger_entries x
+            ON (x.tenant_id,x.environment_id,x.company_id,x.entry_id)=(t,e,company,b.entry_id)
+          WHERE (b.tenant_id,b.environment_id,b.company_id,b.state)=(t,e,company,'posted')) d
         JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,company,d.bank_account_id)
         JOIN platform.ledger_currencies c ON c.currency_code=d.currency_code
-        WHERE (d.tenant_id,d.environment_id,d.company_id,d.state)=(t,e,company,'posted')
-        ORDER BY x.entry_number DESC LIMIT 50) d)); END $$;
+      WHERE d.place <= 50 OR d.entry_number::text = asked)); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.open_item_chosen_cash(uuid) FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 REVOKE ALL ON FUNCTION platform.open_item_issue_posting_review(uuid,text,uuid,uuid,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.open_item_cash_choices(uuid,text,uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION platform.bank_deposit_review(uuid,uuid,bigint) FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform.bank_deposit_review(uuid,uuid,bigint,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.open_item_issue_posting_review(uuid,text,uuid,uuid,uuid),
-  platform.open_item_cash_choices(uuid,text,uuid), platform.bank_deposit_review(uuid,uuid,bigint) TO north_star_runtime;
+  platform.open_item_cash_choices(uuid,text,uuid), platform.bank_deposit_review(uuid,uuid,bigint,text) TO north_star_runtime;

@@ -14,6 +14,7 @@ import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composi
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { depositChangedSentence } from '../../apps/web/src/surface-composition.js';
 import { CashAccountChoiceNeeded } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -50,6 +51,11 @@ const DEPOSIT = pageAction('bookkeeping_bank_deposit', [
   'bankAccountId',
   'receipts',
   'expectedTotal',
+]);
+const VOID = pageAction('bookkeeping_bank_deposit_void', [
+  'depositId',
+  'date',
+  'reason',
 ]);
 
 test('waiting payments are offered once and by company, and cash moves only through the picked account', async (t) => {
@@ -185,8 +191,9 @@ test('waiting payments are offered once and by company, and cash moves only thro
                   ).map(([code, name, side]) => ({
                     accountId: account(code, company),
                     roleId: role(name),
-                    side,
-                    amount,
+                    // Money taken out by hand is a negative amount here.
+                    side: amount > 0 ? side : side === 'D' ? 'C' : 'D',
+                    amount: Math.abs(amount),
                   })),
                 ),
                 JSON.stringify(
@@ -242,6 +249,47 @@ test('waiting payments are offered once and by company, and cash moves only thro
               bankAccountId,
             }),
           );
+        const undoOffered = () =>
+          runtime.entry.run(manager, (view) =>
+            runtime.taskInputReview.offers(view, VOID, COMPANY),
+          );
+        const undoReviewed = (depositId: string, company: string = COMPANY) =>
+          runtime.entry.run(manager, (view) =>
+            runtime.taskInputReview.review(view, VOID, company, {
+              depositId,
+              date: DAY,
+              reason: 'Wrong slip',
+            }),
+          );
+        /**
+         * Runs `both` while the row the ledger's writer locks first is held,
+         * and lets go only when two sessions wait for it: each has passed the
+         * deposit's own checks by then, and neither has written.
+         */
+        const meet = async <T>(both: () => Promise<T>): Promise<T> => {
+          const holder = await pool.connect();
+          let running: Promise<T> | undefined;
+          try {
+            await holder.query('BEGIN');
+            await holder.query(
+              'SELECT FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) FOR UPDATE',
+              [...scope, COMPANY],
+            );
+            running = both();
+            for (let tries = 0; ; tries++) {
+              const { rows } = await pool.query<{ waiting: number }>(
+                "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+              );
+              if (rows[0]!.waiting === 2) break;
+              assert.ok(tries < 200, 'the two deposits never met');
+              await new Promise((resolve) => setTimeout(resolve, 50));
+            }
+          } finally {
+            await holder.query('ROLLBACK');
+            holder.release();
+          }
+          return running;
+        };
         const same = 'Undeposited funds in the books is the same.';
         const companyTask = async (
           operation: string,
@@ -448,6 +496,118 @@ test('waiting payments are offered once and by company, and cash moves only thro
         assert.deepEqual(rows, [{ account: account('1010'), amount: '1200' }]);
         // Straight to the bank: it never waits for a deposit.
         assert.deepEqual((await offered()).payments, [second, dollars]);
+
+        // Two people bank one payment at the same moment: both have passed
+        // every check before either writes, one deposit stands, the other
+        // is refused in words, and the money is in the bank once.
+        const booked = async () =>
+          (
+            await pool.query<{ code: string; amount: string }>(
+              `SELECT a.account_code AS code, sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS amount
+                 FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+                WHERE (l.tenant_id,l.environment_id,l.company_id,l.currency_code)=($1,$2,$3,'CAD') AND a.account_code IN ('1010','1050')
+                GROUP BY 1 ORDER BY 1`,
+              [...scope, COMPANY],
+            )
+          ).rows.map((row) => [row.code, Number(row.amount)]);
+        const before = await booked();
+        const outcomes = await meet(async () =>
+          Promise.all(
+            [0, 1].map(() =>
+              companyTask('bookkeeping_bank_deposit', {
+                date: DAY,
+                bankAccountId: '1010',
+                receipts: second,
+                expectedTotal: '25.00',
+              }),
+            ),
+          ),
+        );
+        assert.equal(
+          outcomes.filter((one) => one === 'succeeded').length,
+          1,
+          'one payment is in two deposits: ' + JSON.stringify(outcomes),
+        );
+        // Both waited at the ledger's writer, so the once-only index decided.
+        assert.match(
+          depositChangedSentence(
+            new Error(outcomes.find((one) => one !== 'succeeded')),
+          ) ?? 'no words: ' + JSON.stringify(outcomes),
+          /no longer waits to be banked/u,
+          'the second deposit is refused without words',
+        );
+        assert.deepEqual(await booked(), [
+          ['1010', (before[0]![1] as number) + 2500],
+          ['1050', (before[1]![1] as number) - 2500],
+        ]);
+        assert.deepEqual((await offered()).payments, [dollars]);
+
+        // A journal moved a waiting payment to the bank: the review of its
+        // deposit says so with both figures, and still lets a person go on.
+        const moved = await write('posting', 7500);
+        await write('manual', -7800);
+        const warned = await reviewed(moved, '75');
+        assert.equal(warned?.kind, 'reviewed');
+        assert.match(
+          (warned as { shown: Record<string, string> }).shown.expectedTotal!,
+          /^CAD 75\.00\. Check this first: undeposited funds holds CAD 0\.00 in the books, and this deposit would leave it at CAD -75\.00\./u,
+          'money that a journal moved is banked again without a word',
+        );
+
+        // More deposits than the page lists: the oldest is undone by number.
+        for (let n = 0; n < 50; n++) {
+          const one = await write('posting', 100);
+          assert.equal(
+            await companyTask('bookkeeping_bank_deposit', {
+              date: DAY,
+              bankAccountId: '1010',
+              receipts: one,
+              expectedTotal: '1.00',
+            }),
+            'succeeded',
+          );
+        }
+        const listed = await undoOffered();
+        const undo = listed!.inputs.depositId!;
+        assert.equal(undo.options.length, 50);
+        assert.equal(undo.typed, true, 'an older deposit cannot be named');
+        assert.match(
+          listed!.note,
+          /The last 50 deposits are listed\. For an older one, type its journal entry number\./u,
+        );
+        const { rows: oldest } = await pool.query<{ n: string }>(
+          `SELECT min(x.entry_number)::text AS n FROM platform.bank_deposits d JOIN platform.ledger_entries x USING (tenant_id,environment_id,entry_id)
+            WHERE (d.tenant_id,d.environment_id,d.company_id)=($1,$2,$3)`,
+          [...scope, COMPANY],
+        );
+        const old = oldest[0]!.n;
+        assert.ok(!undo.options.some((one) => one.value === old));
+        const undone = await undoReviewed(old);
+        assert.equal(undone?.kind, 'reviewed', JSON.stringify(undone));
+        assert.match(
+          (undone as { shown: Record<string, string> }).shown.depositId!,
+          /^Entry \d+: CAD 10\.00 leaves 1010 Account 1010 /u,
+        );
+        const noDeposit = async (entry: string, company?: string) => {
+          const answer = await undoReviewed(entry, company);
+          assert.match(
+            JSON.stringify(answer),
+            /"refused".*is not a deposit of this company that can be undone/u,
+          );
+        };
+        await noDeposit('999999');
+        await noDeposit(first);
+        await noDeposit(old, other);
+        assert.equal(
+          await companyTask('bookkeeping_bank_deposit_void', {
+            depositId: old,
+            date: DAY,
+            reason: 'Wrong slip',
+          }),
+          'succeeded',
+        );
+        await noDeposit(old);
+        assert.equal((await undoOffered())!.inputs.depositId!.typed, true);
         const { rows: size } = await pool.query<{ size: string }>(
           'SELECT pg_database_size(current_database())::text AS size',
         );

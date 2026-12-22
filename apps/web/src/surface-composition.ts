@@ -5772,6 +5772,12 @@ async function submitTaskStage(
               returnsToEntry: true,
             }
           : null;
+      // MONEY-TO-BANK-1: another person banked or undid it first.
+      const depositSentence =
+        current.next === 0 ? depositChangedSentence(failure) : null;
+      const depositChanged = depositSentence
+        ? { sentence: depositSentence, returnsToEntry: true }
+        : null;
       // TAKE-QUANTITY-1: the Take step refused before it wrote anything; its
       // sentence names only lines and slips of this record. Back to the boxes.
       const takeRefused =
@@ -5782,6 +5788,7 @@ async function submitTaskStage(
           : null;
       const refusal =
         reviewChanged ??
+        depositChanged ??
         takeRefused ??
         logRefusal ??
         (code && slot
@@ -6350,6 +6357,8 @@ export interface TaskInputOffers {
       string,
       {
         readonly many: boolean;
+        /** The list was cut short: a value it lacks may be typed. */
+        readonly typed?: boolean;
         readonly options: readonly {
           readonly value: string;
           readonly label: string;
@@ -6378,6 +6387,10 @@ export function renderOfferedInput(
   attributes: string,
   required: boolean,
 ): string {
+  if (!offered.many && offered.typed) {
+    const list = `${input.inputId}-offers`;
+    return `<label class="field">${h(input.label)}<input name="${h(input.inputId)}" list="${h(list)}" autocomplete="off" value="${h(value)}"${required ? ' required' : ''}${attributes}></label><datalist id="${h(list)}">${offered.options.map((option) => `<option value="${h(option.value)}">${h(option.label)}</option>`).join('')}</datalist>`;
+  }
   if (!offered.many)
     return `<label class="field">${h(input.label)}<select name="${h(input.inputId)}"${required ? ' required' : ''}${attributes}><option value="">Select…</option>${offered.options.map((option) => `<option value="${h(option.value)}"${option.value === value ? ' selected' : ''}>${h(option.label)}</option>`).join('')}</select></label>`;
   const ticked = new Set(value.split(',').map((one) => one.trim()));
@@ -6425,14 +6438,33 @@ export interface TaskInputReviewGateway {
  */
 const REVIEW_CHANGED =
   /(?:^|\s)(?:bank\.reviewChanged|bank\.outstandingChanged|ledger\.previewChanged)(?::|$|\s)/u;
-export function reviewChangedRefusal(error: unknown): boolean {
+const refusedAs = (error: unknown, codes: RegExp): boolean => {
   for (let e: unknown = error, depth = 0; e && depth < 8; depth++) {
     const message = (e as { message?: unknown }).message;
-    if (typeof message === 'string' && REVIEW_CHANGED.test(message))
-      return true;
+    if (typeof message === 'string' && codes.test(message)) return true;
     e = (e as { cause?: unknown }).cause;
   }
   return false;
+};
+export const reviewChangedRefusal = (error: unknown): boolean =>
+  refusedAs(error, REVIEW_CHANGED);
+
+/**
+ * MONEY-TO-BANK-1: what a person reads when somebody else banked the same
+ * payment, or undid the same deposit, between their review and their
+ * confirmation. Two deposits at the same moment end in the once-only index.
+ */
+export function depositChangedSentence(error: unknown): string | null {
+  if (
+    refusedAs(
+      error,
+      /\b(?:bank\.receiptAlreadyDeposited|bank\.notUndepositedReceipt)\b/u,
+    )
+  )
+    return 'A chosen payment no longer waits to be banked: since you reviewed this it was put in another deposit, or voided. This deposit was not posted. Choose again from what still waits.';
+  if (refusedAs(error, /\bbank\.depositVoided\b/u))
+    return 'This deposit was already undone since you reviewed it. It was not undone twice.';
+  return null;
 }
 
 /**

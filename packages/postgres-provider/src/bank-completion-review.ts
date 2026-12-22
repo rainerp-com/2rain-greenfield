@@ -48,6 +48,8 @@ export interface TaskOffers {
       string,
       {
         readonly many: boolean;
+        /** The list was cut short: a value it lacks may be typed. */
+        readonly typed?: boolean;
         readonly options: readonly {
           readonly value: string;
           readonly label: string;

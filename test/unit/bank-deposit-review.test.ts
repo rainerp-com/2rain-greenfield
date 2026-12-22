@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  depositChangedSentence,
   renderOfferedInput,
   submittedInput,
 } from '../../apps/web/src/surface-composition.js';
@@ -42,6 +43,7 @@ const review = (
   ],
   accounts: [{ code: '1010', label: 'Bank' }],
   deposits: [],
+  moreDeposits: false,
 });
 const two = [payment(4, '3500'), payment(6, '4000')];
 const pick = (...entries: string[]) =>
@@ -100,6 +102,48 @@ test('a picked deposit names every payment, or says what does not fit', () => {
   );
 });
 
+test('a deposit that would take undeposited funds below zero says so with both figures, and is not refused', () => {
+  const total = (balance: string, ...entries: string[]) => {
+    const answer = reviewDeposit(review(two, balance), {
+      picked: pick(...entries),
+      bank: '1010',
+      total: entries.length === 2 ? '75' : '35',
+    });
+    assert.ok(!('refusal' in answer), 'a warning became a refusal');
+    return answer.total;
+  };
+  // A journal already moved the CAD 75.00 to the bank.
+  assert.equal(
+    total('0', '4', '6'),
+    'CAD 75.00. Check this first: undeposited funds holds CAD 0.00 in the books, and this deposit would leave it at CAD -75.00. Some of this money may already be in the bank, moved there by a journal.',
+    'money that may be banked already is banked without a word',
+  );
+  assert.match(total('7499', '4', '6'), /holds CAD 74\.99 .* CAD -0\.01/u);
+  // Down to exactly zero, or money left over, is an ordinary deposit.
+  assert.equal(total('7500', '4', '6'), 'CAD 75.00');
+  assert.equal(total('4000', '4'), 'CAD 35.00');
+});
+
+test('somebody else banking or undoing it first is said in words, however deep the refusal is', () => {
+  const refusal = (message: string) =>
+    depositChangedSentence(
+      new Error('not done', {
+        cause: new Error('step', { cause: { message } }),
+      }),
+    );
+  for (const message of [
+    'bank.receiptAlreadyDeposited',
+    'bank.notUndepositedReceipt',
+  ])
+    assert.match(
+      refusal(message) ?? '',
+      /no longer waits to be banked: .* This deposit was not posted\./u,
+    );
+  assert.match(refusal('bank.depositVoided') ?? '', /already undone/u);
+  for (const other of ['bank.depositReconciled', 'ledger.closedBooks: 2020'])
+    assert.equal(refusal(other), null);
+});
+
 test('an offered input is ticked or chosen; what was ticked is never dropped', () => {
   const input = { inputId: 'app:input.paid', label: 'Payments <1>' };
   const options = [
@@ -122,6 +166,20 @@ test('an offered input is ticked or chosen; what was ticked is never dropped', (
   const one = renderOfferedInput(input, { many: false, options }, '', '', true);
   assert.match(one, /<select name="app:input\.paid" required>/u);
   assert.doesNotMatch(one, /selected/u);
+  // A list that was cut short takes a value it does not show.
+  const typed = renderOfferedInput(
+    input,
+    { many: false, typed: true, options },
+    '3"',
+    '',
+    true,
+  );
+  assert.match(
+    typed,
+    /<input name="app:input\.paid" list="app:input\.paid-offers" autocomplete="off" value="3&quot;" required>/u,
+  );
+  assert.match(typed, /<option value="4">RCPT-4 &amp; more<\/option>/u);
+  assert.doesNotMatch(typed, /<select/u);
 
   assert.equal(
     submittedInput(

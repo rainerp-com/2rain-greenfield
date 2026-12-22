@@ -52,6 +52,7 @@ export interface DepositReview {
     readonly code: string;
     readonly label: string;
   }[];
+  /** The last 50 standing deposits, and the older one asked for by number. */
   readonly deposits: readonly {
     readonly entryNumber: number | string;
     readonly date: string;
@@ -61,6 +62,8 @@ export interface DepositReview {
     readonly account: string;
     readonly payments: number;
   }[];
+  /** More deposits stand than are listed. */
+  readonly moreDeposits: boolean;
 }
 
 /** The ledger takes at most this many payments in one deposit. */
@@ -97,6 +100,24 @@ export function waitingWords(review: DepositReview): string {
       return `${list} Undeposited funds in the books is ${balance}: ${b.currency} ${bankDecimal(String(gap), b.minorUnit)} different. Something other than a waiting payment was posted to that account, such as a journal entered by hand. Ask your bookkeeper to check it.`;
     })
     .join(' ');
+}
+
+/**
+ * A deposit that takes more than undeposited funds holds is said, not refused:
+ * a payment moved to the bank by a journal still waits here, and banking it
+ * again would put the same money in the bank twice.
+ */
+function belowZero(
+  review: DepositReview,
+  first: WaitingPayment,
+  total: bigint,
+): string {
+  const books = review.balances.find((b) => b.currency === first.currency);
+  const balance = BigInt(books?.balance ?? 0);
+  if (balance >= total) return '';
+  const shown = (amount: bigint) =>
+    `${first.currency} ${bankDecimal(String(amount), first.minorUnit)}`;
+  return `. Check this first: undeposited funds holds ${shown(balance)} in the books, and this deposit would leave it at ${shown(balance - total)}. Some of this money may already be in the bank, moved there by a journal.`;
 }
 
 /** The deposit a person picked, checked in words before the ledger does. */
@@ -154,23 +175,24 @@ export function reviewDeposit(
   return {
     receipts: `${payments(chosen.length)}: ${chosen.map(shownPayment).join('; ')}`,
     bank: `${bank.code} ${bank.label}`,
-    total: shownTotal,
+    total: shownTotal + belowZero(review, first, total),
   };
 }
 
 export function bankDepositTaskInputReview(pool: Pool) {
-  const read = (view: RequestRuntimeView, company: string) =>
+  const read = (view: RequestRuntimeView, company: string, asked?: string) =>
     withTrustedRequestTransaction(
       pool,
       trustedContextForRequestRuntimeView(view),
       async (client) =>
         (
           await client.query<{ r: DepositReview | null }>(
-            'SELECT platform.bank_deposit_review($1,$2,$3) AS r',
+            'SELECT platform.bank_deposit_review($1,$2,$3,$4) AS r',
             [
               company.toLowerCase(),
               view.release.releaseId.toLowerCase(),
               view.pointer.fence,
+              asked ?? null,
             ],
           )
         ).rows[0]?.r ?? null,
@@ -214,6 +236,7 @@ export function bankDepositTaskInputReview(pool: Pool) {
       if (voided)
         inputs[voided] = {
           many: false,
+          typed: review.moreDeposits,
           options: review.deposits.map((d) => ({
             value: String(d.entryNumber),
             label: `Entry ${String(d.entryNumber)} · ${d.date} · ${d.currency} ${bankDecimal(d.total, d.minorUnit)} into ${d.account} · ${payments(d.payments)}`,
@@ -223,7 +246,11 @@ export function bankDepositTaskInputReview(pool: Pool) {
         deposit && review.waiting.length > MOST_PAYMENTS
           ? ` The oldest ${String(MOST_PAYMENTS)} are listed; one deposit takes no more.`
           : '';
-      return { note: waitingWords(review) + more, inputs };
+      const older =
+        undo && review.moreDeposits
+          ? ` The last ${String(review.deposits.length)} deposits are listed. For an older one, type its journal entry number.`
+          : '';
+      return { note: waitingWords(review) + more + older, inputs };
     },
     async review(
       view: RequestRuntimeView,
@@ -241,16 +268,19 @@ export function bankDepositTaskInputReview(pool: Pool) {
       const unread = refused(
         'The payments waiting to be banked could not be read. You may not hold the deposit permission for this company.',
       );
-      const review = await read(view, company).catch(() => null);
+      const input = undo?.get('depositId');
+      const entry = input ? (inputs[input] ?? '').trim() : '';
+      const review = await read(view, company, entry).catch(() => null);
       if (!review) return unread;
       if (undo) {
-        const input = undo.get('depositId');
-        const entry = input ? (inputs[input] ?? '').trim() : '';
         const found = review.deposits.find(
           (d) => String(d.entryNumber) === entry,
         );
-        // An older deposit than the ones listed is still the ledger's to judge.
-        if (!input || !found) return null;
+        if (!input) return null;
+        if (!found)
+          return refused(
+            `Journal entry ${entry} is not a deposit of this company that can be undone. It may be another kind of entry, or a deposit already undone. Nothing was posted.`,
+          );
         return {
           kind: 'reviewed',
           inputs: {},
