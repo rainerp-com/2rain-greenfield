@@ -30,6 +30,7 @@ import {
 import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
 import { goLiveProbe } from '../../../packages/postgres-provider/src/go-live-probe.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
+import { staffApprovalDraft } from '../../../packages/postgres-provider/src/staff-approval-draft.js';
 import pg from 'pg';
 import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
 import { assertZoneDataCurrentAt } from '../../../packages/postgres-provider/src/zone-data-guard.js';
@@ -311,6 +312,15 @@ export async function createPilotApplication(options: {
             submit: options.drafting.requestStaffReview,
             withheld: options.drafting.staffReviewWithheld,
             losses: options.drafting.staffRoleHolderLosses,
+          }),
+        }),
+        // APPROVAL-FORM-1: the approval of a move, same draft writer.
+        ...(options.drafting && {
+          approvalDraft: staffApprovalDraft(pool, queryGateway, {
+            key: options.rateKey,
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
           }),
         }),
         receiptRootKids: options.receiptRootKids ?? [],

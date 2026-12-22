@@ -77,7 +77,7 @@
     {
       "name": "withdrawn-review-offered",
       "claim": "A review its author withdrew is no longer offered for a decision.",
-      "file": "db/migrations/0217_by_name_narrows_full_roles.sql",
+      "file": "db/migrations/0231_staff_review_approval_change.sql",
       "original": "    -- STAFF-DRAFTS-1: a review its author withdrew is never offered again.\n    AND NOT EXISTS (SELECT FROM platform.staff_customize_review_requests w\n      WHERE (w.tenant_id,w.environment_id,w.preparation_id)=(t,e,target) AND w.status='WITHDRAWN')\n",
       "replacement": "",
       "test": {
