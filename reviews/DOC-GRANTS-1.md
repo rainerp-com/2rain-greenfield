@@ -56,10 +56,9 @@ Scenario: the owner agrees because it is described as temporary and reversible. 
 Fix: write "from the first go-live with a customer link, and kept afterwards"; say that undoing it needs a new migration that revokes these rows; say no screen removes or restores one right. The paragraph at the top of this review can be used as it stands.
 
 ## Non-blocking
-- N1. `customerLinks: []` can remain after a template is retired (`apply/document.ts:67`). `releasePolicyBindings` tests only that the list exists, so it still names the contact rights and the company name; the SQL does not. No harm, but claim 3 ("equal") is not exact there.
-- N2. Taking away `issue` leaves sent links shown by nobody and withdrawn by nobody until they expire. Say in `staff-signin.md`: withdraw the links first, then take the right.
-- N3. No test voids a signature as the owner, or takes a right from the seat and opens a sent link. One assertion in the new test would cover the second.
-- N4. The design's P10 (rights for a colleague) matters more now: until it exists, only the owner can open any document, so staff cannot see the files on their own records.
+- N1. Taking away `issue` leaves sent links shown by nobody and withdrawn by nobody until they expire. Say in `staff-signin.md`: withdraw the links first, then take the right.
+- N2. No test voids a signature as the owner, or takes a right from the seat and opens a sent link. One assertion in the new test would cover the second.
+- N3. The design's P10 (rights for a colleague) matters more now: until it exists, only the owner can open any document, so staff cannot see the files on their own records.
 
 ## Migration, older tests and controls
 - `staff_owner_seat_sync` was compared with 0192 line by line: the only change is the added `|| staff_owner_document_grants(app.definition)`. SECURITY DEFINER, search_path, tenant, role and revoked filters are kept. The helper is not SECURITY DEFINER and is revoked from PUBLIC. The trigger fires only on a verified go-live, so a draft or a refused design gives nothing.
