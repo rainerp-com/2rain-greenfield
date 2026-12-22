@@ -11,7 +11,7 @@ import type {
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
 import { linePositionWords } from './line-position.js';
-import { invoicedWords, type RaisedFrom } from './record-invoiced.js';
+import { invoicedWords, type RaisedFromRecords } from './record-invoiced.js';
 import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
@@ -399,7 +399,7 @@ export type SurfaceDataRenderState =
       readonly linePosition?: readonly LineStockFigures[];
       /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
       readonly invoiced?: RecordInvoiced;
-      readonly raisedFrom?: readonly RaisedFrom[];
+      readonly raisedFrom?: RaisedFromRecords;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -4471,14 +4471,14 @@ function recordPageOf(
 export function renderRaisedFrom(context: SurfaceComponentContext): string {
   const raised =
     context.data?.status === 'READY' ? context.data.raisedFrom : undefined;
-  if (!raised?.length) return '';
-  const items = raised.map(({ entityId, record }) => {
+  if (!raised?.records.length) return '';
+  const items = raised.records.map(({ entityId, record }) => {
     const page = record ? recordPageOf(context, entityId) : undefined;
     return record && page
       ? `<li>${escapeHtml(entityLabel(page))}: <a href="${escapeHtml(surfaceHref(page, record.recordId, record.archived, context))}">${escapeHtml(listRecordTitle(page, record, context))}</a></li>`
       : '<li>A record you cannot open</li>';
   });
-  return `<section class="panel" data-raised-from><h2>Raised from</h2><ul>${items.join('')}</ul></section>`;
+  return `<section class="panel" data-raised-from><h2>Raised from</h2><ul>${items.join('')}</ul>${raised.more ? `<p>And ${String(raised.more)} more.</p>` : ''}</section>`;
 }
 
 /** REPAIR-EDGES-1: what was invoiced from the record, beside its costs. */

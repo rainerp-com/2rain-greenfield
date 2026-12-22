@@ -17,11 +17,16 @@ export interface RaisedFrom {
   readonly entityId: string;
   readonly record: SemanticRecordDto | null;
 }
+/** The records listed, and how many more there are. */
+export interface RaisedFromRecords {
+  readonly records: readonly RaisedFrom[];
+  readonly more: number;
+}
 export type RaisedFromGateway = (
   view: RequestRuntimeView,
   company: string,
   invoice: RecordKey,
-) => Promise<readonly RaisedFrom[]>;
+) => Promise<RaisedFromRecords>;
 
 type Posted = SemanticRecordDto['costObjectProfitAndLoss'];
 

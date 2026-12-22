@@ -2026,7 +2026,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           data = {
             ...data,
             ...(invoiced && { invoiced }),
-            ...(raisedFrom?.length && { raisedFrom }),
+            ...(raisedFrom?.records.length && { raisedFrom }),
           };
         }
         if (

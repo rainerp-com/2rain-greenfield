@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { renderRaisedFrom } from '../../apps/web/src/component-registry.js';
 import { invoicedWords } from '../../apps/web/src/record-invoiced.js';
 
 const ready = {
@@ -52,4 +53,24 @@ test('a record nothing was invoiced from says so', () => {
     invoicedWords({ status: 'ready', totals: [], invoices: [] }, posted),
     { rows: [], notes: ['Nothing is invoiced from this record.'] },
   );
+});
+
+test('an invoice of more records than it lists says how many more', () => {
+  const words = (more: number) =>
+    renderRaisedFrom({
+      data: {
+        status: 'READY',
+        records: [],
+        raisedFrom: {
+          records: [{ entityId: 'app:entity.job', record: null }],
+          more,
+        },
+      },
+    } as never);
+  assert.match(
+    words(30),
+    /And 30 more\./u,
+    'the records left out are not counted',
+  );
+  assert.doesNotMatch(words(0), /more/u);
 });

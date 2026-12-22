@@ -11,7 +11,12 @@
  *   linked to this record, and one voided after the link was read is left
  *   out by its own state (both read with the link answered by the test).
  * - A person who may not read the invoice, or its lines, is told the amount
- *   is not shown: no number and no 0.00.
+ *   is not shown: no number and no 0.00, and the same words before anything
+ *   was billed. Looking records no denied read.
+ * - Removing a billed line from the record, or retiring the button that
+ *   billed it, takes nothing off what was invoiced.
+ * - An invoice of more records than its page lists says how many more, and
+ *   reads a few of them at a time.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -29,7 +34,12 @@ import {
   draftLinkedDocument,
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
-import { recordInvoicedRead } from '../../packages/postgres-provider/src/record-invoiced-read.js';
+import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  raisedFromRead,
+  recordInvoicedRead,
+  storedInvoiceLinks,
+} from '../../packages/postgres-provider/src/record-invoiced-read.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
@@ -89,12 +99,16 @@ test(
     await withEphemeralPostgres(
       'record-invoiced',
       async ({ connection, pool }) => {
+        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const app = await startComposedApplication({
           compiledApplication: application(),
-          databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+          databaseUrl,
           tenantSlug: 'record-invoiced',
           port: 0,
         });
+        // The stored link is read as the ERP's own login, as the page reads it.
+        const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 2);
+        const links = storedInvoiceLinks(runtimePool);
         try {
           const world = worldOver(app.runtime, String(connection.database));
           const invoke = async (local: string, input: ImmutableJsonValue) => {
@@ -157,7 +171,11 @@ test(
               [NS + 'field.item_base_unit']: 'EA',
             },
           });
-          const job = async (name: string, charges: readonly string[]) => {
+          const job = async (
+            name: string,
+            charges: readonly string[],
+            open = true,
+          ) => {
             const { recordId } = await world.create(
               JOB,
               { name, currency: 'CAD' },
@@ -174,18 +192,19 @@ test(
                 },
                 { parent: recordId, product },
               );
-            await invoke(JOB + '_action_open', {
-              recordId,
-              expectedRevision: 1,
-            });
+            if (open)
+              await invoke(JOB + '_action_open', {
+                recordId,
+                expectedRevision: 1,
+              });
             return recordId;
           };
-          const bill = async (recordId: string) =>
+          const bill = async (recordId: string, expectedRevision = 2) =>
             (
               (
                 await invoke(JOB + '_customer_bill_generate', {
                   recordId,
-                  expectedRevision: 2,
+                  expectedRevision,
                 })
               ).capabilityResult as { documentId: string }
             ).documentId;
@@ -273,6 +292,7 @@ test(
 
           const first = await job('Job 1', ['45', '120']);
           const second = await job('Job 2', ['10']);
+          const unbilled = await job('Job 3', ['30']);
           assert.equal(
             await invoiced(first),
             'Nothing is invoiced from this record.',
@@ -379,6 +399,197 @@ test(
           });
           assert.equal(await invoiced(first), sent);
 
+          const asManager = <T>(
+            read: (
+              view: Parameters<typeof app.runtime.recordInvoiced>[0],
+            ) => Promise<T>,
+          ) =>
+            app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              read,
+            );
+          const firstJob = {
+            entityId: `${NS}entity.${JOB}`,
+            recordId: first,
+          };
+          const denials = async () =>
+            (
+              await pool.query<{ n: number }>(
+                "SELECT count(*)::int AS n FROM platform.trust_action_invocations WHERE outcome = 'DENIED'",
+              )
+            ).rows[0]!.n;
+
+          // Looking at a billed record asks for nothing the person may not
+          // read, so it leaves no denied read behind.
+          await without(BILL + '_lines_read', async () => {
+            const before = await denials();
+            await page(JOB, first);
+            assert.equal(
+              await denials(),
+              before,
+              'looking at a billed record records a denied read',
+            );
+          });
+          await without(JOB + '_lines_read', async () => {
+            const before = await denials();
+            assert.deepEqual(
+              await asManager((view) =>
+                app.runtime.recordInvoiced(view, COMPANY, firstJob),
+              ),
+              { status: 'withheld' },
+              'what unreadable lines were billed at is shown',
+            );
+            assert.equal(
+              await denials(),
+              before,
+              'asking after unreadable lines records a denied read',
+            );
+          });
+
+          // Whoever may not read invoices cannot tell a billed record.
+          for (const permission of ['_read', '_lines_read'])
+            await without(BILL + permission, async () => {
+              assert.equal(
+                await invoiced(unbilled),
+                await invoiced(first),
+                'the words tell a billed record from one that is not',
+              );
+            });
+          assert.equal(
+            await invoiced(unbilled),
+            'Nothing is invoiced from this record.',
+          );
+
+          // A job may be billed before it is opened, while its lines can still
+          // be removed: removing them takes nothing off the figure.
+          const early = await job('Job 4', ['45', '120'], false);
+          const earlyJob = { ...firstJob, recordId: early };
+          await issue(await bill(early, 1), '165');
+          const earlySent = await invoiced(early);
+          assert.match(
+            earlySent,
+            /CAD 165\.00 0\.00 .*CB-000002 · CAD 165\.00$/u,
+          );
+          const workLines = await world.list(`${NS}query.${JOB}_lines_list`, {
+            parentScope: {
+              recordId: early,
+              relationId: `${NS}relation.${JOB}_lines_parent`,
+            },
+          });
+          for (const charge of [120, 45]) {
+            const line = workLines.find(
+              (row) =>
+                Number(row.values[`${NS}field.${JOB}_lines_charge`]) === charge,
+            );
+            assert.ok(line, `the job has no line of ${String(charge)}`);
+            await invoke(JOB + '_lines_archive', {
+              recordId: line.recordId,
+              expectedRevision: line.revision,
+            });
+            assert.equal(
+              await invoiced(early),
+              earlySent,
+              'removing a billed line lowers what was invoiced',
+            );
+          }
+
+          // The same person on a release whose button was retired and whose
+          // page shows no lines: only what the release declares differs.
+          const retired = await asManager((view) => {
+            const without = {
+              ...view,
+              projections: {
+                ...view.projections,
+                surface: { ...view.projections.surface, payload: {} },
+              },
+            } as typeof view;
+            return recordInvoicedRead(
+              {
+                invoke: (_, request) =>
+                  app.runtime.queryGateway.invoke(view, request),
+                previewEligibility: (_, queryId, company) =>
+                  app.runtime.queryGateway.previewEligibility(
+                    view,
+                    queryId,
+                    company,
+                  ),
+              },
+              {
+                linesOf: (_, ...asked) => links.linesOf(view, ...asked),
+                sourcesOf: (_, itemId) => links.sourcesOf(view, itemId),
+              },
+            )(without, COMPANY, earlyJob);
+          });
+          assert.deepEqual(
+            retired?.status === 'ready' && retired.totals,
+            [{ currency: 'CAD', invoiced: '165.00', draft: '0.00' }],
+            'an invoice of a retired button is not counted',
+          );
+
+          // A supplier's bill raised from the record is no invoice: one the
+          // person cannot find does not hide what the customer was invoiced.
+          const besideSupplierBill = await asManager((view) =>
+            recordInvoicedRead(app.runtime.queryGateway, {
+              linesOf: async (...asked) => [
+                ...(await links.linesOf(...asked)),
+                {
+                  lineId: randomUUID(),
+                  itemId: randomUUID(),
+                  documentEntityId: `${NS}entity.vendor_bill`,
+                },
+              ],
+              sourcesOf: () => Promise.resolve([]),
+            })(view, COMPANY, firstJob),
+          );
+          assert.equal(
+            besideSupplierBill?.status,
+            'ready',
+            'a supplier bill hides what was invoiced',
+          );
+
+          // 53 records on one invoice: 50 are listed, 3 are counted, and no
+          // more than four are read at a time.
+          let reading = 0;
+          let most = 0;
+          const raised = await asManager((view) =>
+            raisedFromRead(
+              {
+                invoke: (...asked) => app.runtime.queryGateway.invoke(...asked),
+                previewEligibility: async (...asked) => {
+                  most = Math.max(most, (reading += 1));
+                  try {
+                    return await app.runtime.queryGateway.previewEligibility(
+                      ...asked,
+                    );
+                  } finally {
+                    reading -= 1;
+                  }
+                },
+              },
+              {
+                linesOf: () => Promise.resolve([]),
+                sourcesOf: () =>
+                  Promise.resolve([
+                    firstJob,
+                    ...Array.from({ length: 52 }, () => ({
+                      ...firstJob,
+                      recordId: randomUUID(),
+                    })),
+                  ]),
+              },
+            )(view, COMPANY, {
+              entityId: `${NS}entity.${BILL}`,
+              recordId: invoice,
+            }),
+          );
+          assert.deepEqual(
+            [raised.records.length, raised.more],
+            [50, 3],
+            'records an invoice was raised from are left out unsaid',
+          );
+          assert.equal(raised.records[0]?.record?.recordId, first);
+          assert.ok(most <= 4, `${String(most)} records are read at once`);
+
           await invoke(BILL + '_action_void', {
             recordId: invoice,
             expectedRevision: (await world.read(BILL, invoice)).revision,
@@ -396,6 +607,7 @@ test(
             'an invoice voided after its link was read is counted',
           );
         } finally {
+          await runtimePool.end();
           await app.close();
         }
       },

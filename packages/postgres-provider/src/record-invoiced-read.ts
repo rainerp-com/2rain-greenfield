@@ -6,7 +6,11 @@
  *   panel. The stored link says only WHICH invoice lines came from the record;
  *   the state and every amount are read through the signed-in person's own
  *   queries. Anything refused, withheld or incomplete answers `withheld`: a
- *   figure is never guessed and never 0 instead.
+ *   figure is never guessed and never 0 instead. The link is found by the
+ *   record itself, so a billed line that was removed since, or a button that
+ *   was retired, still counts; and what the person may read is asked first,
+ *   so the answer to somebody who may not is the same whether or not anything
+ *   was billed, and looking records no denied read.
  * - `raisedFromRead`: the records an unvoided bill or invoice was raised from.
  *
  * Neither decides anything and neither writes.
@@ -30,6 +34,7 @@ import {
   type ImmutableJsonValue,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -37,11 +42,15 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { billingPlansIn } from './billing-quote.js';
+import { inBatches } from './line-stock-position-read.js';
 import { withTrustedRequestRead } from './request-context.js';
 
 /** More than a page can read whole is withheld, never summed in part. */
 const MAXIMUM_ROWS = 1000;
 const MAXIMUM_INVOICES = 50;
+/** The records one invoice lists; the rest are counted in words. */
+const MAXIMUM_SOURCES = 50;
 
 type Queries = Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>;
 interface RecordKey {
@@ -51,13 +60,19 @@ interface RecordKey {
 export interface SuppliedLine {
   readonly lineId: string;
   readonly itemId: string;
+  /** The document type, where the stored key names it. */
+  readonly documentEntityId?: string | null;
 }
 /** The stored link, read as the ERP's own login. */
 export interface InvoiceLinks {
-  /** Live (not voided, not withdrawn) invoice lines drafted from a record. */
+  /**
+   * Live (not voided, not withdrawn) invoice lines drafted from a record or
+   * from its lines, removed ones included.
+   */
   linesOf(
     view: RequestRuntimeView,
-    sources: readonly RecordKey[],
+    company: string,
+    record: RecordKey,
   ): Promise<readonly SuppliedLine[]>;
   /** The records an invoice's live lines were drafted from. */
   sourcesOf(
@@ -74,6 +89,9 @@ const getOf = (entityId: string) =>
 const listOf = (entityId: string) =>
   `${entityId.replace(':entity.', ':query.')}_list`;
 
+const keyPrefix = (...parts: readonly string[]) =>
+  `${JSON.stringify(parts).slice(0, -1)},`;
+
 export function storedInvoiceLinks(pool: Pool): InvoiceLinks {
   const reading = <T>(
     view: RequestRuntimeView,
@@ -85,19 +103,33 @@ export function storedInvoiceLinks(pool: Pool): InvoiceLinks {
       read,
     );
   return {
-    linesOf: (view, sources) =>
+    // A button's bill keeps the record in its key, fourth, and names only the
+    // line as its source (`billKey`; `$taken` where it bills what was taken).
+    // A collected record or a price rule names the record as its source.
+    // A record never changes company, so its keys are all in this one.
+    linesOf: (view, company, record) =>
       reading(
         view,
         async (client) =>
           (
             await client.query<SuppliedLine>(
-              `SELECT DISTINCT s.line_id::text AS "lineId", s.item_id::text AS "itemId"
-                 FROM unnest($1::text[], $2::uuid[]) k(entity, record)
-                CROSS JOIN LATERAL platform.open_item_supplied_by_source(k.entity, k.record) s
-                ORDER BY 2, 1`,
+              `SELECT line_id::text AS "lineId", item_id::text AS "itemId", max(document) AS "documentEntityId"
+                 FROM (SELECT line_id, item_id, NULL AS document
+                         FROM platform.open_item_supplied_by_source($3, $4)
+                       UNION ALL
+                       SELECT s.line_id, s.item_id,
+                              CASE WHEN k.named THEN s.supply_key::jsonb->>2 END
+                         FROM (VALUES ($5::text, true), ($6::text, false)) k(prefix, named)
+                        CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1, $2, k.prefix) s
+                        WHERE NOT s.released AND s.supply_key::jsonb->>3 = $4::uuid::text) found
+                GROUP BY 1, 2 ORDER BY 2, 1`,
               [
-                sources.map((source) => source.entityId),
-                sources.map((source) => source.recordId),
+                DOCGEN_CAPABILITY,
+                company,
+                record.entityId,
+                record.recordId,
+                keyPrefix(record.entityId),
+                keyPrefix('$taken', record.entityId),
               ],
             )
           ).rows,
@@ -143,6 +175,7 @@ interface SurfacePayload {
     readonly sourceEntityId: string;
     readonly target: {
       readonly kind?: string;
+      readonly documentEntityId?: string;
       readonly lines?: { readonly relationId?: string };
       readonly sources?: readonly { readonly entityId?: string }[];
     };
@@ -164,7 +197,7 @@ interface SurfacePayload {
 
 /**
  * The record's own line tables: those a button bills now, and those its page
- * shows, so a line billed by a button since removed still counts.
+ * shows. Somebody who may not read them is not shown what they were billed at.
  */
 function lineRelations(view: RequestRuntimeView, entityId: string): string[] {
   const payload = view.projections.surface.payload as SurfacePayload;
@@ -195,16 +228,33 @@ function lineRelations(view: RequestRuntimeView, entityId: string): string[] {
     ]),
   ];
 }
-/** Whether a button of this release bills records of this type. */
-function billsRecordsOf(view: RequestRuntimeView, entityId: string): boolean {
-  const { documentGenerations = [] } = view.projections.surface
-    .payload as SurfacePayload;
-  return documentGenerations.some(
-    ({ sourceEntityId, target }) =>
-      (target.kind === 'bill' && sourceEntityId === entityId) ||
-      (target.kind === 'collect' &&
-        target.sources?.some((source) => source.entityId === entityId)),
-  );
+const lineEntityOf = (relationId: string) =>
+  relationId.replace(':relation.', ':entity.').replace(/_parent$/u, '');
+
+/** The document types a button or a price rule of this release bills it to. */
+function billedTo(view: RequestRuntimeView, entityId: string): Set<string> {
+  const payload = view.projections.surface.payload as SurfacePayload;
+  return new Set([
+    ...(payload.documentGenerations ?? []).flatMap(
+      ({ sourceEntityId, target }) =>
+        target.kind === 'bill' &&
+        sourceEntityId === entityId &&
+        target.documentEntityId
+          ? [target.documentEntityId]
+          : target.kind === 'collect' &&
+              target.sources?.some((source) => source.entityId === entityId)
+            ? // Collect is pressed on the invoice it fills.
+              [sourceEntityId]
+            : [],
+    ),
+    ...billingPlansIn(payload).flatMap(({ bindings }) =>
+      bindings?.drafts &&
+      registeredSemanticQueryFromPinnedView(view, bindings.quoteQueryId)
+        ?.sourceEntityId === entityId
+        ? [bindings.drafts.documentEntityId]
+        : [],
+    ),
+  ]);
 }
 
 async function readRecord(
@@ -239,7 +289,7 @@ async function readRecord(
   return row;
 }
 
-/** Every live line of one record, whole or not at all. */
+/** Every live line of one invoice, whole or not at all. */
 async function readLines(
   queries: Queries,
   view: RequestRuntimeView,
@@ -317,40 +367,42 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
     record: RecordKey,
   ): Promise<RecordInvoiced | null> => {
     try {
-      const sources: RecordKey[] = [record];
-      for (const relationId of lineRelations(view, record.entityId)) {
-        const entityId = relationId
-          .replace(':relation.', ':entity.')
-          .replace(/_parent$/u, '');
-        for (const line of await readLines(
-          queries,
-          view,
-          company,
-          entityId,
-          relationId,
-          record.recordId,
-        ))
-          sources.push({ entityId, recordId: line.recordId });
-      }
-      const supplied = await links.linesOf(view, sources);
+      const may = async (queryId: string) =>
+        (await queries.previewEligibility(view, queryId, company)) ===
+        'eligible';
+      const billed = billedTo(view, record.entityId);
+      // A type the person may not read, an invoice's lines included, is never
+      // asked, so a document of it is found by nobody below and the whole
+      // figure is withheld.
+      const types: OpenItemTypeBinding[] = [];
+      const every = itemTypes(view);
+      for (const item of every)
+        if (
+          (await may(getOf(item.entityId))) &&
+          (!isInvoice(item) || (await may(listOf(item.lines!.entityId))))
+        )
+          types.push(item);
+        else if (isInvoice(item) && billed.has(item.entityId))
+          return unavailable();
+      // Said before anything is looked for: whoever may read no invoice at
+      // all hears the same whether or not something was billed.
+      if (every.some(isInvoice) && !types.some(isInvoice)) return unavailable();
+      for (const relationId of lineRelations(view, record.entityId))
+        if (!(await may(listOf(lineEntityOf(relationId)))))
+          return unavailable();
+      const supplied = (await links.linesOf(view, company, record)).filter(
+        ({ documentEntityId }) => {
+          // A supplier's bill raised from the record is not an invoice.
+          const item = every.find((type) => type.entityId === documentEntityId);
+          return !item || isInvoice(item);
+        },
+      );
       if (!supplied.length)
-        return billsRecordsOf(view, record.entityId)
+        return billed.size
           ? { status: 'ready', totals: [], invoices: [] }
           : null;
       const itemIds = [...new Set(supplied.map((line) => line.itemId))];
       if (itemIds.length > MAXIMUM_INVOICES) return unavailable();
-      // A type the person may not read is never asked, so an invoice of it
-      // is found by nobody below and the whole figure is withheld.
-      const types: OpenItemTypeBinding[] = [];
-      for (const item of itemTypes(view))
-        if (
-          (await queries.previewEligibility(
-            view,
-            getOf(item.entityId),
-            company,
-          )) === 'eligible'
-        )
-          types.push(item);
       const invoices: (Extract<
         RecordInvoiced,
         { status: 'ready' }
@@ -444,24 +496,28 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
 
 /**
  * The records a bill or invoice was raised from. `record` is null when the
- * person may not open it: the page then says so and names nothing.
+ * person may not open it: the page then says so and names nothing. `more` is
+ * how many the page does not list.
  */
 export function raisedFromRead(queries: Queries, links: InvoiceLinks) {
   return async (
     view: RequestRuntimeView,
     company: string,
     invoice: RecordKey,
-  ): Promise<
-    readonly {
+  ): Promise<{
+    readonly records: readonly {
       readonly entityId: string;
       readonly record: SemanticRecordDto | null;
-    }[]
-  > => {
+    }[];
+    readonly more: number;
+  }> => {
     if (!itemTypes(view).some((item) => item.entityId === invoice.entityId))
-      return [];
+      return { records: [], more: 0 };
     const sources = await links.sourcesOf(view, invoice.recordId);
-    return Promise.all(
-      sources.slice(0, MAXIMUM_INVOICES).map(async (source) => ({
+    const listed = sources.slice(0, MAXIMUM_SOURCES);
+    return {
+      more: sources.length - listed.length,
+      records: await inBatches(listed, async (source) => ({
         entityId: source.entityId,
         record: await queries
           .previewEligibility(view, getOf(source.entityId), company)
@@ -472,6 +528,6 @@ export function raisedFromRead(queries: Queries, links: InvoiceLinks) {
           )
           .catch(() => null),
       })),
-    );
+    };
   };
 }
