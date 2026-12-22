@@ -39,7 +39,7 @@
     {
       "name": "ai-never-recorded-as-person",
       "claim": "A write by the AI is attributed to the AI account: a trust row recording an AI employee as a person (HUMAN) is refused in SQL.",
-      "file": "db/migrations/0156_ai_employee_accounts.sql",
+      "file": "db/migrations/0237_standing_authority.sql",
       "original": "    IF platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id)\n      THEN RAISE EXCEPTION 'ai_employee.attribution'; END IF;\n    RETURN NEW; END IF;",
       "replacement": "    IF false\n      THEN RAISE EXCEPTION 'ai_employee.attribution'; END IF;\n    RETURN NEW; END IF;",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "ai-attribution-names-the-person",
       "claim": "An AGENT trust row names the issuance's person as initiating human; a row naming anyone else is refused in SQL.",
-      "file": "db/migrations/0156_ai_employee_accounts.sql",
+      "file": "db/migrations/0237_standing_authority.sql",
       "original": "    OR NEW.initiating_human_id IS DISTINCT FROM i.human_id\n",
       "replacement": "",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "ai-off-switch-write",
       "claim": "The off switch refuses the next write in SQL, in the write's own transaction, whatever the host does.",
-      "file": "db/migrations/0156_ai_employee_accounts.sql",
+      "file": "db/migrations/0237_standing_authority.sql",
       "original": "OR a.stopped OR i.ended_at IS NOT NULL)",
       "replacement": "OR i.ended_at IS NOT NULL)",
       "test": {
@@ -248,7 +248,7 @@
     {
       "name": "ai-never-anyones-person",
       "claim": "Review fix 4a: no trust row, of any kind, names an AI employee as its initiating, approving or delegating person.",
-      "file": "db/migrations/0156_ai_employee_accounts.sql",
+      "file": "db/migrations/0237_standing_authority.sql",
       "original": "  IF platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.initiating_human_id)\n",
       "replacement": "  IF false AND platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.initiating_human_id)\n",
       "test": {
@@ -265,7 +265,7 @@
     {
       "name": "ai-stop-waits-for-write",
       "claim": "Review fix 4b: the trust trigger holds the AI account FOR SHARE, so a stop cannot commit under a write already past the off-switch check.",
-      "file": "db/migrations/0156_ai_employee_accounts.sql",
+      "file": "db/migrations/0237_standing_authority.sql",
       "original": "(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id)\n   FOR SHARE;",
       "replacement": "(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id);",
       "test": {
@@ -282,7 +282,7 @@
     {
       "name": "ai-write-in-issuance-company",
       "claim": "An AI write naming a company in its policy inputs must be in its issuance's company.",
-      "file": "db/migrations/0156_ai_employee_accounts.sql",
+      "file": "db/migrations/0237_standing_authority.sql",
       "original": "    OR (written IS NOT NULL AND written IS DISTINCT FROM i.company_id::text)\n",
       "replacement": "",
       "test": {
@@ -299,7 +299,7 @@
     {
       "name": "ai-ended-issuance-writes-nothing",
       "claim": "An ended issuance writes nothing: the trust trigger refuses an accepted write under it.",
-      "file": "db/migrations/0156_ai_employee_accounts.sql",
+      "file": "db/migrations/0237_standing_authority.sql",
       "original": "OR a.stopped OR i.ended_at IS NOT NULL)",
       "replacement": "OR a.stopped)",
       "test": {
@@ -316,7 +316,7 @@
     {
       "name": "ai-end-waits-for-write",
       "claim": "Confirm ruling 1 (TRAIN-10): the trust trigger also holds the issuance FOR SHARE, so ending the issuance cannot commit under a write already past the check.",
-      "file": "db/migrations/0156_ai_employee_accounts.sql",
+      "file": "db/migrations/0237_standing_authority.sql",
       "original": "     (NEW.tenant_id, NEW.environment_id, NEW.delegation_id, NEW.execution_principal_id)\n   FOR SHARE;",
       "replacement": "     (NEW.tenant_id, NEW.environment_id, NEW.delegation_id, NEW.execution_principal_id);",
       "test": {

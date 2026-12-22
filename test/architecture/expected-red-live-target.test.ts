@@ -839,6 +839,7 @@ const PINNED_UNCLASSIFIED = [
   'ledger-op-execute', // GRANT (0074)
   'ledger-put-execute', // GRANT (0074)
   'runtime-writes-give-up', // GRANT (0190 give-ups: runtime reads, never writes; no later migration grants on the table)
+  'sched-3a-no-booking-yes', // DO-block trigger list (0237: the booking grant table's row)
   'sched4a-runtime-cannot-deliver', // GRANT (0144 deliver_schedule_inbox_entry to the worker only)
   'sched4a-worker-cannot-read', // GRANT (0144 schedule inbox reads and mark to the staff runtime only)
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
