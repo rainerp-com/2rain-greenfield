@@ -1,7 +1,7 @@
 # AGEING-STATEMENTS-1 — who owes what, and since when, on any day
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Lane 2026-12-22, `packet/AGEING-STATEMENTS-1` from `origin/packet/BATCH-251L` at `cacd284d7`. No migration, reader rung, permission, grant or Customize kind. No Critical path touched.
+Lane 2026-12-22, `packet/AGEING-STATEMENTS-1` from `origin/packet/BATCH-251L` at `cacd284d7`, which was merged again once before the final gates. No migration, reader rung, permission, grant or Customize kind. No Critical path touched.
 
 ## Start (what exists, what is missing, the slice)
 - Exists: a live "All balances" list with fixed bands and an issued PDF of a customer's open items (`open-item-detail.ts`, `customer-statements.ts`; X38 S1/S2); trial balance, ledger detail, income statement and balance sheet at a date (`ledger-report-read-model.ts`).
@@ -20,12 +20,13 @@ Lane 2026-12-22, `packet/AGEING-STATEMENTS-1` from `origin/packet/BATCH-251L` at
 8. **Reads only**, in one `READ ONLY` repeatable snapshot (`withReportReadSnapshot`).
 
 ## Gates (this machine, Node 22.22.2, PostgreSQL 16 through `fake-docker.sh`)
-- Typecheck, eslint and prettier on every touched file: clean. `regen-shared --check`: current.
-- `test/unit/open-item-history.test.ts` 9/9. `test/integration/surface-data-binding.test.ts` 169/169. The touched unit, integration and contract files: UNIT_RESULT
-- PostgreSQL, added: `open-accounts` 20/20 (10 per side), run on `413b70d60`.
-- PostgreSQL, touched: `from-blank-sale` and `from-blank-purchase` JOURNEY_RESULT
-- PostgreSQL, neighbours of the moved list check: `open-item-accounts` 10/10, `customer-statements` 11/11, `report-read-only` 3/3, run before the last page-only commits.
-- Architecture: every file ran, some in separate runs. Seven tests cannot pass in this sandbox and are left to CI: four container-guard tests and the matrix-lock test need `docker ps`, which `fake-docker.sh` lacks; two lease tests need a user who is not root. ARCH_NOTE
+All on the merged tree `173f864a8`; after it only one button-inventory line in a test and this record changed.
+- Typecheck (`NODE_OPTIONS=--max-old-space-size=5120`), eslint and prettier on every touched file: clean. `regen-shared --check`: current.
+- PostgreSQL, added: `open-accounts` 20/20 (10 per side).
+- PostgreSQL, touched: `from-blank-sale` 1/1, `from-blank-purchase` 1/1. The purchase first crashed when this machine ran out of memory (the kernel killed Chrome); run alone it passed.
+- PostgreSQL, neighbours of the moved list check: `open-item-accounts` 10/10, `customer-statements` 11/11, `report-read-only` 3/3.
+- Unit, integration and contract files that name a touched module, with six architecture files: 1,393 tests, 1,388 passed. Two of the five were this lane's and pass now: the button inventory, and a check that refuses an uncommitted tree. Three are the sandbox's, below.
+- Architecture: every file ran, in several runs, most before the merge. Six tests fail here and fail the same way on the base without this branch; CI must show them: three container guards and the matrix lock wait (`fake-docker.sh` has no `docker ps`), and two lease tests (this machine's user is root).
 
 ## Controls (`test/evidence/AGEING-STATEMENTS-1.expected-red.json`)
 All six ran red and restored here: `ageing-ledger-difference-stated`, `ageing-later-payment`, `ageing-later-withdrawal`, `ageing-other-company`, `ageing-two-currencies`, `ageing-withheld-list`.
@@ -55,6 +56,7 @@ Automated: `test/postgres/open-accounts.test.ts` (both sides), and the end of `f
 - An owner without a grant to one list, for example payment allocations, sees no total; the page says which access is needed in general, not which list.
 - Past instants are read in the company's present time zone and day start; if those were changed later, a withdrawal near midnight can fall one day from the journal's, and shows as a difference.
 - First-party receivables outside the open-item core are not counted; if they post, they show as a difference.
+- A declared type that no list can show whole refuses the page with the same sentence as missing access; it should say which type.
 - The browser has not walked this page by clicks; the tests read it over HTTP.
 
 ```record-claim
