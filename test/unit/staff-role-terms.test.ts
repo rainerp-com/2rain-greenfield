@@ -54,3 +54,12 @@ test('a changed role preview says nobody loses anything only for a counted zero'
     );
   }
 });
+
+test('the preview does not tell a sole owner that somebody else must approve', () => {
+  const html = render({ people: 0, lost: [] });
+  assert.doesNotMatch(html, /Another person must approve it/u);
+  assert.match(
+    html,
+    /by another person who may approve changes, or by you if you are the owner and nobody else can/u,
+  );
+});
