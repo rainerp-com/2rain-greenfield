@@ -27,7 +27,9 @@
 //      that went live is left alone by later passes;
 //  S1. on the staff path: a choice field whose pass was cut after staging is
 //      staged again (a second generation of one release), approved and given
-//      up after its storage ran; the next storage review is refused, naming it.
+//      up after its storage ran. STORAGE-ON-1: its check stands on a column no
+//      live design names, so only a design with other options for that field is
+//      refused; every other storage review is prepared.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -631,9 +633,9 @@ test('a storage review whose go-live failed for good is settled by the worker; t
       // S1 on the staff path: a choice field whose worker pass is cut after
       // staging is staged again by the next pass (a second generation of the
       // same release), approved, and given up after its storage added the
-      // check to the live table. The next storage review is refused, naming
-      // it: the sibling generation that never entered go-live does not
-      // account it.
+      // check to the live table. The sibling generation that never entered
+      // go-live does not account it: the same field with other options is
+      // refused. Nobody else is (STORAGE-ON-1; before, every company was).
       const latch = await drafted(
         choiceField('Latch state', 'entity.location', ['Up', 'Down']),
       );
@@ -677,18 +679,18 @@ test('a storage review whose go-live failed for good is settled by the worker; t
         true,
         'the given-up go-live did not change the live table',
       );
-      const hinge = await drafted(
-        choiceField('Hinge state', 'entity.item', ['Left', 'Right']),
+      const again = await drafted(
+        choiceField('Latch state', 'entity.location', ['Up', 'Ajar']),
       );
-      await request(hinge.patchId);
+      await request(again.patchId);
       const logged: string[] = [];
       const error = console.error;
       console.error = (...args: unknown[]) => {
         logged.push(JSON.stringify(args));
       };
-      let hingePass: (string | undefined)[];
+      let againPass: (string | undefined)[];
       try {
-        hingePass = await pass();
+        againPass = await pass();
       } finally {
         console.error = error;
       }
@@ -697,13 +699,19 @@ test('a storage review whose go-live failed for good is settled by the worker; t
         'EXPIRED',
       );
       assert.deepEqual(
-        hingePass,
+        againPass,
         ['STORAGE_REFUSED'],
-        'a sibling generation accounted a failed go-live that tightened a live table',
+        'a design was prepared over the options a failed go-live left in the check',
       );
-      assert.match(
-        logged.join('\n'),
-        /changed stored tables before it failed/u,
+      assert.match(logged.join('\n'), /INERT_STORAGE_CONFLICT.*another label/u);
+      const hinge = await drafted(
+        choiceField('Hinge state', 'entity.item', ['Left', 'Right']),
+      );
+      await request(hinge.patchId);
+      assert.deepEqual(
+        await pass(),
+        ['PREPARED'],
+        'what a failed go-live left on a column no live design names refuses every review',
       );
     },
     { drafts: true },

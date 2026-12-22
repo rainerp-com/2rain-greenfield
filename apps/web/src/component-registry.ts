@@ -2744,8 +2744,17 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .join('') +
           // BATCH-250C (round 2, D2): the same change on the same
           // application is never reviewed twice, so say what works.
-          (stopped.some((entry) => entry.change === 'an upgrade')
+          (stopped.some(
+            (entry) => entry.change === 'an upgrade' && !entry.closed,
+          )
             ? '<p>Upgrade: fix the cause, then have it approved again on Decisions.</p>'
+            : '') +
+          // STORAGE-ON-1 (N5): one the worker closed is off Decisions for
+          // good; the installation drafts it again when it starts.
+          (stopped.some(
+            (entry) => entry.change === 'an upgrade' && entry.closed,
+          )
+            ? `<p>${escapeHtml(UPGRADE_CLOSED)}</p>`
             : '') +
           (stopped.some((entry) => entry.change !== 'an upgrade')
             ? `<p>${escapeHtml(REDRAFT_NOT_LIVE)}</p>`
@@ -7224,6 +7233,9 @@ function renderPivotTable(
  */
 const REDRAFT_NOT_LIVE =
   'To try a change again, fix the cause and draft it again. If nothing else has gone live since, make some difference in it (for example its label): the same change is not reviewed twice.';
+
+const UPGRADE_CLOSED =
+  'Upgrade: the application changed since this upgrade was prepared, so it cannot be approved any more. Ask whoever runs this installation to start the new version again: it is then prepared for the application as it is now and appears on Decisions.';
 
 const REVIEW_REQUEST_WAITS = Object.freeze({
   REQUESTED:

@@ -594,7 +594,7 @@ const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
   // STORAGE-RETIRE-2 (review F8): the plain next step; the worker log keeps
   // the materializer's reason, which this screen never shows.
   STORAGE_REFUSED:
-    'its storage could not be prepared: a change that was not approved may have stored a field or record type of the same name in another shape, or a calculated value was added to a record type that already holds records. Give the field or record type another label, or leave out the calculated value, and send it again',
+    'its storage could not be prepared: a change that was not approved may have stored a field or record type of the same name in another shape, or a calculated value was added to a record type that already holds records. Give the field or record type another label, or leave out the calculated value, and send it again. If it is refused under another label too, a new label does not help: ask whoever runs the staff worker, whose log says what has to be cleared',
   REPORT_INDEX_UNAVAILABLE: 'a report index it needs could not be prepared',
   ANOTHER_REVIEW_PENDING:
     "another change's storage is waiting for a decision, and only one can be prepared at a time; send it again once that one is decided",

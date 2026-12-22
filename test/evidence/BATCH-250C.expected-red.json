@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "convergence-lock-bounded",
-      "claim": "J1: converging a refused change's empty table waits for its ACCESS EXCLUSIVE lock only as long as the search-key rebuild's lock timeout, so the one storage lock is never held without limit for every company. The mutant sets no timeout; the preparation waits behind a reader for as long as it holds its lock.",
+      "claim": "J1: converging a refused change's empty table waits for its ACCESS EXCLUSIVE lock only as long as the search-key rebuild's lock timeout, so the one storage lock is never held without limit for every company. The mutant sets no timeout; the preparation waits behind a reader for as long as it holds its lock. (STORAGE-ON-1: the limit is set once, at the start of the preparation.)",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
-      "original": "  // one storage lock for every company without limit.\n  await client.query(\"SELECT set_config('lock_timeout', $1, true)\", [\n",
-      "replacement": "  // one storage lock for every company without limit.\n  await client.query('SELECT $1::text', [\n",
+      "original": "      // STORAGE-ON-1 (step 4): every lock this preparation takes.\n      await client.query(\"SELECT set_config('lock_timeout', $1, true)\", [\n",
+      "replacement": "      // STORAGE-ON-1 (step 4): every lock this preparation takes.\n      await client.query('SELECT $1::text', [\n",
       "test": {
         "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
       },
@@ -70,8 +70,8 @@
       "kills": [
         {
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
-          "name": "a failed go-live that added a choice check to a live table inside its attempt is named, never accounted (item 3)",
-          "expected": "a go-live that added a choice check to a live table and failed was accounted as refused storage"
+          "name": "a failed go-live that added an index over a live column inside its attempt is named, never accounted (item 3)",
+          "expected": "a go-live that added an index over a live column and failed was accounted as refused storage"
         },
         {
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
@@ -86,17 +86,17 @@
         {
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
           "name": "another refused release with the same field, prepared first, does not account a failed go-live (D1)",
-          "expected": "another release that names the field accounted a check only a failed go-live added"
+          "expected": "another release that names the field accounted an index only a failed go-live added"
         },
         {
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
           "name": "another refused release with the same field, prepared after the failure, does not account it (D1)",
-          "expected": "a later lapsed release accounted a check only a failed go-live added"
+          "expected": "a later lapsed release accounted an index only a failed go-live added"
         },
         {
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
           "name": "another company's refused release with the same field does not account a failed go-live (D1)",
-          "expected": "another company's release accounted a check only a failed go-live added"
+          "expected": "another company's release accounted an index only a failed go-live added"
         },
         {
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
@@ -108,7 +108,7 @@
     {
       "name": "settle-failed-go-live",
       "claim": "Item 3: the staff worker expires the generation of an approved review whose go-live can never run, so the company's other storage reviews are no longer ANOTHER_REVIEW_PENDING and no operator is needed. The mutant never settles it.",
-      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0220_storage_reviews_on.sql",
       "original": "     AND north_star_internal.staff_review_go_live_failed(t,e,generation);\n",
       "replacement": "     AND false;\n",
       "test": {
@@ -142,9 +142,9 @@
     {
       "name": "settled-go-live-no-root",
       "claim": "Item 3: a settled staff go-live (approval dead, generation EXPIRED, never swapped) is no live root, so its unapplied in-attempt checks are not expected of the catalog. The mutant keeps it a root (fix round 1: asserted on the reader itself, before the next review's pass result).",
-      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
-      "original": "     AND NOT (\n       preparation.staff_review_patch_id IS NOT NULL\n",
-      "replacement": "     AND NOT (\n       false\n",
+      "file": "db/migrations/0220_storage_reviews_on.sql",
+      "original": "       (preparation.staff_review_patch_id IS NOT NULL\n         OR north_star_internal",
+      "replacement": "       (false\n         AND north_star_internal",
       "test": {
         "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
@@ -159,7 +159,7 @@
     {
       "name": "released-request-stays-closed",
       "claim": "Item 6: releasing a lapsed review's storage leaves the request's updated_at alone, so it does not read as waiting for approval for another 23 hours. The mutant resets it, as 0207/0218 did.",
-      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0220_storage_reviews_on.sql",
       "original": "  UPDATE platform.staff_customize_review_requests r SET generation_released=true\n",
       "replacement": "  UPDATE platform.staff_customize_review_requests r SET generation_released=true,updated_at=clock_timestamp()\n",
       "test": {
@@ -283,7 +283,7 @@
     {
       "name": "settle-waits-for-switch",
       "claim": "Fix round 1 (review S3): the settle takes the company's pointer FOR SHARE first; a switch holds it FOR UPDATE until it commits its swap receipt and history, so the settle reads that switch as committed and never expires a generation that just went live. The mutant takes no pointer lock; the settle runs while a switch holds the pointer.",
-      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0220_storage_reviews_on.sql",
       "original": "  PERFORM 1 FROM platform.active_release_pointers ptr\n    WHERE (ptr.tenant_id,ptr.environment_id)=(t,e) FOR SHARE;\n",
       "replacement": "",
       "test": {
@@ -300,9 +300,9 @@
     {
       "name": "settle-tells-the-owner",
       "claim": "Fix round 1 (review S5): settling an approved change records why it did not go live as a give-up row, which the drafting screen's notices show (marked as lapsed, not as refused). The mutant writes nothing; an approved change quietly never goes live.",
-      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
-      "original": "  IF settled = 1 THEN\n",
-      "replacement": "  IF false THEN\n",
+      "file": "db/migrations/0220_storage_reviews_on.sql",
+      "original": "  -- worker recorded first keeps its own reason).\n  IF settled = 1 THEN\n",
+      "replacement": "  -- worker recorded first keeps its own reason).\n  IF false THEN\n",
       "test": {
         "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
@@ -317,8 +317,8 @@
     {
       "name": "settle-list-own-company",
       "claim": "Fix round 1 (review S6): the settle list answers only the caller's own company (its session scope), as the readers do. The mutant drops the scope comparison; a caller scoped to another company lists this company's settle-able review.",
-      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
-      "original": "     AND t = nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     AND e = nullif(current_setting('north_star.environment_id', true), '')::uuid\n",
+      "file": "db/migrations/0220_storage_reviews_on.sql",
+      "original": "     -- Review S6: the caller's own company only (its session scope).\n     AND t = nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     AND e = nullif(current_setting('north_star.environment_id', true), '')::uuid\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
@@ -334,7 +334,7 @@
     {
       "name": "settle-own-company",
       "claim": "Fix round 1 (review S6): the settle step changes only the caller's own company (its session scope); an unset scope changes nothing. The mutant drops the guard; a caller scoped to another company expires this company's failed go-live.",
-      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0220_storage_reviews_on.sql",
       "original": "  IF t IS DISTINCT FROM nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     OR e IS DISTINCT FROM nullif(current_setting('north_star.environment_id', true), '')::uuid THEN\n    RETURN false; END IF;\n",
       "replacement": "",
       "test": {
@@ -378,17 +378,17 @@
         {
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
           "name": "another refused release with the same field, prepared first, does not account a failed go-live (D1)",
-          "expected": "another release that names the field accounted a check only a failed go-live added"
+          "expected": "another release that names the field accounted an index only a failed go-live added"
         },
         {
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
           "name": "another refused release with the same field, prepared after the failure, does not account it (D1)",
-          "expected": "a later lapsed release accounted a check only a failed go-live added"
+          "expected": "a later lapsed release accounted an index only a failed go-live added"
         },
         {
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
           "name": "another company's refused release with the same field does not account a failed go-live (D1)",
-          "expected": "another company's release accounted a check only a failed go-live added"
+          "expected": "another company's release accounted an index only a failed go-live added"
         },
         {
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
@@ -439,7 +439,7 @@
     {
       "name": "settle-pointer-wait-bounded",
       "claim": "Fix round 2 (review D4): the settle waits for the company's pointer at most 5 s, so a session that hangs holding it never stops the staff worker's whole pass. The mutant sets no limit; the settle ends only at the test's own statement limit.",
-      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0220_storage_reviews_on.sql",
       "original": "  PERFORM set_config('lock_timeout','5s',true);\n",
       "replacement": "",
       "test": {

@@ -63,8 +63,13 @@ const unicodeCaseFoldFunctionName = 'nsm_unicode_case_fold_v1';
 const searchKeyFunctionName = SEARCH_KEY_FUNCTION_NAME;
 /** Pooled rows (all tenants) above which a key rebuild is refused. Slice 0 M5c: about 10,000 rows at 2,000 ms with the fast path. */
 const SEARCH_KEY_REBUILD_ROW_CEILING = 10_000;
-/** A rebuild waits at most this long for ACCESS EXCLUSIVE, then fails the attempt (retryable) instead of queueing every reader behind it. */
-const SEARCH_KEY_REBUILD_LOCK_TIMEOUT = '5s';
+/**
+ * A preparation and a search-key rebuild wait at most this long for any table
+ * lock, then end with 55P03, which every caller reads as "try again later". The
+ * preparation holds the one storage lock of all companies meanwhile, so it may
+ * not wait without limit behind somebody's long read or open save.
+ */
+const TABLE_LOCK_TIMEOUT = '5s';
 const postedStockBalanceFunctionName = 'nsm_posted_stock_balance_v1';
 const allowedTypes = [
   /^boolean$/,
@@ -328,6 +333,10 @@ export class PostgresModuleStorageMaterializer {
     try {
       await assertMaterializerSession(client);
       await beginLocked(client);
+      // STORAGE-ON-1 (step 4): every lock this preparation takes.
+      await client.query("SELECT set_config('lock_timeout', $1, true)", [
+        TABLE_LOCK_TIMEOUT,
+      ]);
       await setMaterializerScope(client, command.context);
       const authority = await loadPreparationAuthority(client, command);
       if (!authority.authorized || authority.denied || authority.paused) {
@@ -2001,13 +2010,8 @@ async function convergeInertTable(
 ): Promise<void> {
   const table = `north_star_module.${quoted(entity.physicalTableName)}`;
   // Review F1: emptiness is read again under a table lock that no writer can
-  // pass, before any ALTER. BATCH-250C (J1): bounded by the same lock timeout
-  // as the search-key rebuild, set here (nothing earlier sets one), so a busy
-  // table ends this preparation (55P03, a worker WAIT) instead of holding the
-  // one storage lock for every company without limit.
-  await client.query("SELECT set_config('lock_timeout', $1, true)", [
-    SEARCH_KEY_REBUILD_LOCK_TIMEOUT,
-  ]);
+  // pass, before any ALTER. BATCH-250C (J1): its wait is bounded by the lock
+  // timeout the preparation set at its start (STORAGE-ON-1).
   await client.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
   if (!(await heapNeverHeldRow(client, entity.physicalTableName))) {
     throw failure(
@@ -5009,7 +5013,7 @@ function assertNoFailedBackfillReused(
   if (reused.length > 0)
     throw failure(
       'INERT_STORAGE_CONFLICT',
-      `a change that failed during its go-live already wrote its default value into this field's records; give the field another label (${reused.join(', ')})`,
+      `a change that failed during its go-live already wrote its default value into this field's records. Another label does not help: until an operator has cleared that column, no storage change of any kind can be prepared (${reused.join(', ')})`,
     );
 }
 
@@ -8795,7 +8799,7 @@ async function rebuildSearchKey(
   const table = `north_star_module.${quoted(entity.physicalTableName)}`;
   const expression = searchKeyColumnSql(key);
   await client.query("SELECT set_config('lock_timeout', $1, true)", [
-    SEARCH_KEY_REBUILD_LOCK_TIMEOUT,
+    TABLE_LOCK_TIMEOUT,
   ]);
   await client.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
   const current = await client.query<{ expression: string | null }>(
