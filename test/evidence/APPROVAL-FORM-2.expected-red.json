@@ -5,7 +5,7 @@
     {
       "name": "admit-only-listed-kinds",
       "claim": "Release that should be refused: a change without storage is reviewable only when its kind is on the list; were the list open, any other storage-free change would reach an approver.",
-      "file": "db/migrations/0223_staff_review_approval_change.sql",
+      "file": "db/migrations/0231_staff_review_approval_change.sql",
       "original": "    ELSE false END, false)",
       "replacement": "    ELSE true END, false)",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "admit-approval-shape-sql",
       "claim": "Release that should be refused: the database shows an approval only in the exact shape the reviewer is told; without the key check a stored change with values the asker enters is shown.",
-      "file": "db/migrations/0223_staff_review_approval_change.sql",
+      "file": "db/migrations/0231_staff_review_approval_change.sql",
       "original": "\n      AND change - ARRAY['kind','entity','action','required','approver','requesterMayDecide'] = '{}'::jsonb",
       "replacement": "",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "admit-off-needs-owner",
       "claim": "Wider authority: a change that takes an approval off is reviewable only while its author holds the owner seat.",
-      "file": "db/migrations/0223_staff_review_approval_change.sql",
+      "file": "db/migrations/0231_staff_review_approval_change.sql",
       "original": "((x.terms->0->'change'->'required' IS DISTINCT FROM 'false'::jsonb\n              AND NOT (x.terms->0->'change' ? 'approver'))",
       "replacement": "((true\n              AND NOT (x.terms->0->'change' ? 'approver'))",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "admit-approver-needs-owner",
       "claim": "Wider authority: a change that names who approves is reviewable only while its author holds the owner seat.",
-      "file": "db/migrations/0223_staff_review_approval_change.sql",
+      "file": "db/migrations/0231_staff_review_approval_change.sql",
       "original": "\n              AND NOT (x.terms->0->'change' ? 'approver'))",
       "replacement": ")",
       "test": {
