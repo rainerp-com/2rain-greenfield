@@ -12,7 +12,7 @@ Slice: the page asks the declared steps for Take and Put back; both refusals nam
 1. Take is not offered when the record's stored step is known and is not a declared one (`surface-composition.ts`).
 2. Put back, pressed on the slip's page, follows the slip's own link and reads the record with its own get, under the viewer's policy. Anything unreadable keeps the offer.
 3. Refusals: "Parts can be taken only while the Job is Open." / "… can be put back only while …" (new `line-stock-step-words.ts`; `line-stock-draft.ts` changes only at the two refusals, for TAKE-QUANTITY-1). Without every label no step is named.
-4. The server check is unchanged and stays the authority. A stale page's press is refused with the sentence above.
+4. The server check is unchanged and stays the authority. A stale page's press is refused and writes nothing; the pages do not show the sentence above: an old page says "Task unavailable", and a change between Review and Confirm gives a general message (follow-up: name the step there).
 
 ## Changed test expectations (the sentence and the offer changed, nothing was relaxed)
 - `approval-composes` and its expected-red manifest assert the new sentences, now naming the steps.
@@ -24,7 +24,7 @@ Slice: the page asks the declared steps for Take and Put back; both refusals nam
 - Green: typecheck; eslint and prettier on touched files; `regen-shared --check`; unit `booking-slot-ui-states` 15/15, `line-stock-customize` + `reservation-line-read` 31/31.
 - PostgreSQL (sandbox, Node 22.22.2): `line-stock-offer` 4/4, `approval-composes` 11/11, `owner-clicks-repair` 1/1.
 - All four controls run red and restored (`expected-red: OK`).
-- Not run here: APPROVAL-COMPOSES-1's and OWNER-REPAIR-1's own controls. `dependency-boundaries` did not finish within 400 s. `repository-hygiene` 25/26: the matrix-lock case needs `docker ps`, and fails the same on the base.
+- Not run here: APPROVAL-COMPOSES-1's and OWNER-REPAIR-1's own controls. Review round 1 found that the edited expected text of `approval-composes-unapproved-take` and `approval-composes-put-back-waits` could never match (a missing escaped backslash); corrected, both run on GitHub at this commit. `dependency-boundaries` did not finish within 400 s. `repository-hygiene` 25/26: the matrix-lock case needs `docker ps`, and fails the same on the base.
 
 ## Test it yourself
 1. Build the repair journey: a job type whose opening needs an approval, parts lines that take stock.
