@@ -1,7 +1,7 @@
 # DOC-GRANTS-1 — the company owner may open, make, send and void documents
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: pending full
 Branch `packet/DOC-GRANTS-1`, with BATCH-253 and `claude/older-controls-254` merged. Tier: Critical (a permission change, migration 0231). **HOLD: joins no batch until the owner says yes, and never with CONTRACT-DRAFT-1 before that packet's round-2 ACCEPT.**
 
 ## What the owner would be agreeing to
@@ -43,7 +43,15 @@ Branch `packet/DOC-GRANTS-1`, with BATCH-253 and `claude/older-controls-254` mer
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16, after the merge)
 
-@@GATES@@
+- typecheck 0 errors; eslint and prettier on touched files clean; `regen-shared --check` current; both schema snapshots regenerated on a C.UTF-8 cluster, unchanged by the merge (231 migrations).
+- PostgreSQL: staff-owner-seat-journey 1/1; staff-owner-document-grants 1/1 (as the green reference run of each control below).
+- Unit: the 159 files that use the Customize package, links or signatures, no failure (one long run was stopped at its time limit near the end; the last 12 files were run again, 149/149).
+- Architecture: expected-red-live-target with test-reachability 38/38. repository-hygiene 12/13: the matrix-lock case needs real Docker and fails the same on the base.
+- Before the merge, not run again: staff-owner-seat-boundaries 2/2; engine-grants-explicit 6/6; by-name-narrows-holders 1/1; staff-published-assignment-part-1 1/1; staff-signin 10/10.
+
+## Controls (`test/evidence/DOC-GRANTS-1.expected-red.json`)
+
+Each run red for its declared reason, then restored green, after the merge: new `customer-link-access-named`, `customer-file-request-access-named`; earlier `owner-documents-owner-role-only`, `owner-documents-listed-fields-only`, `owner-documents-links-only-when-declared`, `owner-documents-revoked-stays-revoked`; re-pointed `owner-seat-tenant-predicate`.
 
 ## Test it yourself
 
@@ -60,10 +68,11 @@ Branch `packet/DOC-GRANTS-1`, with BATCH-253 and `claude/older-controls-254` mer
 ## Decisions
 
 - Number 0231, provisional: round 254 reserves 0240, but the loader refuses a gap after 0230. The integrator renumbers it.
+- The PostgreSQL test moved from shard 179, which the merge put over its time budget, to shard 200.
 - Attach rights cover active record types only, as the design says; `releasePolicyBindings` lists retired ones too, and the test compares after leaving those out.
 - `owner-seat-tenant-predicate` (OWNER-SEAT-1) now points at 0231, which holds the live text of that function. The seat journey test expects the new rights; nothing in it was removed.
 - The first push, `6912d0cb5`, had a schema snapshot in the wrong collation. It is reverted by `58d2f6ad4` and recommitted whole, because a force-push is not allowed.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"DOC-GRANTS-1","base":"b242149d0047c6d04523366251aa32a676163f60","head":"e670f698eb40537b6a04aa7b6233f2244eac90f6","changedPaths":[".github/workflows/ci.yml","db/migrations/0231_owner_document_grants.sql","db/schema.snapshot.json","docs/execution/packets/DOC-GRANTS-1.md","docs/operations/staff-signin.md","test/architecture/expected-red-live-target.test.ts","test/evidence/DOC-GRANTS-1.expected-red.json","test/evidence/OWNER-SEAT-1.expected-red.json","test/postgres/staff-owner-document-grants.test.ts","test/postgres/staff-owner-seat-journey.test.ts"],"symbols":[]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"DOC-GRANTS-1","base":"a970f63e3ff8cfeed98984dc830af63d17d9bdf6","head":"c15974e76660752ad6d431c6859cd90329ff1820","changedPaths":[".github/workflows/ci.yml","db/migrations/0231_owner_document_grants.sql","db/schema.snapshot.json","docs/execution/packets/DOC-GRANTS-1.md","docs/operations/staff-signin.md","packages/customization/src/render.ts","test/architecture/expected-red-live-target.test.ts","test/evidence/DOC-GRANTS-1.expected-red.json","test/evidence/OWNER-SEAT-1.expected-red.json","test/postgres/staff-owner-document-grants.test.ts","test/postgres/staff-owner-seat-journey.test.ts","test/unit/signature-slot-customize.test.ts"],"symbols":[]}
 ```
