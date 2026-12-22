@@ -11,6 +11,7 @@ import {
   signedGuardRemovedSentence,
 } from './guard-move.js';
 import { editLimitChanges } from './signed-terms.js';
+import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
@@ -2927,6 +2928,30 @@ export function approvalSentences(
     if (!after.has(id))
       lines.push(
         `${name}: no longer needs an approval (was decided by ${who(from, approval)}).${lost(approval)}`,
+      );
+  // BATCH-254: an approval covers the record's documents as they are, and the
+  // signed PDF is one of them, so a move that waits for both has an order.
+  const waitsForBoth = (definition: DiffDefinition) => {
+    const signed = new Set(
+      signedMoveGuards(definition).flatMap((guard) => guard.boundOperationIds),
+    );
+    return new Set(
+      (definition.operations ?? []).flatMap((operation) => {
+        const move = (
+          (operation.effect as Json | undefined)?.transition as Json | undefined
+        )?.targetId;
+        return signed.has(String(operation.operationId)) && move !== undefined
+          ? [String(move)]
+          : [];
+      }),
+    );
+  };
+  const both = waitsForBoth(to);
+  const bothBefore = waitsForBoth(from);
+  for (const [id, { name }] of after)
+    if (both.has(id) && !(before.has(id) && bothBefore.has(id)))
+      lines.push(
+        `${name}: it waits for a signature and for an approval. Get the signature first, then ask for the approval: a document made after the approval ends it, and it must be asked for again.`,
       );
   return lines;
 }

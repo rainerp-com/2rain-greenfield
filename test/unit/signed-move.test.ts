@@ -543,6 +543,25 @@ test('the reviewer reads what waits, for whom, and where edits stop', () => {
   );
 });
 
+// BATCH-254: with APPROVAL-FORM-2 one action can wait for both.
+test('the reviewer reads the order when one action waits for a signature and an approval', () => {
+  const approval = { kind: 'requireApproval', entity: order, action: 'Accept' };
+  const sentence =
+    /Order Form "Accept": it waits for a signature and for an approval\. Get the signature first, then ask for the approval: a document made after the approval ends it/gu;
+  const said = (from: readonly Row[], to: readonly Row[]) =>
+    diffText([set(...from)], [set(...to)]).match(sentence)?.length ?? 0;
+  const signed = [...members, template, slot, guard];
+  const approved = [...members, approval, template, slot];
+  assert.equal(
+    said(signed, [...signed, approval]),
+    1,
+    'the approver is not told to sign before asking',
+  );
+  assert.equal(said(approved, [...approved, guard]), 1, 'signature rule added');
+  assert.equal(said([...signed, approval], [...signed, approval]), 0);
+  assert.equal(said(members, [...members, approval]), 0);
+});
+
 test('the drafter and the form choose the listed slot and draft the same member', async () => {
   const offers = customizationTargets(authored([unguarded]) as never);
   const model = (input: unknown): DraftingModel => {

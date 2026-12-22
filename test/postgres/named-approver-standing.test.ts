@@ -340,6 +340,7 @@ test(
                 assert.match(
                   await page(second.recordId),
                   /This approval no longer counts: someone else is in the role that approves now, so the owner alone is not enough\. Nobody can approve this now: Ana Admin holds/u,
+                  'the page does not say that somebody in the role ended the approval',
                 );
                 assert.equal(
                   await runs(second),
