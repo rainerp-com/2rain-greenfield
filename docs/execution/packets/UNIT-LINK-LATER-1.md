@@ -1,6 +1,6 @@
 # UNIT-LINK-LATER-1 — a record type already in use can be linked to stock (gap row 10)
 
-Status: PARTIAL (built; gates still running, see Gates)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending
 Branch `packet/UNIT-LINK-LATER-1` from `origin/packet/UNIT-STOCK-2` dca943ee2. Critical by topic (stock), though no §4 Critical path is touched. No migration, table, role, permission or grant.
 
@@ -29,10 +29,16 @@ Migrations 0221 and 0222 were read as the design asks: none needs filled links. 
 - `unit-stock-customize`: the case "optional links are refused" now has no Item link at all, with the same refusal; a new test covers optional links.
 
 ## Controls (`test/evidence/UNIT-LINK-LATER-1.expected-red.json`)
-@@CONTROLS@@
+3/3 red in the sandbox and restored green, each in its own worktree:
+- `unit-link-empty-named`: an empty link is refused by name before anything is booked.
+- `unit-link-cleared-under-locks`: a link cleared after the press read it does not move stock to the old place.
+- `unit-link-transfer-only`: the relaxed rule does not reach a take of stock.
+In the first two the database still stops the harm; what turns red is the refusal's name. "A hand-over that moves no stock" itself keeps UNIT-STOCK-1's `unit-stock-pairing` (not run again here).
 
 ## Gates (lane, Node 22.22.2, sandbox PostgreSQL 16 through fake docker)
-@@GATES@@
+Typecheck, eslint and prettier on touched files, `regen-shared --check`, manifest validation (4881 entries): green.
+Unit and architecture, the 80 files that name a touched module, plus the control manifest check: 1429 of 1430. The one red is `repository-hygiene`'s matrix-lock test, which needs a real `docker ps`, as UNIT-STOCK-1 and -2 recorded. One unit test (each empty link has words) was added after that run; `unit-stock-customize` 10/10 and `unit-stock-compile` 12/12 ran again with it.
+PostgreSQL, added: `unit-link-later` 1/1 (shard 187, provisional). Neighbours: `unit-stock-custody` 17/17, `unit-stock-books` 7/7, `unit-stock-costs` 10/10, `unit-stock-publish` 1/1, `owner-clicks-unit-stock` 1/1 (real browser), `customization-boot-and-record-upgrade` 2/2.
 
 ## Not verified
 Full CI. The signed-in staff pages were not clicked for this packet: the link was made on the composed application's Customize screen, and the hand-overs went through the runtime's gateways. The "Set link" operations in the proof are written into the test release by hand, as in LINK-SET-LATER-S1.
