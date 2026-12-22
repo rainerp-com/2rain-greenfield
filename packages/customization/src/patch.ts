@@ -1034,7 +1034,9 @@ export function parseCustomizationPatch(
       patches.length <= MAX_CUSTOMIZATION_CHANGE_PATCHES
     ) {
       for (const [memberIndex, patch] of patches.entries()) {
-        const refused = unsupportedMember(patchKind(patch));
+        const refused = waitsForSignature(patch)
+          ? null
+          : unsupportedMember(patchKind(patch));
         if (refused)
           return Object.freeze({
             ...refused,
@@ -1078,6 +1080,18 @@ export function parseCustomizationPatch(
     });
   }
   return Object.freeze({ patch: parsed.data, status: 'parsed' as const });
+}
+
+/**
+ * SIGNED-MOVE-1: a move that waits for a signature may ride with the slot it
+ * names, so a design never goes live with the slot and without its guard. A
+ * move that waits for a linked record keeps its own draft.
+ */
+function waitsForSignature(patch: unknown): boolean {
+  return (
+    patchKind(patch) === 'guardMove' &&
+    patchKind((patch as { requires?: unknown }).requires) === 'signed'
+  );
 }
 
 /** The kinds a change set cannot hold in this version, and unknown kinds. */

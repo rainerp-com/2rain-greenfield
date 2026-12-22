@@ -23,6 +23,7 @@ import {
   type CustomerLinkDefinition,
 } from '../../canonical-model/src/document-template-schema.js';
 import type { DocumentSignatureFieldDefinition } from '../../canonical-model/src/schemas.js';
+import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
 import { compileDocumentTemplates } from './document-templates.js';
 
 export function compileDocuments(
@@ -596,7 +597,10 @@ function signatureSlotRefusal(
   consentOwners.set(slot.consent.consentId, slot);
   // A retired slot is history (section 3.4): it keeps its label and its
   // consent number, and is exempt from the rules only new requests need.
-  if (slot.lifecycle === 'retired') return null;
+  if (slot.lifecycle === 'retired')
+    return slotReferenced(definition, slot.fieldId)
+      ? `A move waits for the signature slot “${slot.label}”, so the slot cannot be retired.`
+      : null;
   const entity = definition.entities.find((e) => e.entityId === slot.entityId);
   const active = templates?.pointers.find(
     (p) => p.templateId === slot.source.templateId,
@@ -640,20 +644,86 @@ function signatureSlotRefusal(
     )
   )
     return 'The signer must be a contact named on this record through a stored link designated for a contact.';
-  if (slotReferenced(definition, slot.fieldId))
+  const waiting = signedMoveGuards(definition).filter(
+    ({ fieldId, targetId }) =>
+      fieldId === slot.fieldId && targetId === slot.entityId,
+  );
+  // SIGNED-MOVE-1: a move may wait for the slot, and nothing else reads it.
+  if (
+    slotReferenced(
+      definition,
+      slot.fieldId,
+      new Set(waiting.map(({ ruleId }) => ruleId)),
+    )
+  )
     return 'A signature slot cannot be used by a formula, rule, workflow, template or other field.';
+  for (const guard of waiting) {
+    const refusal = signedMoveRefusal(definition, slot, guard);
+    if (refusal) return refusal;
+  }
   return null;
 }
 
-/** True when the slot's ID appears anywhere outside its own declaration. */
-function slotReferenced(definition: V6Package, fieldId: string): boolean {
+/**
+ * True when the slot's ID appears anywhere outside its own declaration. A
+ * move guard whose whole predicate is "this slot is signed" is the one use
+ * allowed; the caller names those rules.
+ */
+function slotReferenced(
+  definition: V6Package,
+  fieldId: string,
+  waiting: ReadonlySet<string> = new Set(),
+): boolean {
   const quoted = JSON.stringify(fieldId);
   return Object.entries(definition).some(
     ([key, value]) =>
       key !== 'documentFields' &&
       key !== 'customerLinks' &&
-      JSON.stringify(value ?? null).includes(quoted),
+      JSON.stringify(
+        key === 'formulaRules' && Array.isArray(value)
+          ? (value as readonly { ruleId?: unknown }[]).filter(
+              ({ ruleId }) => !waiting.has(String(ruleId)),
+            )
+          : (value ?? null),
+      ).includes(quoted),
   );
+}
+
+/**
+ * SIGNED-MOVE-1: what the customer signed must still be the record after the
+ * move. So a move that waits for a signature changes no field itself, and
+ * lands in a state where neither the record nor its lines can be edited (the
+ * rule a customer decision already has).
+ */
+function signedMoveRefusal(
+  definition: V6Package,
+  slot: DocumentSignatureFieldDefinition,
+  guard: { readonly boundOperationIds: readonly string[] },
+): string | null {
+  const machine = definition.stateMachines.find(
+    (m) => m.lifecycle !== 'retired' && m.entity.targetId === slot.entityId,
+  );
+  const editable = machine
+    ? editableStates(definition, slot.entityId, machine)
+    : 'every';
+  for (const operationId of guard.boundOperationIds) {
+    const effect = definition.operations.find(
+      (o) => o.operationId === operationId,
+    )?.effect;
+    const move =
+      effect?.kind === 'transitionStateEffect'
+        ? machine?.transitions.find(
+            (t) => t.transitionId === effect.transition.targetId,
+          )
+        : undefined;
+    if (!move)
+      return `A rule waits for the signature “${slot.label}” on a move this record type does not have.`;
+    if (move.argumentFields)
+      return `“${move.label}” waits for the signature “${slot.label}”, so it cannot also change fields of the record.`;
+    if (editable === 'every' || editable.has(move.toState.targetId))
+      return `“${move.label}” waits for the signature “${slot.label}”, so it must lead to a state where the record can no longer be edited.`;
+  }
+  return null;
 }
 
 function signLinkRefusal(
