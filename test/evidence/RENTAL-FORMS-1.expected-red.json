@@ -106,8 +106,8 @@
       "name": "rf1-period-charged-again",
       "claim": "What is already charged counts: a second press on the page finds nothing new (silent harm: the same period billed twice). The mutation makes the review blind to the stored lines.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "              lines: stored.lines.map((line) => {",
-      "replacement": "              lines: stored.lines.slice(0, 0).map((line) => {",
+      "original": "    lines: stored.lines.map((line) => {",
+      "replacement": "    lines: stored.lines.slice(0, 0).map((line) => {",
       "test": {
         "files": ["test/postgres/rate-price-form.test.ts"]
       },
