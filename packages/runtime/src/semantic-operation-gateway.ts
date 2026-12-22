@@ -599,6 +599,9 @@ export interface OperationReview {
   readonly summary: string;
   readonly columns: readonly string[];
   readonly rows: readonly (readonly string[])[];
+  /** CREDIT-PART-1: the summary names credit of the customer on no invoice, so
+   * no words after it suggest a refund as if none had been given. */
+  readonly otherCreditNamed?: true;
 }
 
 export function requiresIssueReview(

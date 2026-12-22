@@ -6,6 +6,7 @@ import {
   draftLinkedDocument,
   draftSettlement,
 } from '../../packages/customization/src/index.js';
+import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { publishThroughReview } from './staff-customer-credit.js';
 import {
@@ -47,7 +48,9 @@ const drafted = (
  * minutes on credits and not on publishing one design after another.
  */
 export function billInitial(
-  ...types: readonly ('payment' | 'lineCredit' | 'typedCredit')[]
+  ...types: readonly (
+    'payment' | 'lineCredit' | 'typedCredit' | 'typedRefund'
+  )[]
 ) {
   const offered = {
     payment: drafted('Customer receipt', 'RC', 'Payment allocation'),
@@ -63,6 +66,19 @@ export function billInitial(
       'Use bill credit',
       CREDIT_INVOICE_LINES,
     ),
+    // Pays a credit note with typed lines back in cash; drafted after it.
+    typedRefund: {
+      name: 'Customer refund',
+      draft: (authored: unknown) => {
+        const refund = draftCustomerCreditRefund(authored, 'Customer refund', {
+          credit: ns + 'entity.' + TYPED,
+          applicationLabel: 'Refund application',
+          prefix: 'RF',
+        });
+        assert.equal(refund.status, 'drafted', JSON.stringify(refund));
+        return (refund as { change: unknown }).change;
+      },
+    },
   };
   return initialOf(
     composeSteps([
@@ -221,10 +237,10 @@ export async function creditBench(
     ).rows.map((row) => row.leg);
 
   /** A credit note with one typed line, issued and used on nothing. */
-  const typed = async (amount: string, party = customer) => {
+  const typed = async (amount: string, party = customer, day?: string) => {
     const id = await b.create(
       TYPED,
-      { name: 'Goodwill', ...b.terms },
+      { name: 'Goodwill', ...b.terms, ...(day && { document_date: day }) },
       { customer: party },
     );
     await line(TYPED, id, amount);
@@ -312,8 +328,8 @@ export async function creditBench(
     voided,
     confirm,
     tamper,
-    paid: async (invoice: string, amount: string) => {
-      const receipt = await b.receive(customer, amount);
+    paid: async (invoice: string, amount: string, party = customer) => {
+      const receipt = await b.receive(party, amount);
       await applyFrom(RECEIPT, PAYMENT_LINE, receipt.id, invoice, amount);
       return receipt;
     },

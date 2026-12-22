@@ -5,6 +5,8 @@ import type { PoolClient } from 'pg';
 
 import {
   type CARRY_IN_BINDING_VERSION,
+  countsAsCredit,
+  creditUsedFor,
   holdsMoney,
   isOpenItemIssue,
   isOpenItemCarryIn,
@@ -267,11 +269,20 @@ interface ItemStorage {
   };
 }
 
+type OpenItemApplyEnds = Pick<
+  Bound<'openItem.apply/v1'>,
+  'application' | 'source' | 'target'
+>;
+
 /** CREDIT-PART-1: one credit note and what it takes off an invoice. */
 interface CountedCredit {
   readonly entity: string;
   readonly record: string;
   readonly amount: string;
+}
+/** One credit note's part on no invoice, and how much of it was paid back. */
+interface UnusedCredit extends CountedCredit {
+  readonly paidBack: string;
 }
 
 interface ItemMove {
@@ -1482,38 +1493,33 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
 
   /**
    * CREDIT-PART-1 (review B1): the credits that already take something off the
-   * invoice, from the plan the confirmation binds, and the customer's credit
-   * notes used on nothing yet, which only warn. Each is named under the
+   * invoice, from the plan the confirmation binds, and the part of the
+   * customer's credit notes that is on no invoice, which only warns: also when
+   * it was paid back, because then the money already went out once. Each is named under the
    * person's own read rights; one they may not read is said without details.
    */
   async #creditWarnings(
     request: IssueReviewRequest,
-    credits: NonNullable<OpenItemTypeBinding['credits']>,
     currency: string,
     used: readonly CountedCredit[],
-    unused: readonly CountedCredit[],
+    unused: readonly UnusedCredit[],
   ): Promise<string> {
     const operations = parsePinnedOperationCatalog(
       request.view.projections.operation.payload,
     );
-    const numbers = new Map([
-      ...credits.creditors.map(
-        (one) => [one.entityId, one.numberFieldId] as const,
-      ),
-      ...credits.uses.map(
-        ({ credit }) => [credit.entityId, credit.numberFieldId] as const,
-      ),
-    ]);
-    const nameOf = async (credit: CountedCredit) => {
-      const queryId = operations.find(
+    const nameOf = async (credit: CountedCredit | UnusedCredit) => {
+      const issue = operations.find(
         (op) =>
           'openItem' in op &&
           isOpenItemIssue(op.openItem) &&
           op.openItem.item.entityId === credit.entity,
-      )?.readBackQueryId;
+      );
+      const binding = issue && 'openItem' in issue ? issue.openItem : undefined;
+      const queryId = issue?.readBackQueryId;
       const query =
         queryId && registeredQueryFromPinnedView(request.view, queryId);
-      if (!query || !query.legalEntityScope) return undefined;
+      if (!query || !query.legalEntityScope || !isOpenItemIssue(binding))
+        return undefined;
       // Asked first, so a review writes no denied read into the audit.
       if (
         (await this.context.queryGateway.previewEligibility(
@@ -1534,9 +1540,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         });
         const number = result.records.find(
           (row) => row.recordId === credit.record,
-        )?.values[numbers.get(credit.entity) ?? ''];
+        )?.values[binding.item.numberFieldId];
+        const back =
+          'paidBack' in credit
+            ? (units(credit.paidBack, binding.item.scale) ?? 0n)
+            : 0n;
+        const gone =
+          back <= 0n || !('paidBack' in credit)
+            ? ''
+            : back === units(credit.amount, binding.item.scale)
+              ? ', paid back'
+              : `, of which ${currency} ${credit.paidBack} paid back`;
         return typeof number === 'string' && number !== ''
-          ? `${number} (${currency} ${credit.amount})`
+          ? `${number} (${currency} ${credit.amount}${gone})`
           : undefined;
       } catch (error) {
         if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
@@ -1564,48 +1580,174 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         : []),
       ...(unused.length
         ? [
-            `This customer also has credit not used on any invoice yet: ${await list(unused)}. If it was given for this invoice, do not credit the same amount again.`,
+            `This customer also has credit not used on any invoice: ${await list(unused)}. If it was given for this invoice, do not credit the same amount again.`,
           ]
         : []),
       CREDIT_KEEPS_BILLED,
     ].join(' ');
   }
 
-  /** The customer's issued credit notes with nothing used, one currency. */
+  /**
+   * Every issued, not void credit note of the customer in one currency, for
+   * the part that is on no invoice, whatever its state: free, held for a
+   * record or paid back. One dated before the invoice was not given for it.
+   */
   async #unusedCredits(
     client: PoolClient,
-    context: IssueReviewRequest['context'],
+    request: IssueReviewRequest,
     credits: NonNullable<OpenItemTypeBinding['credits']>,
     company: string,
     counterparty: string,
     currency: string,
-  ): Promise<CountedCredit[]> {
-    const found = new Map<string, CountedCredit>();
-    const lined = new Set(credits.creditors.map((one) => one.entityId));
-    for (const { credit } of credits.uses) {
-      // A line credit names its own invoice, so it was not given for this one.
-      if (lined.has(credit.entityId)) continue;
-      const entity = this.#storage.entity(credit.entityId);
-      const { rows } = await client.query<{ record: string; amount: string }>(
-        `SELECT record_id::text AS record, ${this.#storage.column(entity, credit.balanceFieldId)}::text AS amount
-           FROM ${this.#storage.table(entity)}
-          WHERE tenant_id=$1 AND environment_id=$2 AND ${this.#storage.company(entity)}=$3
-            AND ${this.#storage.relation(entity, credit.counterpartyRelationId)}=$4
-            AND ${this.#storage.column(entity, credit.currencyFieldId)}=$5
-            AND ${this.#storage.column(entity, credit.stateFieldId)}=$6
-            AND archived_at IS NULL
-          ORDER BY record_id`,
+    invoice: string,
+  ): Promise<UnusedCredit[]> {
+    const items = new Map<string, OpenItemTypeBinding>();
+    const uses = new Map<string, OpenItemApplyEnds>();
+    for (const op of parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    )) {
+      const binding = 'openItem' in op ? op.openItem : undefined;
+      if (!binding) continue;
+      if (isOpenItemIssue(binding))
+        items.set(binding.item.entityId, binding.item);
+      const apply =
+        isOpenItemIssueApply(binding) || isOpenItemTargetIssue(binding)
+          ? binding.apply
+          : binding.bindingVersion === 'openItem.apply/v1'
+            ? binding
+            : undefined;
+      if (apply) uses.set(apply.application.entityId, apply);
+    }
+    const billed = this.#storage.entity(credits.invoice.entityId);
+    const found: (UnusedCredit & { readonly day: string })[] = [];
+    for (const item of items.values()) {
+      if (
+        item.direction !== 'receivable' ||
+        item.side !== 'credit' ||
+        !item.posting ||
+        !countsAsCredit(item) ||
+        // A line credit names its own invoice, so it was not given for this one.
+        item.credits
+      )
+        continue;
+      const {
+        table,
+        company: owner,
+        column,
+        counterparty: party,
+      } = this.#storage.item(item);
+      const taken = (what: 'invoice' | 'paidBack') =>
+        [...uses.values()]
+          .filter(
+            ({ source, target }) =>
+              source.entityId === item.entityId &&
+              creditUsedFor(target) === what,
+          )
+          .map(({ application }) => {
+            const entity = this.#storage.entity(application.entityId);
+            return ` + coalesce((SELECT sum(a.${this.#storage.column(entity, application.amountFieldId)})
+              FROM ${this.#storage.table(entity)} a
+             WHERE (a.tenant_id,a.environment_id,a.${this.#storage.relation(entity, application.sourceRelationId)})
+                 =(h.tenant_id,h.environment_id,h.record_id) AND a.archived_at IS NULL),0)`;
+          })
+          .join('');
+      const total = `h.${column(item.totalFieldId)}`;
+      const day = `h.${column(item.posting.documentDateFieldId)}`;
+      const { rows } = await client.query<{
+        record: string;
+        amount: string;
+        paid_back: string;
+        day: string;
+      }>(
+        `SELECT record, amount::text, paid_back::text, day FROM (
+           SELECT h.record_id::text AS record, ${total} - (0${taken('invoice')}) AS amount,
+                  0${taken('paidBack')} AS paid_back, ${day}::text AS day
+             FROM ${table} h
+            WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${owner}=$3
+              AND h.${party}=$4 AND h.${column(item.currencyFieldId)}=$5
+              AND h.${column(item.stateFieldId)} = ANY($6) AND h.archived_at IS NULL
+              AND ${day} >= (SELECT i.${this.#storage.column(billed, credits.invoice.documentDateFieldId)}
+                    FROM ${this.#storage.table(billed)} i
+                   WHERE i.tenant_id=$1 AND i.environment_id=$2 AND i.record_id=$7)) c
+          WHERE amount > 0`,
         [
-          context.tenantId,
-          context.environmentId,
+          request.context.tenantId,
+          request.context.environmentId,
           company,
           counterparty,
           currency,
-          credit.open,
+          [item.states.open, item.states.partiallySettled, item.states.settled],
+          invoice,
         ],
       );
       for (const row of rows)
-        found.set(row.record, { entity: credit.entityId, ...row });
+        found.push({
+          entity: item.entityId,
+          record: row.record,
+          amount: row.amount,
+          paidBack: row.paid_back,
+          day: row.day,
+        });
+    }
+    // The newest first: only so many are named.
+    return found.sort(
+      (left, right) =>
+        right.day.localeCompare(left.day) ||
+        left.record.localeCompare(right.record),
+    );
+  }
+
+  /**
+   * The credits already taken off an invoice, for a review whose plan does not
+   * list them because the books have not started. What limits a credit stays
+   * the database's own count (`open_item_invoice_credits`, 0231).
+   */
+  async #creditsOnInvoice(
+    client: PoolClient,
+    context: IssueReviewRequest['context'],
+    credits: NonNullable<OpenItemTypeBinding['credits']>,
+    company: string,
+    invoice: string,
+    own: string,
+  ): Promise<CountedCredit[]> {
+    const found = new Map<string, CountedCredit>();
+    const scope = [context.tenantId, context.environmentId, company, invoice];
+    type Taken = { record: string; amount: string };
+    for (const creditor of credits.creditors) {
+      const head = this.#storage.entity(creditor.entityId);
+      const line = this.#storage.entity(creditor.lines.entityId);
+      const { rows } = await client.query<Taken>(
+        `SELECT h.record_id::text AS record, sum(l.${this.#storage.column(line, creditor.lines.amountFieldId)})::text AS amount
+           FROM ${this.#storage.table(head)} h JOIN ${this.#storage.table(line)} l
+             ON (l.tenant_id,l.environment_id,l.${this.#storage.relation(line, creditor.lines.relationId)})
+               =(h.tenant_id,h.environment_id,h.record_id)
+          WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${this.#storage.company(head)}=$3
+            AND h.${this.#storage.relation(head, creditor.invoiceRelationId)}=$4 AND h.record_id<>$5
+            AND h.${this.#storage.column(head, creditor.stateFieldId)} = ANY($6)
+            AND h.archived_at IS NULL AND l.archived_at IS NULL GROUP BY 1 ORDER BY 1`,
+        [...scope, own, creditor.live],
+      );
+      for (const row of rows)
+        found.set(row.record, { entity: creditor.entityId, ...row });
+    }
+    const lined = new Set(found.keys());
+    for (const { application, credit } of credits.uses) {
+      const entity = this.#storage.entity(application.entityId);
+      const source = this.#storage.relation(
+        entity,
+        application.sourceRelationId,
+      );
+      const { rows } = await client.query<Taken>(
+        `SELECT ${source}::text AS record, sum(${this.#storage.column(entity, application.amountFieldId)})::text AS amount
+           FROM ${this.#storage.table(entity)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND ${this.#storage.company(entity)}=$3
+            AND ${this.#storage.relation(entity, application.targetRelationId)}=$4
+            AND ${source}<>$5 AND archived_at IS NULL GROUP BY 1 ORDER BY 1`,
+        [...scope, own],
+      );
+      for (const row of rows)
+        if (!lined.has(row.record))
+          found.set(row.record, { entity: credit.entityId, ...row });
     }
     return [...found.values()];
   }
@@ -1684,7 +1826,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       | {
           currency: string;
           used: readonly CountedCredit[];
-          unused: readonly CountedCredit[];
+          unused: readonly UnusedCredit[];
         }
       | undefined;
     const review = withTrustedRequestTransaction(
@@ -1762,21 +1904,40 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           ).rows[0]!;
           total = decimal(units(plan.total, scale)!, scale);
           postingDigest = plan.postingDigest;
-          if (credits)
-            counted = {
+          if (credits) {
+            const invoice = String(
+              draft.row[
+                unquote(
+                  this.#storage.relation(
+                    item.entity,
+                    credits.invoiceRelationId,
+                  ),
+                )
+              ],
+            );
+            counted = await withModuleRuntimeRole(client, async () => ({
               currency,
-              used: plan.otherCredits ?? [],
-              unused: await withModuleRuntimeRole(client, () =>
-                this.#unusedCredits(
+              used:
+                plan.otherCredits ??
+                (await this.#creditsOnInvoice(
                   client,
                   context,
                   credits,
                   owner,
-                  String(draft.row[unquote(item.counterparty)]),
-                  currency,
-                ),
+                  invoice,
+                  recordId,
+                )),
+              unused: await this.#unusedCredits(
+                client,
+                request,
+                credits,
+                owner,
+                String(draft.row[unquote(item.counterparty)]),
+                currency,
+                invoice,
               ),
-            };
+            }));
+          }
           if (target && (units(total, scale) ?? 0n) <= 0n)
             return refused('openItem.amountInvalid');
           if (target && plan.disposition !== 'posted')
@@ -1948,7 +2109,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       const { currency, used, unused } = counted;
       return {
         ...reviewed,
-        summary: `${reviewed.summary} ${await this.#creditWarnings(request, credits, currency, used, unused)}`,
+        summary: `${reviewed.summary} ${await this.#creditWarnings(request, currency, used, unused)}`,
+        ...(unused.length ? { otherCreditNamed: true as const } : {}),
       };
     } catch (error) {
       const credit = creditLineRefusal(error);

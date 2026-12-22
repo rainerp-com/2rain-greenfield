@@ -701,11 +701,25 @@ function draftOnly(
 }
 
 /** CREDIT-PART-1 (review B1): a posted credit note, not money received. */
-const countsAsCredit = (source: OpenItemTypeBinding) =>
+export const countsAsCredit = (source: OpenItemTypeBinding) =>
   source.posting !== undefined &&
   source.posting.counterRole.allowedRoleIds.some(
     (role) => !RECEIVED_MONEY_ROLES.has(role),
   );
+
+/**
+ * CREDIT-PART-1: what a credit was used for, by the document it was applied
+ * to: money paid back (its counter is money alone), money set aside for a
+ * record (DEPOSIT-HOLD-1), or else an invoice it took something off.
+ */
+export function creditUsedFor(
+  target: OpenItemTypeBinding,
+): 'paidBack' | 'held' | 'invoice' {
+  const roles = target.posting?.counterRole.allowedRoleIds ?? [];
+  if (!roles.length) return 'invoice';
+  if (roles.every((role) => RECEIVED_MONEY_ROLES.has(role))) return 'paidBack';
+  return roles.every((role) => role === HELD_MONEY_ROLE) ? 'held' : 'invoice';
+}
 
 /**
  * Binds every open-item declaration of a revision. A revision without them

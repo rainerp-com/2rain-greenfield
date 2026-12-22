@@ -13,7 +13,10 @@ import {
   bindOpenItems,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
-import { CREDIT_LINES_OPERATION_READER } from '../../packages/canonical-model/src/open-item.js';
+import {
+  CREDIT_LINES_OPERATION_READER,
+  creditUsedFor,
+} from '../../packages/canonical-model/src/open-item.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
@@ -25,6 +28,8 @@ import {
   pinCompiledPostings,
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
+import { heldUseRefusal } from '../../apps/web/src/surface-runtime.js';
+import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
 import { creditLineRefusal } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 
 type Json = Record<string, unknown>;
@@ -220,4 +225,60 @@ test('what is left to credit is said in words, naming no record', () => {
     assert.ok(said!.length <= 600, 'too long for a page to show');
   }
   assert.equal(creditLineRefusal(new Error('openItemPost.other')), undefined);
+});
+
+test('a credit paid back or held for a record is on no invoice', () => {
+  const goodwill = ns + 'entity.custom_goodwill_credit';
+  let app = apply(
+    base,
+    recorded(
+      draftSettlement(base, 'Goodwill credit', {
+        ...intent,
+        applicationLabel: 'Use goodwill',
+        prefix: 'GC',
+        creditRole: 'northstar.ledger:role.revenue',
+      }),
+    ),
+  );
+  for (const [label, prefix, heldFor] of [
+    ['Paid back', 'PB', undefined],
+    ['Kept apart', 'KA', ns + 'entity.custom_dispatch_orders'],
+  ] as const) {
+    const drafted = draftCustomerCreditRefund(app, label, {
+      credit: goodwill,
+      applicationLabel: label + ' use',
+      prefix,
+      ...(heldFor && { heldFor }),
+    });
+    assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+    app = apply(app, recorded(drafted.change));
+  }
+  const result = bind(app);
+  assert.ok(result.status === 'bound', JSON.stringify(result));
+  const used = new Map<string, string>();
+  for (const operation of result.binding.operations.values())
+    if (
+      operation.bindingVersion === 'openItem.apply/v1' &&
+      operation.source.entityId === goodwill
+    )
+      used.set(operation.target.entityId, creditUsedFor(operation.target));
+  assert.deepEqual([...used].sort(), [
+    [intent.target, 'invoice'],
+    [ns + 'entity.custom_kept_apart', 'held'],
+    [ns + 'entity.custom_paid_back', 'paidBack'],
+  ]);
+});
+
+test('a refused press on held money says a figure changed only when one did', () => {
+  const said = (key: string) => heldUseRefusal(new Error('openItem.' + key));
+  for (const key of ['recordChanged', 'exceedsBalance', 'targetNotOpen'])
+    assert.match(said(key) ?? '', /^The held money or the document changed/u);
+  for (const key of ['policyChanged', 'approvalRequired']) {
+    assert.match(said(key) ?? '', /^What you are allowed to do was changed/u);
+    assert.doesNotMatch(said(key)!, /held money or the document changed/u);
+  }
+  assert.doesNotMatch(said('figureMissing') ?? 'changed', /changed/u);
+  for (const key of ['recordChanged', 'policyChanged', 'figureMissing'])
+    assert.match(said(key)!, /Nothing was done\./u);
+  assert.equal(heldUseRefusal(new Error('something else broke')), null);
 });

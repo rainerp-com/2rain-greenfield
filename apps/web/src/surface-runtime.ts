@@ -4828,6 +4828,7 @@ async function submitSurfaceRuntimeIntentInContext(
         operation.operationId,
         company ?? '',
         review.input,
+        review.otherCreditNamed === true,
       );
       return renderConfirmationTransition(
         selection.selected,
@@ -9263,6 +9264,8 @@ async function creditUse(
   operationId: string,
   company: string,
   input: Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>,
+  /** The review above names credit of this customer on no invoice. */
+  otherCredit: boolean,
 ): Promise<
   | { readonly words: string; readonly fields?: SurfaceRuntimeSubmission }
   | undefined
@@ -9273,14 +9276,19 @@ async function creditUse(
   const binding = own && 'openItem' in own ? own.openItem : undefined;
   const credits = isOpenItemIssue(binding) ? binding.item.credits : undefined;
   if (!credits || !isOpenItemIssue(binding)) return undefined;
+  // A refund is never suggested as if none of the customer's had gone back.
+  const afterwards = otherCredit
+    ? 'use the credit from its page afterwards. Before you refund it, check the other credit named above.'
+    : 'use the credit from its page afterwards, or refund it.';
+  const keeps = otherCredit
+    ? '. Before you refund it or use it on another invoice, check the other credit named above: it may have been given for the same thing.'
+    : ': refund it or use it on another invoice.';
   const apart = {
-    words:
-      'This does not lower an invoice by itself: use the credit from its page afterwards, or refund it.',
+    words: `This does not lower an invoice by itself: ${afterwards}`,
   };
   // Never "owes nothing" for an invoice whose balance was not read.
   const unread = {
-    words:
-      'What the invoice owes could not be read here, so it is not lowered by this credit: use the credit from its page afterwards, or refund it.',
+    words: `What the invoice owes could not be read here, so it is not lowered by this credit: ${afterwards}`,
   };
   const recordId = String(input.recordId);
   const args = input.arguments as { readonly total?: unknown };
@@ -9328,8 +9336,7 @@ async function creditUse(
     if (!documents || typeof balance !== 'string') return unread;
     if (openItemUnits(balance, scale) === 0n)
       return {
-        words:
-          'The invoice owes nothing now, so the whole credit stays the customer’s: refund it or use it on another invoice.',
+        words: `The invoice owes nothing now, so the whole credit stays the customer’s${keeps}`,
       };
     const owed = openBalanceRows(
       target,
@@ -9356,9 +9363,7 @@ async function creditUse(
     return {
       words:
         `It lowers what ${owed.label} owes by ${currency} ${amount}, from ${currency} ${owed.balance}.` +
-        (rest > 0n
-          ? ' The rest stays the customer’s credit: refund it or use it on another invoice.'
-          : ''),
+        (rest > 0n ? ` The rest stays the customer’s credit${keeps}` : ''),
       fields: {
         ...fields,
         creditApplyGrant:
@@ -9420,6 +9425,37 @@ function creditUseStep(
     },
     confirmationGrant: creditApplyGrant,
   };
+}
+
+/** The core's keys that say a figure or state moved since the review. */
+const HELD_USE_CHANGED: ReadonlySet<string> = new Set([
+  'openItem.recordChanged',
+  'openItem.sourceNotOpen',
+  'openItem.targetNotOpen',
+  'openItem.exceedsBalance',
+  'openItem.notOpen',
+  'openItem.applied',
+  'openItem.alreadyUnapplied',
+  'openItem.notApplied',
+]);
+/** The keys that say the right to press, not a figure, no longer holds. */
+const HELD_USE_NOT_ALLOWED: ReadonlySet<string> = new Set([
+  'openItem.policyChanged',
+  'openItem.approvalRequired',
+]);
+
+/** CREDIT-PART-1: why a press on held money did nothing, by the core's key. */
+export function heldUseRefusal(error: unknown): string | null {
+  if (
+    !(error instanceof Error) ||
+    !/^openItem\.[a-zA-Z]+$/u.test(error.message)
+  )
+    return null;
+  if (HELD_USE_CHANGED.has(error.message))
+    return 'The held money or the document changed since this was reviewed, for example because somebody else used it. Nothing was done. Open the record again to see what is held now.';
+  if (HELD_USE_NOT_ALLOWED.has(error.message))
+    return 'What you are allowed to do was changed, or your confirmation is no longer accepted. Nothing was done. Open the record again; if you can no longer use held money there, ask the person who manages roles.';
+  return 'The held money could not be used in this way. Nothing was done. Open the record again to see what is held now.';
 }
 
 /**
@@ -9701,11 +9737,7 @@ async function submitHeldUse(
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
     // A step the core refused (it names a key, not a sentence) undid the whole
     // press: somebody else used the money or paid the document meanwhile.
-    const because =
-      plainRefusalSentence(error) ??
-      (error instanceof Error && /^openItem\.[a-zA-Z]+$/u.test(error.message)
-        ? 'The held money or the document changed since this was reviewed, for example because somebody else used it. Nothing was done. Open the record again to see what is held now.'
-        : null);
+    const because = plainRefusalSentence(error) ?? heldUseRefusal(error);
     if (because)
       return {
         statusCode: 422,

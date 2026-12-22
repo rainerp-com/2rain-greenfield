@@ -181,6 +181,24 @@
           "expected": "a credit chose one of two accounts by itself"
         }
       ]
+    },
+    {
+      "name": "typed-credit-paid-back-not-named",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "A credit note that was already paid back is named before the same customer's invoice is credited, so the money is not given back a second time without a word.",
+      "original": "[item.states.open, item.states.partiallySettled, item.states.settled],",
+      "replacement": "[item.states.open],",
+      "test": {
+        "files": ["test/postgres/credit-invoice-typed.test.ts"],
+        "namePattern": "typed and line credits together never take more than the invoice billed, in either order"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-invoice-typed.test.ts",
+          "name": "typed and line credits together never take more than the invoice billed, in either order",
+          "expected": "a credit already paid back was not named"
+        }
+      ]
     }
   ]
 }
