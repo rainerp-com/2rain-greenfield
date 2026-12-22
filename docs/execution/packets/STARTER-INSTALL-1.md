@@ -42,7 +42,7 @@ Base `origin/packet/BATCH-251L` `cacd284d7`; its three later commits merged once
 - Note 1, fixed: an approved step the staff worker closed or gave up reads "Did not go live" with its reason and is offered again, also when newer requests pushed it off the page's own lines. New end of `starter-install-guard`.
 - Note 2: the claim (6), the comment and the control's words are softened; the comparison is as it was. Note 4, fixed: Today no longer offers the starter beside a design of one's own, nor when its lists could not be read. Notes 5 and 6, fixed: "each one reviewed and approved"; Today opens without the link when it cannot be read.
 - Listed: note 3 (a later record with the same labels takes the place of a live step, and the steps after it read as not installed) and note 7 (a starter step posted to another Builder is refused without a reason on the page; direct posts only).
-- Run again: GATES_R1
+- Run again: `starter-install` 1/1 (723 s), `starter-install-guard` 1/1 (165 s), `staff-field-preview` 5/5, `starter-install` unit 7/7 with `surface-runtime-contract` (94 in all), typecheck, eslint, prettier, `regen-shared --check`, expected-red validate (4885 entries). Controls red and restored again: `starter-live-needs-switch`, `starter-step-exact`, `starter-invite-author`; the other three were not run again.
 
 ## Gaps and follow-ups
 
