@@ -2,7 +2,7 @@
 
 Status: STOP (round 3 gates and controls are still running in the lane)
 CI tier: pending
-Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-controls-254` a970f63e3 merged. Review rounds 1 (69b26211c), 2 (f4e3aa9ac) and 3 (cd2916579), all REVISE, are answered below. Money: Critical. No migration (0242 unused), permission, role or grant. Surface reader rung 121 (provisional: 120 is BILL-TAKEN-1's).
+Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-controls-254` a970f63e3 merged. Review rounds 1 (69b26211c), 2 (f4e3aa9ac) and 3 (cd2916579), all REVISE, are answered below; round 4 ACCEPTED a85fbd36d, and its two wordings are added. Money: Critical. No migration (0242 unused), permission, role or grant. Surface reader rung 121 (provisional: 120 is BILL-TAKEN-1's).
 
 ## What existed, what was missing, what this builds
 - Existed: pricing rules on any owner-built line (no charge, percent off, amount off, once, half to even: `line-pricing.ts`), and the Bill button (`billProblem`, `docgen-bill.ts`). A priced SOURCE line already billed its discounted amount onto a plain invoice.
@@ -27,12 +27,14 @@ Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-
 ## Review round 3: what changed
 - The guess (`billedPricing`, `discountsNotCopied`) is gone; claims 1 and 2 replace it (`billedAmountDiffers`, `discountChoices`). Review a: Net bills 90.00 with the rebate; Amount bills 100.00 when the owner chose Amount. Review b: 95.00 with the customer's 5 %, and the supplier's 40 % is refused (60.00 for 95.00).
 - **Changed for an owner:** an order that keeps only the amount BEFORE its discount can no longer be billed with that discount copied (100.00 on the order, 90.00 on the invoice: refused). Rounds 1 and 2 billed it. The way out is an amount after discount on the order line (Net), and billing that. Half a cent counts too: 5.125 kept as 5.13 on an order without rules is 5.12 on the invoice, and is refused.
+- **After the ACCEPT, words only:** a line refused because its amount is before the copied discount is told to "bill an amount after the discount, such as Net"; the billing choice says so beside the amount when the design shows it (a typed amount alone shows nothing, so nothing is said). A calculated amount is no longer told "Correct the line": a half cent (5.13 against 5.12) reads "Bill this line on a document that does not price its lines, or change its quantity or price". No rounding changed: which way half a cent goes is the owner's.
 
 ## Review rounds 1 and 2: what still stands
 - A refused line stays on its draft; the page shows a press's notes (`apps/web/src/press-notes.ts`); "never missed" is gone. `docgen-bill.test.ts` D15b and the tax code case expect the refused line to stay; D15c keeps "a removal commits beside a refusal".
 - Bill and Collect ask what the person may read when a sentence is written and again when a stored result is returned (`packages/runtime/src/press-notes.ts`). The assistant cannot press an owner-built Bill or Collect button; whoever opens that must call `readablePressNotes` when a plan is repeated.
 
 ## Owner may change (rulings taken by the orchestrator)
+- **Which way half a cent goes.** A calculated amount rounds it up, a priced invoice to the even cent; until one rule is chosen such a line is refused, and it stops that press.
 - **Tax on a discount is yours to decide.** Until then a discounted line on a taxed bill is refused: "has a discount, and how tax applies to a discount is not decided yet". This also stops something that worked before: a priced order line with a discount, billed onto a taxed plain invoice, was taxed on the discounted amount. Taxed drafts made before this version still issue as they were drafted; only a new press refuses.
 - **A cost off the same price when the customer has no discount column.** Our supplier's discount is then the only candidate for the invoice's discount field. It is never filled in by itself (other name), but the owner can choose it; the press then refuses the line unless the amount billed really is that figure.
 

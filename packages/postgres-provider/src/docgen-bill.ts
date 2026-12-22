@@ -768,6 +768,9 @@ export async function executeBill(
                     chosen,
                     amount,
                     ...lineDiscounts(line.cells),
+                    sourceLineRules.some(
+                      (d) => d.fieldId === bill.lines.amountFieldId,
+                    ),
                   );
             if (differs !== null) {
               refusals.push(cannotBill(line, differs));

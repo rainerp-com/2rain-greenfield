@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
 import {
+  beforeDiscountWords,
   billedAmountWords,
   discountChoices,
   isDiscount,
@@ -903,6 +904,11 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
           String(amount.label),
           otherAmounts(def, String(amount.fieldId)).map(nameOf),
         );
+        const before = beforeDiscountWords(
+          def,
+          String(amount.fieldId),
+          discounts,
+        );
         const copied = copy.length
           ? ` · copying ${copy.map((m) => String(fields.find((f) => f.fieldId === m.from)?.label)).join(', ')}`
           : '';
@@ -916,7 +922,7 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
             currency: { fieldId: String(code.fieldId) },
             ...(copy.length && { copy }),
             ...(discounts.length && { discounts }),
-            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${String(amount.label)} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}`,
+            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}`,
           };
           if (
             generationChoiceProblem(

@@ -4,6 +4,7 @@ import {
   docgenLineNumberFieldId,
   fieldsBehind,
   pricedOperandIds,
+  pricingBehind,
   pricingFieldIds,
   type LinePricing,
   type VersionedNormalizedApplicationPackage,
@@ -194,6 +195,44 @@ export function billedAmountWords(
 ): string {
   return others.length
     ? `${amount} is the amount that is billed. ${others.join(' and ')} on the same line ${others.length > 1 ? 'are other amounts' : 'is another amount'} and can differ; ${others.length > 1 ? 'they are' : 'it is'} not billed.`
+    : '';
+}
+
+/**
+ * The discounts a billed amount is known to be before: it is calculated
+ * without them, or the line works out another amount from it by taking them
+ * off. A typed amount alone tells nothing, so nothing is said of it.
+ */
+export function beforeDiscountWords(
+  def: Def,
+  amountFieldId: string,
+  discounts: readonly DiscountChoice[],
+): string {
+  const amount = def.fields.find((f) => f.fieldId === amountFieldId);
+  if (!amount) return '';
+  const derived = derivedOn(def, amount.entity.targetId);
+  const calculated = derived.some((d) => d.fieldId === amountFieldId);
+  const rules = pricingBehind(derived, amountFieldId).flatMap(pricingFieldIds);
+  const behind = [...fieldsBehind(derived, amountFieldId), ...rules];
+  const takenOff = derived
+    .filter((d) => fieldsBehind(derived, d.fieldId).includes(amountFieldId))
+    .flatMap((d) => pricingFieldIds(d.pricing ?? {}));
+  const known = derived.flatMap((d) => pricingFieldIds(d.pricing ?? {}));
+  const names = new Set(
+    discounts.flatMap((choice) =>
+      choice.from
+        .filter(
+          (f) =>
+            !behind.includes(f.id) &&
+            (takenOff.includes(f.id) ||
+              (calculated &&
+                (known.includes(f.id) || sameName(f.label, choice.intoLabel)))),
+        )
+        .map((f) => f.label),
+    ),
+  );
+  return names.size
+    ? `${amount.label} is the amount before ${[...names].join(', ')}: a line is not billed when such a discount is copied. To bill after the discount, choose an amount after the discount${rules.length ? '' : ', such as Net'}.`
     : '';
 }
 
