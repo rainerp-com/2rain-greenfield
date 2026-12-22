@@ -544,8 +544,10 @@ interface CustomerRatePrices {
   readonly lists: readonly string[];
   readonly nextPriority: number;
   readonly now: string;
-  published(proposalText: string): boolean;
-  after(proposalText: string): string;
+  after(proposalText: string): {
+    readonly words: string;
+    readonly lastDay: string | null;
+  };
 }
 interface RatePriceRow {
   readonly from: string;
@@ -7380,7 +7382,7 @@ async function ratePricePanel(
         )
       )
         allowed.add(kind);
-    const own = await gateway
+    const read = await gateway
       .forCustomer(
         view,
         gateways.queryGateway,
@@ -7389,7 +7391,8 @@ async function ratePricePanel(
         record.recordId,
         company,
       )
-      .catch(() => null);
+      .catch(() => 'unread' as const);
+    const own = read === 'unread' ? null : read;
     const history =
       published === null
         ? '<p>You cannot see the published prices.</p>'
@@ -7445,7 +7448,9 @@ async function ratePricePanel(
               'list for this customer',
             )
           : '')
-      : '<p>A price for one customer can be entered once this record names a customer, and you may read that customer’s prices.</p>';
+      : read === 'unread'
+        ? `<p>${UNREAD_CUSTOMER_PRICES}</p>`
+        : '<p>This record names no customer yet. A price for one customer can be entered once it does.</p>';
     const customer = own
       ? `<p data-price-reason>${escapeHtml(own.now)}</p>${
           own.rows.length
@@ -7469,21 +7474,42 @@ async function ratePricePanel(
   );
 }
 
-/** What the confirmation says of a price for everyone, as stored. */
-const basePriceReview = (planId: string, row: RatePriceRow | null) =>
-  row && {
-    summary: `Publish ${row.prices.join(', ')} for ${planId}, from ${row.from}? It is used for every record of this type in this company. It cannot be changed afterwards, only followed by a new price. Issued charges stay as they are.`,
+const UNREAD_CUSTOMER_PRICES =
+  'The prices for this record’s customer could not be read, or you may not see them.';
+
+/**
+ * What the confirmation says of a price for everyone, as stored. One already
+ * published from a later day takes over on that day, which is said too.
+ */
+const basePriceReview = (
+  planId: string,
+  row: RatePriceRow | null,
+  published: readonly RatePriceRow[] | null,
+) => {
+  if (!row) return null;
+  // Latest first, so the last later day is the next one, and the first row
+  // of that day is the one in force.
+  const day = published?.filter((other) => other.from > row.from).at(-1)?.from;
+  const next = published?.find((other) => other.from === day);
+  const then = next
+    ? ` From ${next.from} the price already published for that day takes over: ${next.prices.join(', ')}.`
+    : published
+      ? ''
+      : ' The prices already published could not be read, so one of them may take over on a later day.';
+  return {
+    summary: `Publish ${row.prices.join(', ')} for ${planId}, from ${row.from}?${then} It is used for every record of this type in this company. It cannot be changed afterwards, only followed by a new price. Issued charges stay as they are.`,
     columns: ['Price rule', 'Price', 'Applies from'],
     rows: [[planId, row.prices.join(', '), row.from]],
   };
+};
 
 /**
  * PRICE-FORMS-2: what the confirmation says of a price for one customer, a
  * price on a list, or a list given to a customer: whom the STORED proposal is
- * for, and in one sentence which price then applies and why. A stored
+ * for, which price then applies and why, and what applies after it. A stored
  * proposal for another customer than this record's is never shown as one.
  */
-function customerPriceReview(
+export function customerPriceReview(
   planId: string,
   kind: 'own' | 'list' | 'assign',
   row: ReturnType<RatePriceGateway['storedScoped']>,
@@ -7500,7 +7526,7 @@ function customerPriceReview(
   const days = `from ${row.from}${row.until ? ` until ${row.until}` : ''}`;
   const price = row.prices.join(', ');
   const list = `price list ${row.list ?? ''}`;
-  const after = own.after(stored);
+  const { words: after, lastDay } = own.after(stored);
   const always =
     'It cannot be changed afterwards, only followed by a new one. Periods already charged keep their price.';
   const has = own.lists.includes(row.list ?? '');
@@ -7508,7 +7534,7 @@ function customerPriceReview(
     kind === 'own'
       ? `Publish ${price} for ${planId}, for ${who} only, ${days}? It is used for every record of this type this customer has in this company, not only this one, and for no other customer. ${after} ${always}`
       : kind === 'list'
-        ? `Publish ${price} for ${planId} on ${list}, ${days}? It is used for every customer the list is given to. ${has ? `${who} has been given this list.` : `${who} has not been given this list.`} ${after} ${always}`
+        ? `Publish ${price} for ${planId} on ${list}, ${days}? It is used for every customer the list is given to. ${has ? `${who} has been given this list.` : `${who} has not been given this list.`} ${after}${has ? '' : ` Prices already on ${list} are shown only once ${who} has the list, so a later one there may take over sooner.`} ${always}`
         : `Give ${who} ${list} for ${planId}, ${days}? It is used for every record of this type this customer has in this company. ${has ? '' : 'The prices on a list new to this customer are shown here after it is given. '}${after} ${always}`;
   return {
     summary,
@@ -7519,17 +7545,11 @@ function customerPriceReview(
         kind === 'list' ? `Price list ${row.list ?? ''}` : who,
         kind === 'assign' ? `Price list ${row.list ?? ''}` : price,
         row.from,
-        row.until ?? 'No end',
+        lastDay ?? 'No end',
       ],
     ],
   };
 }
-
-/** What a review said, with the standing a list was given, to compare. */
-const shownDigest = (shown: unknown, own: CustomerRatePrices) =>
-  createHash('sha256')
-    .update(JSON.stringify([shown, own.nextPriority]))
-    .digest('hex');
 
 async function submitRatePrice(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -7554,7 +7574,6 @@ async function submitRatePrice(
     priceUntil,
     priceList,
     priceKind,
-    priceShown,
     expectedRevision: revision,
     confirmationGrant: grant,
     idempotencyKey,
@@ -7569,11 +7588,7 @@ async function submitRatePrice(
     'expectedRevision',
     ...(kind === 'base' ? [] : ['priceKind']),
     ...(confirm
-      ? [
-          'confirmationGrant',
-          'idempotencyKey',
-          ...(kind === 'base' ? [] : ['priceShown']),
-        ]
+      ? ['confirmationGrant', 'idempotencyKey']
       : [
           'priceFrom',
           ...(kind === 'base' ? [] : ['priceUntil']),
@@ -7619,19 +7634,6 @@ async function submitRatePrice(
       ))
     )
       return denied();
-    const customerPrices = () =>
-      gateway
-        .forCustomer(
-          view,
-          gateways.queryGateway,
-          route.get.queryId,
-          plan.planId,
-          recordId,
-          company,
-        )
-        .catch(() => null);
-    const storedFor = (as: Exclude<PriceKind, 'base'>, text: unknown) =>
-      gateway.storedScoped(view, route.get.queryId, plan.planId, as, text);
     // Every record is read in its own company: one that is not found under
     // the address's company is another's, and the page would name the wrong
     // company beside its price.
@@ -7655,33 +7657,6 @@ async function submitRatePrice(
         input,
         grant,
       );
-      // What a price for one customer or a list would do was worked out from
-      // the prices published by then: said again when one came in between.
-      const held = read.records[0].values[plan.termsFieldId];
-      if (
-        kind !== 'base' &&
-        read.records[0].revision === input.expectedRevision &&
-        typeof held === 'string'
-      ) {
-        const own = await customerPrices();
-        if (
-          !own ||
-          (!own.published(held) &&
-            shownDigest(
-              customerPriceReview(
-                plan.planId,
-                kind,
-                storedFor(kind, held),
-                own,
-                held,
-              ),
-              own,
-            ) !== priceShown)
-        )
-          return refusedPage(
-            'Another price or price list was published since this review, so what it said may no longer hold. Nothing was published. Enter it again and review it.',
-          );
-      }
       const result = await gateways.operationGateway.invoke(
         view,
         semanticOperationRequestFor(publish, input, grant, idempotencyKey),
@@ -7692,10 +7667,24 @@ async function submitRatePrice(
       return { statusCode: 303, location: path, html: '' };
     }
     // The customer is this record's own, read now; it is never posted.
-    const own = kind === 'base' ? null : await customerPrices();
+    const customer =
+      kind === 'base'
+        ? null
+        : await gateway
+            .forCustomer(
+              view,
+              gateways.queryGateway,
+              route.get.queryId,
+              plan.planId,
+              recordId,
+              company,
+            )
+            .catch(() => 'unread' as const);
+    if (customer === 'unread') return refusedPage(UNREAD_CUSTOMER_PRICES);
+    const own = customer;
     if (kind !== 'base' && !own)
       return refusedPage(
-        'This record names no customer yet, or you may not read that customer’s prices.',
+        'This record names no customer yet. Enter its customer first.',
       );
     const scope: RatePriceScope =
       kind === 'own'
@@ -7749,11 +7738,20 @@ async function submitRatePrice(
         ? basePriceReview(
             plan.planId,
             gateway.stored(view, route.get.queryId, plan.planId, stored),
+            await gateway
+              .published(view, route.get.queryId, plan.planId, company)
+              .catch(() => null),
           )
         : customerPriceReview(
             plan.planId,
             kind,
-            storedFor(kind, stored),
+            gateway.storedScoped(
+              view,
+              route.get.queryId,
+              plan.planId,
+              kind,
+              stored,
+            ),
             own!,
             stored,
           );
@@ -7774,10 +7772,7 @@ async function submitRatePrice(
       {
         priceAction: 'publish',
         pricePlan: plan.planId,
-        ...(kind !== 'base' && {
-          priceKind: kind,
-          priceShown: shownDigest(shown, own!),
-        }),
+        ...(kind !== 'base' && { priceKind: kind }),
         expectedRevision: String(record.revision),
         idempotencyKey: randomUUID(),
       },

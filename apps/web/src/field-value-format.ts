@@ -5,6 +5,7 @@ import type {
   RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
+  billedCustomer,
   priceProposalFields,
   priceProposalWords,
 } from '../../../packages/customization/src/rate-price-words.js';
@@ -115,7 +116,11 @@ export function displayFieldValue(
     fieldId,
   );
   if (rule && typeof value === 'string' && value)
-    return priceProposalWords(rule, value, record);
+    return priceProposalWords(
+      rule,
+      value,
+      billedCustomer(view.projections.surface.payload, rule, record),
+    );
   const field = presentedField(view, fieldId);
   if (field?.kind === 'addressFieldType')
     return SavedAddressSchema.safeParse(value).data?.text ?? '';

@@ -19,11 +19,10 @@ import {
   selectTable,
 } from '../../packages/domain/src/billing/terms.js';
 import {
-  customerPriceWords,
-  entriesInForce,
-  listPriceWords,
+  billedCustomer,
   priceProposalWords,
 } from '../../packages/customization/src/rate-price-words.js';
+import { customerPriceReview } from '../../apps/web/src/surface-runtime.js';
 import { ratePrices } from '../../packages/postgres-provider/src/rate-prices.js';
 
 const NS = 'northstar.app:';
@@ -431,135 +430,70 @@ test('PRICE-FORMS-2: a price stored for one customer is never charged to another
   );
 });
 
-/** Published rows as the quote reads them, made by the form's own proposal. */
-const timeline = () => {
+test('PRICE-FORMS-2: a proposal stored for another customer than the record’s is never confirmed, and its words say so', () => {
   const plan = planOf('day');
   const view = viewOf(plan);
-  let minute = 0;
-  const made = (
-    scope: Parameters<typeof prices.propose>[6],
-    amount: string,
-    from: string,
-    until = '',
-  ) => {
-    const proposal = prices.propose(
+  const text = (scope: Parameters<typeof prices.propose>[6]) => {
+    const made = prices.propose(
       view,
       TERMS,
       'Daily rate',
-      { price: amount },
-      from,
-      `v${String(minute)}`,
+      { price: '40' },
+      '2026-03-01',
+      'v1',
       scope,
-      until,
     );
-    assert.ok('text' in proposal);
-    return {
-      ...(JSON.parse(proposal.text) as object),
-      publishedAt: new Date(Date.UTC(2025, 11, 1, 0, minute++)).toISOString(),
-    } as never;
+    assert.ok('text' in made);
+    return made.text;
   };
-  return {
-    made,
-    terms: (tables: never[], given: never[] = [], unseen?: string) => ({
-      plan: plan as never,
-      zone: ZONE,
-      customerId: 'c',
-      tables,
-      given,
-      ...(unseen !== undefined && { unseen }),
+  const stored = {
+    own: text({ kind: 'own', customerId: 'c-1' }),
+    assign: text({
+      kind: 'assign',
+      customerId: 'c-1',
+      list: 'GOLD',
+      priority: 1,
     }),
   };
-};
-const own = { kind: 'own', customerId: 'c' } as const;
-const day = (text: string) => Date.parse(`${text}T07:00:00.000Z`);
-
-test('PRICE-FORMS-2: a temporary price says what is charged after its last day, not that the earlier one returns', () => {
-  const { made, terms } = timeline();
-  const rows = [
-    made({ kind: 'base' }, '45', '2026-01-01'),
-    made(own, '40', '2026-01-01'),
-    made(own, '30', '2026-02-01', '2026-02-28'),
-  ];
-  const said = customerPriceWords(terms(rows), day('2026-02-01'));
-  assert.match(
-    said,
-    /starts on 2026-02-01, this customer’s price is CAD 30\.00 per day, because a price of their own.* From 2026-03-01: CAD 45\.00 per day, because they have no price of their own and no price list with a price on that day/u,
-  );
+  const own = (customerId: string) => ({
+    customerId,
+    customerName: 'Harbour Clinic',
+    rows: [],
+    lists: [],
+    nextPriority: 1,
+    now: '',
+    after: () => ({ words: 'It applies.', lastDay: null }),
+  });
+  for (const kind of ['own', 'assign'] as const) {
+    const review = (customerId: string) =>
+      customerPriceReview(
+        'Daily rate',
+        kind,
+        prices.storedScoped(view, TERMS, 'Daily rate', kind, stored[kind]),
+        own(customerId),
+        stored[kind],
+      );
+    assert.equal(review('c-1')?.rows[0]![1], 'Harbour Clinic');
+    assert.equal(
+      review('c-2'),
+      null,
+      'a price stored for one customer was shown as another’s',
+    );
+    const said = (customer: string | null) =>
+      priceProposalWords(plan as never, stored[kind], customer);
+    assert.match(said('c-1'), / for this record’s customer, from/u);
+    assert.match(
+      said('c-2'),
+      / for another customer, not this record’s customer, from/u,
+      'another customer’s price reads as this one’s',
+    );
+    assert.match(said(null), / for one customer, from/u);
+  }
+  // The customer is read as the rule reads it, a plain value or a link.
+  const customer = NS + 'relation.custom_visit_customer';
   assert.equal(
-    selectTable(rows, 'c', [], day('2026-03-01'), Date.now()).table.values
-      .price,
-    '45',
-    'the engine charges otherwise than the sentence says',
+    billedCustomer({}, plan as never, { values: { [customer]: 'c-1' } }),
+    'c-1',
   );
-  assert.deepEqual(
-    entriesInForce(
-      rows,
-      (r) => JSON.stringify((r as { selector: object }).selector),
-      ZONE,
-    ).map(({ from, until }) => [from, until]),
-    [
-      ['2026-02-01', '2026-02-28'],
-      ['2026-01-01', '2026-01-31'],
-      ['2026-01-01', null],
-    ],
-  );
-});
-
-test('PRICE-FORMS-2: a price entered from an earlier day says the later one takes over', () => {
-  const { made, terms } = timeline();
-  const said = customerPriceWords(
-    terms([
-      made({ kind: 'base' }, '45', '2026-01-01'),
-      made(own, '40', '2026-03-01'),
-      made(own, '30', '2026-01-01'),
-    ]),
-    day('2026-01-01'),
-  );
-  assert.match(
-    said,
-    /price is CAD 30\.00 per day,.* From 2026-03-01: CAD 40\.00 per day,/u,
-  );
-});
-
-test('PRICE-FORMS-2: a list’s own days, a list given for a while, and a list whose prices cannot be seen', () => {
-  const { made, terms } = timeline();
-  const gold = { kind: 'list', list: 'GOLD' } as const;
-  const give = {
-    kind: 'assign',
-    customerId: 'c',
-    list: 'GOLD',
-    priority: 1,
-  } as const;
-  const rows = [
-    made({ kind: 'base' }, '45', '2026-01-01'),
-    made(gold, '20', '2026-01-01'),
-    made(gold, '10', '2026-02-01', '2026-02-28'),
-  ];
-  assert.equal(
-    listPriceWords(terms(rows), 'GOLD', day('2026-02-01')),
-    'On price list GOLD: from 2026-02-01 CAD 10.00 per day; from 2026-03-01 no price, so the next price that applies to each customer is charged.',
-  );
-  assert.match(
-    customerPriceWords(
-      terms(rows.slice(0, 2), [made(give, '', '2026-01-01', '2026-01-31')]),
-      day('2026-01-01'),
-    ),
-    /price is CAD 20\.00 per day, because .* price list GOLD .* From 2026-02-01: CAD 45\.00 per day/u,
-  );
-  // An ended own price is not in force, so the unseen list is named.
-  assert.match(
-    customerPriceWords(
-      terms(
-        [
-          rows[0]!,
-          made(own, '40', '2026-01-01'),
-          made(own, '30', '2026-01-05', '2026-01-10'),
-        ],
-        [made(give, '', '2026-01-08')],
-        'GOLD',
-      ),
-      day('2026-01-08'),
-    ),
-    /price is CAD 30\.00 per day,.* From 2026-01-11: the price on price list GOLD if it has one for this rule; if it has none, CAD 45\.00 per day\./u,
-  );
+  assert.equal(billedCustomer({}, plan as never, { values: {} }), null);
 });

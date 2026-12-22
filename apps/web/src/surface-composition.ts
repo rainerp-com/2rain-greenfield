@@ -4379,7 +4379,7 @@ async function submitTaskStage(
   }
   // The step of a one-step Task on this record alone, worked out by its own
   // executor (RENTAL-FORMS-1); null when it cannot say.
-  const previewStep = async () => {
+  const previewStep = async (retryOf?: string) => {
     const [only, ...others] = current.action.steps;
     return only &&
       !others.length &&
@@ -4390,17 +4390,23 @@ async function submitTaskStage(
             recordId: current.data.record.recordId,
             expectedRevision: current.data.record.revision,
             company: current.data.scope,
+            ...(retryOf !== undefined && { retryOf }),
           })
-          .catch(() => ({
-            kind: 'refused' as const,
-            message: 'This could not be worked out. Try again.',
-          }))
+          .catch((error: unknown) => {
+            // A retry that cannot be looked into stays a retry.
+            if (retryOf !== undefined) throw error;
+            return {
+              kind: 'refused' as const,
+              message: 'This could not be worked out. Try again.',
+            };
+          })
       : null;
   };
   // PRICE-FORMS-2: a price published after the review changes what the step
   // does. The first confirmation works it out again; when it is not what the
   // person was shown, nothing runs and the new figures are reviewed instead.
-  // A retry of a confirmed Task replays what was confirmed and is not asked.
+  // A retry is asked again too, unless the first try did commit: then it
+  // replays what was confirmed.
   let reviewAgain = false;
   if (
     (submission.taskStage === 'confirm' ||
@@ -4420,6 +4426,33 @@ async function submitTaskStage(
       return taskDocument(
         () => `${compositionMessage('COMPOSITION_BUSY', 'status')}${back}`,
       );
+  } else if (
+    submission.taskStage === 'retry' &&
+    current.confirmed &&
+    !current.requestingApproval &&
+    current.next === 0 &&
+    current.prepared?.stepShown !== undefined
+  ) {
+    const reviewed = current.prepared;
+    // Held while it is worked out: a second press waits as for a running one.
+    current.busy = true;
+    try {
+      const again = await previewStep(current.keys[0]);
+      reviewAgain = !!again && shownStep(again) !== reviewed.stepShown;
+    } catch {
+      return taskDocument(
+        () =>
+          `${compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>${back}`,
+      );
+    } finally {
+      current.busy = false;
+    }
+    if (reviewAgain) {
+      // The first try did nothing, so the Task is before its review again.
+      current.confirmed = false;
+      current.keys = current.keys.map(() => randomUUID());
+      current.stepInputs = [];
+    }
   }
   if (
     (submission.taskStage === 'prepare' && !current.confirmed) ||

@@ -345,6 +345,28 @@ function generateExecutor(
      */
     async previewTaskStep(request) {
       const { view, context, definition, readBackDefinition } = request;
+      // PRICE-FORMS-2: asked after the preview, which waits for the coverage
+      // lock an earlier try may still hold, so that try is over by then.
+      const committed = async () =>
+        request.retryOf !== undefined &&
+        (await withTrustedRequestTransaction(
+          ctx.pool,
+          context,
+          async (client) =>
+            (
+              await client.query(
+                `SELECT FROM platform.semantic_operation_receipts r
+                  WHERE (r.tenant_id,r.environment_id,r.action_id,r.idempotency_key,r.principal_id)=($1,$2,$3,$4,$5)`,
+                [
+                  context.tenantId,
+                  context.environmentId,
+                  definition.operationId,
+                  request.retryOf,
+                  context.principalId,
+                ],
+              )
+            ).rowCount !== 0,
+        ));
       const run = {
         view,
         context,
@@ -372,6 +394,7 @@ function generateExecutor(
       try {
         await executor.execute(previewed);
       } catch (error) {
+        if (await committed()) return null;
         if (error instanceof ChargesPreviewed)
           return { kind: 'preview', ...error.shown };
         const planId = bind(
