@@ -1,0 +1,12 @@
+ROUND 254: how every lane of this round starts (owner said "keep going", 2026-12-22 15:30 UTC). This file wins over older briefs where they differ.
+1. FIX lanes: read all of lane-briefs/FIX-252.md on origin/claude/lane-briefs and follow it for your ID: every ruling that names your ID, the LAST round being the newest. The review is reviews/<ID>.md on origin/claude/review-<ID>. Work on the existing branch packet/<ID>.
+   BUILD lanes (WORKFLOW-TRIGGER-TEXT-1, FIELD-MEANING-1): your brief is lane-briefs/<ID>.md. Create packet/<ID> from origin/packet/BATCH-253.
+2. FIRST merge origin/packet/BATCH-253 (3fe4ec9f6, green) into your branch, then origin/claude/older-controls-254 (test and evidence repairs, green). They hold batches 251 to 253; ignore older words about merging BATCH-251L or 252. Resolve by meaning: never drop a guard, a test or a control of either side; where both sides hold the same migration keep only the batch's file and re-point the controls. Push the merge before you start your fixes.
+3. MIGRATION NUMBERS (253 ends at 0230). Use only yours: APPROVAL-FORM-2 0231, 0232; MENU-VISIBILITY-1 0233; STAFF-PUBLISH-SET-1 0234; SUPPLIER-RETURN-1 0236; SIGNED-MOVE-1 0237; CONTRACT-DRAFT-1 0238, 0239; DOC-GRANTS-1 0240; BILLING-FOLLOWUPS-1 0241; PRICED-SUPPLY-1 0242; BILL-TAKEN-1 0243; ROLLBACK-DRIFT-1 0244; EXT-FIELDS-1 0245; FIELD-MEANING-1 0246; others 0247 and up, named in your record. (0235 is RETURN-PART-1's.)
+4. The old window (08:00 UTC) no longer applies. Same order: smallest true slice first, push early and often, never skip a gate. Fetch before every push, merge, never force. No PR, no workflow dispatch.
+5. Installs allowed only in your temporary cloud machine: PostgreSQL, Node 22.22.2, this project's locked packages. Nothing else.
+6. A nested t.test that an earlier failure can keep from running makes every control of the outer test fail: write a plain block or a test of its own.
+7. ORDER: BILL-TAKEN-1 merges PRICED-SUPPLY-1's finished fix; CONTRACT-DRAFT-1 merges SIGNED-MOVE-1's; AI-IMPORT-S1 merges FILL-FROM-FILE-2's. EXT-FIELDS-1 and ROLLBACK-DRIFT-1 do only their small fixes; FIELD-MEANING-1 is built beside them.
+8. DOC-GRANTS-1: only B1 and B2 (words and record). No grant changes; it joins nothing until the owner agrees.
+9. TAKE-QUANTITY-1: its branch is already inside 253; add only the three small fixes on top, on packet/TAKE-QUANTITY-1.
+If a clone, fetch or push fails for access, stop and say exactly what failed.
