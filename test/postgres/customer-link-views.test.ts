@@ -1,11 +1,13 @@
 // postgres-suite: postgres-50 (estimate 381 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createServer, request } from 'node:http';
 import test from 'node:test';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
 import { scoped } from '../../apps/api/src/staff-identity.js';
-import { digest } from '../../apps/api/src/staff-protocol.js';
+import { contactHandler } from '../../apps/api/src/contact-http.js';
+import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
 
 async function verify(behavior: string, run: () => Promise<void>) {
   try {
@@ -20,11 +22,118 @@ async function verify(behavior: string, run: () => Promise<void>) {
   }
 }
 
+type LinkFixture = Parameters<Parameters<typeof withCustomerLink>[1]>[0];
+
+/**
+ * PORTAL-S1: what the outside person's browser gets from the real contact
+ * server, for the page and for the document of one address. Everything the
+ * answer carries is returned, except the clock header.
+ */
+async function withContactPages(
+  f: LinkFixture,
+  run: (
+    answer: (handle: string, grant: string) => Promise<unknown[]>,
+  ) => Promise<void>,
+) {
+  const server = createServer(
+    contactHandler(f.realm, f.reader, () =>
+      Promise.reject(new Error('no passkey ceremony in this check')),
+    ),
+  );
+  await new Promise<void>((resolve) =>
+    server.listen(0, '127.0.0.1', () => resolve()),
+  );
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const send = (method: 'GET' | 'POST', path: string, handle: string) =>
+    new Promise((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: address.port,
+          method,
+          path,
+          agent: false,
+          headers: {
+            host: new URL(f.realm.origin).host,
+            cookie: '__Host-contact-session=' + handle,
+            ...(method === 'POST' && {
+              origin: f.realm.origin,
+              'content-type': 'application/json',
+              'x-contact-csrf': csrf(handle),
+            }),
+          },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('error', reject);
+          res.on('end', () => {
+            const headers = { ...res.headers };
+            delete headers.date;
+            resolve({
+              status: res.statusCode,
+              headers,
+              body: Buffer.concat(chunks).toString('latin1'),
+            });
+          });
+        },
+      );
+      req.on('error', reject);
+      req.end(method === 'POST' ? '{}' : undefined);
+    });
+  try {
+    await run(async (handle, grant) => [
+      await send('GET', '/task/' + grant, handle),
+      await send('POST', '/read/' + grant, handle),
+    ]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
 test(
   'one named contact reads one published version',
   { timeout: 600000 },
   async () => {
     await withCustomerLink('contact-view', async (f) => {
+      await verify(
+        'publishing a customer link gives nobody the right to share',
+        async () => {
+          // The fixture's operator inserts the sharing grants by SQL. What the
+          // published design itself hands out is read from the two functions
+          // that fill every staff role and the owner's seat.
+          const { rows } = await f.pool.query<{
+            who: string;
+            grants: string[];
+          }>(
+            `SELECT role_key AS who, ARRAY(SELECT pair->>0 FROM jsonb_array_elements(grants) pair) AS grants
+               FROM north_star_internal.staff_role_catalog($1,$2)
+             UNION ALL
+             SELECT 'owner seat', ARRAY(SELECT pair->>0 FROM jsonb_array_elements(
+                 north_star_internal.staff_selected_grants(app.definition,
+                   (SELECT jsonb_agg(p->>'permissionId') FROM jsonb_array_elements(app.definition->'permissions') p
+                     WHERE p->>'lifecycle'='active'),false)) pair)
+               FROM north_star_internal.staff_verified_app($1,$2) app
+              WHERE EXISTS(SELECT FROM jsonb_array_elements(app.definition->'customerLinks') link
+                WHERE link->>'definitionId'=$3)`,
+            [f.staff.tenantId, f.staff.environmentId, f.link.definitionId],
+          );
+          assert.ok(rows.some((row) => row.who === 'admin'));
+          const seat = rows.find((row) => row.who === 'owner seat');
+          assert.ok(seat && seat.grants.length > 200);
+          for (const row of rows)
+            assert.deepEqual(
+              row.grants.filter((id) =>
+                /^northstar\.contacts:|:permission\.customer_disclose_/u.test(
+                  id,
+                ),
+              ),
+              [],
+              row.who + ' received the right to share outside by itself',
+            );
+        },
+      );
       await f.enroll();
       // Reassignment can precede enrollment of the new contact.
       const displaced = await f.issue();
@@ -639,7 +748,40 @@ test(
       const fresh = await f.issue(),
         h = await f.redeem(fresh, recipient);
       assert.ok(h);
-      await f.staffAction('revoke', f.job.recordId, null, fresh.claims.grant);
+      await verify(
+        'a withdrawn link answers as if it never existed',
+        async () => {
+          const sibling = await f.issue();
+          await withContactPages(f, async (answer) => {
+            // The harness reaches the real page while the link is live.
+            assert.match(
+              JSON.stringify(await answer(h, fresh.claims.grant)),
+              /"status":200.*"status":200/u,
+            );
+            await f.staffAction(
+              'revoke',
+              f.job.recordId,
+              null,
+              fresh.claims.grant,
+            );
+            const unknown = await answer(h, randomUUID());
+            assert.match(
+              JSON.stringify(unknown),
+              /"status":403.*"status":403/u,
+            );
+            assert.deepEqual(
+              await answer(h, fresh.claims.grant),
+              unknown,
+              'a withdrawn link told its holder something',
+            );
+            assert.deepEqual(
+              await answer(h, sibling.claims.grant),
+              unknown,
+              'a real address of another link answered differently from an invented one',
+            );
+          });
+        },
+      );
       assert.equal(
         (await f.read(h)).rowCount,
         0,
@@ -672,6 +814,7 @@ test(
           "UPDATE platform.contact_sessions SET expires_at=$2::timestamptz+interval '1 hour' WHERE grant_id=$1",
           [timed.claims.grant, deadline],
         );
+        const expired: unknown[] = [];
         for (const [time, count] of [
           ['09:59:59.999999', 1],
           ['10:00:00', 0],
@@ -687,7 +830,17 @@ test(
               ? 'live grant was refused before expiry'
               : 'expired grant returned bytes',
           );
+          if (!count)
+            await withContactPages(f, async (answer) => {
+              expired.push(await answer(live, timed.claims.grant));
+              assert.deepEqual(
+                expired.at(-1),
+                await answer(live, randomUUID()),
+                'an expired link told its holder something',
+              );
+            });
         }
+        assert.equal(expired.length, 2);
       } finally {
         await f.pool.query(originalClock);
       }

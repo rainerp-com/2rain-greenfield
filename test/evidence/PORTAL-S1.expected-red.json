@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "PORTAL-S1",
+  "entries": [
+    {
+      "name": "portal-withdrawn-says-nothing",
+      "claim": "A withdrawn link's address answers exactly like an invented one: its page never says again what the link was for.",
+      "file": "db/migrations/0116_customer_link_views.sql",
+      "original": "  g:=platform.contact_live_grant(s.grant_id,epoch);\n  observed:=platform.staff_observed_time();",
+      "replacement": "  SELECT * INTO g FROM platform.contact_grants WHERE grant_id=s.grant_id;\n  observed:=platform.staff_observed_time();",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "a withdrawn link told its holder something"
+        }
+      ]
+    },
+    {
+      "name": "portal-share-right-not-automatic",
+      "claim": "Publishing a design with a customer link hands the right to share outside to no staff role and not to the owner's seat.",
+      "file": "db/migrations/0216_permission_by_name_only.sql",
+      "original": "('northstar.runtime:permission.legal-entity-read-scope','northstar.runtime:scope.legal-entity')) v(permission,resource)",
+      "replacement": "('northstar.runtime:permission.legal-entity-read-scope','northstar.runtime:scope.legal-entity'),\n      ('northstar.contacts:permission.issue','northstar.contacts:resource.links')) v(permission,resource)",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "received the right to share outside by itself"
+        }
+      ]
+    }
+  ]
+}
