@@ -249,6 +249,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_CHANGE_NOT_FOUND'
   | 'CUSTOMIZE_DRAFT_STALE'
   | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
+  // UNIT-STOCK-2: a unit is out whose way back into stock the change removes.
+  | 'CUSTOMIZE_STOCK_UNITS_OUT'
   | 'CUSTOMIZE_NOT_APPROVED'
   | 'REPORT_INDEX_UNAVAILABLE'
   | 'CUSTOMIZE_ALREADY_ACTIVE'
@@ -5227,7 +5229,20 @@ export class PostgresCustomizationService {
         parent,
         candidate,
         await this.#ownLeftovers(context, record.resultingReleaseId),
-      ).catch(refuseStoredComputationOnRows);
+      ).catch(refuseOnLiveRows);
+      // UNIT-STOCK-2: said before anyone approves; the pointer write asks
+      // again for every activation and rollback (0222).
+      const stranded = await this.#full().adminPool.query<{ units: string }>(
+        'SELECT north_star_internal.booking_stock_stranded($1,$2,$3,$4)::text AS units',
+        [
+          context.tenantId,
+          context.environmentId,
+          active.releaseId,
+          record.resultingReleaseId,
+        ],
+      );
+      if (Number(stranded.rows[0]!.units) > 0)
+        refuseStockUnitsOut(stranded.rows[0]!.units);
       const identity = await this.#identity(context, record.resultingReleaseId);
       // Review announce item: a release whose calculation fails its own
       // examples is refused with that sentence, as a Customize refusal, not
@@ -6095,7 +6110,7 @@ export class PostgresCustomizationService {
         kernel,
         system,
         activationAttemptId,
-      ).catch(refuseStoredComputationOnRows);
+      ).catch(refuseOnLiveRows);
     let activated = await activate();
     const backoff = SWAP_RETRY_BACKOFF_MILLISECONDS.values();
     while (activated.status === 'RECONCILING' && activated.retryable) {
@@ -7399,12 +7414,25 @@ function scheduleOffsetText(offset: {
   return `${String(offset.amount)} ${unit}${offset.amount === 1 ? '' : 's'} ${offset.direction}`;
 }
 
-/** ADR-0094 gaps b and c: the named refusal, from any of its three sites. */
-function refuseStoredComputationOnRows(error: unknown): never {
+/** UNIT-STOCK-2: removing or changing a role's stock link while units of it
+ * are out would leave them no way back into stock. */
+function refuseStockUnitsOut(units: string): never {
+  const one = Number(units) === 1;
+  throw new CustomizationServiceRefusal(
+    'CUSTOMIZE_STOCK_UNITS_OUT',
+    `${units} ${one ? 'record is' : 'records are'} handed over now, and this change removes or changes the stock ${one ? 'it moves' : 'they move'} when returned, so ${one ? 'it' : 'they'} could not come back into stock. Press Return on ${one ? 'its booking' : 'each booking'}, then publish this change again.`,
+  );
+}
+
+/** ADR-0094 gaps b and c: the named refusal, from any of its three sites; and
+ * UNIT-STOCK-2's, raised by the database inside the pointer write. */
+function refuseOnLiveRows(error: unknown): never {
   if (error instanceof StoredComputationOnRowsRefusal)
     throw new CustomizationServiceRefusal(
       'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
       error.message,
     );
+  if (error instanceof Error && error.message === 'booking.stockUnitsOut')
+    refuseStockUnitsOut(String((error as { detail?: unknown }).detail));
   throw error;
 }

@@ -130,6 +130,10 @@ const SCREEN_SPLITS: Readonly<
     bill: 'submission.billMapping',
     collect: 'submission.collectInvoice',
   },
+  addBookingSlotTasks: {
+    tasks: 'draftBookingSlotTasksChoice(',
+    stock: 'submission.stockAction',
+  },
   declareCustomerLink: {
     view: "submission.kind === 'declareCustomerLink'",
     decide: 'submission.approveOperationId',
@@ -471,9 +475,17 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     kind: 'addBoardViewRevision',
     status: { via: 'draftBoardRevision' },
   },
-  'screen addBookingSlotTasks': {
+  'screen addBookingSlotTasks · stock': {
+    kind: 'addBookingSlotTasks',
+    status: { via: 'draftSlotStock' },
+  },
+  'screen addBookingSlotTasks · tasks': {
     kind: 'addBookingSlotTasks',
     status: { via: 'draftBookingSlotTasksChoice' },
+  },
+  'screen declareBookingSlot': {
+    kind: 'declareBookingSlot',
+    status: { via: 'draftBookingSlot' },
   },
   'screen addCalculatedDisplayField': {
     kind: 'addCalculatedDisplayField',
@@ -1003,8 +1015,6 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
 const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareResourceEligibility',
   'declareBookingClass',
-  'declareBookableResource',
-  'declareBookingSlot',
   'addRatePlanVersion',
   'declareItemFlow',
   'addUploadCategory',
@@ -1031,6 +1041,7 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [
   'declareLifecycle', // addRecordType / extendRecordType
+  'declareBookableResource', // declareBookingSlot, for a type no role books yet
   'declareOpenItem', // the contextual staff builder's invoice
 ];
 

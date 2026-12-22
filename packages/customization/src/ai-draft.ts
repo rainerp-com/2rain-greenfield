@@ -17,7 +17,11 @@ import {
   draftResourceEligibility,
 } from './booking-rules.js';
 import { draftBookingClass } from './booking-class.js';
-import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
+import {
+  BookingSlotTasksDraft,
+  draftBookableResource,
+  draftBookingSlot,
+} from './booking-slot.js';
 import { draftBookingStates } from './booking-states.js';
 import { draftLinkedStep } from './linked-step.js';
 import { draftLineStock } from './line-stock-draft.js';
@@ -26,6 +30,7 @@ import {
   draftDocumentGenerationFromInput,
   lineBillingKey,
 } from './document-generation-draft.js';
+import { draftSlotStock } from './booking-slot-stock.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
 import { draftReport } from './report-revision.js';
 import {
@@ -556,6 +561,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               missing: o.missing,
             }),
           ),
+        ]
+      : []),
+    ...(targets.bookingSlotStock?.length
+      ? [
+          'Booking roles that track hand-over and return, for the stock each moves (addBookingSlotTasks with action linkStock or unlinkStock): the required Item links (items) and Location links (locations) of the booked record, the roles changed with it (together), what it moves today (linked), and why it cannot be linked as the app is now (problem):',
+          ...targets.bookingSlotStock.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.timelines?.length
@@ -1811,10 +1822,13 @@ function convertMember(
       // AI-BUILDER-PARITY-1: the create-from and the billing button, by the
       // builders the Customize screen calls.
       return [draftDocumentGenerationFromInput(local(), input)];
-    case 'addBookingSlotTasks':
-      return [
-        draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input),
-      ];
+    case 'addBookingSlotTasks': {
+      // UNIT-STOCK-2: the same change kind also says what stock a role moves.
+      const { bookingSlotTasks: setting } = BookingSlotTasksDraft.parse(input);
+      return setting.action === 'add'
+        ? [draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input)]
+        : draftSlotStock(local().bookingSlotStock ?? [], setting);
+    }
     case 'bindRatePlan':
       return [
         draftRatePlanBinding(

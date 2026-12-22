@@ -82,6 +82,15 @@ export {
 } from './booking-rules.js';
 export { draftBookingClass } from './booking-class.js';
 export {
+  SLOT_STOCK_SENTENCES,
+  draftSlotStock,
+  slotStockIds,
+  slotStockRevision,
+  slotStockSentence,
+  slotStockTargets,
+  type SlotStockTarget,
+} from './booking-slot-stock.js';
+export {
   BOOKING_SLOT_REFUSALS,
   availabilityIds,
   bookableResourceTargets,

@@ -50,6 +50,10 @@ import {
   type DocumentGenerationTarget,
 } from './document-generation-draft.js';
 import {
+  slotStockTargets,
+  type SlotStockTarget,
+} from './booking-slot-stock.js';
+import {
   bookingSlotTasksTargets,
   type BookingSlotTasksTarget,
 } from './booking-slot-tasks-draft.js';
@@ -196,6 +200,8 @@ export interface CustomizationTargets {
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
   /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
+  /** UNIT-STOCK-2: tracked booking roles, and what stock each moves or could. */
+  readonly bookingSlotStock?: readonly SlotStockTarget[];
   /**
    * CROSS-RECORD-RULES §2.4: record types whose moves can wait for a linked
    * record: their moves and their links to record types with stages.
@@ -1744,6 +1750,7 @@ function formOffers(definition: unknown): {
   collect?: readonly CollectTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
+  bookingSlotStock?: readonly SlotStockTarget[];
 } {
   // A catalog that cannot be read hides only its own forms, so the rest of
   // Customize still opens; the failure is logged, never silent, and the
@@ -1796,11 +1803,17 @@ function formOffers(definition: unknown): {
     () => bookingSlotTasksTargets(definition),
     [],
   );
+  const bookingSlotStock = safe(
+    'booking role stock',
+    () => slotStockTargets(definition),
+    [],
+  );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
     ...(collect.length ? { collect } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
+    ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(lineStock.length ? { lineStock } : {}),
     ...(moveKinds.length ? { moveKinds } : {}),

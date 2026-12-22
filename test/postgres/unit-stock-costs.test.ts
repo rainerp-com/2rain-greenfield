@@ -598,13 +598,23 @@ test('a unit that left as stock says so when a later release no longer links its
       databaseUrl: world.databaseUrl,
       tenantSlug: world.tenantSlug,
     });
-  // UNIT-STOCK-2: such a release is no longer activated while the unit is out.
-  await assert.rejects(open(), /booking\.stockUnitsOut/u);
+  // UNIT-STOCK-2: such a release is not activated while the unit is out; the
+  // release that links the role stays live, so the unit can still come back.
+  const live = async () =>
+    (
+      await admin.query<{ r: string }>(
+        'SELECT release_id::text AS r FROM platform.active_release_pointers',
+      )
+    ).rows[0]!.r;
+  const before = await live();
+  await (await open()).close();
+  assert.equal(await live(), before, 'the link was removed with a unit out');
   // One that was activated before that check existed (0222) is still possible.
   await admin.query(
     'ALTER TABLE platform.active_release_pointers DISABLE TRIGGER booking_stock_activation',
   );
   const next = await open();
+  assert.notEqual(await live(), before);
   try {
     const later = worldOver(
       next,
