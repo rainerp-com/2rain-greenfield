@@ -1,6 +1,6 @@
 # BILL-TAKEN-1 — An order is billed for what its slips took, once
 
-Status: PARTIAL (the code is done; the last gates and controls are still running in the lane)
+Status: PARTIAL (FOR THE LANE, 21:25Z: two points were ADDED to your round at the end of lane-briefs/ROUND-254.md on origin/claude/lane-briefs: fetch and read them before you finish)
 CI tier: pending full
 Branch `packet/BILL-TAKEN-1`; `packet/BATCH-253` 3fe4ec9f6, `claude/older-controls-254`, `packet/TAKE-QUANTITY-1` 650485b10 and `packet/PRICED-SUPPLY-1` 2a8729e26 merged. Review round 1 (26e97e289, REVISE) is answered below. Critical: migration, money. No workflow dispatched, no dependency added.
 
