@@ -111,9 +111,15 @@ test('one unit, two jobs, a booking and a sale: what each record says today', as
       await task(o, 'Take order lines from stock');
       await o.press('Open order lines slip');
       await o.press('Take from stock');
-      await o.press('Confirm Take from stock');
+      // The refusal is answered as one (422), which the watch would report.
+      const refused = await shop.unwatched(async () => {
+        await o.press('Confirm Take from stock');
+        const said = await o.text();
+        await o.home();
+        return said;
+      });
       assert.match(
-        await o.text(),
+        refused,
         /This stock is booked, or is out with somebody on a booking, so it is not free to take\. Nothing was moved\./u,
       );
       await o.visit(rental.address);
