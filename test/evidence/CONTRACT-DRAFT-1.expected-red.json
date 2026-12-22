@@ -236,6 +236,96 @@
           "expected": "and signs as “Customer”. not in"
         }
       ]
+    },
+    {
+      "name": "contract-receipt-names-record",
+      "claim": "The signed receipt names the record by its title only when the sign link discloses that field.",
+      "file": "db/migrations/0232_receipt_names_chosen_fields.sql",
+      "original": "  IF NOT platform.signature_title_disclosed(app,link) THEN\n",
+      "replacement": "  IF NOT platform.signature_title_disclosed(app,link) AND false THEN\n",
+      "test": {
+        "files": ["test/postgres/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-draft.test.ts",
+          "name": "the downloaded receipt names the record only when its name was chosen",
+          "expected": "the receipt gives the customer a name nobody chose"
+        },
+        {
+          "file": "test/postgres/contract-draft.test.ts",
+          "name": "one change makes a record, its contract and the wait for the signature (CONTRACT-DRAFT-1)",
+          "expected": "1 subtest failed"
+        }
+      ]
+    },
+    {
+      "name": "contract-receipt-unapproved",
+      "claim": "The approver’s text names what the signed receipt gives the customer besides the chosen fields.",
+      "file": "packages/customization/src/render.ts",
+      "original": "        `After signing, the customer can download a signed receipt. ${RECEIPT_NAMES}`,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the approver’s text names all a contract does",
+          "expected": "the approver is not told what the receipt names"
+        }
+      ]
+    },
+    {
+      "name": "contract-receipt-untold",
+      "claim": "The author reads what the signed receipt gives the customer besides the chosen fields.",
+      "file": "packages/customization/src/contract-draft.ts",
+      "original": "    `After signing, the customer can download a signed receipt. ${RECEIPT_NAMES}`,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the words a person confirms name the document, the consent, the wait and the typed amounts",
+          "expected": "the author is not told what the receipt names"
+        }
+      ]
+    },
+    {
+      "name": "contract-unprintable-label",
+      "claim": "A printed field name the PDF font cannot show is refused when the design is saved.",
+      "file": "packages/customization/src/document-template-draft.ts",
+      "original": "    if (character !== null)\n",
+      "replacement": "    if (character !== null && false)\n",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "a printed field name the PDF cannot show is refused at the draft",
+          "expected": "an unprintable field name is saved"
+        }
+      ]
+    },
+    {
+      "name": "contract-number-only-optional-there",
+      "claim": "Only a contract may go without a number.",
+      "file": "packages/compiler/src/document-templates.ts",
+      "original": "revision.identityFieldId === null && revision.documentKind === 'contract';",
+      "replacement": "revision.identityFieldId === null;",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "only a contract may go without a number",
+          "expected": "an invoice without a number"
+        }
+      ]
     }
   ]
 }

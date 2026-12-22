@@ -484,8 +484,37 @@ test('the approver’s text names all a contract does', () => {
     choice.consentText,
     'signs, shown as “Customer”, and signs as “Customer”.',
     'Agree on Field jobs will be refused until “Customer signature” is signed by the customer',
+    'Field jobs cannot be edited while it is “Agreed”.',
   ])
     assert.ok(text.includes(words), `${words} not in:\n${text}`);
+  assert.ok(
+    text.includes(RECEIPT_WORDS),
+    'the approver is not told what the receipt names',
+  );
+});
+
+/** What the signed receipt gives the customer besides the chosen fields. */
+const RECEIPT_WORDS =
+  'After signing, the customer can download a signed receipt. The receipt names your company, the kind of record, the customer as your staff wrote them in the record, and the name typed at signing. It names the record by its title only if that field is one the customer is shown, and by its ID otherwise. If the signature is voided, the customer can read who voided it and why.';
+
+test('a printed field name the PDF cannot show is refused at the draft', () => {
+  const on = authored([
+    {
+      ...(type[0] as Row),
+      fields: [
+        ...((type[0] as Row).fields as Row[]),
+        { label: 'Miejsce us\u0142ugi', type: 'text' },
+      ],
+    },
+    ...type.slice(1),
+  ]);
+  assert.equal(
+    why({ fields: ['Name', 'Miejsce us\u0142ugi'] }, on),
+    'The printed document cannot show the character “\u0142” in “Miejsce us\u0142ugi”. Rename it, or leave it out.',
+    'an unprintable field name is saved',
+  );
+  // Only a printed name matters.
+  assert.equal(why({}, on), 'drafted');
 });
 
 test('a name or text the PDF cannot print, or that makes no name of its own, is refused at the draft', () => {
@@ -534,6 +563,15 @@ test('the words a person confirms name the document, the consent, the wait and t
   assert.ok(words.includes(choice.consentText));
   assert.match(words, /Agree is refused until Customer signature is signed/u);
   assert.match(words, /not compared with the published prices/u);
+  assert.ok(
+    words.includes(RECEIPT_WORDS),
+    'the author is not told what the receipt names',
+  );
+  assert.match(
+    words,
+    /Once Agree is done, the fields of the Field jobs can no longer be edited, unless a later action takes the record back to a stage before it\./u,
+  );
+  assert.ok(!words.includes('only in the first stage'), 'the older limit');
 });
 
 test('the form fragment posts the choice, posts it again unchanged, and has no consent words of its own', () => {

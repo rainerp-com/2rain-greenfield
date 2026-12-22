@@ -10,7 +10,7 @@ import {
   guardMoveRuleSentence,
   signedGuardRemovedSentence,
 } from './guard-move.js';
-import { editLimitChanges } from './signed-terms.js';
+import { editLimitChanges, RECEIPT_NAMES } from './signed-terms.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
@@ -1382,6 +1382,7 @@ export function renderReleaseDiff(input: {
             : [],
         ),
         `The signer accepts: ${quoted(field.consent.text)}`,
+        `After signing, the customer can download a signed receipt. ${RECEIPT_NAMES}`,
       );
       continue;
     }
