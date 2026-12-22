@@ -1,6 +1,6 @@
 # BOOKED-STAGES-1 — one booked record with stock, stages, amounts and a document to sign, by clicking
 
-Status: PARTIAL (review round 1: one run of this lane does the ruling, the split journey and its two controls; the other runs the database tests of the joined packets, see Not verified)
+Status: PARTIAL (review round 1: one run of this lane does the ruling, the split journey and its two controls)
 CI tier: pending
 Lane 2026-12-22, `packet/BOOKED-STAGES-1`, two runs of the same lane on one branch. Holds `packet/BATCH-253` 3fe4ec9f6, `claude/older-controls-254` a970f63e3, CONTRACT-DRAFT-1 97755115c, APPROVAL-FORM-2 80cc687ae, DOC-GRANTS-1 cc2ab43ba and SIGNED-MOVE-1 2d3f8a8b9. Design: RENTAL-JOURNEY-1, P2 and P6.
 Migrations: none of its own. The joined ones are numbered on this branch only, the integrator numbers them finally: 0231 signed_move_guard, 0232 receipt_names_chosen_fields, 0233 staff_review_approval_change and 0234 sole_owner_while_role_stands (APPROVAL-FORM-2's 0231 and 0232), 0235 owner_document_grants (DOC-GRANTS-1's 0231). Their controls follow. Provisional too: operation reader rung 145; shards 196, 197, 206 and the lock test's.
@@ -51,7 +51,7 @@ Migrations: none of its own. The joined ones are numbered on this branch only, t
 - Typecheck, eslint and prettier on touched files, `regen-shared --check`, shard packing, `expected-red validate` (5150 entries): clean. No schema change of its own.
 
 ## Not verified
-Full CI. The deposit, rental, approval and repair journeys of other packets on this joined tree. APPROVAL-FORM-2's and DOC-GRANTS-1's own PostgreSQL files here.
+Full CI. Run on the joined tree at ba4ab52e4 (B1's fix in, before 35d158917), 15 PostgreSQL files of the joined packets, 0 failed: owner-clicks-deposit, -unit-stock, -repair, -approval-form, -approval-people, -second-approver, staff-owner-seat-journey, staff-owner-document-grants, named-approver-standing, staff-approval-draft, staff-review-approval-change, staff-review-requests, rate-price-form, charge-so-far, staff-signin. owner-clicks-rental and contract-sign-browser passed at 568d3c78a.
 
 ## Owner may change
 - The stage names and moves are fixed by the design, the lock on Approved too. "Change the contract" has its own right, as every action has: give it to whoever may Revise.
