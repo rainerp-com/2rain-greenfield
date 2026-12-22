@@ -11,7 +11,6 @@ import {
   SemanticQueryPolicyDeniedError,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
-import { bookedStockRefusal } from './booked-stock-refusal.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import {
   fulfillmentColumn,
@@ -82,149 +81,146 @@ export async function executeFulfillmentLifecycle(
       'Fulfillment transition requires its record and exact revision',
     );
 
-  const trust = await new PostgresTrustService(context.pool)
-    .executeIdempotentAcceptedMutation<{
-      recordId: string;
-      legalEntityId: string;
-      revision: number;
-    }>(
-      request.context,
-      await context.actorIssuer.issue(request.context),
-      {
-        actionId: request.definition.operationId,
-        idempotencyKey: request.idempotencyKey,
-        inputDigest: request.inputDigest,
-        releaseContentHash: request.view.release.contentHash,
-        releaseId: request.view.release.releaseId,
-        pointerId: request.view.pointer.pointerId,
-        fence: request.view.pointer.fence,
-      },
-      (client) =>
-        withModuleRuntimeRole(client, async () => {
-          const changed =
-            action === 'reserve'
-              ? await reserve(client, binding, request, prepared)
-              : action === 'release'
-                ? await release(client, binding, request, prepared)
-                : await changeOrder(client, binding, request, prepared, action);
-          const metadata = {
-            legalEntityId: {
-              classification: 'INTERNAL' as const,
-              value: changed.legalEntityId,
+  const trust = await new PostgresTrustService(
+    context.pool,
+  ).executeIdempotentAcceptedMutation<{
+    recordId: string;
+    legalEntityId: string;
+    revision: number;
+  }>(
+    request.context,
+    await context.actorIssuer.issue(request.context),
+    {
+      actionId: request.definition.operationId,
+      idempotencyKey: request.idempotencyKey,
+      inputDigest: request.inputDigest,
+      releaseContentHash: request.view.release.contentHash,
+      releaseId: request.view.release.releaseId,
+      pointerId: request.view.pointer.pointerId,
+      fence: request.view.pointer.fence,
+    },
+    (client) =>
+      withModuleRuntimeRole(client, async () => {
+        const changed =
+          action === 'reserve'
+            ? await reserve(client, binding, request, prepared)
+            : action === 'release'
+              ? await release(client, binding, request, prepared)
+              : await changeOrder(client, binding, request, prepared, action);
+        const metadata = {
+          legalEntityId: {
+            classification: 'INTERNAL' as const,
+            value: changed.legalEntityId,
+          },
+          operationId: {
+            classification: 'INTERNAL' as const,
+            value: request.definition.operationId,
+          },
+          ...(changed.releasedReservationIds.length
+            ? {
+                releasedReservationIds: {
+                  classification: 'INTERNAL' as const,
+                  value: [...changed.releasedReservationIds],
+                },
+              }
+            : {}),
+        };
+        return {
+          mutationResult: {
+            recordId: changed.recordId,
+            legalEntityId: changed.legalEntityId,
+            revision: changed.revision,
+          },
+          command: {
+            actionId: request.definition.operationId,
+            causationId: null,
+            channel: request.channel,
+            correlationId: randomUUID(),
+            invocationId: randomUUID(),
+            metadata,
+            releaseContentHash: request.view.release.contentHash,
+            releaseId: request.view.release.releaseId,
+            policy: {
+              decision: 'ALLOW' as const,
+              evaluatorVersion: request.policyEvaluatorVersion,
+              policyVersion: request.policyVersion,
+              relevantInputs: metadata,
+              schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
             },
-            operationId: {
-              classification: 'INTERNAL' as const,
-              value: request.definition.operationId,
-            },
-            ...(changed.releasedReservationIds.length
-              ? {
-                  releasedReservationIds: {
-                    classification: 'INTERNAL' as const,
-                    value: [...changed.releasedReservationIds],
-                  },
-                }
-              : {}),
-          };
-          return {
-            mutationResult: {
+            change: {
+              changeDocumentId: randomUUID(),
               recordId: changed.recordId,
-              legalEntityId: changed.legalEntityId,
+              recordType: entity.entityId,
               revision: changed.revision,
-            },
-            command: {
-              actionId: request.definition.operationId,
-              causationId: null,
-              channel: request.channel,
-              correlationId: randomUUID(),
-              invocationId: randomUUID(),
-              metadata,
-              releaseContentHash: request.view.release.contentHash,
-              releaseId: request.view.release.releaseId,
-              policy: {
-                decision: 'ALLOW' as const,
-                evaluatorVersion: request.policyEvaluatorVersion,
-                policyVersion: request.policyVersion,
-                relevantInputs: metadata,
-                schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
-              },
-              change: {
-                changeDocumentId: randomUUID(),
-                recordId: changed.recordId,
-                recordType: entity.entityId,
-                revision: changed.revision,
-                changes: [
-                  {
-                    classification: 'INTERNAL' as const,
-                    fieldId: auditFieldId(
-                      action === 'reserve' || action === 'release'
-                        ? `${entity.entityId}.state`
-                        : `${entity.entityId}.lifecycle`,
-                    ),
-                    oldState: {
-                      state: 'VALUE' as const,
-                      value: changed.before,
-                    },
-                    newState: {
-                      state: 'VALUE' as const,
-                      value: changed.after,
-                    },
+              changes: [
+                {
+                  classification: 'INTERNAL' as const,
+                  fieldId: auditFieldId(
+                    action === 'reserve' || action === 'release'
+                      ? `${entity.entityId}.state`
+                      : `${entity.entityId}.lifecycle`,
+                  ),
+                  oldState: {
+                    state: 'VALUE' as const,
+                    value: changed.before,
                   },
-                  ...(changed.releasedReservationIds.length
-                    ? [
-                        {
-                          classification: 'INTERNAL' as const,
-                          fieldId: auditFieldId('releasedReservationIds'),
-                          oldState: {
-                            state: 'VALUE' as const,
-                            value: [] as string[],
-                          },
-                          newState: {
-                            state: 'VALUE' as const,
-                            value: [...changed.releasedReservationIds],
-                          },
+                  newState: {
+                    state: 'VALUE' as const,
+                    value: changed.after,
+                  },
+                },
+                ...(changed.releasedReservationIds.length
+                  ? [
+                      {
+                        classification: 'INTERNAL' as const,
+                        fieldId: auditFieldId('releasedReservationIds'),
+                        oldState: {
+                          state: 'VALUE' as const,
+                          value: [] as string[],
                         },
-                      ]
-                    : []),
-                ],
-              },
-              event: {
-                eventId: randomUUID(),
-                eventSchemaVersion: 'northstar.fulfillment-event/v1',
-                eventType: request.definition.operationId.replace(
-                  ':operation.',
-                  ':event.',
-                ),
-                payload: metadata,
-              },
-              outbox: {
-                outboxId: randomUUID(),
-                deduplicationKey: `${request.definition.operationId}:${request.context.principalId}:${request.idempotencyKey}`,
-              },
+                        newState: {
+                          state: 'VALUE' as const,
+                          value: [...changed.releasedReservationIds],
+                        },
+                      },
+                    ]
+                  : []),
+              ],
             },
-          };
-        }),
-      undefined,
-      undefined,
-      undefined,
-      // F2: the stock serializer precedes the request key and the fence.
-      prepared.itemId && prepared.locationId
-        ? async (client) => {
-            await acquireStockIdentityLocks(client, [
-              {
-                tenantId: request.context.tenantId,
-                environmentId: request.context.environmentId,
-                legalEntityId: prepared.legalEntityId,
-                itemId: prepared.itemId!,
-                locationId: prepared.locationId!,
-              },
-            ]);
-          }
-        : undefined,
-    )
-    .catch((error: unknown) => {
-      // BOOKED-STOCK-1: a reservation of what a booking holds, at commit.
-      throw bookedStockRefusal(error) ?? error;
-    });
+            event: {
+              eventId: randomUUID(),
+              eventSchemaVersion: 'northstar.fulfillment-event/v1',
+              eventType: request.definition.operationId.replace(
+                ':operation.',
+                ':event.',
+              ),
+              payload: metadata,
+            },
+            outbox: {
+              outboxId: randomUUID(),
+              deduplicationKey: `${request.definition.operationId}:${request.context.principalId}:${request.idempotencyKey}`,
+            },
+          },
+        };
+      }),
+    undefined,
+    undefined,
+    undefined,
+    // F2: the stock serializer precedes the request key and the fence.
+    prepared.itemId && prepared.locationId
+      ? async (client) => {
+          await acquireStockIdentityLocks(client, [
+            {
+              tenantId: request.context.tenantId,
+              environmentId: request.context.environmentId,
+              legalEntityId: prepared.legalEntityId,
+              itemId: prepared.itemId!,
+              locationId: prepared.locationId!,
+            },
+          ]);
+        }
+      : undefined,
+  );
   return fulfillmentReadBack(context, request, trust);
 }
 
