@@ -214,7 +214,7 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
         const booked = [['Seal kit', HOME, '5', '1', '4', UNIT]];
         assert.deepEqual(await held(), booked);
         await o.sidebar('Items');
-        await o.open('Seal kit');
+        await o.open('PART-AX19');
         assert.deepEqual(await held(), booked, "the item's own page");
         clock.mark('book');
 
