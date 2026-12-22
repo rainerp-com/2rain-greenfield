@@ -179,7 +179,7 @@
         {
           "file": "test/postgres/supplier-return.test.ts",
           "name": "a return that leaves the value unstated says so first, with both figures",
-          "expected": "Return to supplier: done"
+          "expected": "the reviewed return was not posted"
         }
       ]
     },

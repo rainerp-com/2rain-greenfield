@@ -482,7 +482,11 @@ test(
             '7',
             'a return was added up as goods in',
           );
-          assert.match(done, /Return to supplier: done/u, done.slice(-3000));
+          assert.match(
+            done,
+            /Return to supplier: done/u,
+            'the reviewed return was not posted',
+          );
           assert.deepEqual(await w.received(order), ['7']);
           // Written as goods in by any other way, it does not post.
           const wrong = await w.document(
@@ -537,7 +541,11 @@ test(
           );
           // Told, not refused: the frozen cost stands.
           const done = await form.confirm();
-          assert.match(done, /Return to supplier: done/u, done.slice(-3000));
+          assert.match(
+            done,
+            /Return to supplier: done/u,
+            'the reviewed return was not posted',
+          );
           assert.deepEqual(await w.value(product), ['0', null]);
         },
       );
