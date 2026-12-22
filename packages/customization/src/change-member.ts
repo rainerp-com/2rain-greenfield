@@ -73,7 +73,8 @@ const KIND_EFFECTS: Readonly<
   addLineTable: NONE,
   declareLifecycle: LIFECYCLE,
   extendLifecycle: LIFECYCLE,
-  requireApproval: LIFECYCLE,
+  // OWNER-APPROVER-1: it also decides whose approval counts.
+  requireApproval: ['permission', 'lifecycle'],
   addLinkedStep: LIFECYCLE,
   // Tax posts, and is what a customer is charged.
   declareDocumentTax: ['posting', 'price'],

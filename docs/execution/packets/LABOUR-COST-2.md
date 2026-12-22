@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/LABOUR-COST-2` from `origin/packet/BATCH-250A` (`5100b86f2`, holds LABOUR-COST-1). Critical (pay data, permissions, one migration). Migration `0220_labour_rate_lines.sql` (0218 in the lane, renumbered in batch 251). Operation reader rung 142. Shard assigned by integration. Payroll posting out of scope.
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50964737678
 
 ## What exists, what is missing, what this slice builds (≤ 20 lines)
 - Exists: clocked time, append-only (`platform.time_entry_revisions`, 0133: person, worker record, `work_day`, `seconds`; no rate, no work type); the record's Profit and loss panel from `ledger_record_pl` (posted margin); LABOUR-COST-1's `byNameOnly` mark (0216/0217; demo full role and published "all" roles never hold it; owner seat and naming roles do).

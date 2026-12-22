@@ -497,7 +497,7 @@ test('a unit that left as stock says so when a later release no longer links its
   const before = await live();
   await (await open()).close();
   assert.equal(await live(), before, 'the link was removed with a unit out');
-  // One that was activated before that check existed (0222) is still possible.
+  // One that was activated before that check existed (0223) is still possible.
   await admin.query(
     'ALTER TABLE platform.active_release_pointers DISABLE TRIGGER booking_stock_activation',
   );

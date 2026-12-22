@@ -6083,7 +6083,7 @@ export class PostgresCustomizationService {
   }
 
   /** UNIT-STOCK-2: said before anyone approves; the pointer write asks again
-   * for every activation and rollback (0222). */
+   * for every activation and rollback (0223). */
   async #refuseStrandedUnits(
     context: TrustedRequestContext,
     live: MintedUuid,

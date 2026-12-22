@@ -94,6 +94,13 @@ export interface CombinedWorld {
   readonly published: readonly PublishedBatch[];
   /** PUBLISH-SET-1: each published batch's draft outcome, in order. */
   readonly drafts: readonly Record<string, unknown>[];
+  /**
+   * OWNER-APPROVER-1: the Customize service of this deployment, for a shard
+   * that publishes one more owner change through draft, approval, go-live.
+   */
+  readonly customize: Awaited<
+    ReturnType<typeof openCustomizeService>
+  >['service'];
 }
 
 /**
@@ -190,6 +197,7 @@ export async function withCombinedBusiness(
           databaseUrl,
           published,
           drafts,
+          customize: opened.service,
         });
       } finally {
         await opened.close();

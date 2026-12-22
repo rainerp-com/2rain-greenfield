@@ -60,6 +60,55 @@ function deciderPermission(
   });
 }
 
+/**
+ * OWNER-APPROVER-1: the approver the owner names, as stored on the approval.
+ * It is one of this application's staff roles (one the owner made; a person is
+ * named by a role assigned to them). It narrows the decider permission, never
+ * grants it.
+ */
+function namedApprover(
+  authored: Json,
+  approver: NonNullable<Patch['approver']>,
+): Json | Outcome {
+  if (
+    !list(authored, 'staffRoles').some(
+      (role) => role.roleKey === approver.roleKey,
+    )
+  )
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      `There is no staff role ${approver.roleKey} to name as the approver; make the role first.`,
+    );
+  return { kind: 'role', roleKey: approver.roleKey };
+}
+
+const isOutcome = (value: Json | Outcome): value is Outcome =>
+  value !== null && typeof value === 'object' && 'status' in value;
+
+/**
+ * OWNER-APPROVER-1: name (or change) who approves an approval that is already
+ * on. Only the approver may differ: anything else is still "take it off first".
+ */
+function renameApprover(
+  authored: Json,
+  approval: Json,
+  patch: Patch,
+  same: boolean,
+): Outcome | null | undefined {
+  if (!patch.approver || !same) return undefined;
+  const approver = namedApprover(authored, patch.approver);
+  if (isOutcome(approver)) return approver;
+  if (
+    (approval.approver as Json | undefined)?.roleKey === patch.approver.roleKey
+  )
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `The staff role ${patch.approver.roleKey} is already the approver.`,
+    );
+  approval.approver = approver;
+  return null;
+}
+
 function retirePermission(authored: Json, permissionId: string): void {
   const existing = list(authored, 'permissions').find(
     (permission) => permission.permissionId === permissionId,
@@ -104,11 +153,24 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
         retirePermission(authored, permissionId);
       return null;
     }
-    if (transition.approval)
+    if (transition.approval) {
+      const approval = transition.approval as Json;
+      const renamed = renameApprover(
+        authored,
+        approval,
+        patch,
+        patch.argumentFields === undefined &&
+          (patch.requesterMayDecide === true) ===
+            (approval.requesterMayDecide === true),
+      );
+      if (renamed !== undefined) return renamed;
       return unsupported(
         'changing an existing approval',
         'This action already needs an approval; take it off first to change it.',
       );
+    }
+    const approver = patch.approver && namedApprover(authored, patch.approver);
+    if (approver && isOutcome(approver)) return approver;
     if (
       list(authored, 'permissions').some(
         (permission) =>
@@ -141,6 +203,7 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
       machine.entity as Json,
     );
     transition.approval = {
+      ...(approver ? { approver } : {}),
       ...(patch.argumentFields && !transition.argumentFields
         ? {
             argumentFields: patch.argumentFields.map((id) =>
@@ -205,16 +268,35 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
       retirePermission(authored, permissionId);
     return null;
   }
-  if (operation.changeApproval)
-    return unsupported(
-      'changing an existing approval',
-      'Edits of this record type already need an approval; take it off first to change it.',
-    );
   const states = (machine.states as Json[]).filter((state) =>
     (patch.whileIn ?? []).some(
       (label) => slug(label) === slug(String(state.label)),
     ),
   );
+  if (operation.changeApproval) {
+    const approval = operation.changeApproval as Json;
+    const renamed = renameApprover(
+      authored,
+      approval,
+      patch,
+      states.length === new Set((patch.whileIn ?? []).map(slug)).size &&
+        JSON.stringify(states.map((state) => String(state.stateId)).sort()) ===
+          JSON.stringify(
+            (approval.whileIn as Json[])
+              .map((state) => String(state.targetId))
+              .sort(),
+          ) &&
+        (patch.requesterMayDecide === true) ===
+          (approval.requesterMayDecide === true),
+    );
+    if (renamed !== undefined) return renamed;
+    return unsupported(
+      'changing an existing approval',
+      'Edits of this record type already need an approval; take it off first to change it.',
+    );
+  }
+  const approver = patch.approver && namedApprover(authored, patch.approver);
+  if (approver && isOutcome(approver)) return approver;
   const initial = ((machine.initialState as Json) ?? {}).targetId;
   if (
     states.length !== new Set((patch.whileIn ?? []).map(slug)).size ||
@@ -231,6 +313,7 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
     machine.entity as Json,
   );
   operation.changeApproval = {
+    ...(approver ? { approver } : {}),
     decider: reference('permissionReference', permissionId),
     kind: 'changeApproval',
     ...(patch.requesterMayDecide ? { requesterMayDecide: true } : {}),

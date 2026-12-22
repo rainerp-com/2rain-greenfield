@@ -2747,7 +2747,7 @@ async function applyUnitBooking(
 /**
  * The instant the booking engine just recorded, from its event in this same
  * transaction, cut to the millisecond stock keeps. `booking_stock_matches`
- * (0222) compares the two again at commit.
+ * (0223) compares the two again at commit.
  */
 async function bookedInstant(
   client: PoolClient,

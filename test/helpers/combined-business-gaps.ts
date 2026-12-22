@@ -86,7 +86,7 @@ export const COMBINED_BUSINESS_GAPS: readonly CombinedBusinessGap[] =
       id: 'G11-rental-approval',
       step: 'rental',
       seenIn: RENTAL,
-      line: "The quote's approval needs a second person holding the decider right, and the shard asks and decides through the approval service as two demo actors, not through a reviewer the owner named.",
+      line: "The owner can name who approves the quote (a staff role) and that person decides on the record page, but Customize has no form to put an approval on or name its approver: the change is drafted without clicks, and the role's assignment and both people's sign-in are fixtures here.",
     },
     {
       id: 'G12-rental-not-stock',

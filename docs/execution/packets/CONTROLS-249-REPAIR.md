@@ -1,7 +1,7 @@
 # CONTROLS-249-REPAIR: four expected-red controls from batch 249
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50964737678
 Base `packet/BATCH-250`. Evidence only: no production change, no migration. No missing protection found.
 ## What was wrong and what changed
 - `g12-s4-single-plan`: `UI-GAPS-1` did not fail under the mutation. It never ran, because its parent's

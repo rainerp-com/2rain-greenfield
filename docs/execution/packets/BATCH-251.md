@@ -1,7 +1,7 @@
 # BATCH-251 — integration batch 251
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50964737678
 Branch `packet/BATCH-251` from `origin/main` `817c849c7` (batch 250 `70ebc7e3e` landed). Critical: three migrations, the storage materializer, the posting kernel, billing amounts, pay data. No permission or grant beyond what the accepted pieces add. Storage reviews stay off by default. OWNER-APPROVER-1 is not in it: next free migration 0222, operation rung 144, surface rung 120, shard 186.
 
 ## Merges (one merge commit each, the tips the brief names)
