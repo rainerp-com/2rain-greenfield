@@ -1,108 +1,84 @@
-Verdict: REVISE
-cacd284d75e0714d6a2b90c84a9d6dff62f288b3
+Verdict: ACCEPT
+b242149d0047c6d04523366251aa32a676163f60
 
-BATCH-251L: the join of six accepted packets. I compared each accepted head with the join and read what the join
-changed. The mechanical join is sound. One silent double charge remains, next to condition N4. N4 is met as it was
-worded, but not in what it was meant to achieve.
+BATCH-251L, round 2. Read: the three commits `cacd284d7..b242149d0` on `claude/wip-BATCH-251L-fix`, the first review, the
+review of BILLING-FOLLOWUPS-1, and the billing code on main (`817c849c7`). B1 is closed at the cause for the case
+reported. One narrow silent double charge remains. Main does the same harm by a shorter route, so it is a follow-up here.
 
-How sure and how bad: the billing functions at this commit gave the figures below in a small script; the full path
-through PostgreSQL is traced by reading. It needs a rollback and a re-used plan ID, so it is unlikely. I block because
-it is a wrong amount without a word, and the orchestrator ruled the same kind of route (N4) must close before landing.
-If the orchestrator accepts it as a filed follow-up instead, I found nothing else that blocks.
+**Merge condition.** PR 350 still points at `cacd284d7`, which has the defect. This verdict is for `b242149d0`: the PR must
+carry these three commits and be green on GitHub first. I found no GitHub run on the fix branch, and the record names none.
 
 ## Blocking defects
+None.
 
-**B1 (money, silent). A plan ID re-used for a fee that DOES draft still hides its old days, and they are billed twice.**
-Where: `packages/postgres-provider/src/billing-generate.ts:435-440` and `:549-553`; `packages/domain/src/billing/arrears.ts:204`.
+## B1 of round 1: closed
+- `unaccountedLines` (`billing-charge-set.ts:385-403`) finds live lines whose component is not in the plan version being
+  drafted. Generate refuses `billing.coverageUnknown` before `coverageEvidence` and before every "nothing due" exit.
+- The round 1 case: plan A's old `time` line is not in A version 2 (fee only), so all of Generate stops. Every binding is
+  reviewed before anything is written, in one transaction, so nothing is drafted for plan B either.
+- The second gap named in round 1 (an advance-only review drops the other allocations) is closed by the same check.
+- No false refusal by an odd ID: every quote line carries a component ID of its own plan, percentages included.
+- A stale draft line (record edited) is withdrawn as before, not refused; released lines are ignored.
+- Splitting "time and fee" into two plans, swapping IDs between two plans, or renaming a component now refuses aloud.
+- The refusal reaches the person unchanged when several plans are bound, and says how to get out.
 
-The join now counts old coverage as known for every plan this Generate drafts, "whose charges are quoted against it
-below" (the new comment). That reason is false when the drafted plan has no closed cycle. `reviewArrearsCharges` then
-returns `notDue` at line 204 BEFORE it looks at the old allocations. The check that would refuse them
-(`issuedChargesUnmatched`, `quote.ts:1050`) never runs. Lines 208-212 have the same gap by reading: with only an
-advance fee due, allocations of other components are dropped.
+**The test is genuine (by reading).** The new PostgreSQL case takes the real path: two rollbacks, the re-used ID bound WITH
+the invoice, a running order. Without the check A finds nothing due and B drafts, so the client's lines become
+`['210.00','210.00']` and the first assertion fails with the words the control declares. It also tests the way out (void,
+then one 210.00) and a record never billed. Most of the diff in that file is the old body moved into a helper: no old
+assertion was dropped or weakened.
 
-Failing scenario (CAD):
-1. Plan A v1: time, 30.00 a day, billed every 7 days. An order starts 1 December with no end. Generate and issue: 210.00
-   for 1 to 8 December.
-2. Roll back the change that bound A.
-3. In one change: add A version 2, same ID, with only a one-off fee, schedule `onServiceEnd` (the schedule in
-   `service-billing.json`) or `calendarMonth`; bind it under a name WITH the invoice; bind time plan B (weekly, 30.00).
-   `billedTwiceProblem` compares A v2 (no time) with B, so it accepts. Publish both prices.
-4. 11 December, Generate. A is in the group, so its old days count as known. A's review: `notDue`, nothing refused.
-   B's own coverage is empty: it drafts 1 to 8 December again, 210.00.
+## Wrong charges still possible at this tip
+**W1. Same plan ID, same component ID, another KIND of charge. Silent. Not reachable click for click on main, but the same
+double charge is, more easily.** (CAD)
+1. Plan A v1: component `rental`, time, 30.00 a day, billed weekly. Order from 1 December, no end. Issued: 210.00.
+2. Roll back. Bind A v2 with the invoice: component `rental` is now a one-off fee at service end. Beside it bind plan B:
+   time, 30.00 a day, weekly.
+3. 11 December, Generate: the ID `rental` is still there, so nothing is refused. A finds nothing due. B drafts 1 to 8
+   December again: 210.00. The client is charged 420.00 for 210.00.
 
-Output of the functions at this commit (`reviewArrearsCharges`, `chargeSetOf`, `unknownCoveragePlans`):
-- unknown plans with group {A, B}: none; with group {B}, the tested case: A
-- A v2 `onServiceEnd` against the issued week: `notDue`, `nothingDue`; `calendarMonth`: the same
-- A v2 weekly: throws, so it is refused aloud. The hole needs a fee schedule that has not closed yet.
-- B: `draft`, time, 1 to 8 December, 21000 cents
+On main step 2 refuses the second binding. But main counts old charges as known for every plan merely DECLARED
+(`billing-generate.ts:320` there). So on main: bill under A, roll back, bind B alone, Generate: the same second 210.00,
+with no ID re-used at all. This branch refuses that. An owner who wants what W1 wants meets the double charge on main by
+binding B only. So the branch closes the likely route and leaves an unlikely one (rollback, plan ID AND component ID both
+re-used, the new charge not due yet, a second plan for the old work). That is why I do not block. Round 1 also said its
+expected fix would miss this. The record, the design note and the code comment all state it openly.
 
-The accepted BILLING-MANY-1 head has this too; the join did not add it. But the join wrote the line meant to close it,
-and its comment, record (`BILLING-MANY-1.md` B1) and control claims say it is closed.
+**W2. The same with a meter:** same plan and component ID, another meter stream, beside a plan that reads the old stream.
+Same shape as W1. Per the BILLING-FOLLOWUPS-1 review Customize cannot bind meters today; I did not check that myself.
 
-Fix expected: before any "nothing due" exit, refuse `billing.coverageUnknown` when a drafted plan holds a live line that
-the version now bound cannot account for. Without a migration: refuse when a live line's `componentId` is not a
-component of the drafted plan. That misses a component ID re-used for another kind of charge; comparing the stored
-`plan_version` closes that too, but `billing_coverage_state` does not return it (0082), so it needs a migration.
-Correct the comment at 435-439 and the record sentence.
-
-Test that catches it: in `test/postgres/billing-binding-rollback.test.ts`, repeat the N4 case with the "cleaning"
-binding carrying `drafts`, a weekly time plan and an order still running. Expect the refusal to name the old plan and
-the client's lines to stay `['210.00']`. Add a control that removes the new check. The present N4 case cannot see this:
-its cleaning binding is for quotes only.
-
-## Join conditions
-- **J1: met.** Both read-backs and all four parts of the opening write (record, selected, selections, rows) are
-  stripped. `prepared`, inputs, labels and row names in the journal hold no whole record. Finish does not compare the
-  stored record with a fresh one, so stripping cannot raise a false "changed".
-- **N4: met to the letter, not in effect** (B1). Its case and control `bm1-quote-only-plan-known` are present.
-- N1 and N5 sentences, the by-name case with a second binding, the dropped time-zone rule: done.
-- LABOUR-COST-2 AI tests: done (see note 1). UNIT-STOCK-1 lock sentence, `infinity` and `epoch`: done.
-- BATCH-250C: 0219 follows 0218; the "Ready to switch on" list and `staff-signin.md` are corrected; storage reviews are
-  still off by default (`staff-main.ts:498`). CONTROLS-249-REPAIR has line 4.
-- OWNER-APPROVER-1: 316 tables counted, 316 distinct; migration 0222; 23 controls re-pointed.
-
-## What I checked in the join
-- Migrations 0219 to 0222 are byte-equal to the accepted files; no number is used twice.
-- 16 existing functions are replaced; each by ONE packet only, so no packet undoes another's rules.
-- Every line the six packets added is in the join, except renumbering, shard tags, counts, and the lines J1 and N4 replace.
-- Schema snapshot against main: 33 entries changed, 126 added, 1 removed. Every one comes from an accepted piece. The
-  `attest_booking_approval` pair keeps main's order.
-- Controls: 4875 entries in 436 manifests. Every `original` occurs exactly once in its file, none is a no-op, none was
-  lost. Re-pointed older controls keep the same mutation. The entries that differ by more than a file number are
-  `bm1-rolled-back-plan-known`, `bm1-binding-name-not-in-ids` (one more declared kill) and `stock-setup-release-key`
-  (number in the claim); two are new.
-- Rungs: operation 142 labour, 143 stock transfer; surface 119 billing. No clash.
-- `posted-amounts.ts`: three keys keep the class they had by default; `slotId`, `out`, `back` become structural. They
-  hold a slot and operation IDs, never a record field, so no posted value becomes editable.
-- Heaviest PostgreSQL shard: 946 s estimated, limit 30 minutes. No test file deleted, none newly skipped.
-- GitHub run 50964737678: success on 7ab86966f, 224 jobs passed and 2 skipped, as the record says. After that commit
-  only one manifest entry and records changed.
-- No industry word in new runtime code. No owner ruling (tax, variance role, currency) taken by the join.
+I found no other silent wrong charge in billing here. In particular:
+- An old plan that Generate does not draft (gone, only declared, or for quotes only) always refuses, whatever kind of
+  charge replaces it. The new double charge found in BILLING-FOLLOWUPS-1 (daily price replaced by a flat price) is NOT here.
+- A kept component with new prices, or a plan ID alone whose charge changed kind, is refused aloud when it is rated.
 
 ## Non-blocking notes
-1. `labour-cost.test.ts:630`: a person's assistant is stopped from adding a pay rate only by accident: its plan fails on
-   "Child read coverage is not declared", and the direct command fails because it carries `expectedRevision`. The
-   database's `humanOnly` looks at who acts, and an assistant acts as the person. Nothing refuses channel `AGENT` by
-   rule. If someone later declares child reads for this operation, one of the two stops goes. Add a rule and a control.
-2. `lc2-journal-opening-labour` removes the strip from `record` only; `selected`, `selections` and `rows` have no control.
-3. The rollback finding in BATCH-251.md (an ordinary storage change refused after Roll back) is loud, and rightly filed.
+1. W1 needs no migration. The stored `occurrence` starts with the kind (`["time",..]`, `["fee",..]`, `["meter",..]`,
+   `["pct",..]`, or `serviceStart`/`serviceEnd`), and `billing_coverage_state` already returns it. "Needs the stored plan
+   version" is therefore wrong in the comment on `unaccountedLines`, design note 5.3 and the record. BILLING-FOLLOWUPS-1
+   closes W1 this way; land it soon, keeping both checks as its review says.
+2. The sentence says "an earlier version of rate plan"; after a rollback to an older version it can be a later one.
+   "Another version" is always true.
+3. After voiding, the prices pinned under the same plan ID stay. A fee of the new version that opens at an instant already
+   pinned then fails aloud with a system error. The sentence should also offer putting the earlier billing rules back.
+4. A newer version that keeps its components but has new prices fails as "semantic operation execution failed" once it
+   rates billed days: loud, but no use to a person. The record says so.
+5. The new "ordinary newer version" case finds nothing due, so it proves no false refusal, not correct re-rating. The
+   integration case covers that part.
+6. Round 1 notes 1 (no rule stops an assistant adding a pay rate) and 3 are listed as not done. Fine to file.
 
-## Controls that are not genuine
-None found. The claims of `bm1-rolled-back-plan-known` and `bm1-quote-only-plan-known` say more than the code does (B1).
+## Controls
+- All 29 entries that touch a file changed in this round, or belong to the new manifest: each `original` occurs exactly once,
+  none is a no-op. In the two edited `BILLING-MANY-1` entries only the claim changed.
+- `b251l-dropped-component-refused` removes exactly the new refusal. The three journal controls each remove one strip
+  (`selected`, `selections`, `rows`), and the test now proves that each part holds a record before it looks for a figure.
+- None is not genuine.
 
-## Join notes for the other rows (trial merges against this tip)
-- Migrations: STORAGE-ON-1 takes 0220 and UNIT-STOCK-2 takes 0222, both used here. Next free is 0223; git reports nothing.
-- `CLASSIFIED` is 1541 here; STORAGE-ON-1 has 1516, UNIT-STOCK-2 1535, OWNER-REPAIR-1 1503, RENTAL-FORMS-1 1530,
-  OWNER-DISTRIBUTION-1, DEPOSIT-HOLD-1 and GO-LIVE-WAIT-1 1502. Recount, do not pick a side.
-- Shards run to 188 here; the other rows re-use numbers from 180 to 186. Re-tag from 189 or where there is room.
-- Tenant tables: 316 here, 314 or 315 there. A silent merge can keep the wrong number.
-- Text conflicts beyond the lists: `staff-signin.md` (STORAGE-ON-1, GO-LIVE-WAIT-1), `change-title.ts` (RENTAL-FORMS-1).
-- RENTAL-FORMS-1 also changes `billing-generate.ts` (about 140 lines): the B1 fix must be joined there by meaning.
+## Join notes
+- BILLING-FOLLOWUPS-1 conflicts in `billing-charge-set.ts` and `billing-generate.ts`; follow the seven points in its review.
+- Shard 185 is now estimated at 450 s (290 + 100 + 60), well inside its limit.
+- No migration, grant, permission, AI rule or runtime word changed in this round.
 
 ## Not verified
-- B1 through PostgreSQL and the Customize service. The script used the real billing functions with Node 22.24.0 and the
-  zod 4.6.7 already on this machine (the repository pins Node 22.22.2); nothing was installed.
-- Any test or control run by me. "117 of 118 controls passed" is the record's statement; I checked only the full run.
-- The 684 older controls whose mutated file changed, `test:performance`, and browser specs beyond what that run holds.
-- The CLASSIFIED recount: I checked the sum, not the classifier. The six packets themselves were not reviewed again.
+- I ran no test or control; counts and red runs are the record's statements. W1 and the main comparison are by reading.
+- If the lane adds only results or record text after this SHA, a delta read covers it. Any later code change needs a read.
