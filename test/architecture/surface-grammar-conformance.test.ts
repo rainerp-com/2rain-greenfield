@@ -1787,6 +1787,7 @@ test('UI-CUSTOM-1: muted text on a tinted row reads at AA in both themes, and th
   );
   assert.ok(override, 'no tinted-row rule redefines --muted');
   const token = /--muted:var\(--([a-z0-9-]+)\)/u.exec(override.body)![1]!;
+  assert.notEqual(token, 'muted', 'a tinted row takes --muted from itself');
   for (const scheme of ['light', 'dark'] as const) {
     const tokens = readDesignTokens(scheme);
     const muted = resolveToken(tokens, token);

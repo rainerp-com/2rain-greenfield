@@ -43,6 +43,11 @@
           "file": "test/postgres/module-storage-lock-order.test.ts",
           "name": "a storage preparation and statistics gathering on the same live table both finish",
           "expected": "PostgreSQL cancelled a deadlock"
+        },
+        {
+          "file": "test/postgres/module-storage-lock-order.test.ts",
+          "name": "a new link between two existing record types, in a go-live step",
+          "expected": "refused: "
         }
       ]
     },
