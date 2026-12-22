@@ -2,20 +2,21 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending
-Lane 2026-12-22, `packet/CONTRACT-DRAFT-1` from `origin/packet/BATCH-252`, with `packet/SIGNED-MOVE-1` 5749ead77 merged. Design: RENTAL-JOURNEY-1, P3. No permission, role, grant, change kind or migration of its own (SIGNED-MOVE-1's is 0227 here, provisional).
+Lane 2026-12-22, `packet/CONTRACT-DRAFT-1`, with `packet/BATCH-253` 3fe4ec9f6, `claude/older-controls-254` a970f63e3 and `packet/SIGNED-MOVE-1` 9a8c86da4 (accepted) merged. Design: RENTAL-JOURNEY-1, P3. No permission, role, grant or change kind of its own.
+Migration: `0232_receipt_names_chosen_fields` (reserved: 0238; the loader refuses a gap, so it follows SIGNED-MOVE-1's 0231 here). The integrator renames it; one control names it (`contract-receipt-names-record`). It replaces `signature_sign_body` whole; a later migration that restates it must keep the `signature_title_disclosed` check.
 
-**BOOKED-STAGES-1 carries this code and must merge this tip.** `ContractChoice` has two new required members, so its old tests do not compile without it. The merge is ready and tested on `claude/wip-BOOKED-STAGES-1-contract` (nothing was pushed to that lane's branch).
+**BOOKED-STAGES-1 carries this code and must merge this tip.** `ContractChoice` has two new required members, so its old tests do not compile without it. `claude/wip-BOOKED-STAGES-1-contract` holds the merge of round 1 only; it needs this tip too (nothing was pushed there in this round).
 
 ## What it does
 - `packages/customization/src/contract-draft.ts` drafts four ordinary members (template, signature slot, sign link, guard) with the record type, in one change set. `apps/web/src/staff-contract-fields.ts` is the form fragment. Any record type with stages and a customer link can use them.
 
 ## Claims
 1. The same choices give the same bytes; `contractChoice` reads them back.
-2. The customer is shown only the fields the owner chose. The document's number is one of the printed fields, or there is none.
+2. The customer is shown only the fields the owner chose, on the PDF, through the link and in the signed receipt. The document's number is one of the printed fields, or there is none. The receipt names the record by its title only when the link shows that field, by its ID otherwise. What it names besides is told to the author and the approver: the company, the kind of record, the customer as staff wrote them, the name typed, and who voided a signature and why.
 3. What the customer signs as is the owner's words; the form has no default. The author's sentences and the approver's text name them.
 4. An amount in the record's own currency is refused unless the currency is printed too. One in a fixed currency prints as `Security deposit (USD): 300`. A time kept without a zone is refused.
 5. The guard on the named action is always part of the design.
-6. A document that a customer link shows may print a date-time (`date-time-field.ts`). This holds for every customer link (update, decide, sign), not only signing; only signing is tested. Each field still needs its own disclose permission.
+6. A document that a customer link shows may print a date-time (`date-time-field.ts`). This holds for every customer link (update, decide, sign), not only signing; only signing is tested. Each field still needs its own disclose permission; DOC-GRANTS-1 gives it to the owner seat at go-live, for exactly these fields.
 7. The assistant drafts the four parts with the same bytes, apart from the template's two IDs, which it makes at random.
 
 ## Review round 1 (REVISE), each red first
@@ -25,16 +26,25 @@ Lane 2026-12-22, `packet/CONTRACT-DRAFT-1` from `origin/packet/BATCH-252`, with 
 - N1 fixed (claim 4). N3: a test pins the approver's text over a whole change set. N5: two names that share an ID get a true sentence. N6: a title or text the PDF cannot print is refused at the draft. N4 and N9: claims 6 and 7 corrected.
 - Consent words on the gate that runs: `matchesContract` has no runtime caller; the gate is BOOKED-STAGES-1's `matchesBookedRecord`. It reads the words from the change itself, so well-formed other words are another valid design, not a forgery. What protects them is the approver's bound text (control in `SIGN-SLOT-CUSTOMIZE-S1`, "The signer accepts"). The gate does refuse a consent under another ID or words the form cannot write: control `bs1-any-consent`, on the wip branch.
 
+## Review round 2 (REVISE)
+- B1: true, red first on PostgreSQL: the receipt a customer downloads held the record's Name although nobody chose it. Fixed as claim 2 by the migration. It holds for every sign link, older ones too. Receipts already stored are not touched, and voiding one still copies its own words.
+- Receipt told: the same sentence in the author's text and in the approver's text of every new signature slot (N1).
+- A printed field name the PDF font cannot show is refused when the design is saved, in every template form and the assistant, table columns included (N2).
+- "Can be edited only in the first stage" is gone. The author now reads that editing ends once the waiting action is done, unless a later action leads back; the approver reads SIGNED-MOVE-1's own sentence with the stages.
+- N4: control `contract-number-only-optional-there` added. N3 and N5 are listed below.
+- Join note: DOC-GRANTS-1 carries the "Access change" lines for customer links. No second version is written here. The "Staff can" lines in `render.ts` are older than this packet and are left alone; DOC-GRANTS-1 rewords them, so take its side there and keep the receipt sentence.
+
 ## Decisions
 - The number must be one of the printed fields, so the printed list is all the customer reads. It is then printed twice, as before.
-- An older program cannot read a release with a contract without a number, and refuses it whole. No reader rung was taken.
+- N5: an older program cannot read a release with a contract without a number, and refuses it whole. No reader rung was taken; mind it before a rollback.
+- A type with several record pages gets its title on the receipt only if every one of those titles is shown to the customer.
 - The approver's text changed for every template and signature slot (two phrases). A review requested before this code and not yet approved may have to be asked again.
 - Letter paper, page numbers and the 8-hour link are fixed. `action` is a choice; BOOKED-STAGES-1 always passes its own.
 
 ## Not built (listed)
 - N7: an empty optional amount stops the PDF with a general error, and a choice field may print its option ID. Older template behaviour.
 - N8: on an installed company nobody holds the view, download and disclose permissions until DOC-GRANTS-1 (P1). The PostgreSQL test gives them by SQL.
-- "Edited only in the first stage" can be wrong on an existing type that already has an edit rule; it is right for the new types BOOKED-STAGES-1 makes.
+- N3: a chosen number that is empty or longer than 100 characters stops the PDF with a general error.
 - The approver's line "Prints on LETTER using ... CAD" names the template's format currency, also when amounts use the record's own.
 - The assistant cannot add "(USD)" to a printed name. The customer's name cannot be printed. Printed text is at most 500 characters. Amounts are not compared with published prices (P7).
 

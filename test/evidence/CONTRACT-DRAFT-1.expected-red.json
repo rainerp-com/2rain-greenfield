@@ -251,11 +251,6 @@
           "file": "test/postgres/contract-draft.test.ts",
           "name": "the downloaded receipt names the record only when its name was chosen",
           "expected": "the receipt gives the customer a name nobody chose"
-        },
-        {
-          "file": "test/postgres/contract-draft.test.ts",
-          "name": "one change makes a record, its contract and the wait for the signature (CONTRACT-DRAFT-1)",
-          "expected": "1 subtest failed"
         }
       ]
     },
