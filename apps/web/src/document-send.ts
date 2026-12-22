@@ -133,9 +133,7 @@ export function documentSendPanel(input: {
 }
 
 /** A posted form: which operation, its exact input, and what review says. */
-export function readSendForm(
-  submission: Readonly<Record<string, string>>,
-): {
+export function readSendForm(submission: Readonly<Record<string, string>>): {
   readonly action: DocumentSendAction;
   readonly confirm: boolean;
   readonly expectedRevision: number;
@@ -265,7 +263,9 @@ export function withSentColumn(
       return text
         ? {
             ...record,
+            // Not a field of the record: a cell of this page only.
             displayValues: { ...record.displayValues, [SENT_COLUMN]: text },
+            values: { ...record.values, [SENT_COLUMN]: text },
           }
         : record;
     }),

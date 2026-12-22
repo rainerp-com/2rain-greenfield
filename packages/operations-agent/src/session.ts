@@ -1646,6 +1646,9 @@ export class OperationsAgentSession {
     // Issue carries the reviewed line-set digest in its grant. The executor
     // verifies that set under the header lock when the person confirms.
     if (requiresIssueReview(view, operation.operationId)) return [];
+    // MARK-SENT-1: it changes no line and reads none; the database checks the
+    // document's revision and state under its lock.
+    if ('documentSend' in operation && operation.documentSend) return [];
     // Exact-set members and their reviewed revisions are the capability input.
     // Booking rechecks them under its diary and endpoint locks.
     if (
