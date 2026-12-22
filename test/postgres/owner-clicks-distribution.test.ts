@@ -227,13 +227,13 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
             [['Line 1 · Seal kit', 'EA', ...cells]],
             'the order page ' + when,
           );
-        await owes(['10', '0', '0', '10'], 'before anything shipped');
+        await owes(['10', '0', '0', '10', '0'], 'before anything shipped');
         const part = await shipNext(o, 'Order 1', shown('7', 'CAD -19.75'), {
           box: 'Line 1 · Seal kit · 10 EA left to take, at most 8 per slip',
           refused: ['9', /At most 8 per slip, not 9\./u],
           quantity: '7',
         });
-        await owes(['10', '7', '0', '3'], 'after the first shipment');
+        await owes(['10', '7', '0', '3', '0'], 'after the first shipment');
         await shows(
           { onHand: '0', owed: '3', value: '0.00', average: '—' },
           'after the first shipment, with 3 still owed',
@@ -266,7 +266,7 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
           { onHand: '2', owed: '0', value: 'CAD 6.20', average: 'CAD 3.1' },
           'after the rest shipped',
         );
-        await owes(['10', '10', '0', '0'], 'after the rest shipped');
+        await owes(['10', '10', '0', '0', '7'], 'after the rest shipped');
         assert.match(
           await prepareSlip(o, 'Order 1'),
           /Nothing was taken from stock No slip was prepared: nothing is left to take/u,
@@ -326,7 +326,12 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
           'after the return',
         );
         await nothingNew('after a return');
-        await owes(['10', '10', '7', '7'], 'after the return');
+        assert.match(
+          await o.text(),
+          /7 EA taken on Order 1\/1 is billed on CB-000001, but 7 of it came back\. Void CB-000001 to correct it\./u,
+          'the bill of returned goods is not named',
+        );
+        await owes(['10', '10', '7', '7', '10'], 'after the return');
         // The customer wants no replacement: closing drops what is owed.
         await o.sidebar('Dispatch orders');
         await o.open('Order 1');

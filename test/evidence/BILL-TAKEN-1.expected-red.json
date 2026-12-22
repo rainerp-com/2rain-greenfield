@@ -116,43 +116,14 @@
       "original": "takenCents(unit, line.cells.price ?? null)",
       "replacement": "takenCents({ ...unit, out: line.cells.ordered! }, line.cells.price ?? null)",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": ["test/postgres/bill-taken.test.ts"],
+        "namePattern": "^(7 of 10 taken is billed 35\\.00, once)$"
       },
       "kills": [
         {
           "file": "test/postgres/bill-taken.test.ts",
           "name": "7 of 10 taken is billed 35.00, once",
           "expected": "the bill is not the quantity taken times the price"
-        },
-        {
-          "file": "test/postgres/bill-taken.test.ts",
-          "name": "the other 3 are billed 15.00 on their own",
-          "expected": "the second shipment joined the first bill"
-        },
-        {
-          "file": "test/postgres/bill-taken.test.ts",
-          "name": "goods that came back and left again wait for the first bill to be voided",
-          "expected": "a return alone is not billed"
-        },
-        {
-          "file": "test/postgres/bill-taken.test.ts",
-          "name": "a draft of goods that came back is not issued; the next press removes it",
-          "expected": "the books changed"
-        },
-        {
-          "file": "test/postgres/bill-taken.test.ts",
-          "name": "two presses at once draft one bill line; new slips join the open draft",
-          "expected": "the draft is not what both slips took"
-        },
-        {
-          "file": "test/postgres/bill-taken.test.ts",
-          "name": "a typed total that is not quantity times price is said, and the price is billed",
-          "expected": "the price per unit was not billed"
-        },
-        {
-          "file": "test/postgres/bill-taken.test.ts",
-          "name": "a line an earlier design billed whole is never billed again by slip",
-          "expected": "the earlier bill was not named"
         }
       ]
     },
@@ -170,6 +141,186 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "without the right to read slips the press refuses, slips or none",
           "expected": "a person without the slip right was answered"
+        }
+      ]
+    },
+    {
+      "name": "taken-total-before-confirm",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "A typed line total of 45.00 beside 10 at 5 is read, with both amounts, before the person confirms (wrong amount, nobody told).",
+      "original": "${cautions.length ? `<ul role=\"alert\"",
+      "replacement": "${cautions.length < 0 ? `<ul role=\"alert\"",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"],
+        "namePattern": "^(a typed total that differs is read before Confirm and after it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a typed total that differs is read before Confirm and after it",
+          "expected": "both amounts were not said before Confirm"
+        }
+      ]
+    },
+    {
+      "name": "taken-total-said",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "The press itself says that a typed total is not quantity times price, on the page and in its receipt.",
+      "original": "if (note && !notes.includes(note)) notes.push(note);",
+      "replacement": "if (note && notes.includes(note)) notes.push(note);",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"],
+        "namePattern": "^(a typed total that differs is read before Confirm and after it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a typed total that differs is read before Confirm and after it",
+          "expected": ": done, with notes<"
+        }
+      ]
+    },
+    {
+      "name": "taken-not-from-stock-named",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "An order line that never takes stock is named on every press (money never billed, nobody told).",
+      "original": "notes.push(notFromStockSentence(takenWords(line)));",
+      "replacement": "notFromStockSentence(takenWords(line));",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"],
+        "namePattern": "^(a line that never takes stock is named on every press)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a line that never takes stock is named on every press",
+          "expected": "the first press left out the line in silence"
+        }
+      ]
+    },
+    {
+      "name": "taken-notes-in-refusal",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A press with nothing new to bill keeps its warnings: they go into the refusal, because no result page follows.",
+      "original": "oneSentenceEach([...notes, `Nothing new to bill on ${recordName}.`]),",
+      "replacement": "oneSentenceEach([`Nothing new to bill on ${recordName}.`]),",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"],
+        "namePattern": "^(a line that never takes stock is named on every press)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a line that never takes stock is named on every press",
+          "expected": "a later press left out the line in silence"
+        }
+      ]
+    },
+    {
+      "name": "taken-edited-line-words",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "After an edited order line the press says what is billed and what is still to bill, instead of nothing.",
+      "original": "if (!claim.changed || cameBack.has(lineId)) continue;",
+      "replacement": "if (claim.changed || cameBack.has(lineId)) continue;",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"],
+        "namePattern": "^(after an edited line the words say what is billed and what is still to bill)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "after an edited line the words say what is billed and what is still to bill",
+          "expected": "the words after an edit are not what is billed and still to bill"
+        }
+      ]
+    },
+    {
+      "name": "taken-returned-bill-named",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "When billed goods came back, every press names the bill that still charges for them (customer owes for goods returned).",
+      "original": "              row.issued\n                ? `${what} is billed on",
+      "replacement": "              !row.issued\n                ? `${what} is billed on",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"],
+        "namePattern": "^(7 of 10 taken is billed 35\\.00, once|the other 3 are billed 15\\.00 on their own|goods that came back and left again wait for the first bill to be voided)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "goods that came back and left again wait for the first bill to be voided",
+          "expected": "the first press does not name the bill of returned goods"
+        }
+      ]
+    },
+    {
+      "name": "taken-every-source-compared",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A draft line is compared with every record it was drafted from, as issue does: the slip line too, not the order line alone.",
+      "original": "(returned ||\n              String(row.sources[1]?.revision) !== unit?.revision)",
+      "replacement": "returned",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"],
+        "namePattern": "^(a draft of a changed slip line is drafted again, as issue would refuse it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a draft of a changed slip line is drafted again, as issue would refuse it",
+          "expected": "only the first source of the draft line was compared"
+        }
+      ]
+    },
+    {
+      "name": "taken-priced-document-refused",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "claim": "What was taken is never billed onto a document that prices its own lines (wrong amount): the press writes the amount itself and would skip the discount rules.",
+      "original": "    (bill.lines.kind === 'taken' ||\n",
+      "replacement": "    (false ||\n",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"],
+        "namePattern": "^(a document that prices its own lines is refused, whatever is copied)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "a document that prices its own lines is refused, whatever is copied",
+          "expected": "what was taken was put onto a document that prices its lines"
+        }
+      ]
+    },
+    {
+      "name": "taken-not-from-stock-approved",
+      "file": "packages/customization/src/render.ts",
+      "claim": "The approver reads that this button never bills a line without stock.",
+      "original": "        'A line whose item is not kept in stock is not billed by this button; each press names it, with its amount. ' +\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"],
+        "namePattern": "^(the approver reads that a line without stock is not billed)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "the approver reads that a line without stock is not billed",
+          "expected": "the approved text hides the lines this button leaves out"
+        }
+      ]
+    },
+    {
+      "name": "taken-page-says-overbilled",
+      "file": "apps/web/src/line-position.ts",
+      "claim": "The record page says when more is billed than the customer still has, also when nobody presses the button again.",
+      "original": "decimalUnits(line.billed) > out",
+      "replacement": "decimalUnits(line.billed) < out",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"],
+        "namePattern": "^(the table of owed stock says when more is billed than is out)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "the table of owed stock says when more is billed than is out",
+          "expected": "only 3 EA still out"
         }
       ]
     }

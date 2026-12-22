@@ -28,6 +28,7 @@ import {
   matchesLinkedDocument,
   pinCompiledPostings,
   preparePatchForRecording,
+  renderReleaseDiff,
   takenBillingTargets,
 } from '../../packages/customization/src/index.js';
 import {
@@ -37,6 +38,12 @@ import {
   takenDescription,
   type TakenUnit,
 } from '../../packages/postgres-provider/src/docgen-taken.js';
+import { linePositionWords } from '../../apps/web/src/line-position.js';
+import { PRICED_LINES_NOT_SUPPLIED } from '../../packages/canonical-model/src/line-pricing.js';
+import {
+  notFromStockSentence,
+  typedTotalSentence,
+} from '../../packages/canonical-model/src/taken-billing-words.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 import {
   BILL,
@@ -278,4 +285,91 @@ test('quantity times price is exact, rounded once half to even', () => {
   assert.equal(subtractDecimal('7', '7'), '0');
   assert.equal(takenDescription(unit('7.500'), 80), '7.5 EA · Order 1/1');
   assert.equal(takenDescription(unit('7'), 6), '7 EA ·');
+});
+
+test('a document that prices its own lines is refused, whatever is copied', () => {
+  const amount = `${NS}field.${BILL}_lines_amount`;
+  const item = `${NS}field.${BILL}_lines_item`;
+  const priced = {
+    ...model,
+    derivedDecimals: [
+      {
+        entityId: `${NS}entity.${BILL}_lines`,
+        fieldId: amount,
+        expression: { terms: [[{ fieldId: item }]] },
+        pricing: { percentOffFieldId: item },
+      },
+    ],
+  } as unknown as typeof model;
+  for (const copy of [[], [{ from: field('description'), to: item }]])
+    assert.ok(
+      (
+        problem({ copy, describeFieldId: undefined } as never, {}, priced) ?? ''
+      ).endsWith(PRICED_LINES_NOT_SUPPLIED),
+      'what was taken was put onto a document that prices its lines',
+    );
+});
+
+test('the approver reads that a line without stock is not billed', () => {
+  const { text } = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalizeApplicationPackage(firstPartyAuthored) as never,
+    to: model as never,
+    storage: [],
+  });
+  assert.match(text, /Bill what was taken/u);
+  assert.match(
+    text,
+    /A line whose item is not kept in stock is not billed by this button; each press names it, with its amount\./u,
+    'the approved text hides the lines this button leaves out',
+  );
+});
+
+test('the words of a press name both amounts, and only when they differ', () => {
+  const line = { name: 'A', ordered: '10.000', price: '5.00', total: '45' };
+  assert.equal(
+    typedTotalSentence(line),
+    'A: 10 at 5 is 50.00, not the 45.00 typed on the line; the price per unit is what is billed.',
+  );
+  assert.equal(typedTotalSentence({ ...line, total: '50.000' }), null);
+  assert.equal(typedTotalSentence({ ...line, total: null }), null);
+  assert.equal(
+    notFromStockSentence({ ...line, total: '' }),
+    'A, 50.00, does not come from stock and is not billed by this button.',
+  );
+  assert.equal(
+    notFromStockSentence({ ...line, total: null, price: null }),
+    'A does not come from stock and is not billed by this button.',
+  );
+});
+
+test('the table of owed stock says when more is billed than is out', () => {
+  const words = (billed: string | null) =>
+    linePositionWords({
+      takeOperationId: 'take',
+      noun: 'goods',
+      status: 'ready',
+      waiting: null,
+      strays: false,
+      lines: [
+        {
+          lineId: 'a',
+          lineNumber: 1,
+          item: 'Kit',
+          unit: 'EA',
+          ordered: '10',
+          taken: '10',
+          putBack: '7',
+          owed: '7',
+          next: '7',
+          limit: null,
+          billed,
+        },
+      ],
+    })!.notes;
+  assert.deepEqual(words('10'), [
+    'Line 1 · Kit: 10 EA billed by button, but only 3 EA still out, because goods came back. A draft bill is corrected by pressing the billing button again; an issued one must be voided.',
+  ]);
+  assert.deepEqual(words('3'), []);
+  assert.deepEqual(words(null), []);
 });

@@ -4,7 +4,6 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
-  billableCents,
   billDeclarationDigest,
   billFenceKeys,
   DOCGEN_CAPABILITY,
