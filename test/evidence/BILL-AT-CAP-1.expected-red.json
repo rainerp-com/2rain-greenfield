@@ -14,8 +14,43 @@
       "kills": [
         {
           "file": "test/unit/bill-at-cap.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "the worked example: nothing after 15 days and 3 hours, the whole 28 days from the next minute",
+          "expected": "the early bill is made before its price is reached"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "a 28-day price that is never the cheapest: billed once the others can cost no more, day 28 at the latest",
+          "expected": "'due' !== 'notDue'"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "a pause that is still open does not make a price final",
+          "expected": "a paused hire is billed too soon"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "a corrected hand-over: nothing before the period ends, then only the difference",
+          "expected": "'due' !== 'notDue'"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "the evidence says why, and a replay from it proves it again",
+          "expected": "Billing replay digest mismatch"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "any split of a hire adds up to the price of the whole hire",
+          "expected": "a bill took back what an earlier one charged"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "the moment is the first at which an independent search finds the price of the whole period",
+          "expected": "early\\.status === 'notDue'"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "the words say why and since when, and what is waited for",
+          "expected": "waits\\.status === 'notDue'"
         }
       ]
     },
@@ -31,8 +66,18 @@
       "kills": [
         {
           "file": "test/unit/bill-at-cap.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "the worked example: nothing after 15 days and 3 hours, the whole 28 days from the next minute",
+          "expected": "the period is billed twice"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "a corrected hand-over: nothing before the period ends, then only the difference",
+          "expected": "200000n"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "any split of a hire adds up to the price of the whole hire",
+          "expected": "billed twice"
         }
       ]
     },
@@ -48,8 +93,8 @@
       "kills": [
         {
           "file": "test/unit/bill-at-cap.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "refused, in words, where the price could still change or the bill could not say why",
+          "expected": "ladder"
         }
       ]
     },
@@ -65,8 +110,8 @@
       "kills": [
         {
           "file": "test/unit/bill-at-cap.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a pause that is still open does not make a price final",
+          "expected": "a paused hire is billed too soon"
         }
       ]
     },
@@ -82,8 +127,8 @@
       "kills": [
         {
           "file": "test/unit/bill-at-cap.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a corrected hand-over: nothing before the period ends, then only the difference",
+          "expected": "two bills are compared with one period"
         }
       ]
     },
@@ -99,8 +144,8 @@
       "kills": [
         {
           "file": "test/unit/bill-at-cap.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a rule without the setting keeps its bytes and its reader",
+          "expected": "147 !== 148"
         }
       ]
     },
@@ -116,8 +161,8 @@
       "kills": [
         {
           "file": "test/unit/ready-to-bill.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a press bills the amount that was seen, or says why not",
+          "expected": "another amount than the one seen is billed"
         }
       ]
     },
@@ -133,8 +178,8 @@
       "kills": [
         {
           "file": "test/postgres/ready-to-bill.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a voided invoice holds its record until it is billed again on purpose",
+          "expected": "a voided invoice is offered"
         }
       ]
     },
@@ -150,8 +195,8 @@
       "kills": [
         {
           "file": "test/postgres/ready-to-bill.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a draft a person changed is neither refreshed nor added to",
+          "expected": "Not billed from here"
         }
       ]
     }
