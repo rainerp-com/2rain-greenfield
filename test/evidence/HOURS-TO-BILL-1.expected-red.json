@@ -1,0 +1,159 @@
+{
+  "version": 1,
+  "packet": "HOURS-TO-BILL-1",
+  "entries": [
+    {
+      "name": "htb-hours-billed-twice",
+      "claim": "Time on an issued invoice is not drafted again. The mutant forgets which entries were invoiced.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "          covered.add(entryId);\n",
+      "replacement": "          if (!entryId) covered.add(entryId);\n",
+      "test": {
+        "files": ["test/postgres/time-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing.test.ts",
+          "name": "time is billed once until its invoice is voided; a correction afterwards is named, never billed by itself",
+          "expected": "issued hours were billed again"
+        }
+      ]
+    },
+    {
+      "name": "htb-pay-rate-sold",
+      "claim": "Time is sold at a selling rate only; a person without one is refused by name. The mutant prices time at the person’s pay rate.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "        rows = read.rows.map((row) => ({\n          from: null,\n          price: blank(row.rate),\n          keys: row.keys.map(blank),\n        }));\n",
+      "replacement": "        rows = [...read.rows.map((row) => ({\n          from: null,\n          price: blank(row.rate),\n          keys: row.keys.map(blank),\n        })),\n          ...(\n            await client.query<{\n              pay: readonly { rate: string; workerRecordId: string }[] | null;\n            }>('SELECT platform.labour_rates_for_record($1,$2,$3) AS pay', [\n              r.view.release.releaseId,\n              source.entityId,\n              sourceId,\n            ])\n          ).rows.flatMap((one) =>\n            (one.pay ?? []).map((line) => ({\n              from: null,\n              price: line.rate,\n              keys: [line.workerRecordId],\n            })),\n          )];\n",
+      "test": {
+        "files": ["test/postgres/time-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing.test.ts",
+          "name": "time of a person without a selling rate is refused by name; neither their pay rate nor another company’s rate stands in",
+          "expected": "time without a selling rate was billed"
+        }
+      ]
+    },
+    {
+      "name": "htb-unapproved-billed",
+      "claim": "With only approved time chosen, time that ended after the record was approved is left out. The mutant asks only that some approval exists.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "          Math.floor(Date.parse(entry.endedAt!) / 1000) < approvedAt);\n",
+      "replacement": "          Math.floor(Date.parse(entry.endedAt!) / 1000) > 0);\n",
+      "test": {
+        "files": ["test/postgres/time-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing.test.ts",
+          "name": "time clocked after the record was approved is left out, and the page of the press says so",
+          "expected": "time clocked after the approval was billed"
+        }
+      ]
+    },
+    {
+      "name": "htb-rounded-twice",
+      "claim": "Rounding is applied once, to each entry. The mutant rounds the line’s total up again.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "          const cents = billableCents(String(seconds), price, 3600n);\n",
+      "replacement": "          const cents = billableCents(\n            String(billedSeconds(seconds, 'quarterHourUp')),\n            price,\n            3600n,\n          );\n",
+      "test": {
+        "files": ["test/postgres/time-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing.test.ts",
+          "name": "time is billed once until its invoice is voided; a correction afterwards is named, never billed by itself",
+          "expected": "time billed exactly was rounded, or rounded twice"
+        }
+      ]
+    },
+    {
+      "name": "htb-correction-unnamed",
+      "claim": "Time that changed after it was invoiced is named at the next press. The mutant says nothing.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "          else if (now.revision !== billed.revision)\n",
+      "replacement": "          else if (now.revision < billed.revision)\n",
+      "test": {
+        "files": ["test/postgres/time-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing.test.ts",
+          "name": "time is billed once until its invoice is voided; a correction afterwards is named, never billed by itself",
+          "expected": "a correction after billing is not named"
+        }
+      ]
+    },
+    {
+      "name": "htb-other-company-rate",
+      "claim": "A rate table is read in the invoice’s company only. The mutant reads every company’s rows.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "              WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL${inCompany(table, '$3')}\n",
+      "replacement": "              WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL AND $3::text IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/time-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing.test.ts",
+          "name": "time of a person without a selling rate is refused by name; neither their pay rate nor another company’s rate stands in",
+          "expected": "time without a selling rate was billed"
+        }
+      ]
+    },
+    {
+      "name": "htb-time-without-the-right",
+      "claim": "Time is read under the presser’s own right to see it. The mutant asks the right to read the record instead.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "      q.readModel?.binding === TIME_ENTRIES_READ_BINDING,\n",
+      "replacement": "      q.readModel?.binding !== TIME_ENTRIES_READ_BINDING,\n",
+      "test": {
+        "files": ["test/postgres/time-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing.test.ts",
+          "name": "somebody who may not see the time of a record cannot bill it, and learns nothing of it",
+          "expected": "the press drafted something"
+        }
+      ]
+    },
+    {
+      "name": "htb-other-type-lost",
+      "claim": "Hours on a removed draft of an invoice type the button no longer uses are billed again. The mutant counts every line it does not find in the button’s own invoice type as billed.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "          if (other && !other.live) {\n",
+      "replacement": "          if (other && !other.live && !row.line_id) {\n",
+      "test": {
+        "files": ["test/postgres/time-billing-invoice-type.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing-invoice-type.test.ts",
+          "name": "time drafted onto an invoice type the button no longer uses is not lost, and never billed twice",
+          "expected": "hours were lost"
+        }
+      ]
+    },
+    {
+      "name": "htb-approval-withdrawn-issued",
+      "claim": "Time whose approval was withdrawn after drafting cannot be issued. The mutant drafts the line without the states it may be issued in.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "        holdStates?.length && stateFieldId\n",
+      "replacement": "        holdStates?.length && !stateFieldId\n",
+      "test": {
+        "files": ["test/postgres/time-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing.test.ts",
+          "name": "approval withdrawn after drafting: the invoice waits, the next press takes the line off, a new approval bills it again",
+          "expected": "time whose approval was withdrawn was invoiced"
+        }
+      ]
+    }
+  ]
+}

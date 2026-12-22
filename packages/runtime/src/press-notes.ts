@@ -17,7 +17,10 @@ export interface PressSentence {
   readonly text: string;
   /** The same outcome without a name or an amount. */
   readonly plain: string;
-  /** The record types `text` tells about. */
+  /**
+   * The record types `text` tells about; or the ID of a read, when what it
+   * tells is behind a right of its own (the time clocked on a record).
+   */
   readonly about: readonly string[];
 }
 
@@ -35,7 +38,9 @@ export async function readableRecordTypes(
     const answer = await queries
       .previewEligibility(
         view,
-        `${recordType.replace(':entity.', ':query.')}_get`,
+        recordType.includes(':query.')
+          ? recordType
+          : `${recordType.replace(':entity.', ':query.')}_get`,
         company,
       )
       .catch(() => 'ineligible' as const);

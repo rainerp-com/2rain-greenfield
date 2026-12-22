@@ -2397,6 +2397,7 @@ export function matchesLinkedDocument(
     )
       return false;
     const billed = generation.target.lines;
+    if (billed.kind === 'time') return false;
     const money = (fieldId: string | undefined) =>
       columns.find(
         (c) =>

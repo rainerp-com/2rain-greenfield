@@ -356,8 +356,8 @@
       "name": "taken-priced-document-refused",
       "file": "packages/canonical-model/src/document-generation.ts",
       "claim": "What was taken is never billed onto a document that prices its own lines (wrong amount): the press writes the amount itself and would skip the discount rules.",
-      "original": "    (bill.lines.kind === 'taken' ||\n",
-      "replacement": "    (false ||\n",
+      "original": "const copies = bill.lines.kind === 'relation' ? bill.lines.copy : undefined;",
+      "replacement": "const copies = 'copy' in bill.lines ? bill.lines.copy : undefined;",
       "test": {
         "files": ["test/unit/taken-billing.test.ts"],
         "namePattern": "^(a document that prices its own lines is refused, whatever is copied)$"
@@ -550,6 +550,40 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a bill typed by hand is named before Confirm and by the press",
           "expected": "a bill of another order was named"
+        }
+      ]
+    },
+    {
+      "name": "taken-other-type-lost",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "Goods drafted onto another bill type are billable again once that draft or its line was removed (money never billed, nobody told): without it they count as drafted for ever.",
+      "original": "if (!row.issued && other && !other.live) {",
+      "replacement": "if (row.issued && other && !other.live) {",
+      "test": {
+        "files": ["test/postgres/bill-taken-drafts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-drafts.test.ts",
+          "name": "what was taken shares one draft with time, and is never lost on a removed draft",
+          "expected": "goods were lost"
+        }
+      ]
+    },
+    {
+      "name": "taken-one-draft-with-time",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "claim": "One job gets one invoice: the button that bills time finds the draft that holds what the job took (two invoices for one job).",
+      "original": "        ['$taken', asked.entityId],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-taken-drafts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-drafts.test.ts",
+          "name": "what was taken shares one draft with time, and is never lost on a removed draft",
+          "expected": "Goods first: one job got more than one invoice"
         }
       ]
     }

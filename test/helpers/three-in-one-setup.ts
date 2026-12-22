@@ -1,0 +1,641 @@
+/**
+ * THREE-IN-ONE-1: one company that sells from stock, repairs and rents, set up
+ * by us as design data. Every change below is drafted by the function the
+ * Builder's own form or the assistant calls, over existing change kinds, and
+ * goes through the same parser and apply path; nothing is written into the
+ * application by hand. Goods, jobs and rentals are words of this test only:
+ * no runtime code knows them.
+ *
+ * One item master (Items), one stock, one set of books, ONE customer invoice
+ * and ONE customer payment type for all three businesses.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  applyCustomizationPatches,
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  bookingStatesTargets,
+  composeStaffRole,
+  createChainApplier,
+  createdRecordTypes,
+  draftBookableResource,
+  draftBookingSlot,
+  draftBookingStates,
+  draftLineBilling,
+  draftLinkedDocument,
+  draftLinkedStep,
+  draftPriceRule,
+  draftReceiptPayable,
+  draftResourceBlock,
+  draftSettlement,
+  draftSlotStock,
+  draftTimeBilling,
+  lineBillingKey,
+  lineBillingTargets,
+  linkedStepTargets,
+  parseCustomizationPatch,
+  pinCompiledPostings,
+  preparePatchForRecording,
+  slotStockTargets,
+  staffRoleChoices,
+  starterChoices,
+  starterNames,
+  timeBillingTargets,
+  type ChainApplier,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import {
+  bookingRuleTargets,
+  lifecycleStateField,
+} from '../../packages/customization/src/booking-rules.js';
+import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
+import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
+import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
+import { installableRelease } from './combined-business.js';
+
+type Row = Record<string, unknown>;
+const NS = 'northstar.app';
+const entity = (local: string) => `${NS}:entity.${local}`;
+const relation = (local: string) => `${NS}:relation.${local}`;
+const field = (local: string) => `${NS}:field.${local}`;
+
+/** The record types people use, by the name shown in the menu. */
+export const TYPES = {
+  invoice: 'custom_customer_invoices',
+  payment: 'custom_customer_payments',
+  refund: 'custom_customer_refunds',
+  deposit: 'custom_deposits_held',
+  order: 'custom_sales_orders',
+  job: 'custom_jobs',
+  unit: 'custom_fleet_units',
+  rental: 'custom_rental_orders',
+  billingRate: 'custom_billing_rates',
+} as const;
+
+/** The people's roles, by the words the role screen shows. */
+export const TECHNICIAN_ROLE = {
+  name: 'Technician',
+  permissions: [
+    'Jobs read',
+    'Work lines read',
+    'Clock in on Jobs',
+    'See Jobs time',
+    'Take work lines from stock on Jobs',
+    'Take and put back work lines on Jobs',
+    'Jobs work lines slip read',
+    'Lines read (Jobs work lines slip)',
+    'legal_entity read',
+    'item read',
+    'location read',
+    'inventory_movement read',
+    'goods_receipt read',
+    'goods_receipt_line read',
+    'purchase_order read',
+    'purchase_order_line read',
+    'vendor_bill read',
+    'vendor_bill_line read',
+  ],
+} as const;
+export const APPROVER_ROLE = {
+  name: 'Rental approver',
+  // The role screen shows three boxes with the words "Rental orders read
+  // (Rental orders)", so the one that opens the record is named by its ID.
+  permissions: [
+    'northstar.app:permission.custom_rental_orders_read',
+    'legal_entity read',
+    'Approve Agree',
+  ],
+} as const;
+
+interface Step {
+  readonly name: string;
+  readonly draft: (authored: Row) => unknown;
+}
+const set = (patches: readonly unknown[]) => ({ kind: 'changeSet', patches });
+const normalized = (authored: Row) =>
+  normalizeApplicationPackage(structuredClone(authored) as never);
+
+/** Purchases and sales: the shipped starter, step by step. */
+function goodsSteps(): Step[] {
+  const live = new Map<string, readonly string[]>();
+  const starter = DISTRIBUTION_STARTER.steps.map((step): Step => ({
+    name: step.name,
+    draft(authored) {
+      const choice = starterChoices(NS, step, starterNames(step), live);
+      assert.ok(choice, step.id);
+      const { document, charge, receipt } = choice;
+      const change = receipt
+        ? draftSettlement(authored, choice.label, receipt)
+        : charge
+          ? draftReceiptPayable(authored, choice.label, {
+              ...charge,
+              prefix: charge.prefix!,
+              product: charge.product!,
+            })
+          : draftLinkedDocument(
+              authored,
+              entity('location'),
+              choice.label,
+              choice.fieldType,
+              document!,
+            );
+      live.set(
+        step.id,
+        createdRecordTypes(NS, change).map((one) => one.entityId),
+      );
+      return change;
+    },
+  }));
+  return [
+    ...starter,
+    {
+      name: 'Customer refunds',
+      draft: (authored) =>
+        creditUse(authored, 'Customer refunds', 'Refund uses', 'RF'),
+    },
+  ];
+}
+
+function creditUse(
+  authored: Row,
+  label: string,
+  applicationLabel: string,
+  prefix: string,
+  heldFor?: string,
+) {
+  const drafted = draftCustomerCreditRefund(authored, label, {
+    credit: entity(TYPES.payment),
+    applicationLabel,
+    prefix,
+    ...(heldFor && { heldFor }),
+  });
+  assert.equal(drafted.status, 'drafted', JSON.stringify(drafted));
+  return (drafted as { change: unknown }).change;
+}
+
+const recordType = (label: string, fields: readonly unknown[]) => ({
+  kind: 'addRecordType',
+  label,
+  companyOwnership: 'entityOwned',
+  companyAccessIndex: COMPANY_ACCESS_INDEX,
+  fields,
+});
+const link = (
+  from: string,
+  label: string,
+  target: string,
+  required = true,
+) => ({
+  kind: 'addLink',
+  entity: from,
+  label,
+  target,
+  required,
+});
+
+/** The fleet: each unit is a record, is stock from the start, and says
+ * whether it is available or in repair. */
+const fleetStep: Step = {
+  name: 'Fleet units',
+  draft: () =>
+    set([
+      recordType('Fleet units', [
+        { label: 'Name', type: 'text', required: true },
+      ]),
+      link(entity(TYPES.unit), 'Stock item', entity('item')),
+      link(entity(TYPES.unit), 'Kept at', entity('location')),
+      link(entity(TYPES.unit), 'Out at', entity('location')),
+      {
+        kind: 'declareLifecycle',
+        entity: entity(TYPES.unit),
+        initial: 'Available',
+        states: [
+          { label: 'Available', role: 'success' },
+          { label: 'In repair', role: 'blocked' },
+        ],
+        transitions: [
+          { label: 'Send to repair', from: 'Available', to: 'In repair' },
+          { label: 'Back in service', from: 'In repair', to: 'Available' },
+        ],
+      },
+    ]),
+};
+
+/** Repair: the job, its parts at cost, its clocked time at pay rates, billed
+ * onto the same customer invoice as a sale. */
+const repairSteps: Step[] = [
+  {
+    name: 'Jobs',
+    draft: (authored) =>
+      draftLinkedDocument(
+        authored,
+        entity('location'),
+        'Jobs',
+        'exactDecimal',
+        {
+          linesLabel: 'Work lines',
+          valueLabel: 'Quantity',
+          columns: [{ label: 'Charge', format: 'money' }],
+          headerReference: { target: entity('party'), label: 'Customer' },
+          reference: { target: entity('item'), label: 'Product' },
+          stock: 'demandAndTakeWithCost',
+          recordCost: true,
+          timeEntries: true,
+        },
+      ),
+  },
+  {
+    name: 'Jobs bill onto the customer invoice',
+    draft: (authored) => {
+      const offers = lineBillingTargets(authored).filter(
+        (t) =>
+          t.source === entity(TYPES.job) &&
+          t.document === entity(TYPES.invoice),
+      );
+      assert.equal(offers.length, 1, 'one way to bill a job');
+      return draftLineBilling(offers, lineBillingKey(offers[0]!), 'Bill lines')
+        .member;
+    },
+  },
+  {
+    name: 'Pay rates on Jobs',
+    draft: () => ({
+      kind: 'declareLabourCost',
+      entity: entity(TYPES.job),
+      worker: entity('party'),
+    }),
+  },
+  {
+    // What an hour of each person is sold at; the pay rate stays apart.
+    name: 'Billing rates per person',
+    draft: () =>
+      set([
+        recordType('Billing rates', [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Rate per hour', type: 'decimal', scale: 2, required: true },
+        ]),
+        link(entity(TYPES.billingRate), 'Person', entity('party')),
+      ]),
+  },
+  {
+    name: 'Jobs bill their clocked time',
+    draft: (authored) => {
+      const offers = timeBillingTargets(authored);
+      assert.equal(offers.length, 1, 'one way to bill the time of a job');
+      const rate = offers[0]!.rates.filter(
+        ({ id }) =>
+          (JSON.parse(id) as Row).person ===
+          relation(`${TYPES.billingRate}_person`),
+      );
+      assert.equal(rate.length, 1);
+      return draftTimeBilling(offers, 'Bill time', {
+        mapping: offers[0]!.mapping,
+        rate: rate[0]!.id,
+        rounding: 'quarterHourUp',
+        detail: 'entry',
+      });
+    },
+  },
+  {
+    // A job on one of our own units: two more moves beside Open and Close,
+    // which a job without a unit keeps using.
+    name: 'A job may take a fleet unit out of service',
+    draft: () =>
+      set([
+        link(entity(TYPES.job), 'Fleet unit', entity(TYPES.unit), false),
+        {
+          kind: 'extendLifecycle',
+          entity: entity(TYPES.job),
+          states: [{ label: 'Unit in repair', role: 'inProgress' }],
+          transitions: [
+            {
+              label: 'Take unit in',
+              from: 'Open',
+              to: 'Unit in repair',
+            },
+            {
+              label: 'Return unit to service',
+              from: 'Unit in repair',
+              to: 'Closed',
+            },
+          ],
+        },
+      ]),
+  },
+  ...(
+    [
+      ['Take unit in', 'send_to_repair'],
+      ['Return unit to service', 'back_in_service'],
+    ] as const
+  ).map(([action, move]): Step => ({
+    name: `${action} moves the unit too`,
+    draft: (authored) =>
+      draftLinkedStep(linkedStepTargets(authored), {
+        kind: 'addLinkedStep',
+        entity: entity(TYPES.job),
+        action,
+        link: relation(`${TYPES.job}_fleet_unit`),
+        operation: `${NS}:operation.${TYPES.unit}_action_${move}`,
+      }),
+  })),
+];
+
+/** Rental: a quote a named role approves, then a unit booked, out and back. */
+const rentalSteps: Step[] = [
+  {
+    name: 'Rental orders',
+    draft: () => {
+      const order = entity(TYPES.rental);
+      return set([
+        recordType('Rental orders', [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+        ]),
+        link(order, 'Customer', entity('party')),
+        ...(['Starts at', 'Ends at'] as const).map((label) => ({
+          kind: 'addDateTimeField',
+          schemaVersion: 'northstar.date-time-field/v1',
+          target: { kind: 'tenantRecordType', recordTypeId: order },
+          fieldId: field(
+            `${TYPES.rental}_${label.toLowerCase().replace(' ', '_')}`,
+          ),
+          label,
+          required: true,
+          zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+        })),
+        {
+          kind: 'declareLifecycle',
+          entity: order,
+          initial: 'Quote',
+          states: [
+            { label: 'Quote' },
+            { label: 'Agreed', role: 'inProgress' },
+            { label: 'Closed', role: 'success' },
+            { label: 'Cancelled', role: 'blocked' },
+          ],
+          transitions: [
+            { label: 'Agree', from: 'Quote', to: 'Agreed' },
+            { label: 'Close', from: 'Agreed', to: 'Closed' },
+            { label: 'Cancel', from: 'Quote', to: 'Cancelled', cancels: true },
+          ],
+        },
+        { kind: 'requireApproval', entity: order, action: 'Agree' },
+      ]);
+    },
+  },
+  {
+    name: 'A rental order books a fleet unit',
+    draft: (authored) => {
+      const resources = bookableResourceTargets(authored as never);
+      const resource = draftBookableResource(resources, {
+        kind: 'declareBookableResource',
+        bookableResource: { action: 'declare', entityId: entity(TYPES.unit) },
+      });
+      return set([
+        resource,
+        draftBookingSlot(
+          resources,
+          bookingOwnerTargets(authored as never),
+          {
+            kind: 'declareBookingSlot',
+            bookingSlot: {
+              action: 'declare',
+              ownerEntityId: entity(TYPES.rental),
+              resourceEntityId: entity(TYPES.unit),
+              role: 'unit',
+              roleLabel: 'Fleet unit',
+              fulfilment: 'tracked',
+              maxBackdateDays: 2,
+            },
+          },
+          [resource],
+        ),
+      ]);
+    },
+  },
+  {
+    name: 'Hand over and Return move the unit in stock',
+    draft: (authored) => {
+      const targets = slotStockTargets(authored);
+      assert.equal(targets.length, 1);
+      const [member] = draftSlotStock(targets, {
+        action: 'linkStock',
+        slotId: targets[0]!.slotId,
+        item: relation(`${TYPES.unit}_stock_item`),
+        location: relation(`${TYPES.unit}_kept_at`),
+        outLocation: relation(`${TYPES.unit}_out_at`),
+      });
+      return member;
+    },
+  },
+  {
+    name: 'A unit in repair cannot be booked',
+    draft: (authored) => {
+      const machine = (authored.stateMachines as Row[]).find(
+        (m) => (m.entity as Row).targetId === entity(TYPES.unit),
+      )!;
+      return draftResourceBlock(bookingRuleTargets(authored as never), {
+        kind: 'declareResourceBlock',
+        resourceBlock: {
+          action: 'declare',
+          resourceEntity: entity(TYPES.unit),
+          fieldId: lifecycleStateField(String(machine.machineId)),
+          values: [`${NS}:state.${TYPES.unit}_in_repair`],
+        },
+      });
+    },
+  },
+  {
+    name: 'Only an agreed rental books',
+    draft: (authored) => {
+      const targets = bookingStatesTargets(authored);
+      assert.equal(targets.length, 1);
+      const [member] = draftBookingStates(targets, {
+        kind: 'limitBookingStates',
+        bookingStates: {
+          action: 'limit',
+          slotId: targets[0]!.slotId,
+          states: ['Agreed'],
+          release: true,
+        },
+      });
+      return member;
+    },
+  },
+  ...(
+    [
+      ['Daily rate', 'day'],
+      ['Delivery fee', 'atStart'],
+    ] as const
+  ).map(([name, unit]): Step => ({
+    name,
+    draft: (authored) =>
+      draftPriceRule(authored, {
+        record: entity(TYPES.rental),
+        name,
+        unit,
+        schedule: 'end',
+        currency: 'CAD',
+        customer: relation(`${TYPES.rental}_customer`),
+        currencyField: field(`${TYPES.rental}_currency`),
+        start: field(`${TYPES.rental}_starts_at`),
+        end: field(`${TYPES.rental}_ends_at`),
+        zone: 'America/Edmonton',
+        slot: slotStockTargets(authored)[0]!.slotId,
+        early: 'actualEnd',
+        invoice: {
+          target: entity(TYPES.invoice),
+        },
+      }),
+  })),
+  {
+    name: 'Deposits held',
+    draft: (authored) =>
+      creditUse(
+        authored,
+        'Deposits held',
+        'Deposit uses',
+        'DEP',
+        entity(TYPES.rental),
+      ),
+  },
+];
+
+const role = (given: {
+  readonly name: string;
+  readonly permissions: readonly string[];
+}): Step => ({
+  name: `Staff role ${given.name}`,
+  draft: (authored) => {
+    const definition = normalized(authored);
+    const all = new Set<string>(
+      definition.permissions.map((p) => String(p.permissionId)),
+    );
+    const offered = staffRoleChoices(definition as never, all);
+    const permissionIds = given.permissions.map((label) => {
+      const found = offered.filter(
+        (one) => one.label === label || one.permissionId === label,
+      );
+      assert.equal(
+        found.length,
+        1,
+        `${given.name}: ${label}; near: ${offered
+          .filter((o) => o.label.includes(label.split(' ')[0]!))
+          .map((o) => o.label)
+          .join(' | ')}`,
+      );
+      return found[0]!.permissionId;
+    });
+    const composed = composeStaffRole(definition as never, all, {
+      label: given.name,
+      permissionIds,
+    });
+    assert.equal(composed.status, 'proposed', JSON.stringify(composed));
+    return (composed as { change: unknown }).change;
+  },
+});
+
+export const STEPS: readonly Step[] = [
+  ...goodsSteps(),
+  fleetStep,
+  ...repairSteps,
+  ...rentalSteps,
+  role(TECHNICIAN_ROLE),
+  role(APPROVER_ROLE),
+  {
+    name: 'The named role approves a rental quote',
+    draft: () => ({
+      kind: 'requireApproval',
+      entity: entity(TYPES.rental),
+      action: 'Agree',
+      approver: { kind: 'role', roleKey: 'rental-approver' },
+    }),
+  },
+];
+
+/** Draft, parse and apply one step after the changes made so far. */
+function applyStep(
+  base: Row,
+  authored: Row,
+  chain: readonly CustomizationPatch[],
+  step: Step,
+  applier: ChainApplier,
+) {
+  const parsed = parseCustomizationPatch(step.draft(authored));
+  assert.equal(
+    parsed.status,
+    'parsed',
+    `${step.name}: ${JSON.stringify(parsed).slice(0, 1200)}`,
+  );
+  const attempt = (patch: CustomizationPatch) => {
+    const result = applyCustomizationPatches(
+      base,
+      [...chain, patch],
+      undefined,
+      true,
+      undefined,
+      applier,
+    );
+    assert.equal(
+      result.status,
+      'applied',
+      `${step.name}: ${JSON.stringify(result).slice(0, 1200)}`,
+    );
+    return (result as { authored: Row }).authored;
+  };
+  const recorded = preparePatchForRecording(
+    (parsed as { patch: CustomizationPatch }).patch,
+  );
+  const members = recorded.kind === 'changeSet' ? recorded.patches : [recorded];
+  // As Save does: a posting is pinned to the application it was reviewed on.
+  const patch = members.some((m) => m.kind === 'declareOpenItemPosting')
+    ? pinCompiledPostings(recorded, normalized(attempt(recorded)) as never)
+    : recorded;
+  assert.ok(patch, `${step.name}: posting not pinned`);
+  return { authored: attempt(patch), patch };
+}
+
+export interface ThreeInOne {
+  readonly base: Row;
+  readonly authored: Row;
+  readonly changes: readonly {
+    readonly name: string;
+    readonly patch: CustomizationPatch;
+  }[];
+}
+
+let composed: ThreeInOne | undefined;
+export function composeThreeInOne(): ThreeInOne {
+  if (composed) return composed;
+  const base = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Row;
+  const applier = createChainApplier();
+  let authored = base;
+  const changes: { name: string; patch: CustomizationPatch }[] = [];
+  for (const step of STEPS) {
+    const next = applyStep(
+      base,
+      authored,
+      changes.map((c) => c.patch),
+      step,
+      applier,
+    );
+    authored = next.authored;
+    changes.push({ name: step.name, patch: next.patch });
+  }
+  authored.package = base.package;
+  return (composed = { base, authored, changes });
+}
+
+/** The compiled application, for `withStaffBrowser({ initial })`. */
+export function threeInOneInitial() {
+  const { authored, changes } = composeThreeInOne();
+  return {
+    authored,
+    compiled: installableRelease(changes.map((change) => change.patch)),
+  };
+}

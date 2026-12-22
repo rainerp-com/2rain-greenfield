@@ -626,6 +626,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    // HOURS-TO-BILL-1: the Customize screen's clocked-time button choices.
+    ...(targets.timeBilling?.length
+      ? [
+          'Buttons that bill the time clocked on a record (declareDocumentGeneration with label and time: {mapping, rate, rounding: exact or quarterHourUp, detail: entry, person or total, approvedStates?, describe?, roleId? when roles are listed, taxCode? when taxed}); copy mapping and rate exactly:',
+          ...targets.timeBilling.map((t) => JSON.stringify(t)),
+        ]
+      : []),
     // RATED-SOURCES-1: the Customize screen's collect button choices.
     ...(targets.collect?.length
       ? [

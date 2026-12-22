@@ -10,6 +10,8 @@ import {
   docgenLineNumberFieldId,
   type DocumentGenerationBillTarget,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationRelationLines,
+  type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
 import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
@@ -44,6 +46,13 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import {
+  draftedElsewhere,
+  draftReads,
+  draftWords,
+  invoiceTypesOf,
+  openDraftsOf,
+} from './docgen-open-drafts.js';
+import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
@@ -70,7 +79,7 @@ import {
   takenSource,
   type TakenUnit,
 } from './docgen-taken.js';
-import { handTypedBills, issueOf } from './docgen-hand-typed.js';
+import { handTypedBills } from './docgen-hand-typed.js';
 import {
   centsText,
   handTypedSentences,
@@ -120,7 +129,10 @@ import { holdBusinessWriteFence } from './write-fence.js';
  * quantity, and the database refuses a second claim (supplied_quantity_claims).
  */
 type Entity = StorageTargetPayloadV1['entities'][number];
-type Bill = DocumentGenerationBillTarget;
+type Bill = DocumentGenerationBillTarget & {
+  readonly lines:
+    DocumentGenerationRelationLines | DocumentGenerationTakenLines;
+};
 
 function refused(reason: string): never {
   throw Object.assign(new Error(reason), {
@@ -176,7 +188,7 @@ export function sourceStateFieldId(
 /** The supply key prefix of one source record (W2c). */
 export function billKeyPrefix(
   decl: DocumentGenerationDeclaration,
-  bill: Bill,
+  bill: DocumentGenerationBillTarget,
   sourceId: string,
 ): string {
   // A taken claim's key names no invoice type: a live claim on another type
@@ -190,6 +202,8 @@ export function billKeyPrefix(
         sourceId,
       ]).slice(0, -1) + ','
     );
+  if (bill.lines.kind === 'time')
+    throw new Error('Clocked time has its own supply key.');
   return (
     JSON.stringify([
       decl.sourceEntityId,
@@ -328,11 +342,14 @@ export async function executeBill(
       : undefined;
   if (taken)
     await requireSlipRead(ctx, r, taken.slipEntityId, company, refused);
-  const issue = issueOf(
+  // The button's own invoice type; for what was taken the others are asked
+  // too, because its claims name no invoice type.
+  const [issue, ...otherTypes] = invoiceTypesOf(
     r.view.projections.operation.payload,
     bill.documentEntityId,
   );
-  if (!issue?.item.lines) throw unbound();
+  if (issue?.item.entityId !== bill.documentEntityId || !issue.item.lines)
+    throw unbound();
   const item = issue.item;
   const document = entityOf(item.entityId);
   const describeFieldId =
@@ -484,7 +501,7 @@ export async function executeBill(
     r.view,
     ctx.queryGateway,
     company,
-    toldBill,
+    [...toldBill, ...(taken ? otherTypes.flatMap(draftReads) : [])],
   );
   const mutation = new PostgresTrustService(
     ctx.pool,
@@ -626,6 +643,19 @@ export async function executeBill(
         tenantScope,
         supplied.filter((row) => !row.issued).map((row) => row.line_id),
       );
+      const elsewhere = taken
+        ? await draftedElsewhere(
+            client,
+            storage,
+            otherTypes,
+            tenantScope,
+            supplied
+              .filter((row) => !row.issued && !states.has(row.line_id))
+              .map((row) => row.line_id),
+          )
+        : new Map<string, never>();
+      /** Claims of a removed line or draft of another type: free again. */
+      const stranded: string[] = [];
       const liveLines = new Map(read.lines.map((l) => [l.record_id, l]));
       const takenUnits = taken
         ? await taken.read(client, company, sourceId)
@@ -671,7 +701,10 @@ export async function executeBill(
         total: line.cells.total ?? null,
       });
       /** Source line -> a claim on it that is more than its slip has out. */
-      const cameBack = new Map<string, { back: string; documentId: string }>();
+      const cameBack = new Map<
+        string,
+        { back: string; documentId: string; issued: boolean }
+      >();
       /** Source line -> what live rows claim of it; drafts are added below. */
       const claimed = new Map<
         string,
@@ -773,8 +806,13 @@ export async function executeBill(
         const returned =
           row.quantity !== null && compareDecimal(row.quantity, out) > 0;
         const now = states.get(row.line_id);
-        // A draft row found in no line of this invoice type is on another
-        // type's draft: it keeps its claim, never released on a guess.
+        const other = now ? undefined : elsewhere.get(row.line_id);
+        if (!row.issued && other && !other.live) {
+          stranded.push(row.line_id);
+          continue;
+        }
+        // On a live draft of another type it keeps its claim, and so does one
+        // found in no type: never released on a guess.
         if (row.issued || (taken && !now)) {
           covered.add(unitId);
           const claim = [plainDecimal(row.quantity ?? '0'), unit?.unit]
@@ -783,24 +821,38 @@ export async function executeBill(
           const what = `${line ? `${nameOf(line)}: ` : ''}${claim} taken on ${unit?.slipName ?? 'a slip'}`;
           if (returned) {
             const back = plainDecimal(subtractDecimal(row.quantity!, out));
-            cameBack.set(lineId, { back, documentId: row.item_id });
+            cameBack.set(lineId, {
+              back,
+              documentId: row.item_id,
+              issued: row.issued,
+            });
             // Said on every press, whatever else this press does.
-            const bill = await billName(row.item_id);
+            const bill = row.issued ? await billName(row.item_id) : '';
+            if (row.issued)
+              notes.push(
+                ofTaken(
+                  `${what} is billed on ${bill}, but ${back} of it came back. Void ${bill} to correct it.`,
+                  'Goods billed from this record came back, and their bill still charges for them.',
+                  toldBill,
+                ),
+              );
+          }
+          if (!row.issued)
             notes.push(
-              ofTaken(
-                row.issued
-                  ? `${what} is billed on ${bill}, but ${back} of it came back. Void ${bill} to correct it.`
-                  : `${what} is on a draft of another bill type, but ${back} of it came back. Press the button that drafted it again.`,
-                'Goods billed from this record came back, and their bill still charges for them.',
-                toldBill,
-              ),
-            );
-          } else if (!row.issued)
-            notes.push(
-              ofTaken(
-                `${what} is already on a draft of another bill type.`,
-                'Something taken for this record is already on a draft of another bill type.',
-              ),
+              other
+                ? ofTaken(
+                    `${what} is already on ${await draftWords(client, storage, other.binding, tenantScope, row.item_id)} and is not billed here${
+                      returned
+                        ? '. Some of it came back, so that draft cannot be issued: remove the line there and press again.'
+                        : '. Issue that draft, or remove the line there and press again.'
+                    }`,
+                    'Something taken for this record is already on another draft bill.',
+                    [...told, ...draftReads(other.binding)],
+                  )
+                : ofTaken(
+                    `${what} was drafted onto a kind of bill this application no longer has, so it is not billed here. Bring that kind of bill back in Customize to issue it or to remove the line.`,
+                    'Something taken for this record was drafted onto a kind of bill this application no longer has.',
+                  ),
             );
           if (!row.issued) continue;
           if (taken) {
@@ -952,7 +1004,7 @@ export async function executeBill(
                 )
               : back
                 ? ofTaken(
-                    `${back.back} of ${lineWords(line)} on ${await billName(back.documentId)} came back. Void that bill before billing more of this line.`,
+                    `${back.back} of ${lineWords(line)} on ${await billName(back.documentId)} came back. ${back.issued ? 'Void that bill' : 'Remove its line there'} before billing more of this line.`,
                     'Goods billed from this record came back. Their bill must be voided before more of the line is billed.',
                     toldBill,
                   )
@@ -1163,6 +1215,16 @@ export async function executeBill(
         }
       // N2: a refused draft part drafts nothing; what must go still goes.
       const lines = refusals.length ? [] : drafts;
+      // The next press finds them the same way when this one is refused.
+      if (stranded.length && !refusals.length) {
+        withdraw.push(...stranded);
+        notes.push(
+          ofTaken(
+            `${stranded.length === 1 ? 'Something' : `${String(stranded.length)} lines`} taken for ${recordName} ${stranded.length === 1 ? 'was' : 'were'} on another draft bill that was removed, so ${stranded.length === 1 ? 'it is' : 'they are'} free to bill again.`,
+            'Something taken for this record was on another draft bill that was removed.',
+          ),
+        );
+      }
       const waiting: string[] = [];
       const blocked = refusals.length > 0;
       for (const row of stale.values())
@@ -1306,7 +1368,7 @@ export async function executeBill(
       // 4. Which draft: a live draft holding this source's rows, same
       // customer, currency and company (slice 2 has no gathering).
       const documentId = lines.length
-        ? [...candidates.entries()]
+        ? ([...candidates.entries()]
             .filter(
               ([, d]) =>
                 d.counterpartyId === party &&
@@ -1314,8 +1376,37 @@ export async function executeBill(
                 d.company === company,
             )
             .map(([id]) => id)
-            .sort()[0]
+            .sort()[0] ??
+          // The draft another button of this record already filled.
+          (await openDraftsOf(client, {
+            storage,
+            issue,
+            ...tenantScope,
+            company,
+            entityId: generation.sourceEntityId,
+            recordId: sourceId,
+            counterpartyId: party ?? '',
+            currency: currency ?? '',
+          })))
         : undefined;
+      // A removed draft's own line goes with it, in its own type's table.
+      for (const binding of otherTypes) {
+        const gone = stranded.filter(
+          (id) =>
+            withdraw.includes(id) && elsewhere.get(id)?.binding === binding,
+        );
+        if (gone.length)
+          await writeSuppliedDraft(client, {
+            storage,
+            issue: binding,
+            ...tenantScope,
+            company,
+            counterpartyId: party ?? '',
+            currency: currency ?? '',
+            lines: [],
+            withdraw: gone,
+          });
+      }
       const written = await writeSuppliedDraft(client, {
         storage,
         issue,

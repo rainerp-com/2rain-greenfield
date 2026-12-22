@@ -32,6 +32,11 @@ import {
 } from './document-generation.js';
 import { relationLabels } from './relation-labels.js';
 import {
+  draftTimeBilling,
+  TimeBillingDraft,
+  type TimeBillingTarget,
+} from './time-billing-draft.js';
+import {
   CollectDraft,
   draftCollect,
   type CollectTarget,
@@ -1116,6 +1121,14 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   billDiscounts: BillDiscounts.optional(),
   // RATED-SOURCES-1: the Customize screen's collect form (collect-draft.ts).
   collect: CollectDraft.optional(),
+  // HOURS-TO-BILL-1: the Customize screen's clocked-time form.
+  time: TimeBillingDraft.optional(),
+});
+
+const TimeButtonDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().trim().min(1).max(60),
+  time: TimeBillingDraft,
 });
 
 const CollectButtonDraft = z.strictObject({
@@ -1137,9 +1150,27 @@ export function draftDocumentGenerationFromInput(
     readonly documentGenerations?: readonly DocumentGenerationTarget[];
     readonly lineBilling?: readonly LineBillingTarget[];
     readonly collect?: readonly CollectTarget[];
+    readonly timeBilling?: readonly TimeBillingTarget[];
   },
   input: unknown,
 ): DeclareDocumentGeneration {
+  // HOURS-TO-BILL-1: a clocked-time choice names only kind, label and time.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { time?: unknown }).time !== undefined
+  ) {
+    const parsed = TimeButtonDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'A button that bills clocked time has only kind, label and time (a listed mapping and rate, the rounding and the detail).',
+      );
+    return draftTimeBilling(
+      targets.timeBilling ?? [],
+      parsed.data.label,
+      parsed.data.time,
+    );
+  }
   // RATED-SOURCES-1: a collect choice names only kind, label and collect.
   if (
     input &&

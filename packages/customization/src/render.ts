@@ -32,8 +32,9 @@ import {
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import type {
-  DocumentGenerationBillTarget,
   DocumentGenerationDeclaration,
+  DocumentGenerationRelationLines,
+  DocumentGenerationTakenLines,
   PostingRuleDeclaration,
 } from '@north-star/canonical-model';
 import {
@@ -3307,12 +3308,11 @@ function structureSentences(from: DiffDefinition, to: DiffDefinition) {
  */
 function pricedBillWords(
   to: DiffDefinition,
-  bill: DocumentGenerationBillTarget,
+  lines: DocumentGenerationRelationLines | DocumentGenerationTakenLines,
   document: string,
   named: (id: string) => string,
 ): string {
   const def = to as unknown as VersionedNormalizedApplicationPackage;
-  const lines = bill.lines;
   // BILL-TAKEN-1: what was taken never goes onto a document that prices it.
   const priced =
     lines.kind === 'taken' ? null : chosenDiscounts(def, lines.copy);
@@ -3364,10 +3364,15 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
     const { target } = button;
     if (
       target.kind !== 'bill' ||
+      target.lines.kind === 'time' ||
       from.documentGenerations?.some(
         (g) => g.operationId === button.operationId,
       ) ||
-      !from.relations?.some((r) => r.relationId === target.lines.relationId)
+      !from.relations?.some(
+        (r) =>
+          target.lines.kind !== 'time' &&
+          r.relationId === target.lines.relationId,
+      )
     )
       continue;
     out.add(
@@ -3516,8 +3521,62 @@ function documentGenerationSentence(
       'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice; the press reads the chosen record types, the records their prices link to and the rate tables they look up for that person, without checking that person’s own read on them, and names a record it cannot bill. A person confirms each press, also when the assistant proposes it.'
     );
   }
+  const time =
+    target.kind === 'bill' && target.lines.kind === 'time'
+      ? target.lines
+      : undefined;
+  if (target.kind === 'bill' && time) {
+    const { rate } = time;
+    const said =
+      rate.kind === 'field'
+        ? `its ${named(rate.fieldId)}`
+        : rate.kind === 'linked'
+          ? `the ${named(rate.fieldId)} of its ${named(rate.relationId)}`
+          : `the ${named(rate.valueFieldId)} of the one ${entity(rate.tableEntityId)} row${
+              rate.personRelationId || rate.match?.length
+                ? ` whose ${and([
+                    ...(rate.personRelationId
+                      ? [
+                          `${named(rate.personRelationId)} is the person who clocked the time`,
+                        ]
+                      : []),
+                    ...(rate.match ?? []).map(
+                      (m) =>
+                        `${named(m.tableKey)} is its ${named(m.recordKey)}`,
+                    ),
+                  ])}`
+                : ''
+            }`;
+    const detail = {
+      entry:
+        'one line per time entry, naming the person, the time, the rate and the day',
+      person:
+        'one line per person, naming them, their time, the rate and the days',
+      total:
+        'one line for all of it, with the time, the rate and the days, and no names',
+    }[time.detail];
+    const rounding =
+      time.rounding === 'exact'
+        ? 'Time is billed exactly as clocked'
+        : 'Each time entry is billed up to the next quarter of an hour';
+    const approved = time.approvedStateIds
+      ? `Only approved time is billed: the record must be ${stateNames(time.approvedStateIds)}, and time that ended after it got there is left out and named. `
+      : 'All finished time is billed; nobody has to approve it first. ';
+    const holds = target.holdStateIds?.length
+      ? ` or it leaves ${stateNames(target.holdStateIds)}`
+      : '';
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: the time clocked on it becomes lines on a draft ${entity(target.documentEntityId)} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}: ${detail}, written in ${named(time.describeFieldId)}${time.role ? `, posting to ${postingRoleLabel(time.role.roleId)}` : ''}${!time.taxCode ? '' : 'code' in time.taxCode ? `, tax ${time.taxCode.code}` : `, tax code from ${named(time.taxCode.fieldId)}`}. ` +
+      `An hour is sold at ${said}, read at each press, in the record’s currency, so time clocked before a new rate is billed at the new one; a draft follows it at the next press, and an issued invoice never changes. The press reads the rate without checking that the person may open the record it is kept on; the invoice line shows it. This is a selling rate: pay rates are not read and not shown. ` +
+      `${rounding}; each line’s amount is rounded once, to the cent. ${approved}` +
+      `Each time entry is billed once; voiding the invoice frees it. Time that changes after it was invoiced is named at the next press, never billed again by itself. A drafted line stays on its invoice until the customer, currency or company changes${holds}; then press again. ` +
+      'Time also typed as a charge on the record’s own lines is billed there too; use one of the two. ' +
+      'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission), may read the record and may see its time. A person confirms each press, also when the assistant proposes it.'
+    );
+  }
   if (target.kind === 'bill') {
-    const lines = target.lines;
+    const lines = target.lines as
+      DocumentGenerationRelationLines | DocumentGenerationTakenLines;
     const role = lines.role;
     const roleText = !role
       ? ''
@@ -3572,7 +3631,9 @@ function documentGenerationSentence(
         ? 'Each line counts as earned on the day of the press, so the invoice day must be that day or later.'
         : target.earned.kind === 'taken'
           ? ''
-          : `Each line counts as earned on its ${named(target.earned.fieldId)} date; a line dated after the invoice's day keeps the invoice from issuing.`;
+          : target.earned.kind === 'worked'
+            ? ''
+            : `Each line counts as earned on its ${named(target.earned.fieldId)} date; a line dated after the invoice's day keeps the invoice from issuing.`;
     // BILL-TAKEN-1: what the lines took from stock, not what they ask for.
     if (lines.kind === 'taken')
       return (
@@ -3593,12 +3654,13 @@ function documentGenerationSentence(
       (g) =>
         g.operationId !== generation.operationId &&
         g.target.kind === 'bill' &&
+        g.target.lines.kind === 'relation' &&
         g.target.lines.relationId === lines.relationId,
     );
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
-      pricedBillWords(to, target, document, named) +
+      pricedBillWords(to, lines, document, named) +
       'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +
       (lines.lock === 'notIssued'
         ? ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be changed or archived.`

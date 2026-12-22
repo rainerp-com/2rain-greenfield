@@ -309,7 +309,9 @@ function buildGeneration(
         : target.kind === 'bill'
           ? target.lines.kind === 'taken'
             ? `Bill what this ${sourceLabel} took from stock and has not billed yet, onto a draft ${String(created.label)}.`
-            : `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
+            : target.lines.kind === 'time'
+              ? `Bill the time clocked on this ${sourceLabel} that is not billed yet, onto a draft ${String(created.label)}.`
+              : `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
           : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
@@ -380,6 +382,54 @@ function billDeclaration(
     ?.targetId;
   if (typeof lineEntityId !== 'string')
     return 'Choose an invoice type: a receivable with lines.';
+  const holdStates = bill.holdStates ?? patch.gate?.states;
+  const shared = {
+    kind: 'bill' as const,
+    documentEntityId: bill.document,
+    counterpartyRelationId: bill.counterparty,
+    currency: bill.currency,
+  };
+  const fence = bill.fence?.length ? { fenceFieldIds: bill.fence } : {};
+  if (bill.lines.kind === 'time') {
+    const { rate, approved, describe, ...time } = bill.lines;
+    // Approved time stays billed only while the record stays approved.
+    const held = bill.holdStates ?? approved?.states ?? patch.gate?.states;
+    return {
+      lineEntityId,
+      target: {
+        ...shared,
+        lines: {
+          ...time,
+          rate:
+            'table' in rate
+              ? {
+                  kind: 'lookup',
+                  tableEntityId: rate.table,
+                  valueFieldId: rate.value,
+                  ...(rate.person && { personRelationId: rate.person }),
+                  ...(rate.match && {
+                    match: rate.match.map((m) => ({
+                      tableKey: m.table,
+                      recordKey: m.record,
+                    })),
+                  }),
+                }
+              : 'via' in rate
+                ? {
+                    kind: 'linked',
+                    relationId: rate.via,
+                    fieldId: rate.fieldId,
+                  }
+                : { kind: 'field', fieldId: rate.fieldId },
+          ...(approved && { approvedStateIds: approved.states }),
+          describeFieldId: describe,
+        },
+        earned: bill.earned,
+        ...fence,
+        ...(held?.length && { holdStateIds: held }),
+      },
+    };
+  }
   const role = bill.lines.role;
   let compiledRole:
     | { roleId: string }
@@ -406,8 +456,7 @@ function billDeclaration(
     }
     compiledRole = { fieldId: role.fieldId, map };
   } else if (role) compiledRole = { roleId: role.roleId };
-  const holdStates = bill.holdStates ?? patch.gate?.states;
-  const shared = {
+  const extras = {
     ...(compiledRole && { role: compiledRole }),
     ...(bill.lines.taxCode && { taxCode: bill.lines.taxCode }),
     ...(bill.lines.copy?.length && { copy: bill.lines.copy }),
@@ -431,26 +480,23 @@ function billDeclaration(
       priceFieldId: bill.lines.price,
       ...(bill.lines.total && { totalFieldId: bill.lines.total }),
       ...(bill.lines.describe && { describeFieldId: bill.lines.describe }),
-      ...shared,
+      ...extras,
     };
   } else
     compiledLines = {
       kind: 'relation',
       relationId: bill.lines.relation,
       amountFieldId: bill.lines.amount,
-      ...shared,
+      ...extras,
       ...(bill.lines.lock && { lock: bill.lines.lock }),
     };
   return {
     lineEntityId,
     target: {
-      kind: 'bill',
-      documentEntityId: bill.document,
-      counterpartyRelationId: bill.counterparty,
-      currency: bill.currency,
+      ...shared,
       lines: compiledLines,
       earned: bill.earned,
-      ...(bill.fence?.length && { fenceFieldIds: bill.fence }),
+      ...fence,
       ...(holdStates?.length && { holdStateIds: holdStates }),
     },
   };

@@ -42,6 +42,8 @@ const earned = z.union([
   z.strictObject({ kind: z.literal('pressDay') }),
   // BILL-TAKEN-1: the day each quantity was taken; only with `taken` lines.
   z.strictObject({ kind: z.literal('taken') }),
+  // HOURS-TO-BILL-1: the last day a line's time was worked; only with `time`.
+  z.strictObject({ kind: z.literal('worked') }),
 ]);
 const lineSource = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -69,6 +71,37 @@ const lineSource = z.discriminatedUnion('kind', [
     role: role.optional(),
     taxCode: tax.optional(),
     copy: map.optional(),
+  }),
+  /**
+   * HOURS-TO-BILL-1: the time people clocked on the source record, at a
+   * selling `rate` per hour: a number of the record, of a record it links to
+   * (`via`), or `value` of the one row of an owner-built `table` that names
+   * the person (`person`, a link of the row) and equals the record's own
+   * values (`match`). `describe` is a text field of the invoice line.
+   */
+  z.strictObject({
+    kind: z.literal('time'),
+    rate: z.union([
+      z.strictObject({ fieldId: id }),
+      z.strictObject({ via: id, fieldId: id }),
+      z.strictObject({
+        table: id,
+        value: id,
+        person: id.optional(),
+        match: z
+          .array(z.strictObject({ table: id, record: id }))
+          .min(1)
+          .max(4)
+          .optional(),
+      }),
+    ]),
+    rounding: z.enum(['exact', 'quarterHourUp']),
+    detail: z.enum(['entry', 'person', 'total']),
+    /** Only time that ended before the record entered one of these states. */
+    approved: z.strictObject({ states: z.array(id).min(1).max(12) }).optional(),
+    describe: id,
+    role: z.strictObject({ roleId: id }).optional(),
+    taxCode: tax.optional(),
   }),
 ]);
 
@@ -220,13 +253,18 @@ export function generationStem(patch: DeclareDocumentGeneration): string {
       : patch.target.kind === 'bill'
         ? patch.target.document
         : undefined;
-  return (
+  const stem = (
     to === undefined
       ? `${local(patch.source)}_collect`
       : `${local(patch.source)}_${local(to)}`
   )
     .slice(0, 64)
     .replace(/_+$/u, '');
+  // HOURS-TO-BILL-1: the same record may bill its lines and its time onto one
+  // invoice type, by two buttons.
+  return patch.target.kind === 'bill' && patch.target.lines.kind === 'time'
+    ? `${stem.slice(0, 59).replace(/_+$/u, '')}_time`
+    : stem;
 }
 
 export function deriveGenerationIds(

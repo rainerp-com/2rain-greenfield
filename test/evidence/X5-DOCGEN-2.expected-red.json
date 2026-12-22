@@ -23,8 +23,8 @@
       "name": "docgen2-line-revision-unfenced",
       "claim": "D5 (wrong amount): a drafted line is fenced at its source line revision, so an amount changed after billing holds the invoice; without the comparison the invoice issues at the old amount.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "          current.revision !== String(source.revision)\n",
-      "replacement": "          false\n",
+      "original": "            current.revision !== String(source.revision))\n",
+      "replacement": "            false)\n",
       "test": {
         "files": ["test/postgres/docgen-bill.test.ts"]
       },
