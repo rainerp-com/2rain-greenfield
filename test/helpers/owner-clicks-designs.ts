@@ -254,6 +254,55 @@ export async function clickRoleDesign(
   );
 }
 
+/** BUILDER-EXISTING-1: the boxes of "Add to <record type>", by their words. */
+export interface ClickedAdditions {
+  readonly type: string;
+  readonly title: string;
+  readonly boxes: readonly string[];
+  readonly invoice: {
+    readonly name: string;
+    readonly from: string;
+    readonly prefix: string;
+    readonly payment: {
+      readonly name: string;
+      readonly prefix: string;
+      readonly application: string;
+    };
+  };
+  /** Sentences the preview must show about the records already there. */
+  readonly says: readonly RegExp[];
+}
+
+/**
+ * BUILDER-EXISTING-1: on the page of a record that exists already, More and
+ * Customize, then "Add to <its type>": tick, fill in, preview, read what
+ * happens to existing records, save and send.
+ */
+export async function clickAdditions(o: OwnerClicks, design: ClickedAdditions) {
+  await o.press('Customize');
+  assert.equal(await o.heading(), 'Customize');
+  const form = () => o.form('Preview additions');
+  await o.reveal('Add to ' + design.type);
+  for (const box of design.boxes) await o.tick(box, form());
+  await o.reveal('Customer invoice for its lines', form());
+  const { invoice } = design;
+  await o.fill('Invoice record name', invoice.name, form());
+  await o.fill('Bill this amount to this customer', invoice.from, form());
+  await o.fill('Invoice number prefix', invoice.prefix, form());
+  await o.fill('Payment record name', invoice.payment.name, form());
+  await o.fill('Payment number prefix', invoice.payment.prefix, form());
+  await o.fill(
+    'Payment application record name',
+    invoice.payment.application,
+    form(),
+  );
+  await o.press('Preview additions');
+  const shown = await o.text();
+  for (const sentence of design.says)
+    assert.match(shown, sentence, 'the preview does not say it');
+  return saveAndSend(o, invoice.name, design.title);
+}
+
 /** A supplier bill against a priced receipt (the Builder's charge form). */
 export async function clickBillDesign(
   o: OwnerClicks,
