@@ -2096,8 +2096,6 @@ export class PostgresInventoryPostingService {
           : isDocumentPosting(posting) &&
               posting.binding.block.effect === 'return' &&
               posting.request.image.original &&
-              // RETURN-PART-2: what is set aside is never held for a record.
-              !posting.request.image.returnPlace &&
               this.#binding.fulfillment
             ? await planLineStockPutBackHold(
                 client,
@@ -2107,13 +2105,16 @@ export class PostgresInventoryPostingService {
                 context,
                 posting.request.company,
                 posting.request.image.original.record,
-                posting.request.image.lines.map((line) => ({
-                  slipLineId: line.id,
-                  itemId: line.itemId,
-                  locationId: line.locationId,
-                  unitId: line.unitId,
-                  quantity: line.quantity,
-                })),
+                // RETURN-PART-2: what is set aside is never held for a record.
+                posting.request.image.lines
+                  .filter((line) => !line.returnPlace)
+                  .map((line) => ({
+                    slipLineId: line.id,
+                    itemId: line.itemId,
+                    locationId: line.locationId,
+                    unitId: line.unitId,
+                    quantity: line.quantity,
+                  })),
               )
             : null;
       const negativeStockFlag = await enforceNegativeStock(

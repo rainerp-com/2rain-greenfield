@@ -153,6 +153,13 @@ export function isStaffStockPlan(value: unknown): value is StaffStockPlan {
   return STAFF_STOCK_PLANS.some((plan) => plan === value);
 }
 
+/** RETURN-PART-2: the choices whose lines take stock, so slips come back. */
+export const takesStaffStock = (stock: unknown): boolean =>
+  stock === true ||
+  stock === 'withCost' ||
+  stock === 'demandAndTake' ||
+  stock === 'demandAndTakeWithCost';
+
 export interface StaffLineColumn {
   readonly label: string;
   readonly format: (typeof STAFF_LINE_FORMATS)[number];

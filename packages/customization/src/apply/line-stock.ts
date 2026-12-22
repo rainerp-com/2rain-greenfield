@@ -791,14 +791,6 @@ function addPartReturns(
       },
       [],
     ) ??
-    (heldBack
-      ? addLink(work, {
-          kind: 'addLink',
-          entity: back,
-          label: 'Put in',
-          target: place,
-        })
-      : null) ??
     addLineTable(work, {
       kind: 'addLineTable',
       entity: back,
@@ -821,7 +813,17 @@ function addPartReturns(
       label: 'Slip line',
       target: slipLine,
       required: true,
-    });
+    }) ??
+    // On the new line, never on the return: a link added later to a type in
+    // use must not point to a record every company shares.
+    (heldBack
+      ? addLink(work, {
+          kind: 'addLink',
+          entity: lines,
+          label: 'Put in',
+          target: place,
+        })
+      : null);
   if (problem) return problem;
   const made = list(work, 'relations').filter((r) => !before.has(r.relationId));
   const link = (source: string, target: string) => {
@@ -836,7 +838,7 @@ function addPartReturns(
   };
   const relation = link(lines, back);
   const originalLine = link(lines, slipLine);
-  const returnTo = heldBack ? link(back, place) : undefined;
+  const putIn = heldBack ? link(lines, place) : undefined;
   const answer = (label: string) =>
     (
       (
@@ -846,18 +848,18 @@ function addPartReturns(
     )?.find((o) => o.label === label)?.optionId;
   const yes = answer('Yes');
   const no = answer('No');
-  if (!relation || !originalLine || !yes || !no || (heldBack && !returnTo))
+  if (!relation || !originalLine || !yes || !no || (heldBack && !putIn))
     return invalid(LINE_STOCK_SENTENCES.catalog);
   const binding = posting.documentPosting as Json;
   posting.documentPosting = {
     ...binding,
     bindingVersion: 'documentStock/v7',
-    roles: { ...(binding.roles as Json), ...(returnTo && { returnTo }) },
     lines: {
       entity: lines,
       relation,
       originalLine,
       quantity: `${lines.replace(':entity.', ':field.')}_quantity`,
+      ...(putIn && { place: putIn }),
     },
   };
   const stock = take.lineStock as Json;

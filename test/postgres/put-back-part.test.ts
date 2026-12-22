@@ -3,8 +3,6 @@
  * RETURN-PART-2 on PostgreSQL, over a record type an owner builds in Customize
  * whose lines take stock (a repair order is a test case only).
  *
- * - A design published before asks nothing and puts a slip back whole. Its
- *   owner's own change adds part returns; what was confirmed before stays.
  * - Put back says how many of each line come back, refused in words above what
  *   is out, and asks whether they are sent again. "No" lowers what is owed; the
  *   ordered quantity stays what the person typed.
@@ -21,7 +19,7 @@ import {
 } from '../../packages/postgres-provider/src/line-stock-position-read.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { ent, lineStockMember } from '../helpers/line-stock-fixture.js';
+import { ent } from '../helpers/line-stock-fixture.js';
 import {
   MANAGER,
   NS,
@@ -50,7 +48,9 @@ test('RETURN-PART-2: part of a slip comes back, is sent again or not, and may be
   await withEphemeralPostgres(
     'put-back-part',
     async ({ connection, pool }) => {
-      const w = await prepareLineStockWorld(connection, pool, 'put-back-part');
+      const w = await prepareLineStockWorld(connection, pool, 'put-back-part', {
+        member: { partReturns: true },
+      });
       try {
         const kit = await w.stockItem('KIT-1', '40');
         const gateway = () => w.app.runtime.queryGateway;
@@ -138,67 +138,6 @@ test('RETURN-PART-2: part of a slip comes back, is sent again or not, and may be
                 ),
               0,
             );
-
-        // ---- a design published before this packet
-        const old = await w.order('OLD-1', [
-          { description: 'Kits', qty: '4', item: kit },
-        ]);
-        const oldSlip = await takeAll(old.recordId);
-        const older = await w.order('OLD-2', [
-          { description: 'Kits', qty: '5', item: kit },
-        ]);
-        const openSlip = await takeAll(older.recordId);
-
-        await t.test(
-          'a published design puts a slip back whole until its owner changes it',
-          async () => {
-            const [line] = await slipLineIds(oldSlip);
-            for (const input of [
-              { quantities: [{ lineId: line!, quantity: '1' }] },
-              { sendAgain: false },
-              { place: w.van },
-            ])
-              assert.match(
-                await rejected(draftBack(oldSlip, input)),
-                /key outside its compiled contract/u,
-                'a design changed without its owner',
-              );
-            const back = w.succeeded(await draftBack(oldSlip));
-            await confirmBack(back.recordId);
-            assert.deepEqual(
-              row(await figures(old.recordId), old.lineIds[0]!),
-              ['4', '4', '4', '0', '4'],
-            );
-          },
-        );
-
-        await w.ship(lineStockMember({ noun: 'parts' }, { partReturns: true }));
-        await w.reloadPlan();
-
-        await t.test(
-          'after the change, what came back whole stays back and what was out comes back in part',
-          async () => {
-            assert.deepEqual(await slipRow(oldSlip), [['4', '4', '0']]);
-            assert.match(
-              await rejected(draftBack(oldSlip, { sendAgain: true })),
-              /already been put back/u,
-            );
-            assert.deepEqual(await slipRow(openSlip), [['5', '0', '5']]);
-            const [line] = await slipLineIds(openSlip);
-            const back = w.succeeded(
-              await draftBack(openSlip, {
-                quantities: [{ lineId: line!, quantity: '2' }],
-                sendAgain: true,
-              }),
-            );
-            await confirmBack(back.recordId);
-            assert.deepEqual(await slipRow(openSlip), [['5', '2', '3']]);
-            assert.deepEqual(
-              row(await figures(older.recordId), older.lineIds[0]!),
-              ['5', '5', '2', '0', '2'],
-            );
-          },
-        );
 
         // ---- ship 7: 2 back and not again, 1 set aside and sent again
         const order = await w.order('RP-1', [

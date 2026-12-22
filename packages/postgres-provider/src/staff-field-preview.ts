@@ -613,6 +613,7 @@ export function staffFieldPreview(
         readonly stockLimitLabel?: string;
         readonly enteredUnits?: true;
         readonly openApproval?: true;
+        readonly partReturns?: true;
         readonly recordCost?: true;
         readonly timeEntries?: true;
         readonly invoice?: {
@@ -1108,6 +1109,9 @@ export function staffFieldPreview(
                             ...(target.document.openApproval !== undefined && {
                               openApproval: target.document.openApproval,
                             }),
+                            ...(target.document.partReturns !== undefined && {
+                              partReturns: target.document.partReturns,
+                            }),
                             ...(target.document.recordCost !== undefined && {
                               recordCost: target.document.recordCost,
                             }),
@@ -1206,6 +1210,9 @@ export function staffFieldPreview(
         }),
         ...(target.document?.openApproval && {
           openApprovalAvailable: true as const,
+        }),
+        ...(target.document?.partReturns && {
+          partReturnsAvailable: true as const,
         }),
         ...(target.document?.timeEntries && {
           timeEntriesAvailable: true as const,

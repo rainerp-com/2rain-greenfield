@@ -332,10 +332,17 @@ export class DocumentStockExecutor {
         ({ binding: b }) =>
           b.return.returnOperation === request.definition.operationId,
       )?.binding.return.sendAgain;
-      const place =
-        image.returnPlace && locations.get(image.lines[0]!.locationId);
+      const places = new Set(
+        image.lines.flatMap((l) =>
+          l.returnPlace ? [locations.get(l.returnPlace)!] : [],
+        ),
+      );
       return [
-        ...(place ? [`They go to ${place}, whose stock is not offered.`] : []),
+        ...(places.size
+          ? [
+              `${image.lines.every((l) => l.returnPlace) ? 'They go' : 'Some go'} to ${[...places].join(' and ')}, whose stock is not offered.`,
+            ]
+          : []),
         ...(again
           ? [
               header.values[again.field] === again.no
@@ -532,7 +539,6 @@ export class DocumentStockExecutor {
               }
             : {}),
           ...(p.image.part ? { partReturn: true } : {}),
-          ...(p.image.returnPlace ? { returnPlace: p.image.returnPlace } : {}),
           ...(p.image.costDigest &&
           object(request.input) &&
           object(request.input.arguments)

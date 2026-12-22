@@ -120,8 +120,8 @@ export function documentStockBinding(
           parent: relation(block.lines.relation),
           originalLine: relation(block.lines.originalLine),
           quantity: column(entity(block.lines.entity), block.lines.quantity),
+          ...(block.lines.place && { place: link(block.lines.place) }),
         },
-        ...(block.roles.returnTo && { returnTo: link(block.roles.returnTo) }),
       }),
     dependencies,
     header,
@@ -161,9 +161,9 @@ export interface DocumentStockBinding {
     parent: Relation;
     originalLine: Relation;
     quantity: string;
+    /** RETURN-PART-2: a line's own optional place for what comes back. */
+    place?: BoundLink;
   };
-  /** RETURN-PART-2: the return's own optional place for what comes back. */
-  returnTo?: BoundLink;
   header: Entity;
   line: Entity;
   parent: Relation;
@@ -185,6 +185,9 @@ export interface DocumentStockLine {
   unitId: string;
   quantity: string;
   originalMovementId?: string;
+  /** RETURN-PART-2: the place this line names instead of the original one; it
+   * is `locationId` then. */
+  returnPlace?: string;
   unitCost?: string;
   currency?: string;
 }
@@ -204,8 +207,6 @@ export interface DocumentStockImage {
     taken: Readonly<Record<string, string>>;
     lines: readonly { id: string; revision: string }[];
   };
-  /** RETURN-PART-2: the place this return names instead of the original one. */
-  returnPlace?: string;
   references: string;
 }
 /** The one status whose stock is offered; every other one holds it back. */
@@ -290,11 +291,9 @@ export async function readDocumentStock(
     prior: string;
     effective: Date;
     original: string | null;
-    place: string | null;
   }>(
     `SELECT h.revision,h.${q(b.state)} AS state,h.${q(b.effective)} AS effective,
       ${b.original ? 'h.' + q(b.original.link.rel.relationColumn.physicalName) : 'NULL'} AS original,
-      ${b.returnTo ? 'h.' + q(b.returnTo.rel.relationColumn.physicalName) : 'NULL'} AS place,
       (to_jsonb(h)-'revision'-$5::text)::text AS prior FROM ${table(b.header)} h
       WHERE (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=($1,$2,$3,$4) AND h.archived_at IS NULL
       ${lock && !b.original ? 'FOR NO KEY UPDATE' : ''}`,
@@ -302,9 +301,6 @@ export async function readDocumentStock(
   );
   if (!h || (reviewedOriginal && h.original !== reviewedOriginal))
     return unavailable();
-  const place = h.place ?? undefined;
-  if (place && b.returnTo && h.state === b.block.state.from)
-    await requireHeldBackPlace(client, ctx, company, b.returnTo.target, place);
   // A declared SavedDateTime's logical field column is its UTC instant. The
   // other columns carry the civil capture and never enter movement ordering.
   const effectiveAt =
@@ -325,6 +321,13 @@ export async function readDocumentStock(
       scope,
     );
   const original = b.original;
+  // RETURN-PART-2: the place this return's own line names for the slip line.
+  const own = b.part;
+  const named = own?.place
+    ? `LEFT JOIN LATERAL (SELECT r.${q(own.place.rel.relationColumn.physicalName)} AS place FROM ${table(own.line)} r
+        WHERE (r.tenant_id,r.environment_id,r.legal_entity_id,r.${q(own.parent.relationColumn.physicalName)},r.${q(own.originalLine.relationColumn.physicalName)})=($1,$2,$3,$9,f.source_line_id)
+          AND r.archived_at IS NULL ORDER BY r.record_id LIMIT 1) named ON true`
+    : '';
   const result = original
     ? await client.query<
         DocumentStockLine & {
@@ -333,6 +336,7 @@ export async function readDocumentStock(
           originalRevision: string;
           returned: string | null;
           own: string | null;
+          returnPlace: string | null;
         }
       >(
         `WITH basis AS (SELECT * FROM jsonb_to_recordset(north_star_internal.inventory_return_basis($5,$3,$4,$9)) f(
@@ -342,15 +346,16 @@ export async function readDocumentStock(
     SELECT f.source_line_id AS id, f.source_revision::text AS revision, f.movement_id AS "originalMovementId", f.transaction_id AS transaction,
       h.revision::text AS "originalRevision", i.record_id AS "itemId",p.record_id AS "locationId",c.record_id AS "costId",
       f.base_unit_id AS "unitId",trim_scale(-f.quantity_delta)::text AS quantity,
-      trim_scale(f.returned_quantity)::text AS returned,trim_scale(f.own_quantity)::text AS own,
+      trim_scale(f.returned_quantity)::text AS returned,trim_scale(f.own_quantity)::text AS own, ${named ? 'named.place' : 'NULL'} AS "returnPlace",
       jsonb_build_array(i.revision,p.revision,c.revision,l.revision)::text AS witnesses
     FROM basis f JOIN ${table(original.link.target)} h ON
       (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=($1,$2,$3,$4)
       AND h.archived_at IS NULL AND h.${q(original.state)}=$6
     LEFT JOIN ${table(b.line)} l ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.record_id)=(h.tenant_id,h.environment_id,h.legal_entity_id,f.source_line_id)
       AND f.source_line_entity_id=$7
+    ${named}
     ${targetJoin(b.item.target, 'i', 'f.item_id', true)}
-    ${targetJoin(b.location.target, 'p', 'coalesce($10::uuid,f.location_id)', true)}
+    ${targetJoin(b.location.target, 'p', named ? 'coalesce(named.place,f.location_id)' : 'f.location_id', true)}
     ${targetJoin(b.cost.target, 'c', 'f.cost_object_record_id', true)} AND f.cost_object_entity_id=$8
     ORDER BY f.movement_id`,
         [
@@ -363,7 +368,6 @@ export async function readDocumentStock(
           b.line.entityId,
           b.cost.target.entityId,
           record,
-          place ?? null,
         ],
       )
     : undefined;
@@ -410,6 +414,17 @@ export async function readDocumentStock(
     )
   )
     return unavailable();
+  if (b.part?.place && h.state === b.block.state.from)
+    for (const place of new Set(
+      rows.flatMap((r) => ('returnPlace' in r && r.returnPlace) || []),
+    ))
+      await requireHeldBackPlace(
+        client,
+        ctx,
+        company,
+        b.part.place.target,
+        place,
+      );
   const lines = rows.map(
     ({
       id,
@@ -422,6 +437,7 @@ export async function readDocumentStock(
       unitCost,
       currency,
       originalMovementId,
+      ...stated
     }) => ({
       ...(b.price
         ? {
@@ -430,6 +446,9 @@ export async function readDocumentStock(
           }
         : {}),
       ...(originalMovementId ? { originalMovementId } : {}),
+      ...('returnPlace' in stated && stated.returnPlace
+        ? { returnPlace: stated.returnPlace }
+        : {}),
       id,
       revision,
       itemId,
@@ -467,7 +486,6 @@ export async function readDocumentStock(
     prior: h.prior,
     ...(source ? { original: source } : {}),
     ...(chosen ? { part: chosen.part } : {}),
-    ...(place ? { returnPlace: place } : {}),
     lines,
     digest,
     references: JSON.stringify(rows.map((r) => r.witnesses)),

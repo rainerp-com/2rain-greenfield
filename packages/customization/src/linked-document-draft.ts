@@ -16,6 +16,7 @@ import {
   type StaffLineValueType,
   isStaffLineFormat,
   isStaffStockPlan,
+  takesStaffStock,
   STAFF_LINE_FORMATS,
   type StaffLineColumn,
   type StaffStockPlan,
@@ -517,6 +518,8 @@ export interface LinkedDocumentChoice {
    * be taken only while it is Open, so nothing leaves before the approval.
    */
   readonly openApproval?: true;
+  /** RETURN-PART-2: part of a slip can come back. */
+  readonly partReturns?: true;
   /** OWNER-REPAIR-1: a take's cost is recorded on the record itself. */
   readonly recordCost?: true;
   /** OWNER-REPAIR-1: people clock in and out on the record. */
@@ -561,6 +564,14 @@ function linkedDocumentChange(
       !['supply', 'demand', 'demandAndTake', 'demandAndTakeWithCost'].includes(
         String(document.stock),
       ))
+  )
+    return null;
+  // Only a record whose lines take stock has slips that come back.
+  if (
+    document.partReturns !== undefined &&
+    (document.partReturns !== true ||
+      !showReturns ||
+      !takesStaffStock(document.stock))
   )
     return null;
   const journal =
@@ -940,6 +951,7 @@ function linkedDocumentChange(
       ? {
           ...action,
           returnPanel: true as const,
+          ...(document.partReturns && { partReturns: true as const }),
           ...(limitPerSlip && { limitPerSlip }),
           ...(combined &&
             document.openApproval && {
@@ -2448,6 +2460,9 @@ export function matchesLinkedDocument(
       ...(stockLimitLabel && { stockLimitLabel }),
       ...(enteredUnits && { enteredUnits: true as const }),
       ...(chosen('requireApproval') && { openApproval: true as const }),
+      ...(members.some(
+        (m) => m.kind === 'declareLineStock' && m.partReturns === true,
+      ) && { partReturns: true as const }),
       ...(chosen('declareJournalCostObject') && { recordCost: true as const }),
       ...(chosen('addTimeEntries') && { timeEntries: true as const }),
       columns,

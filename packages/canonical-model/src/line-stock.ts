@@ -814,8 +814,8 @@ export function hasLineStockReturnChoices(value: unknown): boolean {
         record(lineStock.return) &&
         Object.hasOwn(lineStock.return, 'sendAgain')) ||
       (record(documentPosting) &&
-        record(documentPosting.roles) &&
-        Object.hasOwn(documentPosting.roles, 'returnTo')),
+        record(documentPosting.lines) &&
+        Object.hasOwn(documentPosting.lines, 'place')),
   );
 }
 
@@ -1552,6 +1552,10 @@ export const LINE_STOCK_PUT_BACK_KEYS: readonly string[] = Object.freeze([
   LINE_STOCK_SEND_AGAIN,
   LINE_STOCK_RETURN_PLACE,
 ]);
+/** RETURN-PART-2: what part returns are, for the author and the approver. */
+export const PART_RETURNS_SENTENCE =
+  'Put back asks how many of each line come back, never more than is still out, and whether they are sent again: if not, that much is no longer owed, and the ordered quantity stays as it was. Goods that are not to be offered again can go to a place whose stock is not offered. Putting back credits no bill.';
+
 export const SEND_AGAIN_UNANSWERED =
   'Say whether these goods are to be sent again.';
 

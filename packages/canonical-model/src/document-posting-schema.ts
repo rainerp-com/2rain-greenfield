@@ -129,6 +129,9 @@ export const DocumentPostingBinding = z.union([
       /** The return line's required link to the line it puts back. */
       originalLine: id,
       quantity: id,
+      /** RETURN-PART-2: the return line's optional link to another place, one
+       * whose stock is not offered. Empty: where it was taken from. */
+      place: id.optional(),
     }),
   }),
   // A fresh inflow is independent of any prior issue. Quantity-only is

@@ -442,8 +442,14 @@ function listAccess(
             ] as [string, string, string],
           ]
         : []),
-      ...(back.roles.returnTo
-        ? [[back.roles.returnTo, returned, ''] as [string, string, string]]
+      ...('lines' in back && 'place' in back.lines && back.lines.place
+        ? [
+            [back.lines.place, back.lines.entity, ''] as [
+              string,
+              string,
+              string,
+            ],
+          ]
         : []),
       [binding.host.item, hostLines, ''],
       [

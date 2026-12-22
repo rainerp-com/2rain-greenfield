@@ -3,7 +3,7 @@ import type { V6AuthoredApplicationPackage } from '@north-star/canonical-model';
 import type { StaffInvoiceReceipt } from '../../canonical-model/src/record-members.js';
 import { applyCustomizationPatches } from './apply.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
-import { recordedLineStock } from './apply/line-stock.js';
+import { hasPartReturns, recordedLineStock } from './apply/line-stock.js';
 import {
   billingCautions,
   stockAccountsCaution,
@@ -29,13 +29,15 @@ import { timeEntriesTargets } from './time-clock.js';
 /**
  * BUILDER-EXISTING-1: what "New record with lines" can tick while a record
  * type is made, added to a record type that already exists: people clock in
- * and out on it, the cost of taken stock is recorded on it, and its lines are
- * billed on a customer invoice, with or without the payment. The members are
+ * and out on it, the cost of taken stock is recorded on it, part of a slip can
+ * come back (RETURN-PART-2), and its lines are billed on a customer invoice, with or without the payment. The members are
  * the ones the new-record form drafts, built by the same functions.
  */
 export interface RecordAdditions {
   readonly timeEntries?: true;
   readonly recordCost?: true;
+  /** RETURN-PART-2: part of a slip of its lines can come back. */
+  readonly partReturns?: true;
   readonly invoice?: {
     readonly label: string;
     readonly prefix: string;
@@ -64,6 +66,8 @@ export interface RecordAdditionOffers {
   readonly label: string;
   readonly timeEntries: RecordAdditionOffer;
   readonly recordCost: RecordAdditionOffer;
+  /** Only on a type whose lines take stock. */
+  readonly partReturns?: RecordAdditionOffer;
   /** What else to know before billing here; `stockCaution` goes with the
    * box `recordCost` alone. */
   readonly billingCautions: readonly string[];
@@ -107,12 +111,60 @@ function lineTables(authored: unknown, entityId: string) {
     }));
 }
 
-/** The take members that add the record's cost link, every choice repeated. */
-function costLinkMembers(authored: unknown, entityId: string) {
-  const found = lineTables(authored, entityId).flatMap(({ relation }) => {
+/** The lines of this type that take stock, with their two operations. */
+const takesOf = (authored: unknown, entityId: string) =>
+  lineTables(authored, entityId).flatMap(({ relation }) => {
     const recorded = recordedLineStock(authored as Row, relation);
     return recorded ? [{ relation, ...recorded }] : [];
   });
+
+/** A take member that repeats every recorded choice and adds one thing. */
+function repeated(
+  entityId: string,
+  { relation, take, issue }: ReturnType<typeof takesOf>[number],
+  adds: Row,
+) {
+  const host = (take.lineStock as Row).host as Row;
+  const location = host.location as Row;
+  return {
+    kind: 'declareLineStock',
+    schemaVersion: 'v6',
+    recordType: entityId,
+    lines: relation,
+    item: host.item,
+    quantity: host.quantity,
+    ...(host.unit !== undefined && { unit: host.unit }),
+    ...(host.limitPerSlip !== undefined && { limitPerSlip: host.limitPerSlip }),
+    location: { on: location.on, link: location.relation },
+    take: { when: 'button' },
+    costing:
+      (issue.documentPosting as Row).costing === 'movingAverage'
+        ? 'withCost'
+        : 'quantityOnly',
+    ...adds,
+  };
+}
+
+/** RETURN-PART-2: the members that let part of a slip come back; `null` when
+ * no line of this type takes stock, none when each already can. */
+function partReturnMembers(authored: unknown, entityId: string) {
+  const takes = takesOf(authored, entityId);
+  return takes.length === 0
+    ? null
+    : takes
+        .filter((found) => !hasPartReturns(authored as Row, found))
+        .map((found) =>
+          repeated(entityId, found, {
+            ...((found.issue.documentPosting as Row).costObjectLink !==
+              undefined && { costObjectLink: 'record' }),
+            partReturns: true,
+          }),
+        );
+}
+
+/** The take members that add the record's cost link, every choice repeated. */
+function costLinkMembers(authored: unknown, entityId: string) {
+  const found = takesOf(authored, entityId);
   const valued = found.filter(
     ({ issue }) => (issue.documentPosting as Row).costing === 'movingAverage',
   );
@@ -122,26 +174,9 @@ function costLinkMembers(authored: unknown, entityId: string) {
   return {
     takes: found.length > 0,
     valued: valued.length > 0,
-    members: open.map(({ relation, take }) => {
-      const host = (take.lineStock as Row).host as Row;
-      const location = host.location as Row;
-      return {
-        kind: 'declareLineStock',
-        schemaVersion: 'v6',
-        recordType: entityId,
-        lines: relation,
-        item: host.item,
-        quantity: host.quantity,
-        ...(host.unit !== undefined && { unit: host.unit }),
-        ...(host.limitPerSlip !== undefined && {
-          limitPerSlip: host.limitPerSlip,
-        }),
-        location: { on: location.on, link: location.relation },
-        take: { when: 'button' },
-        costing: 'withCost',
-        costObjectLink: 'record',
-      };
-    }),
+    members: open.map((take) =>
+      repeated(entityId, take, { costObjectLink: 'record' }),
+    ),
   };
 }
 
@@ -179,10 +214,11 @@ function costMembers(authored: unknown, entityId: string): unknown[] | string {
  * cost link of a type that already collects costs, do not.
  */
 const changesStorage = (patches: readonly unknown[]) =>
-  patches.some((m) =>
-    ['addRecordType', 'declareJournalCostObject'].includes(
-      String((m as Row).kind),
-    ),
+  patches.some(
+    (m) =>
+      ['addRecordType', 'declareJournalCostObject'].includes(
+        String((m as Row).kind),
+      ) || (m as Row).partReturns === true,
   );
 const ALONE =
   'It changes no storage, and such a change cannot be sent for review by itself yet.';
@@ -329,6 +365,14 @@ export function recordAdditionOffers(
         ? judged(cost)
         : { state: 'present' };
   const costBrings = typeof cost !== 'string' && changesStorage(cost);
+  const parts = partReturnMembers(base, entityId);
+  const partReturns: RecordAdditionOffer | undefined =
+    parts === null
+      ? undefined
+      : parts.length
+        ? judged(parts)
+        : { state: 'present' };
+  const partsOffered = partReturns?.state === 'offered';
   const stockCaution = stockAccountsCaution(base);
   return {
     entityId,
@@ -341,9 +385,12 @@ export function recordAdditionOffers(
         ? { state: 'present' }
         : carried(
             judged(timeMembers(base, entityId)),
-            billable || (linked.state === 'offered' && costBrings),
+            billable ||
+              partsOffered ||
+              (linked.state === 'offered' && costBrings),
           ),
-    recordCost: costBrings ? linked : carried(linked, billable),
+    recordCost: costBrings ? linked : carried(linked, billable || partsOffered),
+    ...(partReturns && { partReturns }),
     invoice: billed(base, entityId)
       ? { state: 'present', choices: [] }
       : !amounts.length
@@ -404,22 +451,26 @@ export function draftRecordAdditions(
   if (
     !offers ||
     !choice ||
-    !keysOf(choice, ['timeEntries', 'recordCost', 'invoice']) ||
+    !keysOf(choice, ['timeEntries', 'recordCost', 'partReturns', 'invoice']) ||
     (choice.timeEntries === undefined &&
       choice.recordCost === undefined &&
+      choice.partReturns === undefined &&
       choice.invoice === undefined)
   )
     return null;
-  for (const box of ['timeEntries', 'recordCost'] as const)
+  for (const box of ['timeEntries', 'recordCost', 'partReturns'] as const)
     if (
       choice[box] !== undefined &&
-      (choice[box] !== true || offers[box].state !== 'offered')
+      (choice[box] !== true || offers[box]?.state !== 'offered')
     )
       return null;
   let change: { kind: string; patches: unknown[] } | null = {
     kind: 'changeSet',
     patches: [],
   };
+  // Before the cost link: each member repeats what is recorded before it.
+  if (choice.partReturns)
+    change.patches.push(...(partReturnMembers(authored, entityId) ?? []));
   if (choice.recordCost) {
     const cost = costMembers(authored, entityId);
     if (typeof cost === 'string') return null;
@@ -472,7 +523,12 @@ export function savedRecordAdditions(
     return undefined;
   const members = parsed.patch.patches;
   const time = members.find((m) => m.kind === 'addTimeEntries');
-  const cost = members.find((m) => m.kind === 'declareLineStock');
+  const parts = members.find(
+    (m) => m.kind === 'declareLineStock' && m.partReturns === true,
+  );
+  const cost = members.find(
+    (m) => m.kind === 'declareLineStock' && m.partReturns !== true,
+  );
   const at = members.findIndex((m) => m.kind === 'declareDocumentGeneration');
   const bill = members[at];
   let invoice: RecordAdditions['invoice'];
@@ -500,13 +556,16 @@ export function savedRecordAdditions(
       ? time.entityId
       : cost?.kind === 'declareLineStock'
         ? cost.recordType
-        : bill?.kind === 'declareDocumentGeneration'
-          ? bill.source
-          : undefined;
+        : parts?.kind === 'declareLineStock'
+          ? parts.recordType
+          : bill?.kind === 'declareDocumentGeneration'
+            ? bill.source
+            : undefined;
   if (!entityId) return undefined;
   const boxes: RecordAdditions = {
     ...(time && { timeEntries: true as const }),
     ...(cost && { recordCost: true as const }),
+    ...(parts && { partReturns: true as const }),
     ...(invoice && { invoice }),
   };
   const rebuilt = parseCustomizationPatch(

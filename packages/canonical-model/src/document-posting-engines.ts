@@ -195,18 +195,6 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
     {
       ...INVENTORY_DOCUMENT_V2_ENGINE,
       bindingVersion: STOCK_PART_RETURN_BINDING_VERSION,
-      returnRoles: {
-        ...INVENTORY_DOCUMENT_V2_ENGINE.returnRoles,
-        // RETURN-PART-2: a return may name another place for everything on
-        // it, one whose stock is not offered. Empty: where it was taken from.
-        returnTo: {
-          scope: 'header',
-          valueClass: 'link',
-          targetFamily: 'location',
-          required: false,
-          omittable: true,
-        },
-      },
     },
   ]);
 

@@ -1,21 +1,22 @@
--- RETURN-PART-2: a return with its own lines may put everything on it in another
--- place than the one it was taken from (goods that are not to be offered again).
+-- RETURN-PART-2: a line of a return may put its goods in another place than the
+-- one they were taken from (goods that are not to be offered again).
 --
 -- The place is a fact of the confirmed return: it counts only when the release's
--- return declares a place role and the review the person confirmed names it.
--- Item, unit, company, record, line, quantity rule and cost stay the issue's.
--- An item's value is kept per item, not per place, so no cent changes.
--- No table, column, role, permission or grant. The two functions replaced whole
--- below (0231) keep the privileges they have.
+-- return declares a place on its lines and the review the person confirmed names
+-- it for that line. Item, unit, company, record, line, quantity rule and cost
+-- stay the issue's. An item's value is kept per item, not per place, so no cent
+-- changes. No table, column, role, permission or grant. The two functions
+-- replaced whole below (0231) keep the privileges they have.
 
-CREATE FUNCTION north_star_internal.inventory_return_place(a platform.inventory_document_grants) RETURNS uuid
+CREATE FUNCTION north_star_internal.inventory_return_place(a platform.inventory_document_grants,line uuid) RETURNS uuid
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT (a.reviewed->>'returnPlace')::uuid WHERE a.reviewed ? 'returnPlace' AND a.reviewed->'partReturn'='true'::jsonb
+  SELECT (l->>'returnPlace')::uuid FROM jsonb_array_elements(a.reviewed->'lines') l
+    WHERE l->>'id'=line::text AND l ? 'returnPlace' AND a.reviewed->'partReturn'='true'::jsonb
     AND EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.inventory_stock_plan(a.tenant_id,a.environment_id,a.release_id)
         #>'{documentStock,operations}') v WHERE v->>'operationId'=a.operation_id AND v#>>'{block,header,entity}'=a.source_entity_id
-      AND v#>>'{block,bindingVersion}'='documentStock/v7' AND v#>'{block,roles}' ? 'returnTo')
+      AND v#>>'{block,bindingVersion}'='documentStock/v7' AND v#>'{block,lines}' ? 'place')
 $$;
-REVOKE ALL ON FUNCTION north_star_internal.inventory_return_place(platform.inventory_document_grants)
+REVOKE ALL ON FUNCTION north_star_internal.inventory_return_place(platform.inventory_document_grants,uuid)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 
 -- 0231 whole, plus the named place.
@@ -27,7 +28,7 @@ DECLARE src platform.inventory_movement_facts; back numeric; place uuid; BEGIN
   SELECT * INTO src FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.movement_id)=
     (NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.reversal_of_movement_id) FOR NO KEY UPDATE;
   -- Another place only when the confirmed return that posts this names it.
-  SELECT north_star_internal.inventory_return_place(a) INTO place FROM platform.inventory_document_grants a
+  SELECT north_star_internal.inventory_return_place(a,NEW.source_line_id) INTO place FROM platform.inventory_document_grants a
     WHERE (a.tenant_id,a.environment_id,a.company_id,a.transaction_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.transaction_id)
       AND a.consumed_at IS NOT NULL;
   IF src.effect IS DISTINCT FROM 'issue'
@@ -43,7 +44,9 @@ DECLARE src platform.inventory_movement_facts; back numeric; place uuid; BEGIN
 CREATE OR REPLACE FUNCTION north_star_internal.inventory_part_return_matches(a platform.inventory_document_grants,tx uuid,basis jsonb,facts jsonb)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   -- A named place its design does not offer is refused, never ignored.
-  SELECT (NOT a.reviewed ? 'returnPlace' OR north_star_internal.inventory_return_place(a) IS NOT NULL) AND count(*)>0 AND count(*)=count(DISTINCT x.reversal_of_movement_id) AND count(*)=count(src.movement_id)
+  SELECT NOT EXISTS (SELECT FROM jsonb_array_elements(a.reviewed->'lines') l WHERE l ? 'returnPlace'
+      AND north_star_internal.inventory_return_place(a,(l->>'id')::uuid) IS NULL)
+    AND count(*)>0 AND count(*)=count(DISTINCT x.reversal_of_movement_id) AND count(*)=count(src.movement_id)
     AND bool_and(a.book_plan IS NULL OR a.book_plan::jsonb->x.source_line_id::text=(
       SELECT jsonb_build_object('disposition',m.disposition,'coverageReason',m.coverage_reason,
         'unvaluedQuantityDelta',north_star_internal.stock_rational_part(m.unvalued_quantity_delta,-x.quantity_delta,-m.quantity_delta),
@@ -59,7 +62,7 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   FROM jsonb_to_recordset(facts) x(movement_id uuid,reversal_of_movement_id uuid,source_line_id uuid,item_id uuid,
       location_id uuid,cost_object_entity_id text,cost_object_record_id uuid,base_unit_id text,quantity_delta numeric,
       effective_at timestamptz,recorded_at timestamptz)
-    CROSS JOIN (SELECT north_star_internal.inventory_return_place(a) AS id) place
+    CROSS JOIN LATERAL (SELECT north_star_internal.inventory_return_place(a,x.source_line_id) AS id) place
     LEFT JOIN jsonb_to_recordset(basis) src(movement_id uuid,transaction_id uuid,source_line_id uuid,item_id uuid,location_id uuid,
       cost_object_entity_id text,cost_object_record_id uuid,base_unit_id text,quantity_delta numeric,effective_at timestamptz,recorded_at timestamptz)
     ON src.transaction_id=(a.reviewed->>'originalTransaction')::uuid

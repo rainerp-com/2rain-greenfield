@@ -1081,9 +1081,15 @@ export async function renderCustomizeScreen(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Lines take stock preview"><p>${escapeHtml(
               lineStockSentence(
-                targets.find((t) => t.lines === member.lines)!,
+                targets.find(
+                  (t) =>
+                    t.lines === member.lines &&
+                    (t.adds === undefined ||
+                      (t.adds === 'partReturns') === !!member.partReturns),
+                )!,
                 member.costing,
                 member.costObjectLink !== undefined,
+                member.partReturns === true,
               ),
             )}</p>${
               member.hold
@@ -5438,9 +5444,10 @@ function lineStockForms(targets: readonly LineStockTarget[]): string {
     .map((t) =>
       // COST-OBJECT-SOURCES-2 (review L5): the lines already take stock with
       // cost; the form repeats the recorded choices and adds only the link.
-      t.adds === 'costObjectLink'
-        ? `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><input type="hidden" name="item" value="${escapeHtml(t.items[0]!.id)}"><input type="hidden" name="quantity" value="${escapeHtml(t.quantities[0]!.id)}">${t.units[0] ? `<input type="hidden" name="unit" value="${escapeHtml(t.units[0].id)}">` : ''}<input type="hidden" name="location" value="${escapeHtml(pair(t.locations[0]!.on, t.locations[0]!.id))}"><input type="hidden" name="costing" value="withCost"><input type="hidden" name="costObjectLink" value="record"><button>Review recording part costs in each ${escapeHtml(t.label)}'s profit</button></fieldset></form>`
-        : `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label>${t.costings.includes('withCost') ? `<label>Cost <select name="costing"><option value="quantityOnly">Quantity only</option><option value="withCost">Charge each slip to the record at moving average cost</option></select></label>${t.recordsCost ? `<label><input type="checkbox" name="costObjectLink" value="record"> Record part costs in each ${escapeHtml(t.label)}'s profit (with cost only)</label>` : ''}<p>Taken when a person presses Take.</p>` : '<p>Taken when a person presses Take; quantity only.</p>'}${lineStockTakeInChoices(t)}${lineStockHoldChoices(t)}<button>Review lines take stock</button></fieldset></form>`,
+      // RETURN-PART-2: or only that part of a slip can come back.
+      t.adds !== undefined
+        ? `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><input type="hidden" name="item" value="${escapeHtml(t.items[0]!.id)}"><input type="hidden" name="quantity" value="${escapeHtml(t.quantities[0]!.id)}">${t.units[0] ? `<input type="hidden" name="unit" value="${escapeHtml(t.units[0].id)}">` : ''}<input type="hidden" name="location" value="${escapeHtml(pair(t.locations[0]!.on, t.locations[0]!.id))}"><input type="hidden" name="costing" value="${t.costings[0]!}">${t.adds === 'partReturns' ? '<input type="hidden" name="partReturns" value="1"><button>Review putting back part of a slip</button>' : `<input type="hidden" name="costObjectLink" value="record"><button>Review recording part costs in each ${escapeHtml(t.label)}'s profit</button>`}</fieldset></form>`
+        : `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label>${t.costings.includes('withCost') ? `<label>Cost <select name="costing"><option value="quantityOnly">Quantity only</option><option value="withCost">Charge each slip to the record at moving average cost</option></select></label>${t.recordsCost ? `<label><input type="checkbox" name="costObjectLink" value="record"> Record part costs in each ${escapeHtml(t.label)}'s profit (with cost only)</label>` : ''}<p>Taken when a person presses Take.</p>` : '<p>Taken when a person presses Take; quantity only.</p>'}<label><input type="checkbox" name="partReturns" value="1" checked> Part of a slip can come back</label>${lineStockTakeInChoices(t)}${lineStockHoldChoices(t)}<button>Review lines take stock</button></fieldset></form>`,
     )
     .join('');
 }
@@ -5680,6 +5687,7 @@ export function lineStockSubmission(form: CustomizeScreenSubmission) {
     ...(form.costObjectLink === 'record' && {
       costObjectLink: 'record' as const,
     }),
+    ...(form.partReturns === '1' && { partReturns: true as const }),
   };
 }
 

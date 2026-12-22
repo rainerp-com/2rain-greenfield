@@ -124,7 +124,7 @@ export interface LineStockMachines {
       readonly yes: string;
       readonly no: string;
     };
-    /** RETURN-PART-2: its place for goods that are not offered again. */
+    /** RETURN-PART-2: a line's place for goods that are not offered again. */
     readonly placeRelationId?: string;
   };
 }
@@ -269,9 +269,10 @@ export function lineStockMachines(
           }
         : {}),
       ...(binding.return.sendAgain && { sendAgain: binding.return.sendAgain }),
-      ...(typeof back.roles.returnTo === 'string' && {
-        placeRelationId: back.roles.returnTo,
-      }),
+      ...(record(back.lines) &&
+        typeof back.lines.place === 'string' && {
+          placeRelationId: back.lines.place,
+        }),
     },
   };
 }

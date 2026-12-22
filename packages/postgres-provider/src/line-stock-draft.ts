@@ -876,9 +876,6 @@ async function draftPutBack(
           ] as const,
         ]
       : []),
-    ...(place !== undefined && placeRelationId
-      ? [[storage.relation(back, placeRelationId), place] as const]
-      : []),
   ];
   const slipId = randomUUID();
   const slipName = source.rows[0]!.name;
@@ -923,8 +920,8 @@ async function draftPutBack(
             ${storage.revision(line)}, ${storage.archived(line)},
             ${storage.relation(line, own.relationId)}, ${field('line_number')},
             ${storage.column(line, own.quantityFieldId)}, ${field('unit')},
-            ${storage.relation(line, own.originalLineId)})
-         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7::numeric,$8,$9)`,
+            ${storage.relation(line, own.originalLineId)}${place !== undefined ? `, ${storage.relation(line, placeRelationId!)}` : ''})
+         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7::numeric,$8,$9${place !== undefined ? ',$10' : ''})`,
         [
           input.tenantId,
           input.environmentId,
@@ -935,6 +932,7 @@ async function draftPutBack(
           part.quantity,
           part.unit,
           part.id,
+          ...(place !== undefined ? [place] : []),
         ],
       );
     }

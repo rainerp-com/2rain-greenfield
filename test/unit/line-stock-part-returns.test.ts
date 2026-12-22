@@ -7,7 +7,17 @@ import {
 } from '../../packages/canonical-model/src/line-stock.js';
 import {
   compileInSandbox,
+  draftLineStock,
+  draftLinkedDocument,
+  draftRecordAdditions,
+  lineStockSentence,
+  lineStockTargets,
+  matchesLinkedDocument,
   preparePatchForRecording,
+  recordAdditionOffers,
+  renderReleaseDiff,
+  savedRecordAdditions,
+  type LinkedDocumentChoice,
 } from '../../packages/customization/src/index.js';
 import {
   acknowledgement,
@@ -64,11 +74,8 @@ test('RETURN-PART-2: a new design and one its owner upgrades put back parts alik
       relation: `${NS}:relation.${RETURN}_lines_parent`,
       originalLine: `${NS}:relation.${RETURN}_lines_slip_line`,
       quantity: `${NS}:field.${RETURN}_lines_quantity`,
+      place: `${NS}:relation.${RETURN}_lines_put_in`,
     });
-    assert.equal(
-      (posting.roles as Row).returnTo,
-      `${NS}:relation.${RETURN}_put_in`,
-    );
   }
   assert.deepEqual(
     JSON.parse(JSON.stringify(upgraded)),
@@ -184,4 +191,127 @@ test('RETURN-PART-2: what is not sent again is no longer owed; the ordered quant
     true,
     'an order whose rest is not sent again is settled',
   );
+});
+
+const ORDER = `${NS}:entity.custom_order`;
+const orderChoice = (over: Partial<LinkedDocumentChoice> = {}) => ({
+  linesLabel: 'Goods',
+  valueLabel: 'Quantity',
+  headerReference: { target: `${NS}:entity.party`, label: 'Customer' },
+  reference: { target: `${NS}:entity.item`, label: 'Product' },
+  stock: 'demandAndTakeWithCost' as const,
+  ...over,
+});
+const order = (over: Partial<LinkedDocumentChoice> = {}, on = base()) =>
+  draftLinkedDocument(
+    on,
+    `${NS}:entity.location`,
+    'Order',
+    'exactDecimal',
+    orderChoice(over),
+  );
+const recorded = (change: unknown) => preparePatchForRecording(parse(change));
+const said = (from: Authored, to: Authored) =>
+  renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: from as never,
+    to: to as never,
+    storage: [],
+  }).lines.join('\n');
+
+test('RETURN-PART-2: "New record with lines" offers it, and the reviewer’s rebuild keeps the choice', () => {
+  const whole = recorded(order());
+  const parts = recorded(order({ partReturns: true }));
+  assert.ok(matchesLinkedDocument(base(), whole));
+  assert.ok(
+    matchesLinkedDocument(base(), parts),
+    'a design with part returns can be drafted and never approved',
+  );
+  assert.notDeepEqual(parts, whole);
+  const posting = rows(authored([parts]), 'operations').find(
+    (o) => (o.documentPosting as Row | undefined)?.effect === 'return',
+  )!.documentPosting as Row;
+  assert.equal(posting.bindingVersion, 'documentStock/v7');
+  assert.equal(posting.costing, 'movingAverage');
+  // Only a record whose lines take stock has slips to put back.
+  assert.equal(order({ stock: 'demand', partReturns: true }), null);
+  assert.match(
+    said(base(), authored([parts])),
+    /Put back asks how many of each line come back, never more than is still out/u,
+  );
+});
+
+test('RETURN-PART-2: "Add to" offers it on a type in use, rebuilds it, and says what it means', () => {
+  const live = authored([recorded(order({ stockLimitLabel: 'Most' }))]);
+  const offers = recordAdditionOffers(live, ORDER)!;
+  assert.deepEqual(offers.partReturns, { state: 'offered' });
+  for (const boxes of [
+    { partReturns: true },
+    { partReturns: true, recordCost: true },
+  ] as const) {
+    const change = recorded(draftRecordAdditions(live, ORDER, boxes));
+    assert.deepEqual(
+      savedRecordAdditions(live, change)?.boxes,
+      boxes,
+      'the upgrade can be drafted and never approved',
+    );
+    const next = applyChain([change], live);
+    assert.ok(next.status === 'applied', JSON.stringify(next));
+    assert.deepEqual(recordAdditionOffers(next.authored, ORDER)!.partReturns, {
+      state: 'present',
+    });
+    const text = said(live, next.authored as Authored);
+    assert.match(
+      text,
+      /From now on part of a slip of a "Order" can come back/u,
+    );
+    assert.match(text, /it stops when this goes live/u);
+  }
+  // Not on a type whose lines take no stock.
+  const idle = authored([hostChange()]);
+  assert.equal(
+    recordAdditionOffers(idle, `${NS}:entity.custom_repair_order`)!.partReturns,
+    undefined,
+  );
+});
+
+test('RETURN-PART-2: the form and the assistant draft the same choice, one addition at a time', () => {
+  const [fresh] = lineStockTargets(authored([hostChange()]));
+  const choice = {
+    kind: 'declareLineStock',
+    lineTable: fresh!.lines,
+    item: fresh!.items[0]!.id,
+    quantity: fresh!.quantities.find((q) => q.label === 'Qty')!.id,
+    location: { on: fresh!.locations[0]!.on, link: fresh!.locations[0]!.id },
+  };
+  assert.equal(draftLineStock([fresh!], choice).partReturns, undefined);
+  assert.equal(
+    draftLineStock([fresh!], { ...choice, partReturns: true }).partReturns,
+    true,
+  );
+  const live = authored([hostChange(), lineStockMember(PARTS)]);
+  const targets = lineStockTargets(live);
+  assert.deepEqual(
+    targets.map((t) => t.adds),
+    ['partReturns'],
+  );
+  const again = { ...choice, costing: 'quantityOnly', partReturns: true };
+  assert.equal(
+    applyChain([draftLineStock(targets, again)], live).status,
+    'applied',
+  );
+  assert.match(
+    lineStockSentence(targets[0]!),
+    /already take stock, and a slip comes back whole/u,
+  );
+  for (const other of [
+    choice,
+    { ...again, noun: 'kits' },
+    { ...again, costing: 'withCost' },
+    { ...again, takeIn: ['x'] },
+  ])
+    assert.throws(
+      () => draftLineStock(targets, other),
+      /only lets part of a slip come back/u,
+    );
 });

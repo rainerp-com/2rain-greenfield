@@ -14,6 +14,7 @@ import type {
 import {
   distinctStaffReferences,
   isStaffStockPlan,
+  takesStaffStock,
   isStaffStockReceipt,
   type StaffLineValueType,
   type StaffLineColumn,
@@ -459,6 +460,7 @@ type DocumentLabels = {
   readonly progressRateLabel?: string;
   readonly progressBaseUnit?: true;
   readonly openApproval?: true;
+  readonly partReturns?: true;
   readonly recordCost?: true;
   readonly timeEntries?: true;
   readonly stockLimitLabel?: string;
@@ -839,6 +841,7 @@ export interface SurfaceRuntimeGateways {
         enteredUnitsAvailable?: true;
         stockLimitAvailable?: true;
         openApprovalAvailable?: true;
+        partReturnsAvailable?: true;
         recordCostAvailable?: true;
         timeEntriesAvailable?: true;
         invoiceAvailable?: true;
@@ -2715,6 +2718,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               (
                 [
                   ['openApproval', 'openApprovalAvailable'],
+                  ['partReturns', 'partReturnsAvailable'],
                   ['recordCost', 'recordCostAvailable'],
                   ['timeEntries', 'timeEntriesAvailable'],
                 ] as const
@@ -2730,6 +2734,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 stock !== 'demand' &&
                 stock !== 'demandAndTake' &&
                 stock !== 'demandAndTakeWithCost') ||
+              (result.document?.partReturns && !takesStaffStock(stock)) ||
               (result.document?.recordCost &&
                 stock !== 'demandAndTakeWithCost') ||
               // INVENTORY-FOR-CUSTOM-APPS-1: lines entered in any unit, only
