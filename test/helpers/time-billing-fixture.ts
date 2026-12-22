@@ -8,6 +8,8 @@
  *   hour, one line per entry, only once the job is "Time approved".
  * - "Visits" (no lines): time is sold at the visit's own rate, exactly, as
  *   one line without names, approved by nobody.
+ * - "Calls" (no lines): time is sold at the customer's own rate, exactly, one
+ *   line per person.
  *
  * Jobs and visits are test words only.
  */
@@ -37,6 +39,7 @@ const relation = (local: string) => `${NS}:relation.${local}`;
 const field = (local: string) => `${NS}:field.${local}`;
 export const JOB = 'custom_jobs';
 export const VISIT = 'custom_visits';
+export const CALL = 'custom_calls';
 export const BILL = 'custom_customer_bill';
 export const RATES = 'custom_billing_rates';
 export const APPROVED = `${NS}:state.${JOB}_time_approved`;
@@ -66,7 +69,15 @@ export function timeButton(
           detail: 'entry',
           approvedStates: [APPROVED],
         }
-      : { rate: VISIT_RATE, rounding: 'exact', detail: 'total' }),
+      : source === VISIT
+        ? { rate: VISIT_RATE, rounding: 'exact', detail: 'total' }
+        : {
+            rate: targets[0]!.rates.find(
+              (r) => r.label === 'Hourly rate of its Customer',
+            )!.id,
+            rounding: 'exact',
+            detail: 'person',
+          }),
     ...choice,
   });
 }
@@ -126,15 +137,26 @@ const STEPS: readonly ((authored: Row) => unknown)[] = [
         { label: 'Rate', type: 'decimal', scale: 4 },
       ]),
       link(VISIT, 'Customer', 'party'),
+      recordType('Calls', [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+      ]),
+      link(CALL, 'Customer', 'party'),
+      {
+        kind: 'addField',
+        entity: entity('party'),
+        field: { label: 'Hourly rate', type: 'number' },
+      },
     ]),
-  (authored) => {
+  ...[VISIT, CALL].map((local) => (authored: Row) => {
     const drafted = draftTimeEntries(authored as never, {
-      entityId: entity(VISIT),
+      entityId: entity(local),
     });
     return drafted.length === 1 ? drafted[0] : set(drafted);
-  },
+  }),
   (authored) => timeButton(authored, JOB),
   (authored) => timeButton(authored, VISIT),
+  (authored) => timeButton(authored, CALL),
 ];
 
 /** The authored application after the first `count` changes (all by default). */
@@ -170,7 +192,7 @@ export function timeBillingAuthored(count = STEPS.length): {
   authored.package = base.package;
   return { authored, patches };
 }
-export const BEFORE_BUTTONS = STEPS.length - 2;
+export const BEFORE_BUTTONS = STEPS.length - 3;
 
 let fixture: ReturnType<typeof nextPlatformRelease> | undefined;
 export function timeBillingRelease() {

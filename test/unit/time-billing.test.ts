@@ -107,25 +107,25 @@ test('the form offers selling rates kept on records, never a pay rate, and says 
   assert.deepEqual(
     targets.map((t) => t.description),
     [
+      'Calls → Customer bill · Customer · Currency',
       'Jobs → Customer bill · Customer · Currency',
       'Visits → Customer bill · Customer · Currency',
     ],
   );
+  const jobs = targets[1]!;
   const offered = JSON.stringify(targets);
   assert.doesNotMatch(offered, /pay_rate|set_rate|credit_limit/u);
   assert.ok(
-    targets[0]!.rates.some((r) =>
-      /the person who clocked the time/u.test(r.label),
-    ),
+    jobs.rates.some((r) => /the person who clocked the time/u.test(r.label)),
   );
   assert.deepEqual(
-    targets[0]!.states.map((s) => s.label),
+    jobs.states.map((s) => s.label),
     ['Open', 'Closed', 'Cancelled', 'Time approved'],
     'a new job starts in Draft, so Draft approves nothing',
   );
   const html = timeBillingForms(targets);
   assert.match(html, /It is never the pay rate/u);
-  assert.equal(html.match(/<form /gu)?.length, 2);
+  assert.equal(html.match(/<form /gu)?.length, 3);
   const wrong: [Parameters<typeof timeButton>[2], RegExp][] = [
     [{ mapping: 'x' }, /Choose a listed record, customer and invoice\./u],
     [{ rate: '{}' }, /Choose a listed selling rate\./u],
@@ -155,7 +155,7 @@ test('an accepted button compiles at its reader rung, with no wider grant than c
   assert.equal(
     documentGenerationsOf(normalizeApplicationPackage(authored) as never)
       .length,
-    3,
+    4,
     'the job keeps its Bill lines button beside Bill time',
   );
   const compiled = compileOpenItems(

@@ -31,7 +31,7 @@
       "kills": [
         {
           "file": "test/postgres/time-billing.test.ts",
-          "name": "only approved time is billed, per person, at the selling rate, each entry up to the next quarter hour",
+          "name": "time of a person without a selling rate is refused by name; neither their pay rate nor another company’s rate stands in",
           "expected": "time without a selling rate was billed"
         }
       ]
@@ -99,7 +99,7 @@
       "kills": [
         {
           "file": "test/postgres/time-billing.test.ts",
-          "name": "only approved time is billed, per person, at the selling rate, each entry up to the next quarter hour",
+          "name": "time of a person without a selling rate is refused by name; neither their pay rate nor another company’s rate stands in",
           "expected": "time without a selling rate was billed"
         }
       ]

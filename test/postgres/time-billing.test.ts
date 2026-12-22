@@ -6,8 +6,7 @@
  * entry up to the next quarter hour, only approved time) and Visits (the
  * visit's own rate, exactly as clocked, one line without names).
  *
- * Ben clocks at a pay rate of 36.00 and is sold at 80.00: 36 must appear on
- * no invoice. The product has no action that changes an ended time entry, so
+ * The product has no action that changes an ended time entry, so
  * the correction below is written by the test as the next revision.
  */
 import assert from 'node:assert/strict';
@@ -20,6 +19,7 @@ import { COMPANY, NS } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import {
   BILL,
+  CALL,
   JOB,
   RATES,
   timeBillingRelease,
@@ -245,6 +245,15 @@ async function open() {
       { name, currency: 'CAD', ...(rate !== null && { rate }) },
       { customer },
     );
+  const call = async (name: string, hourly: string) => {
+    const of = await made('party', { number: `C-${name}`, name });
+    await invoke('party_update', {
+      recordId: of,
+      expectedRevision: await revisionOf('party', of),
+      patch: { [field('custom_party_hourly_rate')]: hourly },
+    });
+    return made(CALL, { name, currency: 'CAD' }, { customer: of });
+  };
   const rateRow = (who: Person, rate: string, company?: string) =>
     made(
       RATES,
@@ -252,6 +261,8 @@ async function open() {
       { person: who.worker },
       company,
     );
+  await rateRow(w.ben, '80');
+  await rateRow(w.ana, '100.01');
   return {
     w,
     invoke,
@@ -264,6 +275,7 @@ async function open() {
     invoicedFrom,
     job,
     visit,
+    call,
     rateRow,
     revisionOf,
   };
@@ -289,15 +301,6 @@ test('only approved time is billed, per person, at the selling rate, each entry 
   const s = await shop();
   const { ana, ben } = s.w;
   const job = await s.job('Job 1');
-  await s.invoke(`${JOB}_set_rate`, {
-    recordId: job,
-    arguments: {
-      workerRecordId: ben.worker,
-      effectiveFrom: '2025-01-01',
-      rate: '36',
-      currency: 'CAD',
-    },
-  });
   await s.clocked(ben, JOB, job, '2025-01-06T16:00:00Z', 65);
   await s.clocked(ana, JOB, job, '2025-01-07T16:00:00Z', 30);
   assert.match(
@@ -306,18 +309,6 @@ test('only approved time is billed, per person, at the selling rate, each entry 
     'time nobody approved was billed',
   );
   await s.move(JOB, job, 'approve_time');
-
-  // Company B's row for Ben never prices this company's time.
-  await s.rateRow(ben, '5', s.w.companyB);
-  const unpriced = await s.refusedPress(JOB, job);
-  assert.match(
-    unpriced,
-    /For the time of Ben Okafor on Job 1, no selling rate is set; nothing was billed\./u,
-    'time without a selling rate was billed',
-  );
-  assert.doesNotMatch(unpriced, /36/u, 'the refusal shows the pay rate');
-  await s.rateRow(ben, '80');
-  await s.rateRow(ana, '100.01');
 
   const pressed = await s.press(JOB, job);
   assert.equal(pressed.drafted, 2);
@@ -495,17 +486,61 @@ test('somebody who may not see the time of a record cannot bill it, and learns n
   assert.equal((await s.press(VISIT, visit)).drafted, 1);
 });
 
+test('a rate kept on the customer sells each person’s time as one line', async () => {
+  const s = await shop();
+  const { ana, ben } = s.w;
+  const call = await s.call('Call 1', '64');
+  await s.clocked(ben, CALL, call, '2025-05-12T16:00:00Z', 60);
+  await s.clocked(ana, CALL, call, '2025-05-13T16:00:00Z', 60);
+  await s.clocked(ben, CALL, call, '2025-05-14T16:00:00Z', 60);
+  const pressed = await s.press(CALL, call);
+  assert.deepEqual(await s.lines(pressed.documentId!), [
+    ['Ana Ruiz, 1 h at CAD 64.00 an hour, 13 May 2025', '64.00'],
+    [
+      'Ben Okafor, 2 h at CAD 64.00 an hour, 12 May 2025 to 14 May 2025',
+      '128.00',
+    ],
+  ]);
+});
+
+test('time of a person without a selling rate is refused by name; neither their pay rate nor another company’s rate stands in', async () => {
+  const s = await shop();
+  const { ana } = s.w;
+  // Ana's sign-in now stands for a new record, which no rate names.
+  await s.w.link(ana);
+  const job = await s.job('Job 8');
+  await s.invoke(`${JOB}_set_rate`, {
+    recordId: job,
+    arguments: {
+      workerRecordId: ana.worker,
+      effectiveFrom: '2025-01-01',
+      rate: '36',
+      currency: 'CAD',
+    },
+  });
+  await s.rateRow(ana, '5', s.w.companyB);
+  await s.clocked(ana, JOB, job, '2025-06-02T16:00:00Z', 60);
+  await s.move(JOB, job, 'approve_time');
+  const said = await outcome(s.press(JOB, job));
+  assert.match(
+    said,
+    /For the time of Ana Ruiz on Job 8, no selling rate is set; nothing was billed\./u,
+    'time without a selling rate was billed',
+  );
+  assert.doesNotMatch(said, /36/u, 'the refusal shows the pay rate');
+});
+
 test('time clocked after the record was approved is left out and named', async () => {
   const s = await shop();
   const { ben } = s.w;
   const job = await s.job('Job 9');
-  await s.clocked(ben, JOB, job, '2025-06-02T16:00:00Z', 60);
+  await s.clocked(ben, JOB, job, '2025-06-09T16:00:00Z', 60);
   await s.move(JOB, job, 'approve_time');
   await s.clocked(ben, JOB, job, '2040-01-06T16:00:00Z', 60);
   const pressed = await s.press(JOB, job);
   assert.deepEqual(
     await s.lines(pressed.documentId!),
-    [['Ben Okafor, 1 h at CAD 80.00 an hour, 2 Jun 2025', '80.00']],
+    [['Ben Okafor, 1 h at CAD 80.00 an hour, 9 Jun 2025', '80.00']],
     'time clocked after the approval was billed',
   );
   assert.deepEqual(pressed.notes, [
