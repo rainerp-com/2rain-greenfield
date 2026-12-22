@@ -1,4 +1,4 @@
-// postgres-suite: postgres-189 (estimate 618 s)
+// postgres-suite: postgres-194 (estimate 618 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
@@ -45,10 +45,9 @@ import {
 import { SALE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 
 // OWNER-JOURNEYS-5, the sale clicked by the owner alone. As the purchase
-// (owner-clicks-purchase): three hosting steps first (BATCH-250B, review R1:
-// the hosting company installed the company, invited the owner and switched
-// on drafting of storage changes, STAFF_ERP_DRAFTING=on; the operations page
-// says to keep no-storage until its switch-on list is closed), then, through the
+// (owner-clicks-purchase): two hosting steps first (BATCH-250B, review R1:
+// the hosting company installed the company and invited the owner; changes that
+// add storage are sent for review by default, STORAGE-ON-1), then, through the
 // deployed staff ERP, identity and worker processes, the owner clicks the
 // first warehouse and designs each record type on Customize: the order with
 // its customer link, lines, fields, product link, stock issue at moving

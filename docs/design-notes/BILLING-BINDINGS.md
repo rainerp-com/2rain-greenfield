@@ -329,7 +329,10 @@ Rolling back and then binding a **different** plan id on that type therefore ref
 `billing.coverageUnknown`, naming the old plan, on each record that still holds drafted or issued charges
 under it, and drafts nothing. A record the old plan never billed bills normally. The way out, record by
 record, is to void the invoice that carries the old charges (a draft is issued first, then voided); the
-next Generate bills the record once under the new plan. The member adds one text field and no table; a planner refusal of it is a
+next Generate bills the record once under the new plan. The same plan id bound again with a version that
+lacks a component it billed refuses the same way (BATCH-251L B1); one that keeps the component id for
+another kind of charge is not recognised until coverage returns the stored plan version (a migration).
+The member adds one text field and no table; a planner refusal of it is a
 re-baseline.
 
 ## 6. Reader rungs

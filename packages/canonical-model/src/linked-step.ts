@@ -53,6 +53,9 @@ export const LINKED_STEP_REFUSALS = [
   // carried in the refusal's `message`).
   'wrongState',
   'rule',
+  // LINKED-STEP-MOVE-2: B's move declares an approval, and no standing
+  // decision covers B exactly as it is now.
+  'needsApproval',
 ] as const;
 export type LinkedStepRefusal = (typeof LINKED_STEP_REFUSALS)[number];
 
@@ -251,8 +254,10 @@ export function linkableBooking(operation: {
 /**
  * LINKED-STEP-MOVE (note §2, M1-M4): the target transition of a move a linked
  * step may do, or null. Definition-level only: active, a person confirms it,
- * a state move of the linked type, no approval (M2), no argument fields (M3),
- * no linked step of its own (M4). The compiler adds the rules that need the
+ * a state move of the linked type, no argument fields (M3), no linked step of
+ * its own (M4). A move that declares an approval qualifies (M2 lifted,
+ * LINKED-STEP-MOVE-2): B's by-hand body consumes the decision on B's current
+ * image in A's transaction, and without one the whole confirmation refuses. The compiler adds the rules that need the
  * whole revision or the storage plan (parent states, progress, the 0127 keys,
  * customer links; `linkedStepProblem`).
  */
@@ -263,6 +268,8 @@ export function linkableMove(
 ): {
   readonly transitionId: string;
   readonly problem: string | null;
+  /** B's move runs only with a standing approval of B as it is. */
+  readonly needsApproval: boolean;
 } | null {
   const operation = revision.operations.find(
     (op) => op.operationId === operationId,
@@ -286,22 +293,20 @@ export function linkableMove(
     (t) => t.transitionId === transitionId,
   );
   if (!transition) return null;
-  if (transition.approval !== undefined)
-    return {
-      transitionId,
-      problem: 'A move that needs an approval cannot be a linked step yet.',
-    };
+  const needsApproval = transition.approval !== undefined;
   if (transition.argumentFields !== undefined)
     return {
       transitionId,
+      needsApproval,
       problem: 'A move that asks for values cannot be a linked step yet.',
     };
   if (transition.linkedSteps !== undefined)
     return {
       transitionId,
+      needsApproval,
       problem: 'A linked step cannot do a move that has a linked step itself.',
     };
-  return { transitionId, problem: null };
+  return { transitionId, needsApproval, problem: null };
 }
 
 /** S2: does any active move step into a Return (rung 108)? */

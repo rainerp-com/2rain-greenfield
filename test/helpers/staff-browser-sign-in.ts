@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { connect, createServer, type Server } from 'node:net';
 import {
   chromium,
   type Browser,
@@ -13,15 +14,58 @@ import type { BrowserStaffFixture } from './staff-browser-fixture.js';
  * using the fixture's
  * host names mapped to this machine and its TLS key pinned, no proxy.
  */
-export function launchStaffBrowser(f: BrowserStaffFixture): Promise<Browser> {
+export function launchStaffBrowser(
+  f: BrowserStaffFixture,
+  /** The address the fixture's host names lead to (`secondComputer`). */
+  address = '127.0.0.1',
+): Promise<Browser> {
   return chromium.launch({
     ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
     args: [
       '--no-proxy-server',
-      '--host-resolver-rules=MAP erp.staff.test 127.0.0.1, MAP login.other.test 127.0.0.1',
+      '--host-resolver-rules=MAP erp.staff.test ' +
+        address +
+        ', MAP login.other.test ' +
+        address +
+        (address === '127.0.0.1' ? '' : ', MAP localhost ' + address),
       '--ignore-certificate-errors-spki-list=' + f.spki,
     ],
   });
+}
+
+/**
+ * OWNER-REPAIR-1. A second person at a second computer: a Chromium whose
+ * connections reach the fixture's listeners from `address`, not from the
+ * owner's 127.0.0.1. A plain TCP relay on that address passes the bytes
+ * through unread (TLS stays between the browser and the listener), so no
+ * request is made, changed or answered here. Needs the fixture's
+ * `clientAddresses`, which tells the staff processes who connected.
+ */
+export async function secondComputer(
+  f: BrowserStaffFixture,
+  address = '127.0.0.3',
+): Promise<Browser> {
+  const relays: Server[] = [];
+  for (const origin of [f.realm.erpOrigin, f.realm.identityOrigin]) {
+    const port = Number(new URL(origin).port);
+    const relay = createServer((near) => {
+      const far = connect({ host: '127.0.0.1', port, localAddress: address });
+      near.pipe(far).pipe(near);
+      near.on('error', () => far.destroy());
+      far.on('error', () => near.destroy());
+    });
+    await new Promise<void>((resolve, reject) => {
+      relay.once('error', reject);
+      relay.listen(port, address, resolve);
+    });
+    relays.push(relay);
+  }
+  const browser = await launchStaffBrowser(f, address);
+  f.review!.onClose(async () => {
+    await browser.close();
+    for (const relay of relays) relay.close();
+  });
+  return browser;
 }
 
 export async function passkeyDevice(context: BrowserContext, page: Page) {

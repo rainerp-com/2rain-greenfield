@@ -11,6 +11,7 @@ import {
   type DocumentPostingContext,
 } from '../../packages/canonical-model/src/document-posting.js';
 import { DOCUMENT_POSTING_ENGINES } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { INVENTORY_STOCK_TRANSFER_ENGINE } from '../../packages/canonical-model/src/inventory-document-posting.js';
 import {
   bookingDeclarationProblem,
   type VersionedNormalizedApplicationPackage,
@@ -19,6 +20,7 @@ import { compiledLinkedSteps } from '../../packages/canonical-model/src/linked-s
 import { equipmentId, visitId } from '../helpers/booking-rule-fixture.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
 import {
+  costedUnitStock,
   MOVE,
   RETURN,
   START,
@@ -180,7 +182,7 @@ test('a pool, a kit member and a class member are refused', () => {
   );
 });
 
-test('the unit belongs to one company, and its links are its own required ones', () => {
+test('the unit belongs to one company, and its links are its own', () => {
   assert.match(
     String(
       problem(undefined, { companyOwnedEntity: (id) => id !== equipmentId }),
@@ -193,19 +195,58 @@ test('the unit belongs to one company, and its links are its own required ones',
   );
   assert.equal(
     problem((app) => {
-      (app.relations as Authored[]).find(
-        (r) => r.relationId === UNIT_LINKS.outLocation,
-      )!.required = false;
-    }),
-    'role.outLocation',
-  );
-  assert.equal(
-    problem((app) => {
       operation(app, MOVE).documentPosting.roles.outLocation =
         UNIT_LINKS.location;
     }),
     'role.outLocation',
   );
+});
+
+test('UNIT-LINK-LATER-1: a unit may leave its links empty, and each must still be named', () => {
+  assert.equal(
+    problem((app) => {
+      for (const r of app.relations as Authored[])
+        if ((Object.values(UNIT_LINKS) as string[]).includes(r.relationId))
+          r.required = false;
+    }),
+    undefined,
+  );
+  for (const role of ['item', 'location', 'outLocation'])
+    assert.equal(
+      problem((app) => {
+        delete operation(app, MOVE).documentPosting.roles[role];
+      }),
+      'binding',
+    );
+});
+
+test('UNIT-LINK-LATER-1: a take, a return and a receipt still need links that are never empty', () => {
+  const { app, take } = costedUnitStock();
+  const links = take.block.roles as Record<string, string>;
+  for (const role of ['item', 'location'])
+    assert.throws(
+      () => {
+        const changed = structuredClone(app) as Authored;
+        (changed.relations as Authored[]).find(
+          (r) => r.relationId === links[role],
+        )!.required = false;
+        unitStockRelease(changed);
+      },
+      new RegExp(`role\\.${role}`, 'u'),
+      role,
+    );
+  // Every other stock engine keeps the rule in its own declaration.
+  for (const engine of DOCUMENT_POSTING_ENGINES)
+    for (const [role, r] of Object.entries({
+      ...engine.roles,
+      ...engine.returnRoles,
+    }))
+      if (['item', 'location', 'originalIssue'].includes(role))
+        assert.equal(
+          r.required,
+          engine !== INVENTORY_STOCK_TRANSFER_ENGINE,
+          `${engine.bindingVersion} ${role}`,
+        );
 });
 
 test('the booking half names a stock operation that names it back', () => {

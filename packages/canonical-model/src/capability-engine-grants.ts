@@ -102,7 +102,7 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
       '',
       true,
     ),
-    // SUPPLIER-RETURN-1 (migration 0224, provisional): explicit-only, and its engine grant
+    // SUPPLIER-RETURN-1 (migration 0236, provisional): explicit-only, and its engine grant
     // is the operation's own permission, so it adds no further right.
     Object.freeze({
       capabilityId: 'northstar.returns:capability.supplier_return',

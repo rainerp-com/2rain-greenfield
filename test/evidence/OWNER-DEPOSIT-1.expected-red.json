@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "OWNER-DEPOSIT-1",
+  "entries": [
+    {
+      "name": "held-shown-not-in-books",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "claim": "Money the order shows as held is owed back in the books: were a hold posted to another account, the order's page would still say CAD 300.00 is held while the liability is not there, and the journey's review of the hold fails.",
+      "original": "  'northstar.ledger:role.other_current_liability' as const;",
+      "replacement": "  'northstar.ledger:role.other_income' as never;",
+      "test": {
+        "files": ["test/postgres/owner-clicks-deposit.test.ts"],
+        "namePattern": "an owner alone holds a customer's money"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-deposit.test.ts",
+          "name": "an owner alone holds a customer's money for a record, gives it back and uses it by clicking",
+          "expected": "the review did not book held money as owed back"
+        }
+      ]
+    },
+    {
+      "name": "deposit-request-beside-browser",
+      "file": "test/postgres/owner-clicks-deposit.test.ts",
+      "claim": "A step done beside the browser is caught: one signed-in request the test sends itself reaches the ERP listener and not the page's own log, and the journey fails on the one-for-one comparison.",
+      "original": "        clock.mark('designs');\n",
+      "replacement": "        clock.mark('designs');\n        await (\n          await import('../helpers/staff-preview-client.js')\n        ).transport(\n          f,\n          (await page.context().cookies(realm.erpOrigin)).find(\n            (cookie) => cookie.name === '__Host-erp-session',\n          )!.value,\n        )('/', undefined, {\n          'user-agent':\n            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',\n        });\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-deposit.test.ts"],
+        "namePattern": "an owner alone holds a customer's money"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-deposit.test.ts",
+          "name": "an owner alone holds a customer's money for a record, gives it back and uses it by clicking",
+          "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    },
+    {
+      "name": "receipt-held-twice",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "A receipt wholly held is never held a second time: were the hold's review not to look at what the receipt has left, the owner would be offered a second CAD 300 hold of the same CAD 300.",
+      "original": "          if (\n            state !== fields.states.open &&\n            state !== fields.states.partiallySettled\n          )\n            return refused('openItem.sourceNotOpen');\n          await withModuleRuntimeRole(client, () =>\n            this.#refuseUnvoidedHold(\n              client,\n              view,\n              context,\n              fields.entityId,\n              credit.source,\n            ),\n          );\n          if (\n            row[unquote(source.counterparty)] !==\n            draft.row[unquote(item.counterparty)]\n          )\n            return refused('openItem.counterpartyMismatch');\n          if (\n            row[unquote(source.column(fields.currencyFieldId))] !== currency ||\n            fields.scale !== scale\n          )\n            return refused('openItem.currencyMismatch');\n          // Only the authorized query may supply figures or labels to the review.\n          const visibleValues = reviewedSource.visibleSource.values;\n          const available = units(visibleValues[fields.balanceFieldId], scale);\n          if (\n            available === null ||\n            available !==\n              units(row[unquote(source.column(fields.balanceFieldId))], scale)\n          )\n            return refused('openItem.unavailable');\n          const amount = units(total, scale);\n          if (amount === null || amount <= 0n)\n            return refused('openItem.amountInvalid');\n          if (available < amount) return refused('openItem.exceedsBalance');\n",
+      "replacement": "          if (\n            !item.binding.entityId.endsWith('held_money') &&\n            state !== fields.states.open &&\n            state !== fields.states.partiallySettled\n          )\n            return refused('openItem.sourceNotOpen');\n          await withModuleRuntimeRole(client, () =>\n            this.#refuseUnvoidedHold(\n              client,\n              view,\n              context,\n              fields.entityId,\n              credit.source,\n            ),\n          );\n          if (\n            row[unquote(source.counterparty)] !==\n            draft.row[unquote(item.counterparty)]\n          )\n            return refused('openItem.counterpartyMismatch');\n          if (\n            row[unquote(source.column(fields.currencyFieldId))] !== currency ||\n            fields.scale !== scale\n          )\n            return refused('openItem.currencyMismatch');\n          // Only the authorized query may supply figures or labels to the review.\n          const visibleValues = reviewedSource.visibleSource.values;\n          const available = units(visibleValues[fields.balanceFieldId], scale);\n          if (\n            available === null ||\n            available !==\n              units(row[unquote(source.column(fields.balanceFieldId))], scale)\n          )\n            return refused('openItem.unavailable');\n          const amount = units(total, scale);\n          if (amount === null || amount <= 0n)\n            return refused('openItem.amountInvalid');\n          if (!item.binding.entityId.endsWith('held_money') && available < amount) return refused('openItem.exceedsBalance');\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-deposit.test.ts"],
+        "namePattern": "an owner alone holds a customer's money"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-deposit.test.ts",
+          "name": "an owner alone holds a customer's money for a record, gives it back and uses it by clicking",
+          "expected": "the same receipt was held twice"
+        }
+      ]
+    },
+    {
+      "name": "refund-of-held-money",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "Money still held is never paid out: were the refund's review not to look at what the receipt has left, the owner would be offered a cash refund of money the order still holds.",
+      "original": "          if (\n            state !== fields.states.open &&\n            state !== fields.states.partiallySettled\n          )\n            return refused('openItem.sourceNotOpen');\n          await withModuleRuntimeRole(client, () =>\n            this.#refuseUnvoidedHold(\n              client,\n              view,\n              context,\n              fields.entityId,\n              credit.source,\n            ),\n          );\n          if (\n            row[unquote(source.counterparty)] !==\n            draft.row[unquote(item.counterparty)]\n          )\n            return refused('openItem.counterpartyMismatch');\n          if (\n            row[unquote(source.column(fields.currencyFieldId))] !== currency ||\n            fields.scale !== scale\n          )\n            return refused('openItem.currencyMismatch');\n          // Only the authorized query may supply figures or labels to the review.\n          const visibleValues = reviewedSource.visibleSource.values;\n          const available = units(visibleValues[fields.balanceFieldId], scale);\n          if (\n            available === null ||\n            available !==\n              units(row[unquote(source.column(fields.balanceFieldId))], scale)\n          )\n            return refused('openItem.unavailable');\n          const amount = units(total, scale);\n          if (amount === null || amount <= 0n)\n            return refused('openItem.amountInvalid');\n          if (available < amount) return refused('openItem.exceedsBalance');\n",
+      "replacement": "          if (\n            item.binding.entityId.endsWith('held_money') &&\n            state !== fields.states.open &&\n            state !== fields.states.partiallySettled\n          )\n            return refused('openItem.sourceNotOpen');\n          await withModuleRuntimeRole(client, () =>\n            this.#refuseUnvoidedHold(\n              client,\n              view,\n              context,\n              fields.entityId,\n              credit.source,\n            ),\n          );\n          if (\n            row[unquote(source.counterparty)] !==\n            draft.row[unquote(item.counterparty)]\n          )\n            return refused('openItem.counterpartyMismatch');\n          if (\n            row[unquote(source.column(fields.currencyFieldId))] !== currency ||\n            fields.scale !== scale\n          )\n            return refused('openItem.currencyMismatch');\n          // Only the authorized query may supply figures or labels to the review.\n          const visibleValues = reviewedSource.visibleSource.values;\n          const available = units(visibleValues[fields.balanceFieldId], scale);\n          if (\n            available === null ||\n            available !==\n              units(row[unquote(source.column(fields.balanceFieldId))], scale)\n          )\n            return refused('openItem.unavailable');\n          const amount = units(total, scale);\n          if (amount === null || amount <= 0n)\n            return refused('openItem.amountInvalid');\n          if (item.binding.entityId.endsWith('held_money') && available < amount) return refused('openItem.exceedsBalance');\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-deposit.test.ts"],
+        "namePattern": "an owner alone holds a customer's money"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-deposit.test.ts",
+          "name": "an owner alone holds a customer's money for a record, gives it back and uses it by clicking",
+          "expected": "money still held was offered for a refund"
+        }
+      ]
+    },
+    {
+      "name": "close-hides-held-money",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "The confirmation of a move names the money still held for the record: were the total dropped, the owner would close the record without a word.",
+      "original": "  const booked = heldTotal(rows, (row) => row.held || !row.funded);\n",
+      "replacement": "  const booked = '';\n",
+      "test": {
+        "files": ["test/unit/customer-credit-hold.test.ts"],
+        "namePattern": "the record shows issued holds only, and nothing when a figur"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-hold.test.ts",
+          "name": "the record shows issued holds only, and nothing when a figure is missing",
+          "expected": "a record closes without a word about the money it holds"
+        }
+      ]
+    },
+    {
+      "name": "board-hides-held-money",
+      "file": "apps/web/src/board.ts",
+      "claim": "A move made from a board names the money still held for the record: were the warning dropped from the board's own review page, the owner would close the record from its card without a word.",
+      "original": "    const warning = await heldWarning();\n",
+      "replacement": "    const warning = '' as string | undefined;\n",
+      "test": {
+        "files": ["test/postgres/board-held-money.test.ts"],
+        "namePattern": "a board names the money a record still holds"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/board-held-money.test.ts",
+          "name": "a board names the money a record still holds before its card is closed or cancelled",
+          "expected": "the board closes a record without a word about the money it holds"
+        }
+      ]
+    }
+  ]
+}

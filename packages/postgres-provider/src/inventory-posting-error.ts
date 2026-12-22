@@ -70,6 +70,7 @@ export type InventoryPostingErrorCode =
   | 'INVENTORY_RECORDED_AT_REGRESSION'
   | 'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE'
   | 'INVENTORY_STOCK_ACCOUNTING_REFUSED'
+  | 'INVENTORY_STOCK_ACTION_NOT_ENABLED'
   | 'INVENTORY_STOCK_NEGATIVE'
   | 'INVENTORY_TRANSFER_APPROVAL_REQUIRED'
   | 'INVENTORY_TRANSFER_REASON_REQUIRED'
@@ -91,3 +92,8 @@ export class InventoryPostingError extends Error {
     );
   }
 }
+
+/** Names no account, amount, person or record: it is shown to anyone who may
+ * press the action. */
+export const STOCK_ACTION_NOT_ENABLED_SENTENCE =
+  'Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to open the company page and use Set up stock accounting.';

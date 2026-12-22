@@ -17,6 +17,8 @@ export const FROM_BLANK_DEBTS = Object.freeze([
   'designsPostedNotClicked',
   'reviewerIdReadFromStorage',
   'designChosenByStoredId',
+  'servicePublishesSigningDesign',
+  'fixtureGrantsSigningPermissions',
 ] as const);
 
 /**
@@ -226,10 +228,9 @@ export async function operatorGrantsPublishedPermission(
 // from the service, instead of a signed-in form request.
 export const serviceSendsOwnerCommand = via('serviceSendsOwnerCommand');
 
-// OWNER-JOURNEYS-2, corrected BATCH-250B (OWNER-JOURNEYS-4 review W2). As
-// deployed by default (`STAFF_ERP_DRAFTING=no-storage`, staff-main.ts) an
-// owner cannot yet send a design that adds a record type for review; these
-// journeys run with that setting on. Save and Send for review run on the
+// OWNER-JOURNEYS-2, corrected BATCH-250B (OWNER-JOURNEYS-4 review W2) and
+// STORAGE-ON-1: a deployment sends a design that adds a record type for
+// review by default (staff-drafting.ts staffDraftingSetting). Save and Send for review run on the
 // production drafting service (runtime login) inside the test's own ERP
 // listener, and the worker's request step after Send for review is run by
 // the fixture itself (`prepareRequested`, installer-owned publisher) unless
@@ -252,3 +253,18 @@ export const reviewerIdReadFromStorage = via('reviewerIdReadFromStorage');
 // chose: the preparation id is read from storage (staff_release_terms) and
 // the pending row with that id is pressed. Counted once per approval.
 export const designChosenByStoredId = via('designChosenByStoredId');
+
+// SIGN-HOSTED-PROOF-1. The signed-in Customize pages have no form for a
+// document template, a signature slot or a sign link yet (RENTAL-JOURNEY-1
+// P3), so the installer's Customize service publishes the record type and its
+// contract before the staff realm exists. Counted once per company.
+export const servicePublishesSigningDesign = via(
+  'servicePublishesSigningDesign',
+);
+
+// SIGN-HOSTED-PROOF-1. On an installed company nobody, the owner included,
+// holds the document and signing permissions (RENTAL-JOURNEY-1 finding 1), so
+// the fixture writes them to the owner's seat. Goes with P1 (DOC-GRANTS-1).
+export const fixtureGrantsSigningPermissions = via(
+  'fixtureGrantsSigningPermissions',
+);

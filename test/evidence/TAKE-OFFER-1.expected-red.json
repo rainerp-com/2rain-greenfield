@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "packet": "TAKE-OFFER-1",
+  "entries": [
+    {
+      "name": "take-offer-page-ignores-steps",
+      "claim": "The record page offers Take only at the declared record steps. The mutant stops asking them; the page offers Take before and after the step.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "    !takeStepAllows(operation.lineStock.host.takeIn, record)\n",
+      "replacement": "    !takeStepAllows(operation.lineStock.host.takeIn, record) && Date.now() < 0\n",
+      "test": {
+        "files": ["test/postgres/line-stock-offer.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-offer.test.ts",
+          "name": "a record at an earlier step shows no Take, and a direct Take is refused naming the step",
+          "expected": "Take is offered at a step that refuses it"
+        },
+        {
+          "file": "test/postgres/line-stock-offer.test.ts",
+          "name": "after the step neither is offered, and a direct Put back is refused naming the step",
+          "expected": "Take is offered after the take step"
+        }
+      ]
+    },
+    {
+      "name": "take-offer-put-back-ignores-steps",
+      "claim": "The slip page offers Put back only while its record stands at a declared step. The mutant stops asking; the slip of a finished record offers it again.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      takeStepAllows(binding.host.takeIn, host)\n",
+      "replacement": "      true\n",
+      "test": {
+        "files": ["test/postgres/line-stock-offer.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-offer.test.ts",
+          "name": "after the step neither is offered, and a direct Put back is refused naming the step",
+          "expected": "Put back is offered after the take step"
+        }
+      ]
+    },
+    {
+      "name": "take-offer-server-take-unchecked",
+      "claim": "Withholding the button protects nothing by itself: a direct Take at another step is refused by the draft step. The mutant removes that check.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "  if (takeIn && !takeIn.states.includes(String(record.state)))\n",
+      "replacement": "  if (takeIn && !takeIn.states.includes(String(record.state)) && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/postgres/line-stock-offer.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-offer.test.ts",
+          "name": "a record at an earlier step shows no Take, and a direct Take is refused naming the step",
+          "expected": "a direct Take at another step was not refused"
+        }
+      ]
+    },
+    {
+      "name": "take-offer-server-put-back-unchecked",
+      "claim": "A direct Put back at another step is refused by the draft step. The mutant removes that check.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "  if (takeIn && !takeIn.states.includes(String(held.rows[0]!.state)))\n",
+      "replacement": "  if (takeIn && !takeIn.states.includes(String(held.rows[0]!.state)) && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/postgres/line-stock-offer.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-offer.test.ts",
+          "name": "after the step neither is offered, and a direct Put back is refused naming the step",
+          "expected": "a direct Put back at another step was not refused"
+        }
+      ]
+    }
+  ]
+}

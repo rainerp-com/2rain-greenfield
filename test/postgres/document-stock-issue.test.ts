@@ -906,7 +906,7 @@ function actualReceiptScenario(enrolled: boolean) {
         if (books) {
           await assert.rejects(
             review(source.id),
-            { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+            { code: 'INVENTORY_STOCK_ACTION_NOT_ENABLED' },
             'receipt review bypassed route setup',
           );
           await books.enable(f.operation.operationId);
