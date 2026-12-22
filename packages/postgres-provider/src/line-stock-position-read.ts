@@ -59,6 +59,17 @@ const exact = (value: string | null) =>
 const linked = (row: SemanticRecordDto, relationId: string) =>
   row.relationLabels?.[relationId];
 
+/** A few reads at a time: a page never takes every pool connection at once. */
+async function inBatches<T, R>(
+  values: readonly T[],
+  read: (value: T) => Promise<R>,
+): Promise<R[]> {
+  const found: R[] = [];
+  for (let at = 0; at < values.length; at += 4)
+    found.push(...(await Promise.all(values.slice(at, at + 4).map(read))));
+  return found;
+}
+
 export function lineStockPositionRead(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
 ) {
@@ -191,20 +202,48 @@ async function figuresOf(
     return rows;
   };
 
-  const itemLabel = (suffix: string) => ({
-    relationId: host.item,
-    of: item,
-    fieldId: `${ns}:field.item_${suffix}`,
-  });
+  /** The items' own policy: a list label would give its words, not its value. */
+  const stockedItems = async (itemIds: readonly string[]) => {
+    const queryId = `${ns}:query.item_get`;
+    const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+    if (
+      definition?.queryType !== 'get' ||
+      definition.sourceEntityId !== item ||
+      definition.legalEntityScope?.cardinality === 'nonEmptySet'
+    )
+      return unavailable();
+    const found = await inBatches(itemIds, async (recordId) => {
+      const read = await queries.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId,
+        arguments: {
+          recordId,
+          includeArchived: true,
+          ...(definition.legalEntityScope && {
+            [definition.legalEntityScope.operand.parameterId]: company,
+          }),
+        },
+      });
+      const [row] = read.records;
+      if (read.outcome !== 'exact' || row?.recordId !== recordId)
+        return unavailable();
+      return cell(row, `${ns}:field.item_inventory_policy`) ===
+        `${ns}:option.item_inventory_policy_stocked`
+        ? [recordId]
+        : [];
+    });
+    return new Set(found.flat());
+  };
   const slipEntity = machines.slip.entityId;
   const backEntity = machines.back.entityId;
-  // One label per link and list, so the item's policy is a second read.
-  const [lines, policies, slips, returns] = await Promise.all([
+  const itemName = (relationId: string) => ({
+    relationId,
+    of: item,
+    fieldId: `${ns}:field.item_name`,
+  });
+  const [lines, slips, returns] = await Promise.all([
     rowsOf(host.lineEntity, 'parentScope', host.lines, hostId, [
-      itemLabel('sku'),
-    ]),
-    rowsOf(host.lineEntity, 'parentScope', host.lines, hostId, [
-      itemLabel('inventory_policy'),
+      itemName(host.item),
     ]),
     rowsOf(slipEntity, 'referenceScope', binding.slip.host, hostId, []),
     rowsOf(backEntity, 'referenceScope', binding.return.host, hostId, [
@@ -229,64 +268,52 @@ async function figuresOf(
     (row) => cell(row, machines.slip.stateFieldId) === machines.slip.taken,
   );
   if (taken.length > MAXIMUM_SLIPS) return unavailable();
-  const slipLines: LineStockSlipLine[] = [];
-  // A few at a time: a page never takes every pool connection at once.
-  for (let at = 0; at < taken.length; at += 4)
-    for (const found of await Promise.all(
-      taken.slice(at, at + 4).map(async (slip) => {
-        const rows = await rowsOf(
-          slipLineEntity,
-          'parentScope',
-          issue.lines.relation,
-          slip.recordId,
-          [
-            {
-              relationId: binding.slip.hostLine,
-              of: host.lineEntity,
-              fieldId: fieldOf(host.lineEntity, 'line_number'),
-            },
-            {
-              relationId: issue.roles.item!,
-              of: item,
-              fieldId: `${ns}:field.item_sku`,
-            },
-          ],
-        );
-        // A confirmed slip always has lines.
-        if (!rows.length) return unavailable();
-        return rows.map((row): LineStockSlipLine => ({
-          slipId: slip.recordId,
-          slipName: cell(slip, machines.slip.nameFieldId) ?? '',
-          slipState: 'taken',
-          returned: returned.has(slip.recordId),
-          hostLineId: required(linked(row, binding.slip.hostLine)?.recordId),
-          itemId: required(linked(row, issue.roles.item!)?.recordId),
-          quantity: required(exact(cell(row, issue.roles.quantity!))),
-        }));
-      }),
-    ))
-      slipLines.push(...found);
+  const slipLines = (
+    await inBatches(taken, async (slip) => {
+      const rows = await rowsOf(
+        slipLineEntity,
+        'parentScope',
+        issue.lines.relation,
+        slip.recordId,
+        [
+          {
+            relationId: binding.slip.hostLine,
+            of: host.lineEntity,
+            fieldId: fieldOf(host.lineEntity, 'line_number'),
+          },
+          itemName(issue.roles.item!),
+        ],
+      );
+      // A confirmed slip always has lines.
+      if (!rows.length) return unavailable();
+      return rows.map((row): LineStockSlipLine => ({
+        slipId: slip.recordId,
+        slipName: cell(slip, machines.slip.nameFieldId) ?? '',
+        slipState: 'taken',
+        returned: returned.has(slip.recordId),
+        hostLineId: required(linked(row, binding.slip.hostLine)?.recordId),
+        itemId: required(linked(row, issue.roles.item!)?.recordId),
+        quantity: required(exact(cell(row, issue.roles.quantity!))),
+      }));
+    })
+  ).flat();
 
-  const policyOf = new Map(
-    policies.map((row) => [row.recordId, linked(row, host.item)]),
-  );
-  const stocked = `${ns}:option.item_inventory_policy_stocked`;
+  const linkOf = (row: SemanticRecordDto) =>
+    linked(row, host.item) ?? unavailable();
+  const stocked = await stockedItems([
+    ...new Set(lines.flatMap((row) => linkOf(row).recordId ?? [])),
+  ]);
   const hostLines = lines
     .map((row) => {
-      const link = linked(row, host.item);
-      const policy = policyOf.get(row.recordId);
-      // The two reads must be of the same line.
-      if (!link || !policy || link.recordId !== policy.recordId)
-        return unavailable();
-      if (link.recordId !== null) required(policy.label);
+      const { recordId: itemId, label } = linkOf(row);
       return {
         lineId: row.recordId,
         lineNumber: Number(
           required(cell(row, fieldOf(host.lineEntity, 'line_number'))),
         ),
-        itemId: link.recordId,
-        item: link.label,
-        stocked: policy.label === stocked,
+        itemId,
+        item: label,
+        stocked: itemId !== null && stocked.has(itemId),
         quantity: exact(cell(row, host.quantity)),
         limit: host.limitPerSlip ? exact(cell(row, host.limitPerSlip)) : null,
       };
