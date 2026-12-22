@@ -519,7 +519,12 @@ export function ageingBands(days: readonly number[]): ReportAgeBand[] {
 export type OpenAccountsAnswer =
   | {
       readonly kind:
-        'undeclared' | 'unavailable' | 'narrow' | 'futureDay' | 'unproven';
+        | 'undeclared'
+        | 'unavailable'
+        | 'narrow'
+        | 'futureDay'
+        | 'wrongDays'
+        | 'unproven';
     }
   | {
       readonly kind: 'accounts';
