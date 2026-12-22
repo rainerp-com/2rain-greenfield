@@ -2747,6 +2747,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         scale,
       );
       if (applied === null) return refused('openItem.figureMissing');
+      if (
+        applied !== 0n ||
+        (await this.#ledgerSum(
+          client,
+          request,
+          binding.ledger,
+          prepared.recordId,
+          scale,
+        )) !== 0n
+      )
+        return refused('openItem.applied');
       for (const creditor of binding.creditors ?? []) {
         const credit = this.#storage.entity(creditor.entityId);
         const live = await client.query(
@@ -2764,17 +2775,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         );
         if (live.rows.length) return refused(INVOICE_CREDITED);
       }
-      if (
-        applied !== 0n ||
-        (await this.#ledgerSum(
-          client,
-          request,
-          binding.ledger,
-          prepared.recordId,
-          scale,
-        )) !== 0n
-      )
-        return refused('openItem.applied');
       const zero = decimal(0n, scale);
       const balanceBefore = row[unquote(balanceColumn)];
       const revision = await this.#update(

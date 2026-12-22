@@ -1373,7 +1373,12 @@ export function openDocument(
   /** A credit note: lined, against this account instead of cash. */
   creditRole?: string,
   /** CREDIT-PART-1: the invoice and its lines the credit takes back. */
-  credited?: { readonly invoice: string; readonly lines: string },
+  credited?: {
+    readonly invoice: string;
+    readonly lines: string;
+    /** The credit's own line type. */
+    readonly from: string;
+  },
 ) {
   const lined = side === 'debit' || creditRole !== undefined;
   const id = (kind: string, local: string) =>
@@ -1446,7 +1451,7 @@ export function openDocument(
           },
           {
             kind: 'addLink',
-            entity: lineTableEntityId(entity),
+            entity: credited.from,
             label: 'Invoice line',
             target: credited.lines,
             required: true,
@@ -1675,7 +1680,11 @@ export function draftSettlement(
         target.direction,
         byLine ? target.lineCredit!.role : creditRole,
         byLine
-          ? { invoice: target.target, lines: target.lineCredit!.lines }
+          ? {
+              invoice: target.target,
+              lines: target.lineCredit!.lines,
+              from: lineTableEntityId(entity),
+            }
           : undefined,
       ),
       ...applicationDocument(
