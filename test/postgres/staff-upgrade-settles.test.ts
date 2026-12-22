@@ -1,4 +1,4 @@
-// postgres-suite: postgres-196 (estimate 300 s)
+// postgres-suite: postgres-189 (estimate 300 s)
 // STORAGE-ON-1 step 3, through the staff worker: a platform upgrade that adds
 // storage, was approved and whose go-live failed.
 //  1. while its approval can still run, another storage review waits
