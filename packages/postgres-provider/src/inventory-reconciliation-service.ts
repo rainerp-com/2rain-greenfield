@@ -2424,6 +2424,13 @@ function resolveReconciliationStorage(
     if (movementPostingRole.includes(role) && transactionType.includes(type))
       documentTypes.set(type, { role, negative: block.effect === 'issue' });
   }
+  // SUPPLIER-RETURN-1: goods sent back leave under their own role and type.
+  const returned = (options: readonly string[]) =>
+    options.find((option) => option.endsWith('_supplier_return'));
+  const returnRole = returned(movementPostingRole),
+    returnType = returned(transactionType);
+  if (returnRole && returnType)
+    documentTypes.set(returnType, { role: returnRole, negative: true });
   return Object.freeze({
     movement,
     documentTypes,

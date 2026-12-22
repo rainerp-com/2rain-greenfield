@@ -595,6 +595,10 @@ const INVENTORY_MOVEMENT_MODULE_FIELD_RULES = Object.freeze([
           label: 'reBaseline',
           optionLocalId: 'inventory_posting_role_re_baseline',
         },
+        {
+          label: 'supplierReturn',
+          optionLocalId: 'inventory_posting_role_supplier_return',
+        },
       ],
     },
     storage: inventoryMovementStorageRule(),

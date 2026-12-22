@@ -403,6 +403,7 @@ export function inventoryModuleDefinition(
           'transfer',
           'countCorrection',
           'reBaseline',
+          'supplierReturn',
         ]),
       ),
       field(
@@ -847,6 +848,7 @@ export function inventoryModuleDefinition(
           'count',
           'correction',
           'reBaseline',
+          'supplierReturn',
         ]),
       ),
       field(

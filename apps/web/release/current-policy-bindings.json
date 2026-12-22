@@ -213,6 +213,11 @@
         "resource": "northstar.app:entity.goods_receipt"
       },
       {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.goods_receipt_return",
+        "resource": "northstar.app:entity.goods_receipt"
+      },
+      {
         "action": "update",
         "permissionId": "northstar.app:permission.goods_receipt_update",
         "resource": "northstar.app:entity.goods_receipt"

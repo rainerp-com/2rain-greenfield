@@ -32,6 +32,10 @@ import {
   receiptRelation,
   receiptTable,
   quoteReceiptIdentifier as q,
+  receiptDecimal,
+  receiptMovementQuantity,
+  receiptQuantity,
+  RECEIPT_KIND_OPTIONS,
   type GoodsReceiptCommand,
   type ReceiptBinding,
 } from './goods-receipt.js';
@@ -49,6 +53,7 @@ import { executeReceivingOrderState } from './receiving-order-capability.js';
 
 import {
   legacyOrderActions,
+  SUPPLIER_RETURN_OPERATION,
   orderActionCatalog,
 } from '../../canonical-model/src/order-action.js';
 import { bindOrderActionSets } from './order-action-routes.js';
@@ -98,9 +103,38 @@ export function inboundActionSets<B extends Targets>(
   return bindOrderActionSets(namespace, actionRoles, sets);
 }
 
-type ActionLookup = NonNullable<
+type OrderActions = NonNullable<
   ReturnType<typeof inboundActions<ReceiptBinding>>
 >;
+type OrderRoute = NonNullable<ReturnType<OrderActions>>;
+type ActionLookup = (
+  operationId: string,
+  sourceEntityId: string,
+) =>
+  | OrderRoute
+  | (Omit<OrderRoute, 'action' | 'role'> & {
+      readonly action: 'return';
+      readonly role: 'receipt';
+    })
+  | null;
+
+/**
+ * SUPPLIER-RETURN-1: sending goods back is its own operation beside the order
+ * actions, with its own permission. It is not a member of the order action
+ * set, so a release that binds that set keeps its meaning.
+ */
+function withSupplierReturn(
+  actions: OrderActions,
+  binding: ReceiptBinding,
+): ActionLookup {
+  const entityId = binding.receipt.entityId;
+  const operationId =
+    entityId.split(':')[0] + ':operation.' + SUPPLIER_RETURN_OPERATION;
+  return (operation, source) =>
+    operation === operationId && source === entityId
+      ? { action: 'return', role: 'receipt', binding, entityId, operationId }
+      : actions(operation, source);
+}
 
 interface PreparedReceiving {
   readonly route: NonNullable<ReturnType<ActionLookup>>;
@@ -136,7 +170,7 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
         'INVENTORY_POSTING_STORAGE_INVALID',
         'Expected one complete set of operation and target identities',
       );
-    this.#actions = actions;
+    this.#actions = withSupplierReturn(actions, binding);
     this.#posting = new PostgresInventoryPostingService(
       context.pool,
       {
@@ -267,12 +301,13 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
       );
     }
     // A released order is cancelled here so its receipts can refuse the cancel.
-    if (prepared.route.action !== 'post')
+    const action = prepared.route.action;
+    if (action !== 'post' && action !== 'return')
       return executeReceivingOrderState(
         this.context,
         prepared.route.binding,
         request,
-        prepared.route.action,
+        action,
         prepared.legalEntityId,
       );
     if (
@@ -326,15 +361,29 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
               );
             const field = (name: string) =>
               header[receiptColumn(binding.receipt, `goods_receipt_${name}`)];
-            const kind = (['initial', 'correction', 'reversal'] as const).find(
-              (candidate) =>
-                field('kind') ===
-                receiptOption(binding.receipt, 'goods_receipt_kind', candidate),
+            const stored = String(field('kind'));
+            const kind = (
+              Object.keys(
+                RECEIPT_KIND_OPTIONS,
+              ) as (keyof typeof RECEIPT_KIND_OPTIONS)[]
+            ).find((candidate) =>
+              stored.endsWith(
+                ':option.goods_receipt_kind_' + RECEIPT_KIND_OPTIONS[candidate],
+              ),
             );
             if (!kind)
               throw receiptError(
                 'INVENTORY_POSTING_INPUT_INVALID',
                 'Receipt kind is not supported',
+              );
+            // Each operation posts only its own document, so the right to
+            // receive is never the right to send goods back.
+            if ((kind === 'supplierReturn') !== (action === 'return'))
+              throw receiptError(
+                'SUPPLIER_RETURN_INVALID',
+                kind === 'supplierReturn'
+                  ? 'A supplier return is posted only by Return to supplier.'
+                  : 'Return to supplier posts only a supplier return.',
               );
             const legalEntityId = String(
               header[binding.receipt.legalEntity!.column],
@@ -429,7 +478,12 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
                   sourceLine: String(value('line_number')),
                   itemId: String(value('item_id')),
                   unitId: String(value('unit_id')),
-                  quantityDelta: String(value('quantity')),
+                  quantityDelta: receiptDecimal(
+                    receiptMovementQuantity(
+                      kind,
+                      receiptQuantity(String(value('quantity'))),
+                    ),
+                  ),
                   costStatus,
                   unitCost: value('unit_cost') as string | null,
                   currency: value('currency') as string | null,

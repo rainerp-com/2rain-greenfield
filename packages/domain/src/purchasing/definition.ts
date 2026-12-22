@@ -594,7 +594,7 @@ export function purchasingModuleDefinition(
         'goods_receipt_line',
         `${namespace}:entity.goods_receipt_line`,
       ),
-      ...(['post'] as const).map((action) =>
+      ...(['post', 'return'] as const).map((action) =>
         receivingOperation(definitionIds, 'goods_receipt', action),
       ),
       // Close, reopen and the committed cancel run through receiving, which
@@ -711,6 +711,20 @@ export function purchasingModuleDefinition(
       version: '1.0.0',
     },
     permissions: [
+      // SUPPLIER-RETURN-1: sending goods back is given by name only, so no
+      // role that holds everything receives it, and nobody has it by default.
+      {
+        action: 'transition',
+        byNameOnly: true,
+        kind: 'permissionDefinition',
+        label: 'Return to supplier',
+        permissionId: `${namespace}:permission.goods_receipt_return`,
+        resource: reference(
+          'entityReference',
+          `${namespace}:entity.goods_receipt`,
+        ),
+        schemaVersion: version,
+      },
       ...(['goods_receipt_post', 'purchase_order_line_amend'] as const).map(
         (local) => ({
           action: 'transition',
@@ -1325,7 +1339,12 @@ function receiptFields(ids: PurchasingIds): Array<Record<string, unknown>> {
       'goods_receipt',
       'kind',
       'Kind',
-      enumType('goods_receipt', 'kind', ['initial', 'correction', 'reversal']),
+      enumType('goods_receipt', 'kind', [
+        'initial',
+        'correction',
+        'reversal',
+        'supplier_return',
+      ]),
     ],
     ['goods_receipt', 'effective_at', 'Received at', instant()],
     ['goods_receipt', 'location_id', 'Receiving location', text(80)],

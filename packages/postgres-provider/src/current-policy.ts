@@ -102,6 +102,7 @@ export const RECEIPT_AUTHORIZATION_DEPENDENCY_BINDINGS = Object.freeze([
   receiptBinding('restore', 'goods_receipt_line_restore', 'goods_receipt_line'),
   receiptBinding('update', 'goods_receipt_line_update', 'goods_receipt_line'),
   receiptBinding('transition', 'goods_receipt_post', 'goods_receipt'),
+  receiptBinding('transition', 'goods_receipt_return', 'goods_receipt'),
   receiptBinding('read', 'goods_receipt_read', 'goods_receipt'),
   receiptBinding('restore', 'goods_receipt_restore', 'goods_receipt'),
   receiptBinding('update', 'goods_receipt_update', 'goods_receipt'),

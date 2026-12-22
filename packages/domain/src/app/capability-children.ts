@@ -31,6 +31,9 @@ const reads: Record<string, readonly ChildRead[]> = {
   goods_receipt_post: [
     child('goods_receipt_line', 'goods_receipt_line_receipt'),
   ],
+  goods_receipt_return: [
+    child('goods_receipt_line', 'goods_receipt_line_receipt'),
+  ],
   inventory_transaction_post: [
     child(
       'inventory_transaction_line',

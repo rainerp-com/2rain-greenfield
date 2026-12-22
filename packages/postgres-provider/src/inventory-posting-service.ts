@@ -88,6 +88,7 @@ import {
 } from './stock-serializer.js';
 import { assertTrustedActorEnvelope } from './trust/trusted-actor-envelope.js';
 import {
+  RECEIPT_KIND_OPTIONS,
   RECEIVING_CAPABILITY_ID,
   RECEIVING_CAPABILITY_VERSION,
   receiptBinding,
@@ -249,6 +250,12 @@ const INVENTORY_POSTING_FAMILIES_V1 = Object.freeze([
         movementOption: 'receipt',
         postingRole: 'receipt' as const,
         transactionTypeOption: 'goods_receipt',
+      },
+      // SUPPLIER-RETURN-1: goods sent back, on the same source document.
+      {
+        movementOption: 'supplier_return',
+        postingRole: 'supplierReturn' as const,
+        transactionTypeOption: 'supplier_return',
       },
     ],
     sourceEntitySuffix: 'goods_receipt',
@@ -561,6 +568,7 @@ export type InventoryPostingRoleV1 =
   | 'count'
   | 'transfer'
   | 'receipt'
+  | 'supplierReturn'
   | 'shipment';
 
 export interface InventoryMovementOrderEntryV1 {
@@ -1043,6 +1051,20 @@ function isUnitTransfer(
 function isReviewedDocument(posting: ParsedPosting): boolean {
   return isDocumentPosting(posting) || isUnitTransfer(posting);
 }
+type ReceiptPosting = {
+  readonly command: DerivedGoodsReceiptCommand;
+  readonly family: ResolvedPostingFamily;
+  readonly postingRole: 'receipt' | 'supplierReturn';
+};
+/** A goods receipt document: goods received, or received goods sent back. */
+function isReceiptPosting(
+  posting: ParsedPosting,
+): posting is ReceiptPosting {
+  return (
+    posting.postingRole === 'receipt' ||
+    posting.postingRole === 'supplierReturn'
+  );
+}
 type ParsedPosting =
   | DeclaredStockPosting
   | UnitTransferPosting
@@ -1051,11 +1073,7 @@ type ParsedPosting =
       readonly family: ResolvedPostingFamily;
       readonly postingRole: 'shipment';
     }
-  | {
-      readonly command: DerivedGoodsReceiptCommand;
-      readonly family: ResolvedPostingFamily;
-      readonly postingRole: 'receipt';
-    }
+  | ReceiptPosting
   | {
       readonly command: InventoryAdjustmentPostingCommandV1;
       readonly family: ResolvedPostingFamily;
@@ -1331,7 +1349,7 @@ export class PostgresInventoryPostingService {
     requiredUuid(command.sourceId, 'sourceId');
     if (
       command.sourceType !== 'goodsReceipt' ||
-      !['initial', 'correction', 'reversal'].includes(command.kind) ||
+      !Object.hasOwn(RECEIPT_KIND_OPTIONS, command.kind) ||
       !command.lines.length
     )
       throw inputError('Invalid receipt source');
@@ -1426,7 +1444,8 @@ export class PostgresInventoryPostingService {
       {
         command: derived,
         family,
-        postingRole: 'receipt',
+        postingRole:
+          command.kind === 'supplierReturn' ? 'supplierReturn' : 'receipt',
       },
       approval,
     );
@@ -1847,7 +1866,7 @@ export class PostgresInventoryPostingService {
 
       await assumeModuleRole(client);
       const receiptEvidence =
-        posting.postingRole === 'receipt'
+        isReceiptPosting(posting)
           ? await lockReceipt(
               client,
               this.#binding.receipt!,
@@ -1938,7 +1957,7 @@ export class PostgresInventoryPostingService {
           posting,
         );
       }
-      if (posting.postingRole === 'receipt') {
+      if (isReceiptPosting(posting)) {
         await assertReceiptBounds(
           client,
           this.#binding.receipt!,
@@ -2276,7 +2295,7 @@ export class PostgresInventoryPostingService {
           (isStockCountPosting(posting) ||
             isDocumentPosting(posting) ||
             isUnitTransfer(posting) ||
-            posting.postingRole === 'receipt' ||
+            isReceiptPosting(posting) ||
             posting.postingRole === 'shipment')
         ) {
           transactionRevision = await writeCompanionTransaction(
@@ -2299,7 +2318,7 @@ export class PostgresInventoryPostingService {
             movement,
           );
         }
-        if (posting.postingRole === 'receipt') {
+        if (isReceiptPosting(posting)) {
           const b = this.#binding.receipt!;
           const updated = await client.query(
             `UPDATE ${receiptTable(b.receipt)} SET ${quoteReceiptIdentifier(receiptColumn(b.receipt, 'goods_receipt_state'))}=$5,revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND ${quoteReceiptIdentifier(b.receipt.legalEntity!.column)}=$3 AND record_id=$4 AND revision=$6`,
@@ -3653,6 +3672,15 @@ function resolvePostingFamilies(
           `posting family ${key} declares role ${role.postingRole} twice`,
         );
       }
+      // SUPPLIER-RETURN-1: a release from before returns receives as it always
+      // did and has no such role, so posting one there is refused by name.
+      if (
+        role.postingRole === 'supplierReturn' &&
+        ![movementPostingRoleField, transactionTypeField].some((field) =>
+          field.enumOptionIds.some((id) => id.endsWith('_supplier_return')),
+        )
+      )
+        continue;
       roles.set(
         role.postingRole,
         Object.freeze({
@@ -4385,7 +4413,7 @@ function plannedMovements(
   posting: ParsedPosting,
   mintUuid: () => string,
 ): PlannedMovement[] {
-  if (posting.postingRole === 'receipt')
+  if (isReceiptPosting(posting))
     return posting.command.lines.map((line) =>
       plannedMovement(
         posting.command,
@@ -4393,7 +4421,7 @@ function plannedMovements(
         posting.command.locationId,
         line.quantityDelta,
         line.receiptLineId,
-        'receipt',
+        posting.postingRole,
         mintUuid,
         line.reversalOfMovementId,
       ),
@@ -4853,7 +4881,7 @@ function enforceReasonAndApproval(
   if (isDocumentPosting(posting) || isUnitTransfer(posting)) return; // Declared stock operations spend their own reviewed grant.
   const { command } = posting;
   const postingRole =
-    posting.postingRole === 'receipt' || posting.postingRole === 'shipment'
+    isReceiptPosting(posting) || posting.postingRole === 'shipment'
       ? posting.command.kind === 'initial'
         ? 'adjustment'
         : 'correction'
@@ -4878,7 +4906,7 @@ function enforceReasonAndApproval(
   const scaledThreshold = decimalToScaled(threshold, 'approval threshold');
   const exceeds =
     posting.postingRole === 'adjustment' ||
-    posting.postingRole === 'receipt' ||
+    isReceiptPosting(posting) ||
     posting.postingRole === 'shipment'
       ? posting.command.lines.some(
           (line) =>
@@ -4945,7 +4973,7 @@ function enforceForwardDate(
   const effective = dateOrdinal(effectivePeriod);
   const recorded = dateOrdinal(recordedPeriod);
   if (effective <= recorded) return;
-  if (postingRole === 'receipt') {
+  if (postingRole === 'receipt' || postingRole === 'supplierReturn') {
     throw postingError(
       'RECEIPT_FORWARD_DATE_REFUSED',
       'Receipts cannot be posted after the current tenant business day',
@@ -5641,6 +5669,16 @@ async function assertReceiptCompensation(
       command.supersedesReceiptId,
     ],
   );
+  const returning = command.kind === 'supplierReturn';
+  if (
+    returning &&
+    source[receiptColumn(binding.receipt, 'goods_receipt_kind')] !==
+      receiptOption(binding.receipt, 'goods_receipt_kind', 'initial')
+  )
+    throw postingError(
+      'SUPPLIER_RETURN_INVALID',
+      'Goods are sent back from the receipt that brought them in',
+    );
   const used = new Set<string>();
   const remainingByMovement = new Map<string, bigint>();
   for (const original of originalMovements.rows) {
@@ -5696,6 +5734,31 @@ async function assertReceiptCompensation(
         'RECEIPT_CORRECTION_INVALID',
         'Correction must preserve order-line, item, location and unit attribution',
       );
+    // SUPPLIER-RETURN-1: the goods leave at the cost the receipt line froze,
+    // never at a cost the return states for itself.
+    if (
+      returning &&
+      ['cost_status', 'unit_cost', 'currency'].some((name) => {
+        const frozen = originalLine[receiptLineColumn(binding, name)];
+        const stated =
+          name === 'cost_status'
+            ? receiptOption(
+                binding.line,
+                'goods_receipt_line_cost_status',
+                line.costStatus,
+              )
+            : name === 'unit_cost'
+              ? line.unitCost
+              : line.currency;
+        return name === 'unit_cost' && frozen !== null && stated !== null
+          ? receiptQuantity(String(frozen)) !== receiptQuantity(stated)
+          : frozen !== stated;
+      })
+    )
+      throw postingError(
+        'SUPPLIER_RETURN_INVALID',
+        'Goods are sent back at the cost their receipt line recorded',
+      );
     const remaining = remainingByMovement.get(String(original.record_id))!;
     const attempted = -receiptQuantity(line.quantityDelta);
     if (
@@ -5703,10 +5766,19 @@ async function assertReceiptCompensation(
       attempted > remaining ||
       (command.kind === 'reversal' && attempted !== remaining)
     )
-      throw postingError(
-        'RECEIPT_CORRECTION_INVALID',
-        'Correction exceeds the uncompensated receipt quantity',
-      );
+      throw returning
+        ? postingError(
+            'SUPPLIER_RETURN_INVALID',
+            'More is being sent back than this receipt line still holds',
+            {
+              remainingQuantity: receiptDecimal(remaining),
+              attemptedQuantity: receiptDecimal(attempted),
+            },
+          )
+        : postingError(
+            'RECEIPT_CORRECTION_INVALID',
+            'Correction exceeds the uncompensated receipt quantity',
+          );
   }
   if (
     command.kind === 'reversal' &&
@@ -7067,7 +7139,7 @@ async function verifyGoodsReceiptPosting(
   client: PoolClient,
   binding: PostingStorageBinding,
   context: TrustedRequestContext,
-  posting: Extract<ParsedPosting, { postingRole: 'receipt' }>,
+  posting: ReceiptPosting,
   locked: LockedReceipt,
   actorId: string,
   recordedAt: string,
@@ -7206,8 +7278,9 @@ async function verifyQuantityCompanions(
   posting:
     | Extract<
         ParsedPosting,
-        { postingRole: 'receipt' | 'issue' | 'return' | 'receive' }
+        { postingRole: 'issue' | 'return' | 'receive' }
       >
+    | ReceiptPosting
     | UnitTransferPosting,
   recordedAt: string,
   actorId: string,
@@ -7498,13 +7571,13 @@ async function writeCompanionTransaction(
           postingRole:
             | 'correction'
             | 'count'
-            | 'receipt'
             | 'shipment'
             | 'issue'
             | 'return'
             | 'receive';
         }
       >
+    | ReceiptPosting
     | UnitTransferPosting,
   recordedAt: string,
 ): Promise<number> {
@@ -10610,7 +10683,7 @@ function digestCoversAuthorization(
       isStockCountPosting(posting)) ||
     (version === standardInventoryPostingInputDigestVersion &&
       posting.postingRole === 'transfer') ||
-    (version === 5 && posting.postingRole === 'receipt')
+    (version === 5 && isReceiptPosting(posting))
   );
 }
 
@@ -10707,13 +10780,17 @@ async function persistAcceptedEvidence(
 ): Promise<InventoryPostingTrustLinksV1> {
   const { command, postingRole } = posting;
   const namespace = capabilityNamespace(registration.capabilityId);
-  const eventType = `${namespace}:event.${postingRole}_posted`;
-  const eventVersion = `${namespace}-${postingRole}-posted/v1`;
+  // A return never announces itself as a receipt: a rule that runs when goods
+  // are received must not run when they leave.
+  const eventName =
+    postingRole === 'supplierReturn' ? 'supplier_return' : postingRole;
+  const eventType = `${namespace}:event.${eventName}_posted`;
+  const eventVersion = `${namespace}-${eventName}-posted/v1`;
   const recordType = isDocumentPosting(posting)
     ? posting.binding.header.entityId
     : isUnitTransfer(posting)
       ? posting.custody.header.entityId
-      : `${namespace}:record.${postingRole === 'receipt' ? 'goods_receipt' : isStockCountPosting(posting) ? 'stock_count' : postingRole}`;
+      : `${namespace}:record.${isReceiptPosting(posting) ? 'goods_receipt' : isStockCountPosting(posting) ? 'stock_count' : postingRole}`;
   const metadata = redactEvidenceMetadata({
     capabilityVersion: classified('INTERNAL', registration.capabilityVersion),
     configurationReleaseRoot: classified(
@@ -10929,7 +11006,7 @@ async function persistAcceptedEvidence(
           ? posting.unit.subject.unitId
           : isStockCountPosting(posting)
             ? posting.command.stockCountId
-            : postingRole === 'receipt' || postingRole === 'shipment'
+            : isReceiptPosting(posting) || postingRole === 'shipment'
               ? command.sourceId
               : command.transactionId,
       transactionRevision,
@@ -11097,7 +11174,7 @@ function naturalEffects(
     return posting.command.lines.map((line) => ({
       sourceLine: line.shipmentLineId,
     }));
-  if (posting.postingRole === 'receipt')
+  if (isReceiptPosting(posting))
     return posting.command.lines.map((line) => ({
       sourceLine: line.receiptLineId,
     }));
@@ -11120,8 +11197,8 @@ function naturalEffects(
 function currentCommandDigest(posting: ParsedPosting): VersionedInputDigest {
   const version = isReviewedDocument(posting)
     ? 7
-    : posting.postingRole === 'receipt' || posting.postingRole === 'shipment'
-      ? posting.postingRole === 'receipt'
+    : isReceiptPosting(posting) || posting.postingRole === 'shipment'
+      ? isReceiptPosting(posting)
         ? 5
         : 6
       : isStockCountPosting(posting)
@@ -11186,7 +11263,7 @@ function digestCommand(posting: ParsedPosting, version: number): string {
       )
       .digest('hex');
   }
-  if (version === 5 && posting.postingRole === 'receipt') {
+  if (version === 5 && isReceiptPosting(posting)) {
     const { idempotencyKey, transactionId, lines, ...input } = posting.command;
     void idempotencyKey;
     void transactionId;
@@ -11284,7 +11361,11 @@ function requiredRecordedPostingRole(
       postingRole === 'transfer')
   )
     return postingRole;
-  if (version === 5 && postingRole === 'receipt') return postingRole;
+  if (
+    version === 5 &&
+    (postingRole === 'receipt' || postingRole === 'supplierReturn')
+  )
+    return postingRole;
   if (version === 6 && postingRole === 'shipment') return postingRole;
   if (
     version === standardInventoryPostingInputDigestVersion &&
