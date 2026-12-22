@@ -450,6 +450,9 @@ export interface ChargeReviewReads {
   /** Runs a read: Generate on its own transaction, the charge so far on the
    * page's read snapshot (never held while the quote is read). */
   readonly onClient: <T>(run: (client: PoolClient) => Promise<T>) => Promise<T>;
+  /** Asked before the charges are worked out; a page of many records may
+   * refuse here once its time is used up. */
+  readonly admit?: () => Promise<void>;
 }
 
 /**
@@ -669,6 +672,7 @@ export async function reviewChargeBinding(
       next: 'next' in outcome ? outcome.next : undefined,
     };
   };
+  await o.admit?.();
   return { ...(await against(coverage)), against };
 }
 /**

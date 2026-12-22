@@ -73,6 +73,9 @@ const PERIODS = MOST_PERIODS;
  * than one row's own limit, so the record's page never sends anyone on. */
 const PERIODS_OF_EVERY_ROW = 3;
 const PERIODS_SHARED = 120;
+/** How long a page works out charges before the rows left say so. A year of
+ * hours that cost nearly a day takes most of a second for one record. */
+const PAGE_MS = 2_000;
 
 interface CatalogQuery {
   readonly queryId: string;
@@ -200,7 +203,8 @@ function whyDue(period: DraftedPeriod): string[] {
 class TooManyPeriodsError extends Error {}
 
 /** The bounded work of one page: `row()` counts one row's periods. */
-function pageWork() {
+function pageWork(now: () => number) {
+  const until = now() + PAGE_MS;
   let shared = PERIODS_SHARED;
   let turn: Promise<void> = Promise.resolve();
   return {
@@ -208,6 +212,15 @@ function pageWork() {
       let periods = 0;
       let release: (() => void) | undefined;
       return {
+        /** Before a row's charges are worked out: other people's requests are
+         * served first, and past the page's time it is not begun. */
+        async admit() {
+          await nextTurn();
+          if (now() > until)
+            throw new TooManyPeriodsError(
+              'The records on this page take too long to work out together. Open this record to see its charge.',
+            );
+        },
         async onePeriod() {
           periods += 1;
           if (periods > PERIODS)
@@ -238,7 +251,12 @@ function pageWork() {
   };
 }
 
-export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
+export function chargesSoFar(
+  pool: Pool,
+  queryGateway: SemanticQueryGateway,
+  /** A clock that only goes forward. */
+  now: () => number = () => performance.now(),
+) {
   /** Every read the figure rests on must be the viewer's own to make: asked
    * here, before any is made, so a page never records a denial per row. */
   async function maySee(
@@ -369,7 +387,7 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
         )
       : null;
     const draftedPlans = new Set(group.map(({ plan }) => plan.id));
-    const work = pageWork();
+    const work = pageWork(now);
     const readRow = async (recordId: string): Promise<ChargeSoFar> => {
       let rule: string | null = null;
       const row = work.row();
@@ -398,6 +416,8 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
               },
               draftedPlans,
               onClient: (run) => withTrustedRequestRead(pool, context, run),
+              // One record by itself is always worked out.
+              ...(records.length > 1 && { admit: row.admit }),
             },
             binding,
             held,

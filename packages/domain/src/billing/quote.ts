@@ -145,6 +145,9 @@ export interface BillingQuoteLine {
     discountCents: string;
   };
 }
+const sameSpans = (a: readonly Span[], b: readonly Span[]) =>
+  a.length === b.length &&
+  a.every((s, k) => s.start === b[k]!.start && s.end === b[k]!.end);
 const occurrenceId = (...parts: string[]) => JSON.stringify(parts);
 type Component = BillingPlan['components'][number];
 /** B2: a recurring fixed fee declared in advance (calculation v5). */
@@ -814,7 +817,7 @@ function calculate(
     const segments = timeline(rating, w.day, w.next, most);
     // Every place a way of the search gets to, and what it cost until there.
     const ways: { readonly pos: Fraction; readonly price: Fraction }[] = [];
-    const { price: whole } = continuousCover(
+    const cover = continuousCover(
       segments,
       continuousMonths(rating, w.next, most),
       c,
@@ -825,12 +828,15 @@ function calculate(
     // The furthest time that costs less than the whole: any time after it
     // costs as much.
     const last = ways.reduce(
-      (far, way) => (way.price.compare(whole) < 0 ? far.max(way.pos) : far),
+      (far, way) =>
+        way.price.compare(cover.price) < 0 ? far.max(way.pos) : far,
       zero,
     );
     const now = integer(covered(most, anchor, asOf));
     return {
       reached: now.compare(last) > 0,
+      /** The search itself, when the time to come is what is charged. */
+      cover: sameSpans(most, band.active) ? cover : null,
       since: () => {
         // The moment that much time had been charged.
         let left = Number(last.n / last.d);
@@ -844,6 +850,9 @@ function calculate(
     };
   };
   const waiting: string[] = [];
+  // A rule billed by its reached price is asked at every moment of a period:
+  // its reasons, two more searches, are worked out only for a real charge.
+  const spare = hasBillingPriceReached(plan);
   for (const c of advanceOnly
     ? advanceTime
     : plan.components.filter((c) => c.kind === 'time')) {
@@ -875,6 +884,7 @@ function calculate(
         opening: number | null = null;
       const trace = [];
       let reach: ReturnType<typeof reachOf> | null = null;
+      let explain: (() => RatedWindow) | null = null;
       for (const w of timeWindows) {
         const segments = timeline(rating, w.day, w.next, active);
         if (!segments.length) continue;
@@ -883,10 +893,14 @@ function calculate(
         const lengths = term
           ? continuousMonths(term, w.next, active)
           : w.monthDays;
-        const cover = priceCover(segments, lengths, c, values, budget);
-        if (ahead) reach = reachOf(c, band, w, values);
-        if (choosesRates(c))
-          ratedWindows.push({
+        if (ahead) {
+          reach = reachOf(c, band, w, values);
+          if (!reach.reached) break;
+        }
+        const cover =
+          reach?.cover ?? priceCover(segments, lengths, c, values, budget);
+        if (choosesRates(c)) {
+          const why = () => ({
             ...ratedWindow(
               c,
               band,
@@ -911,6 +925,9 @@ function calculate(
             ),
             ...(countedFrom && { from: countedFrom }),
           });
+          if (spare) explain = why;
+          else ratedWindows.push(why());
+        }
         const cap = capValue(c, values);
         const floor: Fraction =
           c.minimumScope === 'perEnrollment' && enrollmentFloor !== null
@@ -961,6 +978,11 @@ function calculate(
           })),
         });
       }
+      if (ahead && !reach) throw new PriceNotReached(null);
+      if (reach && !reach.reached) {
+        waiting.push(reach.since());
+        continue;
+      }
       if (c.minimumScope === 'perEnrollment' && enrollmentFloor) {
         total = total.max(enrollmentFloor);
         totalNet = totalNet.max(enrollmentFloor.times(floorKept));
@@ -977,23 +999,18 @@ function calculate(
           ...(c.discount && { net: totalNet.times(band.quantity) }),
         },
       );
-      if (!ahead) continue;
-      if (!reach) throw new PriceNotReached(null);
-      if (!reach.reached) {
-        waiting.push(reach.since());
-        continue;
-      }
-      // Only a bill that charges something says since when.
-      const told = ratedWindows.at(-1);
-      if (told && lines.at(-1)!.differenceCents !== '0')
-        ratedWindows[ratedWindows.length - 1] = {
-          ...told,
-          reached: {
-            start: iso(periodStart),
-            end: iso(through),
-            since: reach.since(),
-          },
-        };
+      // Only a bill that charges something says which prices and since when.
+      if (explain && lines.at(-1)!.differenceCents !== '0')
+        ratedWindows.push({
+          ...explain(),
+          ...(reach && {
+            reached: {
+              start: iso(periodStart),
+              end: iso(through),
+              since: reach.since(),
+            },
+          }),
+        });
     }
   }
   if (waiting.length) throw new PriceNotReached(waiting.sort().at(-1)!);
