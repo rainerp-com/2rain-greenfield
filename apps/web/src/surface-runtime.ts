@@ -1240,14 +1240,25 @@ async function renderSurfaceRuntimeWithDataInContext(
     (binding.query.legalEntityScope
       ? legalEntitySelection.length === 1
       : url.searchParams.getAll('collectionCompany').length === 1);
-  const entry = explicitReport
-    ? null
-    : await resolveWorkspaceEntry(
-        view,
-        selection.selected,
-        url,
-        gateways.queryGateway,
-      );
+  // SHARED-NAMES-1: a person who may see only the names of this type reads a
+  // page of its own. It names no company, so none is asked for; the ordinary
+  // page and its sections are never built.
+  const names =
+    !building &&
+    !explicitReport &&
+    (selection.selected.surfaceRole === 'list' ||
+      selection.selected.surfaceRole === 'record')
+      ? await sharedNamesPage(view, gateways.queryGateway, binding.query, url)
+      : null;
+  const entry =
+    explicitReport || names
+      ? null
+      : await resolveWorkspaceEntry(
+          view,
+          selection.selected,
+          url,
+          gateways.queryGateway,
+        );
   if (entry?.redirect)
     return { html: '', statusCode: 303, location: entry.redirect };
   if (entry?.invalid)
@@ -1305,6 +1316,37 @@ async function renderSurfaceRuntimeWithDataInContext(
       : (entry?.selected ?? landingContext?.selectedRecordId ?? null),
     gateways.clock?.() ?? new Date(),
   );
+  if (names) {
+    const recordSurface = selection.surfaces.find(
+      (surface) =>
+        surface.surfaceRole === 'record' &&
+        surface.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
+    );
+    return rendered(() => ({
+      statusCode: 200,
+      html: shellDocument(
+        view,
+        selection.surfaces,
+        selection.navigation,
+        selection.selected,
+        renderSharedNames(
+          selection.selected.label,
+          names,
+          url,
+          pageFieldLabels(view),
+          (recordId) =>
+            recordSurface
+              ? surfaceHref(recordSurface, recordId, false, {
+                  view,
+                  legalEntitySelection: [],
+                })
+              : null,
+        ),
+        workspaceContext,
+      ),
+    }));
+  }
   // A record every company shares reads its company-owned sections in the
   // company its entry settled on; its own record and commands stay unscoped.
   const compositionScope = binding.query.legalEntityScope
@@ -1900,49 +1942,6 @@ async function renderSurfaceRuntimeWithDataInContext(
         binding.relationInputs,
       );
     }
-  }
-  // SHARED-NAMES-1: a person who may see only the names of this type reads a
-  // page of its own; the ordinary page and its sections are never built.
-  if (
-    selection.selected.surfaceRole === 'list' ||
-    selection.selected.surfaceRole === 'record'
-  ) {
-    const recordSurface = selection.surfaces.find(
-      (surface) =>
-        surface.surfaceRole === 'record' &&
-        surface.lifecycle === 'active' &&
-        surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
-    );
-    const names = await sharedNamesPage(
-      view,
-      gateways.queryGateway,
-      binding.query,
-      url,
-    );
-    if (names)
-      return rendered(() => ({
-        statusCode: 200,
-        html: shellDocument(
-          view,
-          selection.surfaces,
-          selection.navigation,
-          selection.selected,
-          renderSharedNames(
-            selection.selected.label,
-            names,
-            url,
-            pageFieldLabels(view),
-            (recordId) =>
-              recordSurface
-                ? surfaceHref(recordSurface, recordId, false, {
-                    view,
-                    legalEntitySelection: [],
-                  })
-                : null,
-          ),
-          workspaceContext,
-        ),
-      }));
   }
   const relationPickers = await loadRelationPickers(
     view,

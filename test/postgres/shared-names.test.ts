@@ -411,6 +411,18 @@ test('a one-company role that sees shared names sees names, codes and units, and
           surface: `${ns}:surface.party_detail`,
           record: CUSTOMER,
         });
+        // A product's page asks for a company for its stock; its names do not.
+        const answered = await list('item_list');
+        const item = answered.records[0]!;
+        const product = await page({
+          surface: `${ns}:surface.item_detail`,
+          record: item.recordId,
+        });
+        assert.equal(product.status, 200);
+        assert.match(product.html, /data-shared-names-only/u);
+        assert.ok(
+          product.html.includes(String(item.values[field('item_sku')])),
+        );
         for (const [at, opened] of [
           ['list', contacts],
           ['record', record],
