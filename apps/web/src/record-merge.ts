@@ -24,6 +24,14 @@ export interface MergeBlockerGroup {
   readonly count: number;
   readonly shown: readonly MergeSide[];
 }
+/** What moves with the duplicate. */
+export interface MergeStockPreview {
+  readonly quantity: string;
+  readonly unitId: string;
+  readonly locations: number;
+  readonly values: readonly string[];
+  readonly uncosted: string;
+}
 interface MergeSides {
   readonly typeLabel: string;
   readonly company: string | null;
@@ -36,9 +44,11 @@ export type RecordMergeAnswer =
       readonly kind: 'preview';
       readonly blockers: readonly MergeBlockerGroup[];
       readonly guards: readonly string[];
+      readonly stock: MergeStockPreview | null;
       readonly confirmation: {
         readonly token: string;
         readonly digest: string;
+        readonly stockToken: string | null;
       } | null;
     })
   | (MergeSides & { readonly kind: 'merged'; readonly stockMoved: boolean });
@@ -60,6 +70,7 @@ export interface RecordMergePageGateway {
     pair: MergePair & {
       readonly token: string;
       readonly digest: string;
+      readonly stockToken?: string | null;
       readonly requestKey: string;
     },
   ): Promise<RecordMergeAnswer>;
@@ -124,6 +135,15 @@ export const RECORD_MERGE_REFUSALS: Readonly<Record<string, string>> = {
     'You need the right to edit and to archive records of this type to merge them.',
   changed:
     'Something changed since you looked. Nothing was merged. Check the preview again.',
+  stockPeriod:
+    'Today is in a closed stock period, so no stock can move. Nothing was merged.',
+  stockReserved:
+    'Some of this stock is held for something else. Release it first. Nothing was merged.',
+  stockBooks:
+    "This company's books do not accept the stock move today. Check that the books are open and that every receipt of both items is posted. Nothing was merged.",
+  stockApproval:
+    'This much stock may only be moved with an approval, which a merge cannot ask for. Nothing was merged.',
+  stockRefused: 'The stock could not be moved. Nothing was merged.',
 };
 
 export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
@@ -138,6 +158,21 @@ export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
     'A connected system keeps this record up to date. Disconnect it there first.',
   agreedPrices:
     'It has prices agreed for it, and agreed prices cannot move to another record.',
+  stockUnit:
+    'The two items are kept in different units, so one cannot stand in for the other.',
+  stockNotStocked:
+    'It has stock, and the item that would stay is not a stocked item.',
+  stockCompanies:
+    'It has stock in more than one company. Move or use up the stock until only one company has any.',
+  stockNegative:
+    'Its stock is below zero at a location. Correct the stock first.',
+  stockCost:
+    'It has stock, and what that stock cost cannot be read here: no stock action with a cost is switched on, or you may not see what it cost.',
+  stockValue:
+    'The value of the stock of one of the two items is not known exactly. Correct its receipts or counts first.',
+  stockCurrency:
+    'The stock of the two items was bought in different currencies, and this company keeps stock in its books.',
+  stockRight: 'It has stock, and you do not have the right to post stock.',
 };
 
 /** "2026-12-22" of a stored instant. */
@@ -147,13 +182,28 @@ export const mergeDay = (at: string) => at.slice(0, 10);
 export function mergeEffects(sides: {
   readonly duplicate: MergeSide;
   readonly keep: MergeSide;
+  readonly stock: MergeStockPreview | null;
 }): readonly string[] {
-  const { duplicate, keep } = sides;
+  const { duplicate, keep, stock } = sides;
+  const value = stock?.values.length
+    ? `, worth ${stock.values.join(' and ')}`
+    : '';
+  const uncosted =
+    stock && stock.uncosted !== '0'
+      ? ` ${stock.uncosted} ${stock.unitId} of it has no known cost and arrives without one.`
+      : '';
   return [
+    ...(stock
+      ? [
+          `All stock of ${duplicate.label} moves to ${keep.label}: ${stock.quantity} ${stock.unitId}${stock.locations > 1 ? ` at ${String(stock.locations)} locations` : ''}${value}. Each location keeps its quantity, and the total value of your stock does not change.${uncosted}`,
+        ]
+      : []),
     `${duplicate.label} is archived and marked as merged into ${keep.label}. It is not deleted.`,
     `Finished documents, postings and stock movements that name ${duplicate.label} keep that name.`,
     `Lists and pickers no longer offer ${duplicate.label}. Searching for its old name or code finds ${keep.label}.`,
     `Nothing on ${keep.label} is changed: its own fields stay as they are.`,
-    `You can take the merge back by restoring ${duplicate.label}.`,
+    stock
+      ? `This cannot be taken back: ${duplicate.label} cannot be restored once its stock has moved.`
+      : `You can take the merge back by restoring ${duplicate.label}.`,
   ];
 }

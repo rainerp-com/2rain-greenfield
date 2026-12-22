@@ -9703,6 +9703,7 @@ export async function renderRecordMerge(
           ...pair,
           token: submission.mergeToken ?? '',
           digest: submission.mergeDigest ?? '',
+          stockToken: submission.mergeStockToken ?? null,
           requestKey: submission.mergeKey ?? '',
         })
       : await merges.preview(view as never, pair);

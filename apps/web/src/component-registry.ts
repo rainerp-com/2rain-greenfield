@@ -4214,7 +4214,12 @@ function renderCommandBar(context: SurfaceComponentContext): string {
           : overflow;
       destination.push(renderCapabilityCommand(context, record!, command));
     }
-    overflow.push(record ? renderLifecycleForm(context, record) : '', menu);
+    overflow.push(
+      record
+        ? renderLifecycleForm(context, record) + mergeLink(context, record)
+        : '',
+      menu,
+    );
     const otherActions = overflow.join('');
     const more = otherActions + technical;
     const controls =
@@ -7996,7 +8001,7 @@ export function recordMergeBody(
     );
   if (answer?.kind === 'merged')
     return page(
-      `<p role="status" data-merged>${mergeSideHtml(answer.duplicate, link, ask.entityId)} was merged into ${mergeSideHtml(answer.keep, link, ask.entityId)}.</p>`,
+      `<p role="status" data-merged>${mergeSideHtml(answer.duplicate, link, ask.entityId)} was merged into ${mergeSideHtml(answer.keep, link, ask.entityId)}.${answer.stockMoved ? ' Its stock moved with it.' : ''}</p>`,
     );
   if (answer?.kind === 'preview') {
     const { duplicate, keep } = answer;
@@ -8033,7 +8038,7 @@ export function recordMergeBody(
         .map((effect) => `<li>${escapeHtml(effect)}</li>`)
         .join(
           '',
-        )}</ul><form method="post" action="${escapeHtml(recordMergeHref(ask))}"><input type="hidden" name="mergeToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="mergeDigest" value="${escapeHtml(answer.confirmation.digest)}"><input type="hidden" name="mergeKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Merge</button></form>${other}${again}`,
+        )}</ul><form method="post" action="${escapeHtml(recordMergeHref(ask))}"><input type="hidden" name="mergeToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="mergeDigest" value="${escapeHtml(answer.confirmation.digest)}">${answer.confirmation.stockToken ? `<input type="hidden" name="mergeStockToken" value="${escapeHtml(answer.confirmation.stockToken)}">` : ''}<input type="hidden" name="mergeKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Merge</button></form>${other}${again}`,
     );
   }
   if (!standing)

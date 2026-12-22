@@ -28,6 +28,15 @@ const PARTY = `${ns}:entity.party`;
 const DOCUMENT = `${ns}:entity.inventory_transaction`;
 type Fixture = Parameters<Parameters<typeof withOrderEntryFixture>[0]>[0];
 
+const SHIP_TO = {
+  ship_to_name: 'Dock',
+  ship_to_street: '1 Way',
+  ship_to_city: 'Calgary',
+  ship_to_region: 'AB',
+  ship_to_postal_code: 'T2P 0A1',
+  ship_to_country: 'Canada',
+};
+
 let f: Fixture;
 let release = () => {};
 let closed: Promise<void> = Promise.resolve();
@@ -110,7 +119,6 @@ const archived = async (local: string, recordId: string) =>
 
 const page = async (search: string, form?: Record<string, string>) => {
   const response = await fetch(new URL(search, f.app.baseUrl), {
-    redirect: 'manual',
     headers: {
       cookie: 'northstar-demo-actor=buyer',
       'sec-fetch-site': 'same-origin',
@@ -215,7 +223,7 @@ test('an open order that names the duplicate refuses the merge by name', async (
     requested_date: now,
     currency: 'CAD',
     notes: null,
-    ...f.shipTo,
+    ...SHIP_TO,
   });
   const pair = { entityId: PARTY, duplicateId, keepId };
   const blocked = await preview(pair);
@@ -256,7 +264,7 @@ test('an order opened after the preview refuses the confirmation', async () => {
     requested_date: now,
     currency: 'CAD',
     notes: null,
-    ...f.shipTo,
+    ...SHIP_TO,
   });
   const answer = await confirm(pair, seen);
   assert.ok(answer.kind === 'preview' && answer.confirmation === null);

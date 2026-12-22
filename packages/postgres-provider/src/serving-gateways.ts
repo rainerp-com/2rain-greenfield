@@ -393,6 +393,8 @@ export function composeServingGateways(
           storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
             .payload as unknown as StorageTargetPayloadV1,
         }),
+      storageTargetHash: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
+        .contentHash,
       documentFields: documentOptions
         ? new Map(
             parseNormalizedApplicationPackageJson(
@@ -594,6 +596,10 @@ export function composeServingGateways(
     mediation: operationMediation,
     queryGateway,
     release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+    actorIssuer,
+    approvalPool: options.approvalPool,
+    storageHash: async (releaseId) =>
+      (await servingFor(releaseId)).storageTargetHash,
   });
   return {
     companyCivilDays,
@@ -624,6 +630,7 @@ interface ReleaseServing {
   readonly documentFields: ReadonlyMap<string, DocumentFieldAuthority> | null;
   readonly storage: StorageTargetPayloadV1 | null;
   readonly openItems: () => OpenAccountsRelease;
+  readonly storageTargetHash: string;
   readonly operationGateway: SemanticOperationGateway;
   readonly policy: PostgresCurrentPolicyGateway;
   readonly queryGateway: SemanticQueryGateway;

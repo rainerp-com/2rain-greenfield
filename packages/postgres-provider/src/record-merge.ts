@@ -8,12 +8,22 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   parsePinnedOperationCatalog,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { readMergeCosts } from './document-stock-cost-inputs.js';
+import { InventoryPostingError } from './inventory-posting-error.js';
+import {
+  INVENTORY_POSTING_CAPABILITY_ID,
+  INVENTORY_POSTING_CAPABILITY_VERSION,
+  INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
+  PostgresInventoryPostingService,
+} from './inventory-posting-service.js';
+import { uuidV5 } from './linked-step-runner.js';
 import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
@@ -31,7 +41,15 @@ import {
   type MergeDocument,
   type MergeEntity,
 } from './record-merge-state.js';
+import {
+  mergePairs,
+  readMergeStock,
+  type MergeStockGuard,
+  type MergeStockPlan,
+} from './record-merge-stock.js';
+import { joinRecordWrites } from './record-writer-transaction.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 
 /**
  * MERGE-RECORDS-1 (docs/design-notes/MERGE-RECORDS.md): one duplicate record
@@ -57,7 +75,9 @@ export type MergeGuard =
   | 'runningClock'
   | 'contactAccount'
   | 'connection'
-  | 'agreedPrices';
+  | 'agreedPrices'
+  | 'stockRight'
+  | MergeStockGuard;
 export type MergeRefusal =
   | 'unavailable'
   | 'notFound'
@@ -67,7 +87,21 @@ export type MergeRefusal =
   | 'keepArchived'
   | 'mergedElsewhere'
   | 'notAllowed'
-  | 'changed';
+  | 'changed'
+  | 'stockPeriod'
+  | 'stockReserved'
+  | 'stockBooks'
+  | 'stockApproval'
+  | 'stockRefused';
+
+/** What moves with the duplicate, for the preview. */
+export interface MergeStockPreview {
+  readonly quantity: string;
+  readonly unitId: string;
+  readonly locations: number;
+  readonly values: readonly string[];
+  readonly uncosted: string;
+}
 
 export interface RecordMergeStanding {
   readonly typeLabel: string;
@@ -91,10 +125,13 @@ export type RecordMergeAnswer =
       readonly keep: MergeSide;
       readonly blockers: readonly MergeBlockerGroup[];
       readonly guards: readonly MergeGuard[];
+      readonly stock: MergeStockPreview | null;
       /** Only when nothing blocks: what the confirmation must carry back. */
       readonly confirmation: {
         readonly token: string;
         readonly digest: string;
+        /** The person's confirmation of the stock posting, when stock moves. */
+        readonly stockToken: string | null;
       } | null;
     }
   | {
@@ -127,6 +164,7 @@ export interface RecordMergeGateway {
     pair: MergePair & {
       readonly token: string;
       readonly digest: string;
+      readonly stockToken?: string | null;
       readonly requestKey: string;
     },
   ): Promise<RecordMergeAnswer>;
@@ -211,11 +249,13 @@ interface MergePlan {
   readonly keep: StoredSide | undefined;
   readonly open: readonly OpenReference[];
   readonly guards: readonly MergeGuard[];
+  readonly stock: MergeStockPlan | null;
 }
 
 /** One reading for the preview and, under both row locks, for the write. */
 async function readPlan(
   client: PoolClient,
+  view: RequestRuntimeView,
   release: MergeRelease,
   entity: MergeEntity,
   pair: MergePair,
@@ -242,27 +282,49 @@ async function readPlan(
               ? 'keepArchived'
               : null;
   const judged = refusal === null;
+  const stock = judged
+    ? await readMergeStock(
+        client,
+        trustedContextForRequestRuntimeView(view),
+        release,
+        view.release.releaseId,
+        entity,
+        pair,
+      )
+    : null;
   return {
     refusal,
     company: duplicate?.company ?? null,
     duplicate,
     keep,
     open: judged
-      ? await openReferences(client, release, entity, pair.duplicateId)
+      ? [
+          ...(await openReferences(client, release, entity, pair.duplicateId)),
+          ...stock!.open,
+        ]
       : [],
     guards: judged
-      ? await databaseGuard(client, entity.entityId, pair.duplicateId)
+      ? [
+          ...(await databaseGuard(client, entity.entityId, pair.duplicateId)),
+          ...stock!.guards,
+        ]
       : [],
+    stock: stock?.plan ?? null,
   };
 }
 
 /** What the person saw: both records at their revisions, and nothing open. */
-const planDigest = (pair: MergePair, plan: MergePlan) =>
+const planDigest = (
+  pair: MergePair,
+  plan: MergePlan,
+  stock: MergeStockPlan | null = plan.stock,
+) =>
   canonicalizeAndHash({
     schema: 'northstar.record-merge/v1',
     entityId: pair.entityId,
     duplicate: [pair.duplicateId, plan.duplicate?.revision ?? null],
     keep: [pair.keepId, plan.keep?.revision ?? null],
+    stock: stock && [stock.digest, stock.costDigest],
   }).contentHash;
 
 const refusedWrite = (message: string, recordId: string) =>
@@ -277,8 +339,57 @@ export function createRecordMergeGateway(options: {
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: SemanticQueryGateway;
   readonly release: (releaseId: string) => Promise<MergeRelease>;
+  readonly actorIssuer: TrustedActorEnvelopeIssuer;
+  /** Without the approval issuer no stock can be moved. */
+  readonly approvalPool?: Pool | undefined;
+  readonly storageHash: (releaseId: string) => Promise<string>;
 }): RecordMergeGateway {
   const { pool, operationGateway, mediation, queryGateway } = options;
+
+  /**
+   * The existing right to post stock by hand: the operation, and the grant the
+   * kernel asks for again inside the posting's transaction.
+   */
+  const stockRight = (view: RequestRuntimeView, release: MergeRelease) => {
+    const operation = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(
+      (op) =>
+        op.lifecycle === 'active' &&
+        op.confirmation === 'humanRequired' &&
+        op.effect.kind === 'registeredCapabilityEffect' &&
+        op.effect.capability.targetId === INVENTORY_POSTING_CAPABILITY_ID &&
+        op.operationId.endsWith(':operation.inventory_transaction_post'),
+    );
+    const permission = (
+      release.definition as V6NormalizedApplicationPackage
+    ).permissions.find((p) => p.permissionId === operation?.permissionId);
+    return operation && permission
+      ? {
+          operation,
+          read: {
+            permissionId: permission.permissionId,
+            resourceId: permission.resource.targetId,
+          },
+        }
+      : null;
+  };
+
+  /** What the stock confirmation binds: the exact lines and their cost. */
+  const stockInput = (
+    pair: MergePair,
+    revision: number,
+    stock: MergeStockPlan,
+  ) => ({
+    recordId: pair.duplicateId,
+    expectedRevision: revision,
+    arguments: {
+      into: pair.keepId,
+      company: stock.company,
+      lineSetDigest: stock.digest,
+      costDigest: stock.costDigest,
+    },
+  });
 
   /** The type, when it can be archived and edited by its own operations. */
   const typeOf = (
@@ -399,7 +510,7 @@ export function createRecordMergeGateway(options: {
       return { kind: 'refused', reason: 'unavailable' };
     const plan = await read(view, (client) =>
       withModuleRuntimeRole(client, () =>
-        readPlan(client, release, type.entity, pair, false),
+        readPlan(client, view, release, type.entity, pair, false),
       ),
     );
     if (plan.refusal === 'notFound')
@@ -429,11 +540,24 @@ export function createRecordMergeGateway(options: {
       [pair.duplicateId, pair.keepId],
       plan.company,
     );
-    const blocked = plan.open.length > 0 || plan.guards.length > 0;
     const input = {
       recordId: pair.duplicateId,
       expectedRevision: Number(plan.duplicate!.revision),
     };
+    const { stock } = plan;
+    const right = stock && stockRight(view, release);
+    const guards: readonly MergeGuard[] =
+      stock &&
+      (!right ||
+        !options.approvalPool ||
+        (await operationGateway.previewTaskEligibility(
+          view,
+          [right.operation.operationId],
+          stock.company,
+        )) !== 'eligible')
+        ? [...plan.guards, 'stockRight']
+        : plan.guards;
+    const blocked = plan.open.length > 0 || guards.length > 0;
     return {
       kind: 'preview',
       typeLabel: type.label,
@@ -444,7 +568,14 @@ export function createRecordMergeGateway(options: {
       },
       keep: { recordId: pair.keepId, label: names.get(pair.keepId)! },
       blockers: await namedBlockers(view, release, plan.open),
-      guards: plan.guards,
+      guards,
+      stock: stock && {
+        quantity: stock.quantity,
+        unitId: stock.unitId,
+        locations: stock.locations,
+        values: stock.values,
+        uncosted: stock.uncosted,
+      },
       confirmation: blocked
         ? null
         : {
@@ -453,6 +584,17 @@ export function createRecordMergeGateway(options: {
               mediation.issueOrdinaryGrant(view, type.archive, input),
             ),
             digest: planDigest(pair, plan),
+            stockToken:
+              stock && right
+                ? await mediation.renderConfirmationGrant(
+                    view,
+                    mediation.issueOrdinaryGrant(
+                      view,
+                      right.operation.operationId,
+                      stockInput(pair, input.expectedRevision, stock),
+                    ),
+                  )
+                : null,
           },
     };
   };
@@ -493,6 +635,133 @@ export function createRecordMergeGateway(options: {
       });
     }
     return groups;
+  };
+
+  /**
+   * One transaction in the stock kernel: every line out of the duplicate and
+   * into the part that stays, their opposite costs, then the archive.
+   */
+  const postStock = async (
+    view: RequestRuntimeView,
+    release: MergeRelease,
+    pair: MergePair & {
+      readonly stockToken?: string | null;
+      readonly requestKey: string;
+    },
+    revision: number,
+    stock: MergeStockPlan,
+    names: { readonly duplicate: MergeSide; readonly keep: MergeSide },
+    archive: () => Promise<unknown>,
+  ) => {
+    const { approvalPool } = options;
+    const right = stockRight(view, release);
+    const context = trustedContextForRequestRuntimeView(view);
+    const token = pair.stockToken ?? null;
+    if (!right || !approvalPool || !token)
+      throw refusedWrite('unavailable', pair.duplicateId);
+    await mediation.resolveConfirmationGrant(view, token);
+    const confirmed = mediation.assertConfirmationGrant(
+      view,
+      right.operation,
+      stockInput(pair, revision, stock),
+      token,
+    );
+    const grantId = confirmed ?? uuidV5(pair.requestKey, 'merge-stock');
+    const actor = await options.actorIssuer.issue(context);
+    if (actor.actor.executionPrincipal.kind !== 'HUMAN')
+      throw refusedWrite('unavailable', pair.duplicateId);
+    const { operationId } = right.operation;
+    const { releaseId } = view.release;
+    await approvalPool.query(
+      'SELECT platform.inventory_attest_document($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)',
+      [
+        grantId,
+        context.tenantId,
+        context.environmentId,
+        context.principalId,
+        context.principalId,
+        releaseId,
+        view.pointer.fence,
+        operationId,
+        stock.company,
+        pair.entityId,
+        pair.duplicateId,
+        revision,
+        stock.digest,
+        'UI',
+        JSON.stringify({
+          merge: { into: pair.keepId },
+          costDigest: stock.costDigest,
+          ...(stock.stockJournal ? { stockJournal: true } : {}),
+          lineEntity: pair.entityId,
+          lines: stock.lines.map(
+            ({ id, itemId, locationId, unitId, quantity }) => ({
+              id,
+              itemId,
+              locationId,
+              unitId,
+              quantity,
+            }),
+          ),
+        }),
+      ],
+    );
+    const kernel = new PostgresInventoryPostingService(
+      pool,
+      {
+        capabilityId: INVENTORY_POSTING_CAPABILITY_ID,
+        capabilityVersion: INVENTORY_POSTING_CAPABILITY_VERSION,
+        dependencySetRoot: INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
+        releaseContentHash: view.release.contentHash,
+        releaseId,
+        storageTarget: release.storage,
+        storageTargetContentHash: await options.storageHash(releaseId),
+      },
+      { currentInstant: () => new Date().toISOString() },
+    );
+    await kernel.postMerge(context, actor, {
+      ...view.pointer,
+      entityId: pair.entityId,
+      duplicateId: pair.duplicateId,
+      revision,
+      company: stock.company,
+      transactionId: stock.transactionId,
+      lines: stock.lines,
+      narrative: (
+        'Merged ' +
+        names.duplicate.label +
+        ' into ' +
+        names.keep.label
+      ).slice(0, 1000),
+      digest: stock.digest,
+      costDigest: stock.costDigest,
+      operationId,
+      grantId,
+      humanId: context.principalId,
+      releaseId,
+      channel: 'UI',
+      idempotencyKey: pair.requestKey,
+      authorization: {
+        decision: 'ALLOW',
+        policyVersion: view.entryPolicyVersion,
+        evaluatorVersion: SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
+      },
+      reads: [right.read, ...stock.dependencies.reads],
+      costs: (client, proposed) =>
+        readMergeCosts(
+          client,
+          release.storage,
+          context,
+          stock.dependencies,
+          stock.company,
+          proposed,
+          releaseId,
+          mergePairs(stock.lines),
+        ),
+      archive: async (client) => {
+        await joinRecordWrites(pool, context, client, archive);
+      },
+    });
   };
 
   return Object.freeze({
@@ -550,13 +819,13 @@ export function createRecordMergeGateway(options: {
       pair: MergePair & {
         readonly token: string;
         readonly digest: string;
+        readonly stockToken?: string | null;
         readonly requestKey: string;
       },
     ): Promise<RecordMergeAnswer> {
       const now = await preview(view, pair);
       // A second press, or another person's, finds it done.
-      if (now.kind !== 'preview') return now;
-      if (!now.confirmation) return now;
+      if (now.kind !== 'preview' || !now.confirmation) return now;
       if (
         now.confirmation.digest !== pair.digest ||
         !UUID.test(pair.requestKey)
@@ -564,7 +833,17 @@ export function createRecordMergeGateway(options: {
         return { kind: 'refused', reason: 'changed' };
       const release = await options.release(view.release.releaseId);
       const type = typeOf(view, release, pair.entityId)!;
+      const plan = await read(view, (client) =>
+        withModuleRuntimeRole(client, () =>
+          readPlan(client, view, release, type.entity, pair, false),
+        ),
+      );
+      if (plan.refusal || planDigest(pair, plan) !== pair.digest)
+        return { kind: 'refused', reason: 'changed' };
+      const revision = Number(plan.duplicate!.revision);
       await mediation.resolveConfirmationGrant(view, pair.token);
+      const { stock } = plan;
+      /** Under both row locks, in the write's own transaction. */
       const prepare = async (
         client: PoolClient,
         storage: StorageTargetPayloadV1,
@@ -573,35 +852,29 @@ export function createRecordMergeGateway(options: {
           (e) => e.entityId === pair.entityId,
         );
         if (!entity) throw refusedWrite('unavailable', pair.duplicateId);
-        const plan = await readPlan(
+        const locked = await readPlan(
           client,
+          view,
           { ...release, storage },
           entity,
           pair,
           true,
         );
-        if (plan.refusal) throw refusedWrite(plan.refusal, pair.duplicateId);
-        if (plan.open.length || plan.guards.length)
+        if (locked.refusal)
+          throw refusedWrite(locked.refusal, pair.duplicateId);
+        // The reviewed stock has left by now; any other stock arrived since.
+        if (locked.open.length || locked.guards.length || locked.stock)
           throw refusedWrite('open', pair.duplicateId);
-        if (planDigest(pair, plan) !== pair.digest)
+        if (planDigest(pair, locked, stock) !== pair.digest)
           throw refusedWrite('changed', pair.duplicateId);
       };
-      const expectedRevision = await read(view, (client) =>
-        withModuleRuntimeRole(client, async () =>
-          Number(
-            (
-              await readSides(client, type.entity, [pair.duplicateId], false)
-            ).get(pair.duplicateId)?.revision ?? 0,
-          ),
-        ),
-      );
-      try {
-        await runMerge(
+      const archive = () =>
+        runMerge(
           {
             entityId: pair.entityId,
             recordId: pair.duplicateId,
             into: pair.keepId,
-            stockTransactionId: null,
+            stockTransactionId: stock?.transactionId ?? null,
             prepare,
             checked: false,
           },
@@ -611,24 +884,26 @@ export function createRecordMergeGateway(options: {
               {
                 schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
                 operationId: type.archive,
-                input: { recordId: pair.duplicateId, expectedRevision },
+                input: {
+                  recordId: pair.duplicateId,
+                  expectedRevision: revision,
+                },
                 confirmationGrant: pair.token,
                 idempotencyKey: pair.requestKey,
               },
               mediation.issueInvocation(view, 'UI', now.company),
             ),
         );
+      try {
+        if (stock)
+          await postStock(view, release, pair, revision, stock, now, archive);
+        else await archive();
       } catch (error) {
         // Whatever changed meanwhile is shown as it is now, or raised.
         const after = await preview(view, pair);
-        if (after.kind === 'merged' || after.kind === 'refused') return after;
-        if (!after.confirmation) return after;
-        if (
-          error instanceof ModuleRuntimeInterpreterError &&
-          (error.code === 'MODULE_MERGE_REFUSED' ||
-            error.code === 'MODULE_REVISION_CONFLICT')
-        )
-          return { kind: 'refused', reason: 'changed' };
+        if (after.kind !== 'preview' || !after.confirmation) return after;
+        const reason = stockRefusal(error);
+        if (reason) return { kind: 'refused', reason };
         throw error;
       }
       const { into } = await standingOf(view, type.entity, pair.duplicateId);
@@ -644,4 +919,33 @@ export function createRecordMergeGateway(options: {
         : { kind: 'refused', reason: 'changed' };
     },
   });
+}
+
+/** A refusal of the write in this page's words; null raises it. */
+function stockRefusal(error: unknown): MergeRefusal | null {
+  for (let e: unknown = error, depth = 0; e && depth < 4; depth++) {
+    if (e instanceof ModuleRuntimeInterpreterError)
+      return e.code === 'MODULE_MERGE_REFUSED' ||
+        e.code === 'MODULE_REVISION_CONFLICT'
+        ? 'changed'
+        : null;
+    const { code, message } = e as { code?: unknown; message?: unknown };
+    if (typeof message === 'string' && message.includes('stockAccounting.'))
+      return 'stockBooks';
+    if (e instanceof InventoryPostingError)
+      switch (code) {
+        case 'INVENTORY_PERIOD_CLOSED':
+          return 'stockPeriod';
+        case 'INVENTORY_NEGATIVE_STOCK_REJECTED':
+          return 'stockReserved';
+        case 'INVENTORY_ADJUSTMENT_APPROVAL_REQUIRED':
+          return 'stockApproval';
+        case 'INVENTORY_DOCUMENT_REVIEW_CHANGED':
+          return 'changed';
+        default:
+          return 'stockRefused';
+      }
+    e = (e as { cause?: unknown }).cause;
+  }
+  return null;
 }
