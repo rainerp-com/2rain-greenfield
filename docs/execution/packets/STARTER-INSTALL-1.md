@@ -23,9 +23,19 @@ Base `origin/packet/BATCH-251L` `cacd284d7` (no later commits to merge). No migr
 5. A step posted with any other Builder choice is refused (400); the server makes every choice but the names.
 6. A step reads live only when its own change was switched on, the switch verified, and its record types are active. Progress has no stored tick: the journey replaces the staff worker process after step 2 and carries on.
 
-GATES
+## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
 
-CONTROLS
+- PostgreSQL: `starter-install` 1/1, run twice: 723 s, then 843 s with four other database runs on the machine; the second is the final product code. Database 365 MB at the end; the fixture already uses `LINEAGE_INSTALL_VOLUME`. `starter-install-guard` 1/1. `staff-field-preview` 5/5. `owner-clicks-purchase` 1/1 and `owner-clicks-sale` 1/1 (shared click helper changed).
+- From the first Preview to the last step live: 680 s in the final run (595 s in the first). Longest single wait: 75.8 s for the staff worker to prepare Sales orders. Slowest page: Save draft, 19.4 s.
+- UNITLINE
+- Integration 466 passed, 0 failed, 2 skipped of 468. Architecture 391 passed, 10 failed on the first whole run: 4 were this packet's and are fixed (the affected files re-run); the other 6 are the matrix and lease tests that BATCH-250B lists as needing a real docker or a non-root user. They were not run on the base here.
+- `tsc --noEmit` 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red validate OK (4881 entries).
+- Found by looking at screenshots, fixed and unit-tested: a closed step said "Opens once and Purchase orders are live".
+- NOT verified: GitHub CI, any time on GitHub runners, a real deployment, a phone-sized screen.
+
+## Controls (`STARTER-INSTALL-1.expected-red.json`, each run red and restored here)
+
+`starter-closed-step`, `starter-live-needs-switch`, `starter-waiting-step-once`, `starter-names-only`, `starter-invite-author`, `starter-step-exact`. `starter-names-only` first survived: its cases were refused by other rules too, so two whole choices were added to the test.
 
 ## Gaps and follow-ups
 
