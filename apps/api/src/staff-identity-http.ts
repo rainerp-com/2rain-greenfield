@@ -118,12 +118,16 @@ const recordField=()=>onStaff?form.elements.record:form.elements.company;
 const chosenFor=id=>picks.record&&picks.record.id===id?picks.record.sealed:undefined;
 const clearReview=()=>{reviewed=undefined;const terms=document.querySelector('#terms');if(terms)terms.replaceChildren();
   const button=document.querySelector('[value=decision]');if(button)button.disabled=true;};
+// A slower answer for an earlier choice never replaces the words on screen.
+let asked=0;
 const linkWords=async action=>{
+  const turn=++asked;
   const subject=form.elements.subject.value.trim(),record=form.elements.record.value.trim();
   const terms=document.querySelector('#terms');terms.replaceChildren();
   if(!subject||!record)return null;
   const body={action,subject,record,chosen:chosenFor(record)};
   const result=await post('/link-review',body);
+  if(turn!==asked)throw new Error('The choice changed. Check the words, then press again.');
   const p=document.createElement('p'),strong=document.createElement('strong');strong.textContent=result.words;p.append(strong);terms.replaceChildren(p);
   return {...body,reviewed:result.digest};
 };
