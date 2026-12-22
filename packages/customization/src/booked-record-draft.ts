@@ -38,7 +38,8 @@ import { catalogDefinition } from './document-generation-draft.js';
  *
  * `matchesBookedRecord` and `matchesPriceRule` rebuild a saved change from
  * those choices and compare it whole, as `matchesLinkedDocument` does: the
- * staff worker admits nothing the forms could not have produced.
+ * staff worker admits only a change that the same choices rebuild. What the
+ * author may read is not known there: Save checks that, for the forms.
  */
 type Json = Record<string, unknown>;
 
@@ -179,6 +180,22 @@ function applied(authored: unknown, patches: readonly unknown[]) {
   );
   if (result.status !== 'applied') return sentence(result.message);
   return { authored: result.authored as Json, patch };
+}
+
+/** The existing record types the form offers to book: the owner's own. */
+export function ownBookableTypes(authored: unknown): ReadonlySet<string> {
+  const entities = (authored as Json).entities as Json[];
+  return new Set(
+    bookableResourceTargets(authored as never)
+      .map((r) => r.entityId)
+      .filter(
+        (id) =>
+          id.includes(':entity.custom_') &&
+          entities.some(
+            (e) => e.entityId === id && e.companyOwnership === 'entityOwned',
+          ),
+      ),
+  );
 }
 
 /** Throws the sentence to show when the choices cannot be drafted. */
@@ -380,16 +397,57 @@ export function pricePlan(
   };
 }
 
-/** The unit words of a plan's one money price, or null for a richer plan. */
-export function planPriceUnit(plan: {
+interface PricedPlan {
   readonly components: readonly {
     readonly kind: string;
     readonly rates?: object;
     readonly occurrence?: { readonly kind: string; readonly at?: string };
   }[];
-}): PriceUnit | null {
+  readonly bindings?:
+    | {
+        readonly agreedInterval?:
+          { readonly quantityFieldId?: string | undefined } | undefined;
+        readonly arrearsSource?: object | undefined;
+      }
+    | undefined;
+}
+/** What a component may state and still charge its plain price: a minimum, a
+ * cap, a discount or a partial rule changes the amount, so it is not here. */
+const PLAIN_TERMS: ReadonlySet<string> = new Set([
+  'id',
+  'kind',
+  'base',
+  'stage',
+  'taxClassification',
+  'rates',
+  'amount',
+  'occurrence',
+  'timing',
+  // Read only beside a minimum, which is not listed.
+  'minimumScope',
+  // Named beside the price by `planPriceWords`.
+  'perQuantity',
+]);
+
+/** The unit of a plan's one money price, or null when the plan has any other
+ * term, which "CAD 45.00 per day" would leave out. */
+export function planPriceUnit(plan: PricedPlan): PriceUnit | null {
   const [component, ...more] = plan.components;
-  if (!component || more.length) return null;
+  if (
+    !component ||
+    more.length ||
+    Object.entries(component).some(
+      ([term, value]) =>
+        value !== undefined &&
+        !PLAIN_TERMS.has(term) &&
+        // The default a release states: a started period is charged whole.
+        !(term === 'partialTime' && value === 'wholeStarted'),
+    )
+  )
+    return null;
+  const source = plan.bindings?.arrearsSource as
+    { earlyReturn?: { minimumTerm?: unknown } } | undefined;
+  if (source?.earlyReturn?.minimumTerm) return null;
   if (component.kind === 'time') {
     const units = Object.keys(component.rates ?? {});
     return units.length === 1 && isPriceUnit(units[0]) ? units[0] : null;
@@ -397,6 +455,19 @@ export function planPriceUnit(plan: {
   if (component.kind !== 'fixed' || component.occurrence?.kind !== 'oneOff')
     return null;
   return component.occurrence.at === 'serviceEnd' ? 'atEnd' : 'atStart';
+}
+
+/** The same in words, saying "per unit" when the engine multiplies by the
+ * record's quantity: always for time, for a fee only when it says so. */
+export function planPriceWords(plan: PricedPlan): string | null {
+  const unit = planPriceUnit(plan);
+  if (!unit) return null;
+  const component = plan.components[0]!;
+  const each =
+    component.kind === 'time'
+      ? plan.bindings?.agreedInterval?.quantityFieldId !== undefined
+      : 'perQuantity' in component && component.perQuantity === true;
+  return `${each ? 'per unit, ' : ''}${PRICE_UNIT_WORDS[unit]}`;
 }
 
 /** Throws the sentence to show when the rule cannot be drafted. */
@@ -523,7 +594,9 @@ export function matchesBookedRecord(
     slot?.kind !== 'declareBookingSlot' ||
     link?.kind !== 'addLink' ||
     owner?.kind !== 'addRecordType' ||
-    types.length > 2
+    types.length > 2 ||
+    (types.length === 1 &&
+      !ownBookableTypes(authored).has(slot.choices.resource.entityId))
   )
     return false;
   return sameChange(authored, patch, () =>

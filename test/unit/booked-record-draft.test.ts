@@ -299,6 +299,20 @@ test('the staff worker’s rebuild admits what the forms produce and nothing els
       }),
     ),
     false,
+    'a booked record the form never makes was admitted',
+  );
+  // The form offers only a record type the owner built; a built-in one that
+  // drafts and applies all the same is refused by the worker too.
+  const builtIn = preparePatchForRecording(
+    draftBookedRecord(base, {
+      ...booked,
+      booked: { target: NS + 'entity.item' },
+    }),
+  );
+  assert.equal(
+    matchesBookedRecord(base, builtIn),
+    false,
+    'a built-in record type was admitted as booked',
   );
   assert.equal(matchesPriceRule(base, first.patch), false);
   assert.equal(matchesBookedRecord(first.authored, second.patch), false);

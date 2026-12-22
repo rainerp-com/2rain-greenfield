@@ -5,10 +5,10 @@ import {
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
 import {
-  bookableResourceTargets,
   bookedRecordSentences,
   draftBookedRecord,
   draftPriceRule,
+  ownBookableTypes,
   priceRuleSentences,
   priceRuleTargets,
   staffLineReferenceTargets,
@@ -173,17 +173,7 @@ export function staffDesignDraft(
         readable.push({ target: choice.target, label: choice.label });
     }
     const readableIds = new Set(readable.map((choice) => choice.target));
-    const own = new Set(
-      bookableResourceTargets(authored as never)
-        .map((r) => r.entityId)
-        .filter(
-          (id) =>
-            id.includes(':entity.custom_') &&
-            (authored.entities as Record<string, unknown>[]).some(
-              (e) => e.entityId === id && e.companyOwnership === 'entityOwned',
-            ),
-        ),
-    );
+    const own = ownBookableTypes(authored);
     const parties = distinctStaffReferences(readable);
     const offers: StaffDesignOffers = {
       parties,
