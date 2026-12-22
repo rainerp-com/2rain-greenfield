@@ -1,43 +1,72 @@
 Verdict: REVISE
-daac0dec852d240092fc3759bacb999340809228
+b0c495eb69e9a28890bbaa975ebd734d4a143c7a
 
-Read only; nothing was run. Diff a970f63e3..daac0dec8: tests, test data, shard lists and the record. No product code, so nothing here can store or post a wrong figure. REVISE is for the RECORD: the owner decides from it, and five statements promise more than the journeys show. All five can be fixed in words; two deserve a small test.
+Round 2. Read: the packet's own commits after daac0dec8, every one of the nine journeys, the helpers, the record and the eight controls. I ran only the billing engine of this SHA as a pure function (git archive, node directly) beside a cheapest-cover search of my own. No test was run.
+The journeys are genuine and round 1 is closed. REVISE is for ONE statement of the record, about the cheapest rate. It is untrue, and it is the point the owner has given an instruction on. Words only: no test, control or product change is needed, and a reading of the changed lines is enough to close it.
 
-## What holds up
-- No shortcut found that breaks the claims: every business step is a click in a real browser; `f.pool.query` only reads; requests are compared one for one with the browser; the debts are exactly the two hosting steps. No demo actor, no SQL write.
-- The order, job, rental, invoice, payment, refund and deposit types are owner-built (28, unit-tested to link only to Item, Location and Party).
-- The figures tie together. Distribution: 17.50 - 17.50 + 15.50 - 9.30 + 17.50 = 23.70, and 2400 = 33.00. Repair: 25.00 - 7.50 = 17.50. Together: 7.50 + 5,000 = 5,007.50, cost 10.00 + 7.50 = 17.50, revenue 40 + 165 = 205, receivable 165, deposit 300. Whole trial balances are compared, on the page and in the ledger, so one wrong figure goes red.
-- A second press of Generate adds nothing (asserted). No industry word in runtime code. No existing test, control or limit weakened (the classified count goes up by the one new SQL control).
+## Blocking (the record)
+**1. "The cheapest rates except after a late hand-over" (row N5) is false, and claim 5 hides how ordinary the late case is.**
+- **It also happens with no lateness at all.** Agreed and collected on 20 February, out 39 days: the engine charges 1,800.00; a week, two days and then a month cost 1,600.00. From 25 February, 38 days: 1,700.00 against 1,400.00. The cause is a short month followed by some days.
+- **The late case is not rare.** The record's only example is three weeks collected 19 days late. The ordinary one is a month's hire collected two days late: 1,200.00 instead of 1,000.00.
+- N5 is marked "works", while the owner's instruction is that the cheapest rate wins by default.
+- **Fix expected.** Claim 5: "**Not always the cheapest.** Each pricing month is priced on its own and counts from the AGREED start. A month's hire (30 days) collected 2 days late costs 1,200 instead of 1,000; three weeks collected 19 days late cost 1,500 instead of 1,000; even on time, a hire of 39 days from 20 February costs 1,800 instead of 1,600. Only the 19-day case is tested (RATE-CARD-1); the others were worked out with the engine." Row N5: state "works, **not always the cheapest**", last column "one continuous pricing window for the whole hire (`serviceTerm`, ADR-0083)".
 
-## Blocking (the record; packets/THREE-IN-ONE-1.md)
-1. **"One company runs all three end to end" is not what ran.** Each of the five journeys installs its own fresh company. Sale, repair and rental are each finished in a separate copy; the only run with all three (`three-in-one-together`) stops with the unit out, the rental not billed, the deposit held and the job unpaid, and has no return, no technician and no clocked time. Claim 5 says "unfinished"; nothing says claims 1 to 4 are separate companies. Fix: say so in Start and at Claims.
-2. **N5 "Bill the time out: works, right amount" rests on a rental that was out for seconds.** The test hands over and returns at once, so any count from the start gives one started day. The order's start is set one minute before the hand-over. Failing case the test cannot see: agreed from Monday, handed over Wednesday, back Friday; billing from Monday would charge 4 days for 2 and the journey stays green. Not run and not listed: a hire of several days, a late return, hourly, weekly or monthly prices, the cheapest mix. Only a daily rate is configured; the price form gives one time price per rule and a second time rule is refused (`billing-binding.ts:236`). The engine itself does choose the cheapest cover by default (`cover.ts` `bestCover`), but this company does not use it. RENTAL-FORMS-1 lists "longer hires are covered by engine tests only"; this record dropped that. Fix: state "one started day only" and add a row for several rates.
-3. **The daily work is done by the owner, not by staff.** Only a technician and an approver have roles. Buying, shipping, invoicing, booking, handing over, deposits and payments are all pressed by the owner, who holds every permission. R1 and N1 describe "item and customer not shown to you" as a problem of those two roles, but the cause (OWNER-REPAIR-1 gap 1) applies to any role given for one company, so a salesperson or yard worker would probably meet it at once. Fix: a row "ordinary staff do sales, receiving and rentals: not tested, probably blocked by R1's gap", and R1 "workaround", not "works, owner helps".
-4. **A unit still in repair can be booked (claim 4, N7, N8).** By reading `linkedMoveOutcome` (`linked-step-runner.ts:344`): job A takes Loader 1 in; job B's "Take unit in" is accepted as "already In repair"; job A's "Return unit to service" makes it Available while job B still says "Unit in repair", and it can be booked and handed over. "Back in service" pressed on the unit itself does the same with one job open. N8 names only the forgotten press. Fix: add both; a two-job case in the fleet journey would settle the first.
-5. **Gaps that this or the source journeys show, missing from the table:**
-   - D3: a hand-typed invoice is not tied to its slip. "Bill lines" afterwards still drafts the whole order: CAD 100 billed for CAD 50 shipped (OWNER-DISTRIBUTION-1 gap 1, "seen"). The row says only that the invoice is typed.
-   - D4 "works": returned goods count as owed to the customer again until the order is closed. The test closes the order for that reason (`three-in-one-distribution.test.ts:125`).
-   - A booked unit looks like free stock: the fleet journey asserts on hand 1, owed 0 while Rental 2 holds the only loader. I found nothing in the stock issue code that reads bookings, so a sales order could ship it. This gap exists only when sales and rentals share one stock, which is the point of the packet.
-   - One rental order carries one hand-over of one unit: a replacement on the same order after a breakdown is refused (`booking-capability-executor.ts`, `refuseSecondPossession`), and several units need several orders.
+## The cheapest rate, in plain words
+**When.** The engine cuts a hire into months and finds the cheapest mix inside each month separately. The first month starts on the date written on the order, not on the day the customer collected. A hire that crosses such a month end is priced as two short hires, and neither part reaches the month price.
+**How much too much** (25 / 100 / 400 / 1,000; engine against my own search):
+| Agreed from | Collected | Out | Charged | Cheapest | Too much |
+|---|---|---|---|---|---|
+| 1 June | 1 hour late | 30 days | 1,025 | 1,000 | 25 |
+| 1 June | 1 day late | 30 days | 1,100 | 1,000 | 100 |
+| **1 June** | **2 days late** | **30 days** | **1,200** | **1,000** | **200** |
+| 1 June | 7 days late | 30 days | 1,400 | 1,000 | 400 |
+| 1 June | up to 9 days late | 21 days | 1,000 | 1,000 | 0 |
+| 1 June | 14 days late | 21 days | 1,400 | 1,000 | 400 |
+| 1 April | 19 days late | 21 days | 1,500 | 1,000 | 500 |
+| 20 February | on time | 39 days | 1,800 | 1,600 | 200 |
+| 25 February | on time | 38 days | 1,700 | 1,400 | 300 |
 
-## Word more carefully (not blocking)
-- "25 changes, each drafted by the function the Builder's form or the assistant calls": 20 are. Five are change data written by hand in the test (Fleet units, Pay rates, A job may take a fleet unit, Rental orders, the named role approves). They pass the same parser and apply path.
-- "Fixtures (everything not done by a person)": also the second person's separate network address (`clientAddresses`), the simulated passkeys, and that the distribution journey runs without the staff worker.
-- Claim 3 "until the person holding the named role approves": shown is that an approval is needed and that this person can give it, not that someone else's approval is refused. `tio-quote-booked-unapproved` removes the booking-state limit, not the named approver.
-- Claim 4: the refused hand-over followed "Send to repair" pressed on the unit, not the job's press.
-- Claim 2: "to the cent" is on a few seconds of clocked time, and it is not in the books (R2 says so; the claim should).
-- Distribution "end to end": supplier bill and payment were not run here, so CAD 33.00 stays accrued. This belongs in the table as a row.
-- Money received stays in 1050 while refunds leave 1010, so Bank ends at -35.00 and -230.00. No row says how money is banked.
-- The technician's role also reads the platform's purchase orders, receipts and supplier bills, because confirming a costed slip needs them. R1 should say so.
+The largest I met in a sample (starts through 2026, 1 to 27 days late): 500 on three weeks, 800 on 30 days. A customer who collects late but returns by the agreed date, inside the first month, pays nothing extra. The bill shows the two parts; it does not say a cheaper mix exists.
+**Whose fault.** The engine's rule, not this test configuration and not the price form. `billing-generate.ts` sets the anchor to the order's own start field; `quote.ts` cuts the windows from it (`pricingWindows`, `occurrences.ts`). ADR-0083 decided it on purpose ("repeating from original service start"). It reaches every company with a month price. Sets without one use 4-week windows from the same agreed start and have the late case too.
+**Smallest generic fix** (not this packet; Critical, money):
+- Starting the windows at the first hand-over closes only the late case. The February cases stay.
+- What meets the owner's instruction is the window ADR-0083 already names and defers "until a customer needs it": `serviceTerm`, one continuous window for the whole hire, in which a month block runs from the day it begins. It should be a new declared value of `pricingWindow`, written by the price form for every rule with several time prices. Rules already approved keep their months, so old bills replay to the same bytes.
+- One question goes with it: a window takes its prices on the day it opens, so with one window a long hire keeps its first prices to the end, where today a new price reaches it at the next month. The engine's limit on search steps must be measured on a hire of a year.
+- Until then, "correct the agreed start before billing" is only an idea; nobody has run it.
 
-## Tests
-- `three-in-one-setup.test.ts`, "the technician holds no permission on money": untrue (`vendor_bill read` is held; the word list leaves out "bill"), and the loop sits behind `if (technician)`, so it checks nothing if the role is not found. Assert that the role exists and rename the test.
-- `three-in-one-repair.test.ts:181` swallows any failure to open the list; only its control makes that check mean something.
-- Time: 266 s, 268 s and up to 280 s in the sandbox. The estimates file says GitHub runners are often 1.7 to 2 times slower, so 300 s may be passed there. The enforced single-file ceiling is 1,100 s, so it will not go red. The fleet file's tag (240 s) is below its own measurement (266 s).
-- Controls: each `original` occurs once and removes what its claim names, except as noted for `tio-quote-booked-unapproved`.
+## Round 1, item by item
+1. **One company: closed, and true.** `-together` installs one company and finishes all three in it. My arithmetic: received 10 x 2.50 + 5,000 = 5,025.
+   - Open: inventory 5,025 - 10 - 7.50 = 5,007.50; receivable 40 - 40 + 165 = 165; deposit 300; revenue 40 + 165 = 205; cost 17.50; undeposited 340. Both sides 5,530.
+   - Finished: inventory + 10 = 5,017.50 (7 x 2.50 + 5,000); receivable 0; deposit 0; revenue 205 + 225 - 40 = 390; cost 7.50; undeposited 505; bank -75 - 40 = -115. Both sides 5,530.
+   - Compared on the trial balance page, in the ledger and in the stored movements. Every business step is a click; the database is only read, apart from the named fixtures.
+2. **Time: closed.** Agreed start and hand-over lie two days apart, and billing from the wrong one gives 400, not 200. **The clock cannot hide a fault here:** if the typed times were ignored and the clock used, the bills would be 225 instead of 200, 600 instead of 200, and more than 3 hours instead of 75. Agreed time instead of real time goes red as well. The five rental amounts agree with the engine and with my own sums: 75, 200, 600, 1,000, and 200 in `-together`.
+   What the set-back clock does skip is said: a person cannot book in the past, cannot record a hand-over after the booked time (N11), and has 7 days for stock (N12).
+3. **Who presses: closed**, but see the first wording note. The clerk's refusal is real: same permissions, own session, own token, the same request the approver may decide.
+4. **Two jobs: closed**, recorded and clicked. "Back in service" is marked as by reading.
+5. **Missing rows: closed.** "Double billing possible" is stated correctly: 35 + 15 typed, then "Bill lines" drafts 50 more; it is issued and revenue is 100 for 50 shipped.
+6. **Unit test and swallowed failure: closed.** The role must be found; the refusal is an assertion.
 
-## Join notes
-Shards 203 to 207, the classified count (1572) and the shared test lists will clash with other rows.
+## Not blocking (same edit, words)
+- The header says the owner presses every step unless another person is named. Claim 1 names only the technician's clocked time. In that journey the APPROVER approves the rental and the TECHNICIAN confirms the parts slip. The approver also approves in claims 5 and 6.
+- "Agreed from day 9 but collected on day 7 and back on day 5" reads backwards. Say "9 days ago, 7 days ago, 5 days ago".
+- Not shown by an assertion in these files: the approver and the clerk not seeing the customer (A1, N1), the refusal with a code (N12), the used SKU (C2). Write "seen by hand" or "by reading". N11's "each time" was tried once.
+- Records already worked on (the order, the job, the slip) are often reopened by address, not through a list. "Handed-over addresses" does not tell a reader that.
+- `three-in-one-setup.ts`, header comment: "Every change below is drafted by the function..." is untrue for five; the record is right.
+- `tio-rental-billed-from-agreed-start` is genuine, but goes red first on "Three hours" (100 instead of 75), before the figures its claim names.
+- `-together` (344 s) and `-rental` (322 s) are over the 300 s goal, said openly. The enforced ceiling is 1,100 s, so doubled time on GitHub still passes.
+- A journey that runs over midnight in Edmonton can go red, because days are counted from "today" at each step.
+
+## Limits, rights, older tests
+No product code, migration, right or limit is changed by this packet: beyond RATE-CARD-1 the diff is 21 files of tests, test data, shard lists and the record. COMBINED-BUSINESS-1's frozen list and journeys are untouched. All eight controls match exactly once and expect text that exists; the two new ones remove what they name.
+
+## Join notes for batch 255
+- **Generated lists** clash with every row: `ci.yml`, `package.json`, `run-matrix.sh`, `reachability-producers.ts`. Shards 204 to 212 are taken (BATCH-254 goes to 220). The classified count is by hand: +2 for this packet.
+- **BOOKED-STOCK-1** joins without a conflict but `-one-unit` part 2 should go RED: it pins that a sale ships a booked loader, which that packet refuses. That branch holds this tip and has not changed the file; the record names only BOOKING-EDGES-1 and BILL-TAKEN-1 as turning gaps red. Rewrite the block and row N9.
+- **BOOKING-EDGES-1** closes N3, N7, N8, C1, C2 and turns `-one-unit` part 1 red. Conflicts by hand in `three-in-one.ts` (its `quoteRental` takes `{starts, ends}`, here a pair), `three-in-one-rental`, the record and `billing-generate.ts`. Its Hold takes the order's dates, its unit list has new words, and its review of Generate charges shows hand-over times: `billRentals` and `-rental` read those tables and must follow.
+- **BILL-TAKEN-1** turns the last block of `-distribution` red on purpose; row D3 changes.
+- **HOURS-TO-BILL-1** splits `three-in-one-repair` (conflict by hand); row R3. **COST-MANY-1** changes the setup and must turn the unit test "gap R5" and that row around. **MONEY-TO-BANK-1** joins the helpers by itself; row D7.
+- **BOOKED-STAGES-1** conflicts in `booked-record-draft.ts` and `staff-design-screen.ts`, through RATE-CARD-1. **BILLING-FOLLOWUPS-1**: `billing-generate.ts`, `charge-so-far.ts`, also through RATE-CARD-1.
+- A change of the pricing window moves claim 5 and N5, not the five amounts tested here.
 
 ## Not verified
-Red and green runs, times, CI, the "seen" sentences on pages, and the scenarios in 4 and 5, which come from reading or from the cited records.
+Red and green runs, times, CI, the pages themselves. The two red-at-join predictions come from reading. My search used one zone without clock changes and samples of dates, not every date.
