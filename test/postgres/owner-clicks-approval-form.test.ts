@@ -17,6 +17,7 @@ import {
   clickRecordDesign,
   openBuilder,
   openDecisionsFromCustomize,
+  pendingRow,
   waitUntilLive,
   type ClickedRecordDesign,
 } from '../helpers/owner-clicks-designs.js';
@@ -42,15 +43,14 @@ const QUOTES: ClickedRecordDesign = {
   stock: 'Plan outgoing stock · Committed',
 };
 
-// APPROVAL-FORM-1. From a blank company, through the deployed staff ERP,
-// identity and worker processes, the owner clicks a quote-like record live,
-// then opens the approval form in Customize: a role that may not approve is
-// refused beside the approver, a plain approval of "Open" is previewed and
-// saved, and the page opens again with that draft filled in. It STOPS at the
-// saved draft: staff review does not admit a change without storage other
-// than a staff role, and the page says so in place of "Send for review" (the
-// packet record). The approval never goes live here, and nobody decides one.
-test('an owner clicks an approval of a move into a saved draft, and the page says it cannot be sent yet', async (t) => {
+// APPROVAL-FORM-1 and -2. From a blank company, through the deployed staff
+// ERP, identity and worker processes, the owner clicks a quote-like record
+// live, then opens the approval form in Customize: a plain approval of "Open"
+// is previewed, saved and sent for review, the staff worker prepares it, and
+// the page opens again with that draft filled in. A role that may not approve
+// is refused beside the approver. Going live and deciding a record is
+// owner-clicks-approval-people's.
+test('an owner clicks an approval of a move into a saved draft and sends it for review', async (t) => {
   const clock = phaseClock();
   const debts = new DebtLedger();
   const requests: { method: string; path: string }[] = [];
@@ -100,16 +100,10 @@ test('an owner clicks an approval of a move into a saved draft, and the page say
         assert.deepEqual(await drafts(), [], 'a preview saved a draft');
         await o.press('Save draft', COMPILE_WAIT);
         const saved = await o.text();
-        assert.match(saved, /Draft saved/u);
+        assert.match(saved, /Draft saved for review/u);
         assert.match(
           saved,
-          /an approval of a move cannot be sent for review from this page yet/u,
-        );
-        assert.ok(
-          !(await page
-            .getByRole('button', { name: 'Send for review' })
-            .isVisible()),
-          'the page offers a review the service refuses',
+          /Ask another person to review this change\. Quotes "Open": now needs an approval/u,
         );
         assert.deepEqual(
           await drafts(),
@@ -125,6 +119,19 @@ test('an owner clicks an approval of a move into a saved draft, and the page say
           ],
           'the saved draft is not the approval the page showed',
         );
+        await o.press('Send for review');
+        assert.match(await o.text(), /Sent for review/u);
+        const APPROVAL_TITLE = 'Approval of Open: now needed';
+        let line: string | undefined;
+        for (const deadline = Date.now() + 180_000; ;) {
+          line = await o.requestLine(APPROVAL_TITLE);
+          if (/: Ready on Decisions/u.test(line ?? '')) break;
+          assert.doesNotMatch(line ?? '', /Refused: /u);
+          assert.ok(Date.now() < deadline, 'not prepared: ' + line);
+          await page.waitForTimeout(1000);
+        }
+        await openDecisionsFromCustomize(o, APPROVAL_TITLE);
+        await pendingRow(page, APPROVAL_TITLE);
         // Opened again, the form holds the saved draft.
         await openBuilder(o);
         assert.match(await o.text(), /Your saved approval draft is filled in/u);
@@ -137,7 +144,7 @@ test('an owner clicks an approval of a move into a saved draft, and the page say
         o.assertClean('for the owner');
         assertBrowserOnly(requests, o.takeRequests(), o.aborted());
         o.stop();
-        clock.mark('approval saved');
+        clock.mark('approval sent');
 
         // Unwatched: a refusal answers 422, which the browser reports.
         requests.splice(0);

@@ -254,6 +254,44 @@ export async function clickRoleDesign(
   );
 }
 
+/**
+ * APPROVAL-FORM-2: the approval of one move (the Builder's "Approval of a
+ * move"): the move and who approves by the words on the page. The preview
+ * must say `sentence`, which the design's reviewer reads too.
+ */
+export async function clickApprovalDesign(
+  o: OwnerClicks,
+  design: {
+    readonly move: string;
+    readonly needed: boolean;
+    readonly who?: string;
+    readonly title: string;
+    readonly sentence: RegExp;
+  },
+) {
+  await openBuilder(o);
+  const form = () => o.form('Preview approval');
+  await o.reveal('Approval of a move');
+  await o.fill('Move', design.move, form());
+  await o.tick(
+    design.needed ? 'It needs an approval' : 'It needs no approval',
+    form(),
+  );
+  await o.fill(
+    'Who approves',
+    design.who ?? 'Anyone who may approve it',
+    form(),
+  );
+  await o.press('Preview approval');
+  assert.match(await o.text(), design.sentence);
+  return saveAndSend(
+    o,
+    design.title,
+    design.title,
+    new RegExp('^' + escaped(design.title) + '$', 'u'),
+  );
+}
+
 /** A supplier bill against a priced receipt (the Builder's charge form). */
 export async function clickBillDesign(
   o: OwnerClicks,
@@ -402,6 +440,8 @@ export async function approveOnDecisions(
   page: Page,
   title: string,
   own: boolean,
+  /** What the proposed changes must say, read before the passkey. */
+  sentence?: RegExp,
 ) {
   const pick = await pendingRow(page, title);
   await pick.click();
@@ -410,6 +450,12 @@ export async function approveOnDecisions(
     .locator('#terms')
     .getByText('Proposed changes', { exact: true })
     .waitFor();
+  if (sentence)
+    assert.match(
+      await page.locator('#terms').innerText(),
+      sentence,
+      'the reviewer is not told what changes',
+    );
   if (own) {
     const note = page.locator('#terms [data-own-approval]');
     await note.waitFor();

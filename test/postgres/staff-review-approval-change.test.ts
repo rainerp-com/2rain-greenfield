@@ -1,6 +1,5 @@
 // postgres-suite: postgres-189 (estimate 150 s)
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import type { DraftOutcome } from '../../packages/postgres-provider/src/customization-service.js';
@@ -8,15 +7,15 @@ import { staffRequestEntry } from '../../packages/postgres-provider/src/request-
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { anotherApprover } from '../helpers/staff-other-approver.js';
-import { ownerSession, sessionFor } from '../helpers/staff-preview-client.js';
+import { ownerSession } from '../helpers/staff-preview-client.js';
 
 const ns = 'northstar.app:';
-const draftRecord = ns + 'entity.bookkeeping_draft';
-const approveRight = ns + 'permission.bookkeeping_draft_approve_mark_ready';
+const orders = ns + 'entity.purchase_order';
+const approveRight = ns + 'permission.purchase_order_approve_release_order';
 const on = {
   kind: 'requireApproval',
-  entity: draftRecord,
-  action: 'Mark ready',
+  entity: orders,
+  action: 'Release order',
 };
 const named = (roleKey: string) => ({
   ...on,
@@ -115,7 +114,10 @@ test('an approval of a move is reviewed in its exact shape, and only an owner’
         }
       };
       const termsForChange = (
-        { patch, preparation }: { patch: string; preparation: string | undefined },
+        {
+          patch,
+          preparation,
+        }: { patch: string; preparation: string | undefined },
         change: unknown,
       ) =>
         termsIf(
@@ -142,60 +144,30 @@ test('an approval of a move is reviewed in its exact shape, and only an owner’
             `SELECT move->'approval' AS approval
                FROM jsonb_array_elements(platform.document_app($1,$2,$3)->'stateMachines') machine
               CROSS JOIN LATERAL jsonb_array_elements(machine->'transitions') move
-              WHERE machine->'entity'->>'targetId'=$4 AND move->>'label'='Mark ready'`,
-            [
-              tenantId,
-              environmentId,
-              (await base(owner)).releaseId,
-              draftRecord,
-            ],
+              WHERE machine->'entity'->>'targetId'=$4 AND move->>'label'='Release order'`,
+            [tenantId, environmentId, (await base(owner)).releaseId, orders],
           )
         ).rows[0]!.approval;
-      const withdraw = async (patch: string, actor = owner) =>
-        assert.equal(
-          await review.drafting.withdrawStaffReview(patch, actor),
-          true,
+      /** What a reviewer is shown once the author holds no owner seat. */
+      const termsUnseated = (preparation: string) =>
+        termsIf(
+          preparation,
+          `UPDATE platform.current_policy_memberships m SET revoked_at=clock_timestamp()
+             FROM platform.current_policy_roles r
+            WHERE (r.tenant_id,r.environment_id,r.role_id)=(m.tenant_id,m.environment_id,m.role_id)
+              AND r.role_key='staff-owner' AND m.principal_id=$1 AND m.revoked_at IS NULL`,
+          [owner.principalId],
         );
-
-      // Another person who may write designs but holds no owner seat. No
-      // staff path gives that today; the rule must hold if one ever does.
-      const writerId = randomUUID();
-      const writerRole = randomUUID();
-      await pool.query(
-        "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status) VALUES($1,$2,$3,$4,'Design writer','attended','active')",
-        [tenantId, environmentId, writerId, randomBytes(32)],
-      );
-      await pool.query(
-        `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)`,
-        [tenantId, environmentId, writerRole, 'design-writer-' + writerRole],
-      );
-      await pool.query(
-        `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-         VALUES($1,$2,$3,'northstar.runtime:permission.customize_author','northstar.runtime:customization.application')`,
-        [tenantId, environmentId, writerRole],
-      );
-      await pool.query(
-        `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id)
-         VALUES($1,$2,$3,gen_random_uuid(),$4)`,
-        [tenantId, environmentId, writerRole, writerId],
-      );
-      const writer = await enter(await sessionFor(f, writerId));
 
       // Refused by the worker: a change the form would not have built. Values
       // the asker enters are told to no reviewer.
-      const fields = [ns + 'field.bookkeeping_draft_memo'];
+      const fields = [ns + 'field.purchase_order_supplier_reference'];
       const collecting = await reviewed({ ...on, argumentFields: fields });
       assert.deepEqual(
         [collecting.outcome?.code, collecting.preparation],
         ['KIND_NOT_ADMITTED', undefined],
         'an approval that also collects values was prepared for review',
       );
-
-      // On, by a permitted author who is no owner: it only limits people.
-      const theirs = await reviewed(on, writer);
-      assert.equal(theirs.outcome?.status, 'PREPARED', 'the approval change');
-      assert.ok(await terms(theirs.preparation!), 'on needs no owner seat');
-      await withdraw(theirs.patch, writer);
 
       // On, by the owner: no storage, and the reviewer reads the sentence.
       const put = await reviewed({ ...on, requesterMayDecide: true });
@@ -206,7 +178,7 @@ test('an approval of a move is reviewed in its exact shape, and only an owner’
       );
       assert.match(
         (await terms(put.preparation!))!.diff,
-        /"Mark ready": now needs an approval, decided by anyone who may "Approve Mark ready"/u,
+        /"Release order": now needs an approval, decided by anyone who may "Approve Release order"/u,
       );
       const { rows: stored } = await pool.query(
         `SELECT p.transition_plan_digest IS NULL AS unplanned, NOT EXISTS (
@@ -243,6 +215,9 @@ test('an approval of a move is reviewed in its exact shape, and only an owner’
         );
       assert.ok(await termsForChange(put, on), 'the exact shape is reviewable');
 
+      // Putting it on only limits people, so it asks for no owner seat.
+      assert.ok(await termsUnseated(put.preparation!), 'on needs an owner');
+
       // The two-person rule. Alone, the owner may approve their own design as
       // any other; beside a second approver they may not, and that one may.
       const own = () =>
@@ -278,26 +253,17 @@ test('an approval of a move is reviewed in its exact shape, and only an owner’
         await reviewed({
           kind: 'saveStaffRole',
           role: {
-            roleKey: 'ledger-desk',
-            label: 'Ledger desk',
+            roleKey: 'order-desk',
+            label: 'Order desk',
             applicationPermissions: [
               approveRight,
-              ns + 'permission.bookkeeping_draft_read',
+              ns + 'permission.purchase_order_read',
             ],
           },
         }),
       );
-      const naming = { ...named('ledger-desk'), requesterMayDecide: true };
-      const unowned = await reviewed(naming, writer);
-      assert.equal(unowned.outcome?.status, 'PREPARED');
-      assert.equal(
-        await terms(unowned.preparation!),
-        null,
-        'an approver named by someone who is no owner is reviewable',
-      );
-      await withdraw(unowned.patch, writer);
-      const name = await reviewed({ ...naming });
-      // The same bytes on the same release are the writer's saved change.
+      const naming = { ...named('order-desk'), requesterMayDecide: true };
+      const name = await reviewed(naming);
       assert.equal(
         name.outcome?.status,
         'PREPARED',
@@ -305,12 +271,17 @@ test('an approval of a move is reviewed in its exact shape, and only an owner’
       );
       assert.match(
         (await terms(name.preparation!))!.diff,
-        /the staff role "Ledger desk"/u,
+        /the staff role "Order desk"/u,
+      );
+      assert.equal(
+        await termsUnseated(name.preparation!),
+        null,
+        'a change naming an approver is reviewable after its author lost the owner seat',
       );
       await goLive(name);
       assert.deepEqual((await liveApproval())?.approver, {
         kind: 'role',
-        roleKey: 'ledger-desk',
+        roleKey: 'order-desk',
       });
 
       // Off: shown while its author holds the owner seat, and not after.
@@ -318,17 +289,10 @@ test('an approval of a move is reviewed in its exact shape, and only an owner’
       assert.equal(take.outcome?.status, 'PREPARED');
       assert.match(
         (await terms(take.preparation!))!.diff,
-        /"Mark ready": no longer needs an approval/u,
+        /"Release order": no longer needs an approval/u,
       );
       assert.equal(
-        await termsIf(
-          take.preparation!,
-          `UPDATE platform.current_policy_memberships m SET revoked_at=clock_timestamp()
-             FROM platform.current_policy_roles r
-            WHERE (r.tenant_id,r.environment_id,r.role_id)=(m.tenant_id,m.environment_id,m.role_id)
-              AND r.role_key='staff-owner' AND m.principal_id=$1 AND m.revoked_at IS NULL`,
-          [owner.principalId],
-        ),
+        await termsUnseated(take.preparation!),
         null,
         'a change taking an approval off is reviewable after its author lost the owner seat',
       );

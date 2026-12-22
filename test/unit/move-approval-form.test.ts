@@ -22,6 +22,7 @@ import {
   composeMoveApproval,
   customizationTargets,
   draftingSystemPrompt,
+  matchesMoveApproval,
   moveApprovalTargets,
   savedMoveApproval,
 } from '../../packages/customization/src/index.js';
@@ -368,5 +369,74 @@ test('the assistant is told the settings a change of approver must repeat', () =
     prompt.includes(
       `- ${quote} "Open" — Quote: approver quote-desk, requesterMayDecide false`,
     ),
+  );
+});
+
+// APPROVAL-FORM-2: what the staff worker asks before it prepares a review.
+test('only the change this form would build is one it recognises', () => {
+  const live = world(on, ...ROLES);
+  const same = (made: World, change: unknown) =>
+    matchesMoveApproval(made.definition, made.authored, change);
+  assert.ok(same(live, named('quote-desk')));
+  assert.ok(same(live, { ...on, required: false }));
+  assert.ok(same(live, { ...on, action: 'Close' }));
+  for (const [change, why] of [
+    [on, 'an approval that is already on'],
+    [{ ...on, action: 'Close', required: true }, 'other bytes'],
+    [{ ...on, action: 'close' }, 'a move by another spelling'],
+    [named('quote-reader'), 'a role that may not approve'],
+    [
+      {
+        ...on,
+        action: 'Close',
+        argumentFields: [`${NS}:field.custom_quote_name`],
+      },
+      'values the asker enters',
+    ],
+    [
+      { kind: on.kind, entity: quote, changes: true, whileIn: ['Live'] },
+      'edits',
+    ],
+    [{ kind: 'saveStaffRole' }, 'another kind'],
+  ] as const)
+    assert.ok(!same(live, change), why);
+  // A line's own moves are not on the form, so not in the review either.
+  const lines = world(
+    {
+      kind: 'addLineTable',
+      entity: quote,
+      label: 'Lines',
+      fields: [{ label: 'Description', type: 'text', required: true }],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: line,
+      initial: 'Waiting',
+      states: [{ label: 'Waiting' }, { label: 'Packed' }],
+      transitions: [{ label: 'Pack', from: 'Waiting', to: 'Packed' }],
+    },
+  );
+  assert.ok(!same(lines, { ...on, entity: line, action: 'Pack' }));
+});
+
+test('an approval that also collects values is not taken off here', () => {
+  const made = world({
+    ...on,
+    argumentFields: [`${NS}:field.custom_quote_name`],
+  });
+  const { composed } = preview(made, { move: /^Quote: Open/u, needed: false });
+  assert.ok(
+    composed.status === 'refused',
+    'taking it off would leave the move writing the values with no approval',
+  );
+  assert.equal(
+    composed.message,
+    'This approval also collects values, so it cannot be taken off here.',
+  );
+  assert.ok(
+    !matchesMoveApproval(made.definition, made.authored, {
+      ...on,
+      required: false,
+    }),
   );
 });
