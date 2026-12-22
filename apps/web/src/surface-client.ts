@@ -1802,7 +1802,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
           answer.unsure.length ? 'Not sure, not filled: ' + names(answer.unsure) + '.' : '',
           answer.unread.length ? 'Not found in the file: ' + names(answer.unread) + '.' : '',
           ...answer.notices,
-          'Nothing is saved until you press Save.',
+          'Nothing is saved until you save it yourself.',
         ].filter(Boolean).join(' '));
         undo.hidden = ours.size === 0;
       } catch (error) {

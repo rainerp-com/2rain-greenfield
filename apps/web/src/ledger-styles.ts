@@ -460,12 +460,12 @@ input::placeholder,textarea::placeholder{color:var(--muted)}
 .form-field__required::after{content:" *" / ""}
 .form-legend{margin:12px 0 0;color:var(--muted);font-size:var(--t-small)}
 .form-field__hint{margin:0;color:var(--muted);font-size:var(--t-small)}
-.form-fill{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
+.form-fill{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
 .form-fill__status{color:var(--muted);font-size:var(--t-small)}
 .form-fill[data-dragging]{outline:2px dashed var(--accent);outline-offset:4px}
-.form-field[data-filled] input,.form-field[data-filled] select,.form-field[data-filled] textarea{background:var(--accent-soft)}
-.form-field[data-filled=check] input,.form-field[data-filled=check] select,.form-field[data-filled=check] textarea{background:var(--attention-soft)}
-.form-fill__mark{margin-top:4px;padding:0 6px;border:1px solid transparent;border-radius:4px;background:var(--accent-soft);color:var(--accent-text);font-size:var(--t-small)}
+.form-fields .form-field[data-filled] label :is(input,select,textarea){background:var(--accent-soft)}
+.form-fields .form-field[data-filled=check] label :is(input,select,textarea){background:var(--attention-soft)}
+.form-fill__mark{justify-self:start;width:auto;min-height:24px;margin-top:4px;padding:0 6px;border:1px solid transparent;border-radius:4px;background:var(--accent-soft);color:var(--accent-text);font-size:var(--t-small)}
 .form-field[data-filled=check] .form-fill__mark{background:var(--attention-soft);color:var(--attention)}
 .form-fill__source{display:block;margin-top:4px;color:var(--muted);font-size:var(--t-small)}
 .error-summary{margin:0 0 14px;padding:12px 14px;border:2px solid var(--blocked);border-radius:var(--r-md);background:var(--sheet);color:var(--ink)}
