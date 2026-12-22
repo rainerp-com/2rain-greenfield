@@ -60,8 +60,6 @@ interface RecordKey {
 export interface SuppliedLine {
   readonly lineId: string;
   readonly itemId: string;
-  /** The document type, where the stored key names it. */
-  readonly documentEntityId?: string | null;
 }
 /** The stored link, read as the ERP's own login. */
 export interface InvoiceLinks {
@@ -113,23 +111,23 @@ export function storedInvoiceLinks(pool: Pool): InvoiceLinks {
         async (client) =>
           (
             await client.query<SuppliedLine>(
-              `SELECT line_id::text AS "lineId", item_id::text AS "itemId", max(document) AS "documentEntityId"
-                 FROM (SELECT line_id, item_id, NULL AS document
-                         FROM platform.open_item_supplied_by_source($3, $4)
-                       UNION ALL
-                       SELECT s.line_id, s.item_id,
-                              CASE WHEN k.named THEN s.supply_key::jsonb->>2 END
-                         FROM (VALUES ($5::text, true), ($6::text, false)) k(prefix, named)
-                        CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1, $2, k.prefix) s
-                        WHERE NOT s.released AND s.supply_key::jsonb->>3 = $4::uuid::text) found
-                GROUP BY 1, 2 ORDER BY 2, 1`,
+              `SELECT s.line_id::text AS "lineId", s.item_id::text AS "itemId"
+                 FROM platform.open_item_supplied_by_source($3, $4) s
+               UNION
+               SELECT s.line_id::text, s.item_id::text
+                 FROM unnest($5::text[]) k(prefix)
+                CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1, $2, k.prefix) s
+                WHERE NOT s.released AND s.supply_key::jsonb->>3 = $4::uuid::text
+                ORDER BY 2, 1`,
               [
                 DOCGEN_CAPABILITY,
                 company,
                 record.entityId,
                 record.recordId,
-                keyPrefix(record.entityId),
-                keyPrefix('$taken', record.entityId),
+                [
+                  keyPrefix(record.entityId),
+                  keyPrefix('$taken', record.entityId),
+                ],
               ],
             )
           ).rows,
@@ -390,13 +388,7 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
       for (const relationId of lineRelations(view, record.entityId))
         if (!(await may(listOf(lineEntityOf(relationId)))))
           return unavailable();
-      const supplied = (await links.linesOf(view, company, record)).filter(
-        ({ documentEntityId }) => {
-          // A supplier's bill raised from the record is not an invoice.
-          const item = every.find((type) => type.entityId === documentEntityId);
-          return !item || isInvoice(item);
-        },
-      );
+      const supplied = await links.linesOf(view, company, record);
       if (!supplied.length)
         return billed.size
           ? { status: 'ready', totals: [], invoices: [] }

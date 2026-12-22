@@ -526,27 +526,6 @@ test(
             'an invoice of a retired button is not counted',
           );
 
-          // A supplier's bill raised from the record is no invoice: one the
-          // person cannot find does not hide what the customer was invoiced.
-          const besideSupplierBill = await asManager((view) =>
-            recordInvoicedRead(app.runtime.queryGateway, {
-              linesOf: async (...asked) => [
-                ...(await links.linesOf(...asked)),
-                {
-                  lineId: randomUUID(),
-                  itemId: randomUUID(),
-                  documentEntityId: `${NS}entity.vendor_bill`,
-                },
-              ],
-              sourcesOf: () => Promise.resolve([]),
-            })(view, COMPANY, firstJob),
-          );
-          assert.equal(
-            besideSupplierBill?.status,
-            'ready',
-            'a supplier bill hides what was invoiced',
-          );
-
           // 53 records on one invoice: 50 are listed, 3 are counted, and no
           // more than four are read at a time.
           let reading = 0;
