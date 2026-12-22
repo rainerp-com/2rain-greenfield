@@ -3271,11 +3271,25 @@ async function runningCharges(
   const company = selection.length === 1 ? selection[0]! : null;
   const charges: Record<string, ChargesSoFar> = {};
   for (const column of columns)
-    charges[column.columnId] = await gateway.read(view, {
-      quoteQueryId: column.charge!.query.targetId,
-      records,
-      company,
-    });
+    charges[column.columnId] = await gateway
+      .read(view, {
+        quoteQueryId: column.charge!.query.targetId,
+        records,
+        company,
+      })
+      // Every row says so; the list itself still shows.
+      .catch(() => ({
+        status: 'read' as const,
+        cells: Object.fromEntries(
+          records.map(({ recordId }) => [
+            recordId,
+            {
+              status: 'refused' as const,
+              reason: 'The charge so far cannot be shown now.',
+            },
+          ]),
+        ),
+      }));
   return { charges: Object.freeze(charges) };
 }
 
@@ -3289,11 +3303,16 @@ async function chargeSoFarPanel(
   const gateway = gateways.chargesSoFar;
   const quoteQueryId = gateway?.quoteFor(view, record.entityId);
   if (!gateway || !quoteQueryId) return '';
-  const read = await gateway.read(view, {
-    quoteQueryId,
-    records: [{ recordId: record.recordId, revision: record.revision }],
-    company,
-  });
+  // A figure that cannot be read never takes the record page down with it.
+  const read = await gateway
+    .read(view, {
+      quoteQueryId,
+      records: [{ recordId: record.recordId, revision: record.revision }],
+      company,
+    })
+    .catch(() => null);
+  if (!read)
+    return '<section class="panel" aria-label="Charge so far"><h2>Charge so far</h2><p>The charge so far cannot be shown now. Try again.</p></section>';
   const charge =
     read.status === 'read' ? read.cells[record.recordId] : undefined;
   if (!charge) return '';
