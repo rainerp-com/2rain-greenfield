@@ -351,6 +351,8 @@ export function createRecordMergeGateway(options: {
    * kernel asks for again inside the posting's transaction.
    */
   const stockRight = (view: RequestRuntimeView, release: MergeRelease) => {
+    const { permissions } =
+      release.definition as V6NormalizedApplicationPackage;
     const operation = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     ).find(
@@ -359,11 +361,16 @@ export function createRecordMergeGateway(options: {
         op.confirmation === 'humanRequired' &&
         op.effect.kind === 'registeredCapabilityEffect' &&
         op.effect.capability.targetId === INVENTORY_POSTING_CAPABILITY_ID &&
-        op.operationId.endsWith(':operation.inventory_transaction_post'),
+        permissions.some(
+          (p) =>
+            p.permissionId === op.permissionId &&
+            p.action === 'transition' &&
+            p.resource.targetId.endsWith(':entity.inventory_transaction'),
+        ),
     );
-    const permission = (
-      release.definition as V6NormalizedApplicationPackage
-    ).permissions.find((p) => p.permissionId === operation?.permissionId);
+    const permission = permissions.find(
+      (p) => p.permissionId === operation?.permissionId,
+    );
     return operation && permission
       ? {
           operation,
