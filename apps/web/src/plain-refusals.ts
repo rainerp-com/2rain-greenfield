@@ -46,7 +46,13 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // that already moved at a cost. One fixed sentence, naming no record.
   'INVENTORY_DOCUMENT_COST_ORDER',
   'INVENTORY_STOCK_ACTION_NOT_ENABLED',
+  // RETURN-PART-1: more put back than is out. The two quantities it names are
+  // the one the person typed and what is out on the slip they are putting back.
+  'INVENTORY_DOCUMENT_RETURN_QUANTITY',
 ]);
+
+export const PROGRESS_EXCEEDED =
+  'A line has a larger quantity than its source line still has left. Nothing was changed. Lower the quantity to what is left, or raise it on a new source record.';
 
 const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;
 const MAXIMUM_SENTENCE = 600;
@@ -57,6 +63,10 @@ export function plainRefusalSentence(error: unknown): string | null {
   // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
   const supply = supplyRefusalSentence(error);
   if (supply) return supply;
+  // OWNER-PURCHASE-2: the database's own guard on quantities counted against
+  // a source line (an arrival against its order). It names no record.
+  if (error instanceof Error && error.message === 'PROGRESS_QUANTITY_EXCEEDED')
+    return PROGRESS_EXCEEDED;
   if (
     !(error instanceof Error) ||
     !('code' in error) ||

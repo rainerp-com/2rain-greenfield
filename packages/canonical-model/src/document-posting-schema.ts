@@ -22,6 +22,8 @@ export const STOCK_RECEIVE_BINDING_VERSION = 'documentStock/v4' as const;
 export const STOCK_PRICED_RECEIVE_BINDING_VERSION = 'documentStock/v5' as const;
 /** UNIT-STOCK-1: a bookable unit's hand-over and return move its stock. */
 export const STOCK_TRANSFER_BINDING_VERSION = 'documentStock/v6' as const;
+/** RETURN-PART-1: a return with its own lines puts back part of an issue. */
+export const STOCK_PART_RETURN_BINDING_VERSION = 'documentStock/v7' as const;
 
 const id = z
   .string()
@@ -111,6 +113,23 @@ export const DocumentPostingBinding = z.union([
     effect: z.literal('return'),
     costing: z.enum(['quantityOnly', 'movingAverage']),
     issueOperation: id,
+  }),
+  // RETURN-PART-1: a return line is this return, one line of the original
+  // issue and a quantity. Item, place, unit, company and cost record always
+  // come from the original movement. No lines means everything still out.
+  documentPosting.extend({
+    bindingVersion: z.literal(STOCK_PART_RETURN_BINDING_VERSION),
+    effect: z.literal('return'),
+    costing: z.enum(['quantityOnly', 'movingAverage']),
+    issueOperation: id,
+    lines: z.strictObject({
+      entity: id,
+      /** The return line's required parent: the return itself. */
+      relation: id,
+      /** The return line's required link to the line it puts back. */
+      originalLine: id,
+      quantity: id,
+    }),
   }),
   // A fresh inflow is independent of any prior issue. Quantity-only is
   // explicit and cannot carry a price, a return reference or an issue sign.

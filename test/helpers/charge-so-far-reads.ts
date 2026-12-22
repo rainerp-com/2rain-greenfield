@@ -160,6 +160,8 @@ export async function chargePages(w: BillingDraftsWorld) {
     return html;
   };
   return {
+    /** Where the pages are served, for a test that opens them in a browser. */
+    baseUrl: `http://127.0.0.1:${String(address.port)}`,
     list: (page = '1') =>
       get({
         surface: AGREEMENT_LIST,

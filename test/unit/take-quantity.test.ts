@@ -134,9 +134,41 @@ test('figures name the unit slips count in, and none when the line names another
       lines: units,
     },
   ]);
-  assert.match(table, /<th scope="col">Unit<\/th><th scope="col">Ordered/u);
-  assert.match(table, /Line 1 · KIT<\/th><td>EA<\/td><td>10<\/td>/u);
-  assert.match(table, /Line 3 · KIT<\/th><td>—<\/td><td>10<\/td>/u);
+  assert.match(
+    table,
+    /<th scope="col" role="columnheader">Unit<\/th><th scope="col" role="columnheader">Ordered/u,
+  );
+  assert.match(
+    table,
+    /Line 1 · KIT<\/th><td role="cell" data-column-label="Unit">EA<\/td><td role="cell" data-column-label="Ordered">10<\/td>/u,
+  );
+  assert.match(
+    table,
+    /Line 3 · KIT<\/th><td role="cell" data-column-label="Unit">—<\/td><td role="cell" data-column-label="Ordered">10<\/td>/u,
+  );
+});
+
+// BATCH-254: RETURN-PART-1 states what part returns put back; TAKE-QUANTITY-1's
+// table counted any return as the whole slip, or not at all.
+test('a part put back is counted as that part, and only it is owed again', () => {
+  const figures = (more: Partial<LineStockSlipLine>) =>
+    lineStockFigures([line(1, { quantity: '7' })], [slip(more)]).map((f) => [
+      f.taken,
+      f.putBack,
+      f.owed,
+      f.next,
+    ]);
+  assert.deepEqual(
+    figures({ returnedQuantity: '2' }),
+    [['7', '2', '2', '2']],
+    '7 taken and 2 back did not read 2 put back and 2 owed',
+  );
+  assert.deepEqual(figures({ returnedQuantity: '7' }), [['7', '7', '7', '7']]);
+  assert.deepEqual(figures({ returnedQuantity: '0' }), [['7', '0', '0', '0']]);
+  // A return without lines after a part brought back everything still out.
+  assert.deepEqual(figures({ returned: true, returnedQuantity: '2' }), [
+    ['7', '7', '7', '7'],
+  ]);
 });
 
 test('a table that is withheld shows no number, and text is escaped', () => {
@@ -177,7 +209,10 @@ test('a table that is withheld shows no number, and text is escaped', () => {
     },
   ]);
   assert.match(billed, /Billed by button<\/th>/u);
-  assert.match(billed, /<td>10<\/td><td>7<\/td>.*<td>Whole line<\/td>/u);
+  assert.match(
+    billed,
+    /data-column-label="Still owed">10<\/td><td role="cell" data-column-label="Billed by button">7<\/td>.*data-column-label="Billed by button">Whole line<\/td>/u,
+  );
   assert.equal(
     renderLinePosition([
       { ...base, status: 'ready', waiting: null, strays: false, lines: [] },

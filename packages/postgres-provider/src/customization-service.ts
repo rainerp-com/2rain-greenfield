@@ -64,6 +64,10 @@ import {
   matchesCustomerCreditRefund,
   matchesBookedRecord,
   matchesLinkedDocument,
+  matchesMoveApproval,
+  olderApprovalSpelling,
+  recordedApprovals,
+  storedAs,
   matchesPriceRule,
   savedRecordAdditions,
   preparePatchForRecording,
@@ -534,9 +538,27 @@ export { STAFF_REVIEW_REQUEST_CHANNEL } from './staff-worker-wake.js';
 /** The kinds a staff review admits today, by channel (vertical A). */
 const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
   Object.freeze({
-    visualBuilder: Object.freeze(['addField', 'changeSet', 'saveStaffRole']),
-    conversationalAi: Object.freeze(['changeSet', 'saveStaffRole']),
+    visualBuilder: Object.freeze([
+      'addField',
+      'changeSet',
+      'saveStaffRole',
+      'requireApproval',
+    ]),
+    conversationalAi: Object.freeze([
+      'changeSet',
+      'saveStaffRole',
+      'requireApproval',
+    ]),
   });
+
+/**
+ * APPROVAL-FORM-2: the only kinds a staff review admits without storage; the
+ * database's `staff_reviewable_without_storage` holds the same list and shape.
+ */
+const WITHOUT_STORAGE_REVIEWABLE: readonly string[] = Object.freeze([
+  'saveStaffRole',
+  'requireApproval',
+]);
 
 export interface StaffReviewRequestStatus {
   readonly status:
@@ -3159,6 +3181,8 @@ export class PostgresCustomizationService {
         status: 'unsupported' as const,
       });
     }
+    // APPROVAL-FORM-2 (S2): the default of an approval is never stored.
+    parsed = { ...parsed, patch: recordedApprovals(parsed.patch) };
     const context = await this.#context(actor);
     const active = await this.#active(context);
     if (preview && !matchesStaffPreview(active, preview))
@@ -3392,6 +3416,11 @@ export class PostgresCustomizationService {
     const pinnedTooLarge = oversizedChange(patch, payload.length);
     if (pinnedTooLarge) return pinnedTooLarge;
     const payloadDigest = createHash('sha256').update(payload).digest('hex');
+    // APPROVAL-FORM-2 (S2): a draft stored with the default written out is
+    // this same change, so it is found again and no second one is made.
+    const older = olderApprovalSpelling(patch);
+    const olderDigest =
+      older && createHash('sha256').update(canonicalize(older)).digest('hex');
     const firstParty = parseNormalizedApplicationPackageJson(
       this.#tip.normalizedDefinitionBytes,
     );
@@ -3453,12 +3482,14 @@ export class PostgresCustomizationService {
             `SELECT authored_by, patch_id, resulting_release_id, resulting_revision_id
                FROM platform.customization_patches
               WHERE tenant_id = $1 AND environment_id = $2
-                AND parent_revision_id = $3 AND payload_digest = $4`,
+                AND parent_revision_id = $3 AND payload_digest IN ($4, $5)
+              ORDER BY payload_digest = $4 DESC`,
             [
               context.tenantId,
               context.environmentId,
               active.revisionId,
               payloadDigest,
+              olderDigest ?? payloadDigest,
             ],
           );
         },
@@ -4086,12 +4117,12 @@ export class PostgresCustomizationService {
         ),
       );
       const [stored] = await this.#readPatches(actor, [record]);
-      const bytes = pinned && canonicalize(pinned);
       if (
-        !bytes ||
-        bytes !== canonicalize(stored) ||
-        createHash('sha256').update(bytes).digest('hex') !==
-          record.payloadDigest
+        !pinned ||
+        !storedAs(pinned, stored) ||
+        createHash('sha256')
+          .update(canonicalize(stored as never))
+          .digest('hex') !== record.payloadDigest
       )
         throw unavailable();
     }
@@ -4602,6 +4633,17 @@ export class PostgresCustomizationService {
         )
           return 'KIND_NOT_ADMITTED';
       } else {
+        // APPROVAL-FORM-2: an approval is exactly what the form would build
+        // from the live design now: a move it offers, no entered values.
+        if (
+          stored.kind === 'requireApproval' &&
+          !matchesMoveApproval(
+            parentDefinition,
+            canonicalAuthoredProjection(parentDefinition),
+            stored,
+          )
+        )
+          return 'KIND_NOT_ADMITTED';
         const admitted = await this.#admitChange(author, active, stored);
         if (admitted.status !== 'admitted') return 'KIND_NOT_ADMITTED';
         // STAFF-APPROVAL-MERGE-1: admission may rebuild a change (a
@@ -4627,9 +4669,10 @@ export class PostgresCustomizationService {
           client.release();
         }
       }
-      // ROLE-PUBLISH-SIGNED-1: only a composed role changes no storage.
+      // ROLE-PUBLISH-SIGNED-1, APPROVAL-FORM-2: a named list, never "any
+      // change that happens to need no storage".
       const withoutStorage = storageElements(candidate.compiled).length === 0;
-      if (withoutStorage && record.kind !== 'saveStaffRole')
+      if (withoutStorage && !WITHOUT_STORAGE_REVIEWABLE.includes(record.kind))
         return 'KIND_NOT_ADMITTED';
       const identity = await this.#identity(context, record.resultingReleaseId);
       // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): every refusal the

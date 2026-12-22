@@ -1560,8 +1560,10 @@ export interface LineStockSlipLine {
   readonly slipId: string;
   readonly slipName: string;
   readonly slipState: 'waiting' | 'taken' | 'discarded';
-  /** The slip has a Returned return. */
+  /** Everything on this line is back: the slip has a whole Returned return. */
   readonly returned: boolean;
+  /** RETURN-PART-1: what its part returns put back, when it has any. */
+  readonly returnedQuantity?: string;
   readonly hostLineId: string;
   readonly itemId: string;
   readonly quantity: string;
@@ -1599,9 +1601,9 @@ export interface LineStockPosition {
  * Outstanding per line (design §4.3, A1, A2, A9, N6). `wanted` is the
  * line's quantity when it is a stock line and above zero, else 0; a line
  * with anything out stays a stock line for its current quantity. Out is
- * what Taken slips hold for this line and its current item, less those
- * whose return is Returned. Anything else Taken and not returned is a
- * stray, to put back in full.
+ * what Taken slips hold for this line and its current item, less what their
+ * Returned returns put back. Anything else Taken and still out is a stray,
+ * to put back in full.
  */
 export function lineStockPosition(
   lines: readonly LineStockHostLine[],
@@ -1609,6 +1611,13 @@ export function lineStockPosition(
 ): LineStockPosition {
   const out = new Map<string, bigint>();
   const strays: LineStockSlipLine[] = [];
+  const stillOut = (s: LineStockSlipLine) =>
+    s.slipState !== 'taken' || s.returned
+      ? 0n
+      : decimalUnits(s.quantity) -
+        (s.returnedQuantity === undefined
+          ? 0n
+          : decimalUnits(s.returnedQuantity));
   const current = new Map(lines.map((line) => [line.lineId, line]));
   const waitingSlips = new Map<string, string>();
   for (const slipLine of slipLines) {
@@ -1617,15 +1626,18 @@ export function lineStockPosition(
       continue;
     }
     if (slipLine.slipState !== 'taken' || slipLine.returned) continue;
+    const left = stillOut(slipLine);
+    if (slipLine.returnedQuantity !== undefined && left <= 0n) continue;
     const line = current.get(slipLine.hostLineId);
     if (!line || line.itemId !== slipLine.itemId) {
-      strays.push(slipLine);
+      strays.push(
+        slipLine.returnedQuantity === undefined
+          ? slipLine
+          : { ...slipLine, quantity: unitsDecimal(left) },
+      );
       continue;
     }
-    out.set(
-      line.lineId,
-      (out.get(line.lineId) ?? 0n) + decimalUnits(slipLine.quantity),
-    );
+    out.set(line.lineId, (out.get(line.lineId) ?? 0n) + left);
   }
   const waitingName = [...waitingSlips.values()][0];
   const strayFor = (lineId: string) =>
@@ -1660,7 +1672,12 @@ export function lineStockPosition(
     };
   });
   const noneWaiting = waitingSlips.size === 0;
-  const allBack = slipLines.every((s) => s.slipState !== 'taken' || s.returned);
+  const allBack = slipLines.every(
+    (s) =>
+      s.slipState !== 'taken' ||
+      s.returned ||
+      (s.returnedQuantity !== undefined && stillOut(s) <= 0n),
+  );
   return {
     lines: positions.map(({ settled, ...rest }) => {
       void settled;
@@ -1748,9 +1765,13 @@ export function lineStockFigures(
       (s) => s.hostLineId === p.lineId && s.itemId === p.itemId,
     );
     if (line.itemId === null || (!line.stocked && mine.length === 0)) return [];
-    const back = mine
-      .filter((s) => s.returned)
-      .reduce((sum, s) => sum + decimalUnits(s.quantity), 0n);
+    // RETURN-PART-1: a part return put back what it states, not the slip.
+    const back = mine.reduce(
+      (sum, s) =>
+        sum +
+        decimalUnits(s.returned ? s.quantity : (s.returnedQuantity ?? '0')),
+      0n,
+    );
     return [
       {
         lineId: line.lineId,

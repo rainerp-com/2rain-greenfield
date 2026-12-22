@@ -379,6 +379,24 @@ export function purchasingModuleDefinition(
         schemaVersion: version,
         supportStatus: 'supported',
       },
+      {
+        capabilityId: 'northstar.returns:capability.supplier_return',
+        capabilityVersion: 1,
+        declaredEffects: ['appendFact'],
+        kind: 'capabilityRequirement',
+        requiredProjections: [
+          'storage',
+          'policy',
+          'query',
+          'operation',
+          'surface',
+          'agent',
+          'reporting',
+          'verification',
+        ],
+        schemaVersion: version,
+        supportStatus: 'supported',
+      },
       ...(payables
         ? [
             {
@@ -594,9 +612,21 @@ export function purchasingModuleDefinition(
         'goods_receipt_line',
         `${namespace}:entity.goods_receipt_line`,
       ),
-      ...(['post'] as const).map((action) =>
-        receivingOperation(definitionIds, 'goods_receipt', action),
-      ),
+      receivingOperation(definitionIds, 'goods_receipt', 'post'),
+      // SUPPLIER-RETURN-1: its own capability, so no role holds it until the
+      // owner names it on one. Offered on a supplier return only.
+      {
+        ...receivingOperation(
+          definitionIds,
+          'goods_receipt',
+          'return',
+          'northstar.returns:capability.supplier_return',
+        ),
+        precondition: fieldComparison(
+          `${namespace}:field.goods_receipt_kind`,
+          `${namespace}:option.goods_receipt_kind_supplier_return`,
+        ),
+      },
       // Close, reopen and the committed cancel run through receiving, which
       // reads the order's receipts under its lock; the declared guard keeps
       // each out of the other states' commands, as on a sales order.
@@ -711,19 +741,23 @@ export function purchasingModuleDefinition(
       version: '1.0.0',
     },
     permissions: [
-      ...(['goods_receipt_post', 'purchase_order_line_amend'] as const).map(
-        (local) => ({
-          action: 'transition',
-          kind: 'permissionDefinition',
-          label: local.replaceAll('_', ' '),
-          permissionId: `${namespace}:permission.${local}`,
-          resource: reference(
-            'entityReference',
-            `${namespace}:entity.${local === 'goods_receipt_post' ? 'goods_receipt' : 'purchase_order_line'}`,
-          ),
-          schemaVersion: version,
-        }),
-      ),
+      ...(
+        [
+          'goods_receipt_post',
+          'goods_receipt_return',
+          'purchase_order_line_amend',
+        ] as const
+      ).map((local) => ({
+        action: 'transition',
+        kind: 'permissionDefinition',
+        label: local.replaceAll('_', ' '),
+        permissionId: `${namespace}:permission.${local}`,
+        resource: reference(
+          'entityReference',
+          `${namespace}:entity.${local === 'purchase_order_line_amend' ? 'purchase_order_line' : 'goods_receipt'}`,
+        ),
+        schemaVersion: version,
+      })),
       ...standardEntities.flatMap(([local, , entityId]) =>
         permissions(definitionIds, local, entityId).filter(
           (permission) =>
@@ -1309,7 +1343,7 @@ function receiptFields(ids: PurchasingIds): Array<Record<string, unknown>> {
       kind: 'enumOption',
       schemaVersion: version,
       optionId: `${ids.namespace}:option.${local}_${name}_${value}`,
-      label: value,
+      label: value === 'supplier_return' ? 'supplier return' : value,
       orderKey: index * 10 + 10,
     })),
   });
@@ -1325,7 +1359,12 @@ function receiptFields(ids: PurchasingIds): Array<Record<string, unknown>> {
       'goods_receipt',
       'kind',
       'Kind',
-      enumType('goods_receipt', 'kind', ['initial', 'correction', 'reversal']),
+      enumType('goods_receipt', 'kind', [
+        'initial',
+        'correction',
+        'reversal',
+        'supplier_return',
+      ]),
     ],
     ['goods_receipt', 'effective_at', 'Received at', instant()],
     ['goods_receipt', 'location_id', 'Receiving location', text(80)],
@@ -1405,16 +1444,14 @@ function receivingOperation(
   ids: PurchasingIds,
   local: string,
   action: string,
+  capability = 'northstar.purchasing:capability.receiving',
 ): Record<string, unknown> {
   return {
     confirmation: 'humanRequired',
     effect: {
       kind: 'registeredCapabilityEffect',
       schemaVersion: version,
-      capability: reference(
-        'capabilityReference',
-        'northstar.purchasing:capability.receiving',
-      ),
+      capability: reference('capabilityReference', capability),
     },
     kind: 'operationDefinition',
     module: reference('moduleReference', ids.moduleId),

@@ -581,6 +581,34 @@ export function ownerClicks(
     },
 
     /**
+     * OWNER-PURCHASE-2: press `name` where the ERP must answer with a refusal
+     * page; what that page says. Only this one page's own 422 (and the
+     * browser's console line about it) is taken off the list of problems:
+     * any other status, or no refusal at all, still fails.
+     */
+    async pressRefused(name: string) {
+      const before = problems.length;
+      await api.press(name);
+      await settled();
+      const refused = problems.splice(before);
+      // Reported by the page and by its DevTools session, each in its words.
+      const own = (line: string) =>
+        /^answered 422 \(document\): /iu.test(line) &&
+        line.endsWith('): ' + page.url());
+      assert.ok(refused.some(own), name + ' was not refused');
+      assert.deepEqual(
+        refused.filter(
+          (line) =>
+            !own(line) &&
+            !/^console error: Failed to load resource: .* 422 /u.test(line),
+        ),
+        [],
+        'the browser reported more than the refusal of ' + name,
+      );
+      return text(await main.innerText());
+    },
+
+    /**
      * OWNER-REPAIR-1: a task that opens in a window over the page (a record
      * page's own button, such as Add role): press it, fill the window's
      * fields by their labels, press `submit` in the window, and wait until
@@ -667,7 +695,7 @@ export function ownerClicks(
         within
           .locator('label')
           .filter({ hasText: exactly(label) })
-          .locator('input[type=checkbox]'),
+          .locator('input[type=checkbox], input[type=radio]'),
         'box "' + label + '"',
       );
       await box.check();

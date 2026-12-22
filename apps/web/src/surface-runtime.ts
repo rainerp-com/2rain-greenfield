@@ -110,6 +110,7 @@ import {
   type CompositionData,
   type TaskInputReviewGateway,
   type TaskJournalGateway,
+  reviewPairs,
 } from './surface-composition.js';
 import {
   recordApprovalDecider,
@@ -324,6 +325,11 @@ import type {
   StarterScreen,
 } from './starter-screen.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
+import {
+  sameApproval,
+  type StaffApprovalChoice,
+  type StaffApprovalResult,
+} from './staff-approval-screen.js';
 import type {
   StaffNameKind,
   StaffNameList,
@@ -473,6 +479,7 @@ type FieldPreviewRequest = {
   additions?: StaffRecordAdditions;
   refund?: StaffRefundChoice;
   role?: StaffRoleChoice;
+  approval?: StaffApprovalChoice;
   design?: StaffDesignChoice;
   /** STARTER-INSTALL-1: a starter's step, named; the gateway does the rest. */
   starter?: StarterRequest;
@@ -536,6 +543,12 @@ export function savedPayablePrefill(result: {
   return Object.fromEntries(
     terms.map((key) => [key, saved[key] as string]),
   ) as unknown as StaffPayableChoice & { readonly label: string };
+}
+
+/** The page a step was pressed on, as a link inside this site. */
+function backHere(requestUrl: string) {
+  const url = new URL(requestUrl, 'http://surface-runtime.local');
+  return url.pathname + url.search;
 }
 
 /**
@@ -705,6 +718,17 @@ export interface SurfaceRuntimeGateways {
     },
     role?: StaffRoleChoice,
   ) => Promise<StaffRoleResult | null>;
+  // APPROVAL-FORM-1: the provider of the approval of a move.
+  readonly approvalDraft?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    target: {
+      recordSurfaceId: string;
+      builderSurfaceId: string;
+      queryId: string;
+      entityId: string;
+    },
+    approval?: StaffApprovalChoice,
+  ) => Promise<StaffApprovalResult | null>;
   // RENTAL-FORMS-1: the booked record and price rule draft provider.
   readonly designDraft?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -2482,10 +2506,11 @@ async function renderSurfaceRuntimeWithDataInContext(
           builderSurfaceId: pair.builder.surfaceId,
           queryId: binding.query.queryId,
           entityId: record.entityId,
-          // A refund or role previews no field: the field gateway checks
-          // access only.
+          // A refund, role or approval previews no field: the field gateway
+          // checks access only.
           ...(reads.preview &&
             !reads.preview.refund &&
+            !reads.preview.approval &&
             !reads.preview.design &&
             !reads.preview.role && {
               label: reads.preview.label,
@@ -2642,6 +2667,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.receipt?.target !== receipt?.target ||
               result.receipt?.prefix !== receipt?.prefix ||
               result.receipt?.applicationLabel !== receipt?.applicationLabel ||
+              result.receipt?.creditRole !== receipt?.creditRole ||
               (receipt !== undefined &&
                 (result.receiptAvailable !== true ||
                   fieldType !== 'text' ||
@@ -2785,6 +2811,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           const own =
             reads.preview?.refund ||
             reads.preview?.role ||
+            reads.preview?.approval ||
             reads.preview?.design;
           const save = own ? undefined : reads.preview?.save;
           const review = own ? undefined : reads.preview?.review;
@@ -3075,6 +3102,78 @@ async function renderSurfaceRuntimeWithDataInContext(
               },
             };
           }
+        }
+        // APPROVAL-FORM-1: the approval of a move is rebuilt by its provider
+        // for this record's active Builder pair. Only its own token saves it.
+        const approvalRequest = reads.preview?.approval;
+        if (
+          gateways.approvalDraft &&
+          data.status === 'READY' &&
+          data.fieldPreview &&
+          (!reads.preview || approvalRequest)
+        ) {
+          const shown = await gateways.approvalDraft(
+            view,
+            {
+              recordSurfaceId: pair.record.surfaceId,
+              builderSurfaceId: pair.builder.surfaceId,
+              queryId: binding.query.queryId,
+              entityId: record.entityId,
+            },
+            approvalRequest,
+          );
+          // The settings shown and saved are the ones the change stores.
+          if (
+            approvalRequest &&
+            (!shown ||
+              shown.status === 'ready' ||
+              (shown.status === 'preview' &&
+                !sameApproval(shown.stored, approvalRequest)))
+          )
+            return renderApplicationDiagnostic(409, {
+              code: 'FIELD_PREVIEW_STALE',
+            });
+          const approvalSave = approvalRequest && reads.preview?.save;
+          const approvalReview = approvalRequest && reads.preview?.review;
+          if (approvalReview !== undefined) {
+            const submitApproval =
+              shown?.status === 'preview' ? shown.draft.submit : undefined;
+            if (!submitApproval || approvalSave !== undefined)
+              return renderApplicationDiagnostic(403, {
+                code: 'OPERATION_PERMISSION_DENIED',
+              });
+            writeDraft = () => submitApproval(approvalReview);
+          } else if (approvalSave !== undefined) {
+            if (shown?.status !== 'preview')
+              return renderApplicationDiagnostic(403, {
+                code: 'OPERATION_PERMISSION_DENIED',
+              });
+            const { draft } = shown;
+            writeDraft = () => draft.save(approvalSave);
+          }
+          if (shown)
+            data = {
+              ...data,
+              fieldPreview: {
+                ...data.fieldPreview,
+                approval: {
+                  types: shown.types,
+                  roles: shown.roles,
+                  ...(approvalRequest && { request: approvalRequest }),
+                  ...(shown.status === 'ready' &&
+                    shown.saved && { saved: shown.saved }),
+                  ...(shown.status === 'invalid' && { refusal: shown.refusal }),
+                  ...(shown.status === 'preview' && {
+                    sentences: shown.sentences,
+                    ...(approvalSave === undefined &&
+                      approvalReview === undefined && {
+                        offer: shown.draft.token,
+                      }),
+                  }),
+                },
+              },
+            };
+          if (shown?.status === 'invalid') statusCode = 422;
         }
         // RENTAL-FORMS-1: the two forms are rebuilt by their provider for
         // this record's active Builder pair. Only its own token can save.
@@ -4416,30 +4515,14 @@ async function submitSurfaceRuntimeIntentInContext(
       const label = (id: string) =>
         fields.find((f) => f.fieldId === id)?.label ??
         id.split('.').at(-1)!.replaceAll('_', ' ');
-      const table =
-        '<table><thead><tr>' +
-        fill.map
-          .map((p) => '<th scope="col">' + escapeHtml(label(p.to)) + '</th>')
-          .join('') +
-        '</tr></thead><tbody>' +
-        preview.rows
-          .map(
-            (row) =>
-              '<tr>' +
-              fill.map
-                .map(
-                  (p) =>
-                    '<td>' +
-                    escapeHtml(
-                      String(row.values[p.to] ?? row.relations[p.to] ?? ''),
-                    ) +
-                    '</td>',
-                )
-                .join('') +
-              '</tr>',
-          )
-          .join('') +
-        '</tbody></table>';
+      const table = reviewPairs(
+        fill.map.map((p) => label(p.to)),
+        preview.rows.map((row) =>
+          fill.map.map((p) =>
+            String(row.values[p.to] ?? row.relations[p.to] ?? ''),
+          ),
+        ),
+      );
       const hidden = Object.entries({
         lineFill: fill.id,
         confirmationGrant: grant,
@@ -4709,6 +4792,22 @@ async function submitSurfaceRuntimeIntentInContext(
         new URL(requestUrl, 'http://surface-runtime.local'),
       )[0],
     );
+  // SUPPLIER-RETURN-1: what a step's own review has to say before it is
+  // confirmed from the record's page.
+  const operationNotice = async (operationId: string) => {
+    const company = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    )[0];
+    return submission.recordId && company
+      ? gateways.taskInputReview?.operationNotice?.(
+          view,
+          operationId,
+          submission.recordId,
+          company,
+        )
+      : undefined;
+  };
   let boardOperation: CompiledSurfaceDataBinding['operations'][number] | null =
     null;
   if (selection.selected.board) {
@@ -4889,9 +4988,16 @@ async function submitSurfaceRuntimeIntentInContext(
         return {
           statusCode: 422,
           html:
-            '<main role="alert"><h1>Bill remains a draft</h1>' +
+            '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">' +
+            `<title>Bill remains a draft · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head>` +
+            '<body class="standalone"><main class="standalone__card" role="alert"><h1>Bill remains a draft</h1>' +
             detail +
-            '<p>Received stock cannot be charged to expense again. Posting against the receipt is unavailable. Nothing was posted.</p></main>',
+            '<p>Received stock cannot be charged to expense again. Posting against the receipt is unavailable. Nothing was posted.</p>' +
+            // OWNER-PURCHASE-2: the draft's own page names the differences.
+            '<p>A bill can be issued only for all of an arrival that is not billed yet, at the quantity and price received, with the same supplier, order line, unit and currency. The bill page compares one line at a time with the order, the receipt and the other issued bills you may read. A price difference cannot be posted: no account has been chosen for it.</p>' +
+            '<p><a href="' +
+            escapeHtml(backHere(requestUrl)) +
+            '">Back to the bill</a></p></main></body></html>',
         };
       }
       if (
@@ -5274,7 +5380,9 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         undefined,
         false,
-        operation.transition ? await heldWarning() : undefined,
+        operation.transition
+          ? await heldWarning()
+          : await operationNotice(operation.operationId),
       );
     } catch {
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
@@ -9286,7 +9394,7 @@ function renderConfirmationTransition(
     )
     .join('');
   const reviewHtml = review
-    ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? `<table><thead><tr>${review.columns.map((c) => `<th scope="col">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${review.rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}`
+    ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}`
     : '';
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
