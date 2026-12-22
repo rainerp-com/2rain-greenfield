@@ -441,7 +441,10 @@ test('taking an approval off, and naming a role, say who must be given the role 
     /Anyone given that role before it could approve, or before this approval was last taken off, must be given it again/u,
   );
   const html = approvalForm('base', live.screen);
-  assert.match(html, /Last, on the Decisions page, give the role again to everyone who already had it/u);
+  assert.match(
+    html,
+    /Last, on the Decisions page, give the role again to everyone who already had it/u,
+  );
   assert.match(html, /If the person who asks may decide there now, tick that/u);
 });
 
