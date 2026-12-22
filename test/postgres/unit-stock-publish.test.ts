@@ -75,6 +75,8 @@ test('a booking that moves stock goes live through Customize; the change that wo
           '1 record is handed over now, and this change removes or changes the stock it moves when returned, so it could not come back into stock. Press Return on its booking, then publish this change again.',
       };
       await assert.rejects(service.approve(removal), refused);
+      // Going back to the release before the link is refused the same way.
+      await assert.rejects(service.rollback(), refused);
       await assert.rejects(service.activate(removal), refused);
 
       // The way out it names: take the unit back, then the change goes live,

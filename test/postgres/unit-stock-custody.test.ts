@@ -45,6 +45,7 @@ let confirmedVisit!: UnitStockWorld['confirmedVisit'];
 let local!: UnitStockWorld['local'];
 let location!: UnitStockWorld['location'];
 let onHand!: UnitStockWorld['onHand'];
+let review!: UnitStockWorld['review'];
 let sides!: UnitStockWorld['sides'];
 let stockedUnit!: UnitStockWorld['stockedUnit'];
 let table!: UnitStockWorld['table'];
@@ -64,6 +65,7 @@ before(async () => {
           local,
           location,
           onHand,
+          review,
           sides,
           stockedUnit,
           storage,
@@ -358,6 +360,8 @@ test('a unit that went out before its role was linked to stock can still be retu
   }
   const out = await booked(v.bookingId);
   assert.equal(out.state, 'inUse');
+  // The one case a review truly describes as moving no stock.
+  assert.equal(await review(v.visit, 'return', v.bookingId), null);
   assert.equal((await v.giveBack(out.revision)).state, 'returned');
   assert.deepEqual(await sides(s), [1, 0]);
   assert.deepEqual(await transfers(v.bookingId), []);
@@ -587,8 +591,9 @@ test('a company whose stock is in its books takes the hand-over and the return, 
         `SELECT 1 FROM platform.ledger_entries WHERE source_type_id='northstar.stock:transaction'`,
       )
     ).rowCount;
-  // Only the enrolment row is under test, so no ledger is set up behind it
-  // (unit-stock-books.test.ts proves the money, with one).
+  // Only the enrolment row is under test, so of the ledger behind it there is
+  // only the day its books start, which a company cannot enrol without
+  // (unit-stock-books.test.ts proves the money, with a whole one).
   const enrolment = async (sql: string) => {
     const client = await admin.connect();
     try {
@@ -605,6 +610,10 @@ test('a company whose stock is in its books takes the hand-over and the return, 
      SELECT tenant_id,environment_id,$1,gen_random_uuid(),gen_random_uuid(),release_id FROM platform.active_release_pointers`,
   );
   try {
+    await enrolment(
+      `INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start)
+       SELECT tenant_id,environment_id,$1,'2020-01-01' FROM platform.active_release_pointers`,
+    );
     const out = await v.handOver();
     assert.deepEqual(await sides(s), [0, 1]);
     assert.equal((await v.giveBack(out.revision)).state, 'returned');
@@ -627,6 +636,9 @@ test('a company whose stock is in its books takes the hand-over and the return, 
       );
     await enrolment(
       'DELETE FROM platform.stock_accounting_companies WHERE company_id=$1',
+    );
+    await enrolment(
+      'DELETE FROM platform.ledger_companies WHERE company_id=$1',
     );
   }
   assert.deepEqual(await sides(s), [1, 0]);
