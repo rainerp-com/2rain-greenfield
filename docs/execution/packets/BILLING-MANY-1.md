@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BILLING-MANY-1`, main (batch 249) merged in. Gap G10. Money: Critical. No migration, no new grant. One reader rung, 119 (provisional).
+Branch `packet/BILLING-MANY-1`, main (batch 249) merged in. Gap G10. Money: Critical. No migration, no new grant. One reader rung, surface 119.
 
 ## Scope
 - Existed: `bindRatePlan` bound one plan to an owner-built type; a second was refused (R3). Coverage and the "never twice" key are kept per (record, plan) (0082); time is exact fractions, money rounded once.
@@ -11,7 +11,7 @@ Branch `packet/BILLING-MANY-1`, main (batch 249) merged in. Gap G10. Money: Crit
 
 ## Fix round 1 (review REVISE at 016ef8f5b)
 - **D1** `billedTwiceProblem` (`billing-binding.ts`), asked by apply AND the drafter before the "name this binding" advice: time beside time, or the same meter stream, is refused in words (at bind time; across a rollback only since round 2, B1). "Put both rates in one plan" is proved by a unit case (two time rates, one plan, 210.00 + 28.00).
-- **D2, preferred fix.** The record type's one Generate drafts every binding in one transaction, plan ID ascending, all or nothing, one invoice. A named binding joins it: no action, page Task or Generate grant of its own. A binding that cannot draft stops all: "Nothing was drafted. The charges under rate plan “agreement-fees” cannot be drafted: no price is published for it yet." Same single posting path; the caller needs every binding's quote grant (nothing widened). First binding's bytes unchanged (unit). The compiler refuses two Generates, two customers or two currencies for plans drafting one type onto one invoice type.
+- **D2, preferred fix.** The record type's one Generate drafts every binding in one transaction, plan ID ascending, all or nothing, one invoice. A named binding joins it: no action, page Task or Generate grant of its own. A binding that cannot draft stops all: "Nothing was drafted. The charges under rate plan “agreement-fees” cannot be drafted: no price is published for it yet." Same single posting path; the caller needs every binding's quote grant (nothing widened). First binding's bytes unchanged but for that action text (unit). The compiler refuses two Generates, two customers or two currencies for plans drafting one type onto one invoice type.
 - **D3** Every binding's coverage row is locked, in that order, before any coverage is read. No 40P01 in any run.
 - **L1, L2, L3, L4, L6, L9** fixed: drafter rule; preview names the binding, the real buttons, the other plan, the shared invoice and the held-back rule for advance charges; "Publish fees prices"; names of at most 23 characters; design note.
 - **L5, ruled.** An agreed start and no end bills each finished period (ten-day start: one week 210.00 and the fee). No agreed start bills nothing and says so (new `billing.startNotAgreed`). Both tested for time and fee.
@@ -19,11 +19,11 @@ Branch `packet/BILLING-MANY-1`, main (batch 249) merged in. Gap G10. Money: Crit
 - **L10 listed, not done:** needs a declared description field on the line type and quantity and rate carried from the quote; not one additive change.
 
 ## Fix round 2 (review REVISE at e9d6df7bf)
-- **B1, silent.** Reproduced red through the real path: release 1 lists the plan, release 2 binds it, 210.00 issued, the product's own rollback (accepted, not refused), another time plan bound, Generate: a second 210.00. Now coverage is known only under a plan BOUND to the record type. The refusal names the old plan, says nothing was drafted, and the way out: void that invoice (issue it first if a draft). Tested for an issued and a drafted week, the way out, and a record the old plan never billed. Design note 5.3, door 2 and R3b corrected.
+- **B1, silent.** Reproduced red through the real path: release 1 lists the plan, release 2 binds it, 210.00 issued, the product's own rollback (accepted, not refused), another time plan bound, Generate: a second 210.00. Now coverage is known only under a plan this Generate drafts (batch 251, review r3 N4: a plan bound for quotes only does not count; PostgreSQL case and control `bm1-quote-only-plan-known`). The refusal names the old plan, says nothing was drafted, and the way out: void that invoice (issue it first if a draft). An old draft whose record was edited since can be neither issued nor voided: its way out is to roll the new binding back and bind the old plan again (review r3, N1). Tested for an issued and a drafted week, the way out, and a record the old plan never billed. Design note 5.3, door 2 and R3b corrected.
 - **B2, option (a).** Time beside time is refused whatever the slots, in apply and the drafter. The unit case that accepted two slots, and the matching line in the double-billing check, are turned around because the ruling withdrew the exception: with one slot unused, nothing could ever be drafted. No other test was turned (one recorded sentence changed, see Decisions).
 - **No hand-over** has its own sentence. PostgreSQL: possession time beside a fee drafts nothing before the hand-over, both after the return.
 - **N1.** A second fixed fee under a component ID already bound is refused; its own ID is accepted. One-off fees too: ADR-0083 says "service and charge component" with no kind excepted.
-- **N2** "no published price applies on the date it needs one". **N3** one preview sentence: older records get the new charges too. **N4** only errors known to be billing answers are worded, so a lost connection or pool timeout passes unchanged. **N5** a period that ends before it starts, and dates off the charged periods, say so. **N6** "onto a draft".
+- **N2** "no published price applies on the date it needs one". **N3** one preview sentence: older records get the new charges too. **N4** only errors known to be billing answers are worded, so a lost connection or pool timeout passes unchanged. **N5** a period that ends before it starts, and dates off the charged periods, say so. **N6** "onto a draft": the action text of a single binding changed too, so a release rebuilt from its changes differs from main in that one string (published releases keep theirs).
 - **Round 1 statements this corrects:** D1 held only while the first binding stayed live; the two-slot exception bound but could not be billed; "names that binding and why" was not true for a unit never handed over or an invalid period.
 
 ## Controls (`test/evidence/BILLING-MANY-1.expected-red.json`, all 11 run red and restored on the final product code, 7ea69ce83)
@@ -36,7 +36,7 @@ Branch `packet/BILLING-MANY-1`, main (batch 249) merged in. Gap G10. Money: Crit
 - typecheck, eslint and prettier on touched files clean; `regen-shared --check` current; `expected-red validate` OK.
 - PostgreSQL: `billing-binding-rollback` 6/6 (new), `billing-many-possession` 1/1 (new), `billing-many-bindings` 12/12, `billing-binding-button` 5/5, `billing-binding-interval` 4/4, `billing-binding-possession` 15/15, `billing-drafts` 8/8, `billing-supply-posting` 3/3, `billing-supply-tax` 5/5, `billing-terms-compiler` 14/14, `rental-invoice-journey` 5/5.
 - Unit, integration, compiler, architecture: the 165 files that touch billing, Customize or the shared lists; all pass except three architecture cases that fail the same on untouched main a90d7caec in this sandbox (`repository-hygiene` "matrix lock", two "cannot record its lease" in `test-lock-observability`).
-- **Sandbox time zones.** System tzdata 2026f puts America/Edmonton at UTC-6 since November; Node 22.22.2 bundles 2025c (UTC-7). Unaligned, `rental-invoice-journey` and `billing-binding-possession` fail, and fail on untouched main a90d7caec too. Every run here gave PostgreSQL the UTC-7 rule. A deployment mixing such versions would move day boundaries by an hour: orchestrator to file.
+- **Time zones.** The lane's runs gave the sandbox's PostgreSQL a UTC-7 rule for America/Edmonton, because Node's own zone data was older. Batch 250 carries the zone data (`zone-data/`), so that rule is dropped: batch 251's runs use both sides' real data.
 
 ## Not verified
 - Full CI. The signed-in owner journey (next packet). A price that starts too late, and a lost connection, on PostgreSQL (unit only). A binding refused for a missing quote grant (code only).
@@ -46,7 +46,7 @@ Branch `packet/BILLING-MANY-1`, main (batch 249) merged in. Gap G10. Money: Crit
 - Bindings that draft must share one currency (one invoice has one); refused in words.
 - The packet's own two-button assertions were replaced, because the ruling removed the second button.
 - `logistics-discovery`: L13b still refuses; its sentence now names the repeated fee (N1). L13c (this packet's case) repeated the first sheet's pickup fee, so its extra fee got its own ID; it still applies and compiles.
-- The packet's three PostgreSQL files moved to a new shard 171 (provisional): 130 was already over its time budget.
+- The packet's three PostgreSQL files moved to a new shard (185 in batch 251): 130 was already over its time budget.
 - A used binding name is refused before the double-billing check, so an existing case keeps its sentence.
 - With one binding only, a unit never handed over still shows the engine's own text, as on main.
 - The customer-changed case re-points the link in SQL: no released action does.

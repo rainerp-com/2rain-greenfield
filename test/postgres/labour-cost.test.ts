@@ -669,11 +669,29 @@ test("pay rates: a person's own assistant cannot add one, even when the person s
     [],
     "a person's assistant set pay after a yes on a plan card",
   );
-  assert.match(
-    JSON.stringify(ended.content),
-    /REFUSAL_PLACEHOLDER/u,
-    JSON.stringify(ended.content),
+  assert.equal(ended.isError, true, JSON.stringify(ended.content));
+  // Were its plan admitted, the command it sends (the record's revision beside
+  // the arguments, as for every action on a record) is refused as well.
+  assert.equal(
+    await tried(
+      w.world.invoke(
+        SET_RATE,
+        {
+          recordId: job,
+          expectedRevision: 1,
+          arguments: {
+            workerRecordId: w.ana.worker,
+            effectiveFrom: day,
+            rate: '63',
+            currency: 'CAD',
+          },
+        },
+        { actor: 'manager', channel: 'AGENT' },
+      ),
+    ),
+    'timeClock.inputRefused',
   );
+  assert.deepEqual(await linesFrom(w, day), []);
   // Ana adds the same rate herself.
   assert.equal(
     (await addRate(w, w.ana, job, w.ana.worker, day, '63')).outcome,
