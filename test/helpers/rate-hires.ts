@@ -446,17 +446,22 @@ async function openHires(
         await clock(Date.now());
         await pool.query(
           `DO $$ DECLARE prior platform.booking_commitments; fact platform.booking_commitments;
-             ev platform.booking_use_revisions; seen platform.booking_receipts; at_time timestamptz := now(); BEGIN
+             ev platform.booking_use_revisions; seen platform.booking_receipts; i platform.trust_action_invocations; at_time timestamptz := now(); BEGIN
              SELECT f.* INTO STRICT prior FROM platform.booking_commitments f
                JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.record_id='${recordId}';
              SELECT b.* INTO STRICT seen FROM platform.booking_receipts b JOIN platform.booking_history h USING (tenant_id,environment_id,receipt_id)
                WHERE h.booking_id=prior.booking_id AND h.revision=prior.revision;
+             SELECT * INTO STRICT i FROM platform.trust_action_invocations v WHERE v.invocation_id=seen.receipt_id;
              UPDATE platform.booking_commitments SET revision=revision+1 WHERE booking_id=prior.booking_id RETURNING * INTO STRICT fact;
              FOR ev IN SELECT * FROM north_star_internal.booking_current_evidence(prior) WHERE evidence_kind IN ('use','assignment') LOOP
                ev.effective_start := ev.effective_start + interval '${String(moved.start ?? 0)} milliseconds';
                ev.effective_end := ev.effective_end + interval '${String(moved.end ?? 0)} milliseconds';
                PERFORM north_star_internal.booking_write_evidence(fact,ev,at_time); END LOOP;
-             PERFORM north_star_internal.booking_record_change(prior,fact,seen.release_id,seen.actor,seen.operation_id,
+             PERFORM north_star_internal.booking_record_change(prior,fact,seen.release_id,jsonb_build_object(
+                 'executionPrincipal',jsonb_build_object('kind',i.execution_principal_kind,'principalId',i.execution_principal_id),
+                 'subject',jsonb_build_object('kind',i.subject_principal_kind,'principalId',i.subject_principal_id),
+                 'initiatingHumanId',i.initiating_human_id,'approvingHumanId',i.approving_human_id,'cause',i.causation_id,
+                 'requestId',i.request_id,'channel',i.channel,'policyVersion',i.policy_version),seen.operation_id,
                gen_random_uuid(),seen.input,'corrected',at_time,at_time); END $$`,
         );
       };

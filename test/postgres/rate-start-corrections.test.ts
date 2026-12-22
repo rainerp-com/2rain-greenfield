@@ -183,8 +183,9 @@ test(
         await t.test(`${name}: the prices of the corrected day`, async () => {
           await on.correct({ start: TEN_MINUTES });
           await on.generate();
+          // Both lines begin at the agreed start.
           assert.deepEqual(
-            await cents(on),
+            (await cents(on)).sort((a, b) => a - b),
             [100000, 200000],
             'a bill that does not count held its prices',
           );
