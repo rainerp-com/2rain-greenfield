@@ -99,8 +99,8 @@
       "name": "bf1-reused-plan-id-billed-twice",
       "claim": "A plan ID that billed work, was rolled back and is used again for other work keeps that work billed. The case only this comparison catches: a one-off fee under an ID (and component ID) now used for time is never charged again by another plan (silent harm: the fee on a second invoice). A week billed under a re-used ID is also refused by BATCH-251L's check, so there only the plan named in the sentence is lost. The mutation compares only the plans this Generate does not draft.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "              ...stored.flatMap((s, k) => liveLines(s, groupIds[k]!)),\n",
-      "replacement": "",
+      "original": "          const again = chargesBilledAgain(\n            allLines,\n",
+      "replacement": "          const again = chargesBilledAgain(\n            leftLines,\n",
       "test": {
         "files": ["test/postgres/billing-plan-id-reused.test.ts"]
       },
