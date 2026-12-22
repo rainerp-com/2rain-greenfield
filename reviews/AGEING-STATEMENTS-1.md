@@ -1,7 +1,7 @@
 Verdict: ACCEPT
-013ee57e0a53194847f8ce9218117f0bc8ad7ffd
+205f156124b67ab0f93b38be3fc9dbceb427877e
 
-Range read: `cacd284d7..013ee57e0` (8 commits, no merges). By reading only: no test, compiler or database was run.
+Range read: `cacd284d7..205f15612` (9 commits, no merges). The last one only moves the page's markup into `component-registry.ts`; compared as text, the moved code is the same. By reading only: no test, compiler or database was run.
 ACCEPT is about the code. The packet record at this SHA is unfinished: see "Before the join", item 1.
 
 ## Blocking defects
@@ -39,7 +39,7 @@ None found.
 
 ## Controls
 - All six `original` texts occur exactly once, and each replacement removes the protection it names. By reading, each named kill should fail with its stated message.
-- A script compared the 327 control entries in `test/evidence/*.json` that point at files this packet changed: no older control lost or duplicated its text.
+- A script compared the 391 control entries in `test/evidence/*.json` that point at files this packet changed: no older control lost or duplicated its text.
 - No control or test covers the "history must prove today" refusal (claim 3). Suggested: change one stored `applied` amount and expect `unproven`.
 - No control or test covers the event's own-company filter added in `cd5e869c3`. Suggested: remove `legalEntityId` from `readDays` and show a wrong day, or say it is only a second guard.
 - The two from-blank checks prove a fully settled account only (0.00 against 0.00). The non-zero agreement is proved in `open-accounts.test.ts`, whose books are set up by SQL.
@@ -48,6 +48,7 @@ None found.
 - Shard 189 is taken: `packet/OWNER-DEPOSIT-1` uses it, and `packet/BATCH-252` already runs to 195. Renumber, then run `regen-shared`.
 - `surface-runtime.ts` and `app-server.ts` are also changed by BATCH-252, MENU-VISIBILITY-1, OWNER-PRINT-1, BOOKING-TIMES-1, PRICE-FORMS-2, STAFF-PICKERS-1, STAFF-PUBLISH-SET-1, OWNER-DEPOSIT-1, FILL-FROM-FILE-2 and RUNNING-CHARGE-2.
 - `serving-gateways.ts` is also changed by BATCH-252, OWNER-PRINT-1, BOOKING-TIMES-1, PRICE-FORMS-2 and RUNNING-CHARGE-2. Several of these also change the composition roots.
+- `component-registry.ts` is also changed by all of those except STAFF-PICKERS-1.
 - `ledger-styles.ts` is also changed by FILL-FROM-FILE-2 and NARROW-SCREENS-1.
 - MENU-VISIBILITY-1 should take over the two account-menu links.
 
