@@ -219,7 +219,7 @@ export async function countedLines(o: OwnerClicks) {
 
 /** A task of the count page, opened and confirmed; what it then says. */
 export async function countTask(o: OwnerClicks, name: string) {
-  await o.inDialog(name);
+  await o.inDialog(name, 'Confirm ' + name);
   return o.inDialog('Confirm ' + name);
 }
 

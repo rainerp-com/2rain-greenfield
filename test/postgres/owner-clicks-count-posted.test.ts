@@ -25,7 +25,7 @@ test('an owner alone counts stock by clicking, posts the differences once, and s
 
     await openCount(o);
     const count = o.record();
-    const review = await o.inDialog('Post');
+    const review = await o.inDialog('Post', 'Confirm Post');
     assert.match(review, /On hand 6 → 5 .*On hand 6 → 8 /u);
     assert.match(await o.inDialog('Confirm Post'), /Post: done/u);
     await openCount(o);

@@ -541,26 +541,39 @@ export function ownerClicks(
 
     /**
      * OWNER-COUNT-1: a task that opens, or answers, in a dialog over the same
-     * page (no page load): press it and wait for the server's answer. Returns
-     * what the dialog then says.
+     * page (no page load): press it, wait for the server's answer, and return
+     * what the dialog then says. A dialog that opens fetches its review by
+     * itself; `next` is the button it ends with, waited for as a person does.
      */
-    async inDialog(name: string) {
+    async inDialog(name: string, next?: string) {
       note('in dialog ' + name);
       await settled();
       const dialog = main.locator('dialog[data-composition-task]');
-      const open = (await dialog.count()) > 0 && (await dialog.isVisible());
-      const control = await one(
-        (open ? dialog : main)
+      const inside = (await dialog.count()) > 0 && (await dialog.isVisible());
+      const named = (button: string, within: Locator) =>
+        within
           .locator('button, a')
-          .filter({ visible: true, hasText: exactly(name) }),
+          .filter({ visible: true, hasText: exactly(button) });
+      const control = await one(
+        named(name, inside ? dialog : main),
         '"' + name + '"',
       );
       const before = scripted;
       const began = Date.now();
       await control.click({ timeout: STEP_WAIT });
       await until(() => scripted > before, name + ' asked the server nothing');
-      await settled();
+      if (inside)
+        await until(
+          async () => (await control.count()) === 0,
+          name + ' was not answered',
+        );
       await dialog.waitFor({ state: 'visible', timeout: STEP_WAIT });
+      if (next)
+        await until(
+          async () => (await named(next, dialog).count()) === 1,
+          name + ' did not offer ' + next,
+        );
+      await settled();
       timed.push({ step, ms: Date.now() - began });
       return text(await dialog.innerText());
     },
