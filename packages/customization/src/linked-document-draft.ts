@@ -4,7 +4,6 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   type V6AuthoredApplicationPackage,
   COMPANY_ACCESS_INDEX,
-  HELD_MONEY_ROLE,
   isOpenItemIssue,
   itemFlowsOf,
   bindOpenItems,
@@ -1288,10 +1287,6 @@ export function staffSettlementTargets(
         item.posting.counterRole.allowedRoleIds.includes(
           'northstar.ledger:role.cash',
         )) ||
-      // DEPOSIT-HOLD-1: nor does one settle money held for a record.
-      item.posting.counterRole.allowedRoleIds.some(
-        (id) => id === HELD_MONEY_ROLE,
-      ) ||
       !isTenantId(item.entityId) ||
       item.scale !== 2
     )

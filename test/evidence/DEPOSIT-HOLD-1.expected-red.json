@@ -57,24 +57,6 @@
       ]
     },
     {
-      "name": "hold-is-no-invoice",
-      "file": "packages/customization/src/linked-document-draft.ts",
-      "claim": "A hold is never offered as an invoice for a new receipt to settle.",
-      "original": "(id) => id === HELD_MONEY_ROLE,",
-      "replacement": "() => false,",
-      "test": {
-        "files": ["test/unit/customer-credit-hold.test.ts"],
-        "namePattern": "held money posts Dr receivable / Cr the liability, for one required record, funded by its own issue"
-      },
-      "kills": [
-        {
-          "file": "test/unit/customer-credit-hold.test.ts",
-          "name": "held money posts Dr receivable / Cr the liability, for one required record, funded by its own issue",
-          "expected": "a hold was offered as an invoice"
-        }
-      ]
-    },
-    {
       "name": "record-counts-live-holds-only",
       "file": "apps/web/src/surface-runtime.ts",
       "claim": "The record's held figure leaves out released money, so it equals the liability account.",
