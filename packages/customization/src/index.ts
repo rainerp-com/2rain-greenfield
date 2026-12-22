@@ -26,6 +26,7 @@ export {
 export {
   composeMoveApproval,
   draftMoveApproval,
+  matchesMoveApproval,
   moveApprovalTargets,
   savedMoveApproval,
   type MoveApprovalChoice,

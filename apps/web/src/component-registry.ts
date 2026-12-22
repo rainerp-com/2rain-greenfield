@@ -2165,6 +2165,7 @@ export function renderApprovalSlot(
   slot: string,
   base: string,
   screen: StaffApprovalScreen,
+  reviewToken?: string,
 ): string | undefined {
   const { request } = screen;
   if (!request) return undefined;
@@ -2182,6 +2183,10 @@ export function renderApprovalSlot(
         approvalForm(base, screen) +
         (screen.offer && terms
           ? `<form method="post">${hiddenChoice(base, request)}<input type="hidden" name="previewSave" value="${escapeHtml(screen.offer)}">${terms}<button type="submit">Save draft</button></form>`
+          : '') +
+        // APPROVAL-FORM-2: a separate decision on the saved approval.
+        (reviewToken && terms
+          ? `<form method="post">${hiddenChoice(base, request)}<input type="hidden" name="previewApprovalReview" value="${escapeHtml(reviewToken)}"><p>Ask another person to review this change.</p>${terms}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>'
       );
@@ -2757,7 +2762,14 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     if (roleSlot !== undefined) return roleSlot;
   }
   if (approval?.request) {
-    const approvalSlot = renderApprovalSlot(context.slot.slot, base, approval);
+    const approvalSlot = renderApprovalSlot(
+      context.slot.slot,
+      base,
+      approval,
+      outcome === 'saved' || outcome === 'reused'
+        ? reviewOffer?.token
+        : undefined,
+    );
     if (approvalSlot !== undefined) return approvalSlot;
   }
   if (refund?.request) {

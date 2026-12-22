@@ -236,6 +236,8 @@ export async function createPilotApplication(options: {
           approvalDraft: staffApprovalDraft(pool, queryGateway, {
             key: options.rateKey,
             write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
           }),
         }),
         receiptRootKids: options.receiptRootKids ?? [],

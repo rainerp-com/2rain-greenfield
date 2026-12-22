@@ -16,22 +16,22 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import type { PostgresCustomizationService } from './customization-service.js';
+import type {
+  PostgresCustomizationService,
+  StaffReviewSubmit,
+  StaffReviewWithheld,
+} from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
+import {
+  staffReviewNotSent,
+  staffReviewOffer,
+  submitConfirmedStaffChange,
+} from './staff-refund-draft.js';
 import {
   ACTIVE_STAFF_DEFINITION_SQL,
   pairedBuilderEntity,
   type PairedTarget,
 } from './staff-field-preview.js';
-
-/**
- * Staff review admits a change without storage only for a staff role
- * (migration 0217 `staff_release_terms`, `STAFF_REVIEWABLE`), and an approval
- * changes no storage. Until that gate admits it, the page says so instead of
- * offering "Send for review", which would be refused.
- */
-export const APPROVAL_REVIEW_WITHHELD =
-  'The draft is saved, but an approval of a move cannot be sent for review from this page yet. Nothing has changed for anyone.';
 
 /**
  * APPROVAL-FORM-1: the approval of one move, set on the signed-in Customize
@@ -42,7 +42,8 @@ export const APPROVAL_REVIEW_WITHHELD =
  * rebuilds the one `requireApproval` change. The token binds that change to
  * this actor, target and generation and grants nothing. Saving goes through
  * the staff draft writer, which checks the author grant and the generation
- * again under the release lock.
+ * again under the release lock. APPROVAL-FORM-2: "Send for review" needs the
+ * separate review token of that saved change, as a staff role does.
  */
 export function staffApprovalDraft(
   pool: Pool,
@@ -50,6 +51,9 @@ export function staffApprovalDraft(
   drafts: {
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
+    readonly submit?: StaffReviewSubmit;
+    /** The sentence shown in place of "Send for review". */
+    readonly withheld?: StaffReviewWithheld;
   },
 ) {
   return async (
@@ -188,6 +192,13 @@ export function staffApprovalDraft(
         ]),
       )
       .digest();
+    const reviewSignature = (patchId: string) =>
+      createHmac('sha256', drafts.key)
+        .update('northstar.staff-approval-review/v1\0')
+        .update(token)
+        .update(patchId)
+        .digest();
+    const submit = drafts.submit;
     return {
       status: 'preview' as const,
       ...offer,
@@ -204,16 +215,68 @@ export function staffApprovalDraft(
             context,
             generation,
           );
-          if (outcome.status !== 'drafted')
-            return outcome.status === 'refused' &&
-              outcome.code === 'CUSTOMIZE_DRAFT_STALE'
+          if (outcome.status === 'refused')
+            // Nothing was saved, and the page says why in the service's words:
+            // the same approval put back is one it cannot record yet.
+            return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
               ? ('stale' as const)
-              : ('refused' as const);
-          return {
-            status: outcome.reused ? ('reused' as const) : ('saved' as const),
-            withheld: APPROVAL_REVIEW_WITHHELD,
-          };
+              : { status: 'notSent' as const, message: outcome.message };
+          if (outcome.status !== 'drafted') return 'refused' as const;
+          const status = outcome.reused
+            ? ('reused' as const)
+            : ('saved' as const);
+          if (!submit) return status;
+          return staffReviewOffer(
+            status,
+            outcome.patchId,
+            context,
+            drafts.withheld,
+            () =>
+              outcome.patchId +
+              '.' +
+              reviewSignature(outcome.patchId).toString('hex'),
+          );
         },
+        ...(submit && {
+          async submit(supplied: string) {
+            const parts =
+              /^([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.([a-f0-9]{64})$/u.exec(
+                supplied,
+              );
+            if (!parts) return 'refused' as const;
+            const patchId = parts[1]!;
+            if (
+              !timingSafeEqual(
+                Buffer.from(parts[2]!, 'hex'),
+                reviewSignature(patchId),
+              )
+            )
+              return 'stale' as const;
+            try {
+              // Only now, with this request's review token verified for this
+              // patch, confirm the change this request rebuilt (an approval
+              // the assistant saved needs it; it proves bytes, never grants).
+              await submitConfirmedStaffChange(
+                patchId,
+                composed.change,
+                context,
+                generation,
+                (proof) => submit(patchId, context, generation, proof),
+              );
+              return 'submitted' as const;
+            } catch (error) {
+              if (
+                error instanceof Error &&
+                'code' in error &&
+                error.code === 'CUSTOMIZE_DRAFT_STALE'
+              )
+                return 'stale' as const;
+              const notSent = staffReviewNotSent(error);
+              if (notSent) return notSent;
+              throw error;
+            }
+          },
+        }),
       },
     };
   };

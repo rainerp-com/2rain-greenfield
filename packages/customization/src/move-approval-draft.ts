@@ -1,4 +1,5 @@
 import {
+  canonicalize,
   normalizeApplicationPackage,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
@@ -64,6 +65,7 @@ type Machine = {
     readonly transitionId: string;
     readonly label: string;
     readonly approval?: {
+      readonly argumentFields?: readonly unknown[];
       readonly approver?: { readonly roleKey: string };
       readonly requesterMayDecide?: boolean;
     };
@@ -221,6 +223,26 @@ export function composeMoveApproval(
     parsed.status === 'parsed' ? savedMoveApproval(parsed.patch) : undefined;
   if (parsed.status !== 'parsed' || !stored)
     return refused('move', 'Choose a move and what it needs.');
+  // Off leaves the entered values on the move, which would then write them
+  // with no approval (`apply/approval.ts`).
+  if (
+    !stored.required &&
+    (
+      definition as unknown as { stateMachines?: readonly Machine[] }
+    ).stateMachines
+      ?.filter(({ entity }) => entity.targetId === choice.entity)
+      .some(({ transitions }) =>
+        transitions.some(
+          ({ label, approval }) =>
+            slug(label) === slug(choice.action) &&
+            approval?.argumentFields?.length,
+        ),
+      )
+  )
+    return refused(
+      'move',
+      'This approval also collects values, so it cannot be taken off here.',
+    );
   const attempt = (
     patch: CustomizationPatch,
   ):
@@ -265,4 +287,30 @@ export function composeMoveApproval(
       result.to as unknown as DiffDefinition,
     ),
   };
+}
+
+/**
+ * APPROVAL-FORM-2: whether a stored change is exactly the one this form would
+ * build from the live design: a move the form offers, and the same bytes.
+ */
+export function matchesMoveApproval(
+  definition: VersionedNormalizedApplicationPackage,
+  authored: Readonly<Json>,
+  stored: unknown,
+): boolean {
+  const choice = savedMoveApproval(stored);
+  if (
+    !choice ||
+    !moveApprovalTargets(definition).some(
+      ({ entity, moves }) =>
+        entity === choice.entity &&
+        moves.some(({ action }) => action === choice.action),
+    )
+  )
+    return false;
+  const composed = composeMoveApproval(definition, authored, choice);
+  return (
+    composed.status === 'proposed' &&
+    canonicalize(composed.change) === canonicalize(stored as never)
+  );
 }

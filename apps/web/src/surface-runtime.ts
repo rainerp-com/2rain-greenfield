@@ -2691,7 +2691,16 @@ async function renderSurfaceRuntimeWithDataInContext(
               code: 'FIELD_PREVIEW_STALE',
             });
           const approvalSave = approvalRequest && reads.preview?.save;
-          if (approvalSave !== undefined) {
+          const approvalReview = approvalRequest && reads.preview?.review;
+          if (approvalReview !== undefined) {
+            const submitApproval =
+              shown?.status === 'preview' ? shown.draft.submit : undefined;
+            if (!submitApproval || approvalSave !== undefined)
+              return renderApplicationDiagnostic(403, {
+                code: 'OPERATION_PERMISSION_DENIED',
+              });
+            writeDraft = () => submitApproval(approvalReview);
+          } else if (approvalSave !== undefined) {
             if (shown?.status !== 'preview')
               return renderApplicationDiagnostic(403, {
                 code: 'OPERATION_PERMISSION_DENIED',
@@ -2713,9 +2722,10 @@ async function renderSurfaceRuntimeWithDataInContext(
                   ...(shown.status === 'invalid' && { refusal: shown.refusal }),
                   ...(shown.status === 'preview' && {
                     sentences: shown.sentences,
-                    ...(approvalSave === undefined && {
-                      offer: shown.draft.token,
-                    }),
+                    ...(approvalSave === undefined &&
+                      approvalReview === undefined && {
+                        offer: shown.draft.token,
+                      }),
                   }),
                 },
               },

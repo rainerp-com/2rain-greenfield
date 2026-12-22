@@ -35,6 +35,12 @@ export interface StaffApprovalOffer {
   }[];
 }
 
+/** Nothing was saved or sent; the page says why. */
+interface NotSent {
+  readonly status: 'notSent';
+  readonly message: string;
+}
+
 export type StaffApprovalResult = StaffApprovalOffer &
   (
     | { readonly status: 'ready'; readonly saved?: StaffApprovalChoice }
@@ -55,11 +61,21 @@ export type StaffApprovalResult = StaffApprovalOffer &
           save(token: string): Promise<
             | 'stale'
             | 'refused'
+            | 'saved'
+            | 'reused'
+            | {
+                readonly status: 'saved' | 'reused';
+                readonly reviewToken: string;
+              }
             | {
                 readonly status: 'saved' | 'reused';
                 readonly withheld: string;
               }
+            | NotSent
           >;
+          submit?(
+            token: string,
+          ): Promise<'submitted' | 'stale' | 'refused' | NotSent>;
         };
       }
   );

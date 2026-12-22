@@ -513,11 +513,14 @@ async function handleRequest(
     const refundReview = form.previewRefundReview;
     // ROLE-PUBLISH-SIGNED-1: a saved role has its own review control too.
     const roleReview = form.previewRoleReview;
+    // APPROVAL-FORM-2: and a saved approval of a move.
+    const approvalReview = form.previewApprovalReview;
     const previewOnly =
       save === undefined &&
       review === undefined &&
       refundReview === undefined &&
-      roleReview === undefined;
+      roleReview === undefined &&
+      approvalReview === undefined;
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form, previewOnly);
     const charge = previewCharge(form);
@@ -593,6 +596,12 @@ async function handleRequest(
           refund ||
           document ||
           fieldType !== 'text')) ||
+      (approvalReview !== undefined &&
+        (!approval ||
+          save !== undefined ||
+          !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
+            approvalReview,
+          ))) ||
       (role && review !== undefined) ||
       (roleReview !== undefined &&
         (!role ||
@@ -729,6 +738,7 @@ async function handleRequest(
       ...(refundReview !== undefined && { review: refundReview }),
       ...(role && { role }),
       ...(approval && { approval }),
+      ...(approvalReview !== undefined && { review: approvalReview }),
       ...(roleReview !== undefined && { review: roleReview }),
       ...(payable && { payable }),
       fieldType,
@@ -1605,6 +1615,7 @@ const lineControlNames = [
   'previewRefundReview',
   'previewRolePermission',
   'previewRoleReview',
+  'previewApprovalReview',
   ...STAFF_APPROVAL_CONTROLS,
 ];
 function previewCharge(form: Readonly<Record<string, string>>) {
