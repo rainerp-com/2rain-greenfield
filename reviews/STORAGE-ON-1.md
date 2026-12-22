@@ -1,104 +1,105 @@
 Verdict: ACCEPT
-c69724ebdf3b00cd5923fd4db964e9cf9db750c7
+d7505773ac51e9108fe845abd5f516fc7d9d2ae4
 
-Read: the packet's own commits after BATCH-250C `82566b3d5` and the main merge `eaf17c6cc`
-(checked with a re-merge: only the staff-signin.md text was hand-resolved, and both meanings are kept).
-By reading only, plus two small scripts. No database test was run.
+ROUND 2. Read: the three commits after `c69724ebd` (23234a6b0, 11a9d462e, d7505773a), and a trial merge into
+`packet/BATCH-252` `0cf8313d3` (git merge-tree, nothing pushed). By reading, plus small text scripts and a look at the
+GitHub runs the record names. I ran no database test.
 
-**In one line:** I found no silent medium or high defect, but the last commit (default on) should be
-left out of the join until finding L1 is fixed. L1 is loud, not silent, so it does not change the verdict.
+**In one line:** L1 and notes 1 to 3 are closed at the cause, and I found no silent defect of medium or higher severity.
+But "the default can be taken out with one `git revert`" is no longer true (see "Turning reviews off").
 
-## Blocking defects (silent, medium or higher)
-None found.
+## Blocking defects
+None.
 
-## L1. Loud, high: one company's failed date-time field or report stops storage changes for every company
-- Where: `module-storage-materializer.ts`, `rulesOnUnnamedColumns` (the `unnamed` test on `index.columnNames`).
-  It accepts a leftover index only when every column beside the company scope is a field of the plan and
-  is not live. `record_id` is neither: it is not in `entity.columns`, and it is always live.
-- Two index kinds end in `record_id`: `dateTimeWindow` (`packages/compiler/src/storage.ts:1309-1315`), which every
-  date-time field gets, and `reportAccess` (`:1132-1160`), which a report with a date range gets, over LIVE columns.
-  Both are built inside the approved go-live, and an owner reaches both from Customize.
-- Checked: I ran the function by itself on a plan with one choice field, one date-time field and one report
-  index. It returned `ck_gate` and `ck_capture`. The window index and the report index were not returned.
-- Scenario: company A adds "Due at" (date-time) to its own record type, and it is approved. The window index is
-  built, then the go-live fails 3 times on a later step and is given up. The worker settles it (EXPIRED).
-  From then on company B's new text field gets `surplus managed index ...` and is refused as STORAGE_REFUSED, under
-  any label. So is every other company's, and so are go-lives already approved, at their final check. It lasts
-  until an operator acts, or until company A sends the same field again and it goes live.
-- These sentences are therefore false:
-  - record, claim 3: a leftover index on columns no live design names stops nobody;
-  - record, follow-up 1: "only a platform upgrade can do either today" (an owner's report can);
-  - record, Not verified: the date-time check follows "the same rule" (its check does, its index does not);
-  - `staff-signin.md:42`: "what it stored stays and stops nobody while no live design names those columns".
-- Fix: a non-unique index can refuse no write, so account every non-unique index of the failed plan in its exact
-  shape, live columns or not. Keep today's rule for unique indexes, checks and foreign keys.
-- Test: in `module-storage-failed-leftovers.test.ts`, fail a go-live that added a date-time field, and another that
-  added a dated report. Then both companies' live check is empty and company B's text field is prepared and goes live.
-  The guard tests that now use a plain index over a live column (see Controls) need a unique index instead.
+## The five questions
+1. **Can ignoring a leftover index hide a real drift? Not that I found.**
+   - `plainIndexes` only explains an index that is there, under the name the failed plan declares, in its exact shape
+     (columns, order, unique or not, valid, ready, owner, condition). A missing index of a live design is still "missing".
+   - A name a live design declares is still compared with the live design first. A leftover never replaces that.
+   - Only the failed go-live's own plan explains it. Plans that never entered a go-live still explain nothing (D1 holds).
+   - The unique-index rule moved from "every column unnamed" to "one column unnamed". That is right: that column is empty
+     in every live row, no index here treats empties as equal, and the compiler refuses a unique field with a default on
+     an existing table (`storage.ts`, scopedUnique: `field.defaultValue !== null`). Once any live or undecided design
+     names the column, the index is refused again.
+   - A unique and a non-unique text field of the same name cannot both be prepared (the shape fingerprint holds the key).
+2. **Widened choice check at go-live: sound.** The new check is always the union of what is stored and what the design
+   needs, so nothing is dropped. It accepts exactly the extra options the final check accepts. An option nobody names
+   still stops it. The options are read before the table lock is taken.
+3. **Re-declared control and the five guard tests: no claim is weaker.**
+   - `builder-pending-competing`: the test is unchanged. The mutant is still refused with the same code, but now after it
+     stored rows, and the row comparison catches that. The unchanged product writes nothing. By design of claim 1 there is
+     one protection fewer behind this check: storage drift no longer stops a second field by accident.
+   - The five guard tests now use a unique index over a column live in the other company. That is the case that must stay
+     refused; the old plain index is the case L1 says to accept. Two mutants that accept everything turn them red, so the
+     index is the only drift in them. The state is reached by pointing at a release directly, and the test file says so.
+4. **`db/schema.snapshot.json`: order only, confirmed by script.** Same 1138 routines and 1688 routine privileges; only the
+   two `attest_booking_approval` overloads changed places. BATCH-252 already has this order.
+5. **The skipped 5 s limit: the reason is sound, one number is wrong.** A lock timeout inside a go-live is swallowed as
+   RECONCILING and becomes CUSTOMIZE_ACTIVATION_FAILED, which counts as a failure. My first-round advice (55P03 is already
+   a wait) was wrong there. But the limit is five failures, not three (`staff-decisions.ts:271`). See note 1.
 
-## Is default on safe for every deployment that leaves the setting unset? Not yet
-1. L1: one owner's ordinary change can stop storage changes for all companies on the database.
-2. Steps inside a go-live, other than the key rebuild, have no lock timeout (disclosed, follow-up 2). An owner's
-   choice field needs ACCESS EXCLUSIVE on a shared table. Behind one long open read it waits without limit, holds
-   the one storage lock, and every company's reads and saves of that table queue behind it. Set the same 5 s there;
-   55P03 is already a WAIT for go-lives (`staff-decisions.ts`, `transient`).
-3. An unset deployment changes behaviour on upgrade with no start-up line saying so. One log line would do.
-The setting itself is sound: `off` and `no-storage` still work, a misspelled value stops the process, and
-approval, preview and review are not bypassed. No grant or login changes.
+## First-round findings
+- L1 closed: date-time field, search index over a live column, and (found by the lane) a field unique within its parent.
+  The test covers both companies and lets the second go live. Two controls, each removing one of the two rules.
+- Note 1 closed: the live designs are read again for each search-key rebuild. The test has two keys and a real go-live of
+  the other company in between; the mutant loses the field.
+- Note 2 closed in words: the refusal, the owner's page and staff-signin.md now say a second approval does not help.
+- Note 3 closed, with a test and a control.
+- The lost control for the per-release clause is named in the record.
 
-## Questions the brief asked, answered
-- Can an undecided or failed design let another go live over missing or wrong storage? Not that I found. The final
-  check gives the source and the target `NOTHING_PENDING`, and `declared` wins over pending for every other root, so
-  nothing a live release needs is optional. A release that is or ever was live is never pending. An object that is
-  there is always compared.
-- Can it lose data? Nothing is dropped. The key rebuild drops and re-adds a generated column only.
-- A failed column holds no typed values: live writes do not name it, and backfilled columns stay refused.
-- Migration 0220: I compared all five replaced functions with their last definitions (0207 and 0219). Only the
-  intended clauses changed. Company-scope checks, pointer lock first, search_path and SECURITY DEFINER are kept.
-  Six new functions are invoker functions revoked from PUBLIC. No GRANT. The try-lock key equals the runner's.
-- No industry word in runtime code, and no tax, variance-role or currency ruling taken.
+## Evidence
+- Script: 142 control entries over the touched files; each `original` occurs once and each named test exists. Same on the
+  trial merge, once `BUILDER-PENDING-1` is resolved.
+- The seven GitHub runs exist and are green. By job name they hold the 24 controls and 15 test files the record names. In
+  51000955339 I saw commit `11a9d462e` checked out; the last commit changes only the record.
 
 ## Non-blocking notes
-- Low, silent but very unlikely: `executeApprovedAttempt` loads the live union once (`liveTables ??=`, line ~709,
-  "The live set does not change inside the attempt"). That is no longer true, because other companies can now prepare
-  and go live between two steps. An upgrade that grows the search key on two tables, with a long backfill between, can
-  rebuild the second key without a field company C made live meanwhile. C's search then misses records. The upgrade
-  itself fails its final check, but C is not told: `verifyLiveCatalog` has no caller outside tests. Fix: load the union
-  again for each rebuild.
-- An upgrade that failed AFTER its storage finished is READY_TO_SWAP. A new approval has a new attempt id, so
-  `executeApprovedAttempt` throws ATTEMPT_READY_EVIDENCE_MISSING (line 656). "Until then it can be approved again" (0220
-  header, staff-signin.md, the Decisions advice) is false for that state. It is older code, and it fails loudly.
-- If a stored choice check holds {a, z}, where z is a refused option, and another company brings {a, b}, preparation
-  passes but the go-live fails after approval: `widenNarrowerEnumCheck` skips it because z is not in {a, b}. Pass the
-  abandoned options as the preparation does.
-- A reject-mutation trigger that waits for a go-live is not made optional, so it still refuses other companies.
-- N3 also reports old approvals that never went live, at most 16 a pass, so the first passes after install may show
-  old news to owners for seven days.
-- The claim "a design with other options is refused" holds only for missing options. A leftover check with MORE
-  options is accepted, which is harmless.
+1. Record, follow-up 2: "three failures" and "three busy moments" should say five. The search-key rebuild ALREADY has the
+   5 s limit (older than this packet), so this happens today: if five passes in a row each meet a read or save longer than
+   5 s, an approved text field is given up. With the shorter gap between passes in GO-LIVE-WAIT-1 that can be under a
+   minute. It is loud. The comment at `TABLE_LOCK_TIMEOUT` ("every caller reads as try again later") is false for a
+   go-live. Worth a small follow-up now that reviews are on.
+2. A choice field's go-live still waits without limit for an exclusive lock on a shared table, holds the one storage lock,
+   and other companies' reads and saves of that table queue behind it. Loud, listed by the record, not fixed.
+3. "An index that is not unique enforces nothing" has one exception: PostgreSQL refuses a very long value that does not
+   compress (over about 2,700 bytes) in any such index. Text may hold 4,000 characters. A failed "make it searchable" can
+   so refuse another company's long note. The save fails with an error, nothing wrong is stored, and a searchable field
+   that did go live does the same. Say it in the comment.
+4. `neverLiveEnumOptions` is also read for date-time capture checks, which do not use it: wasted time under the lock.
+5. No start-up line says an unset setting now means `on` (listed by the record).
 
-## Controls
-Script over the 8 changed manifests (92 entries): each `original` occurs once, each named test exists, and no control
-still targets an old definition of the five replaced functions. The 11 new ones each remove what they name.
-Not the same mutation as before the re-pointing:
-- STORAGE-RETIRE-1 `retired-never-was-live`: was the sibling-generation clause, now the ever-live skip.
-- BATCH-250C `sibling-generation-never-accounts`: was "per target release", now the `harmless` test. The per-release
-  clause has no control left (the record says it no longer changes any answer).
-Tests restated: `retired-generation` rule 2 is reversed, as the brief asks. One `module-storage-transition` pattern now
-accepts any of the obsolete columns, not one named column. Five guard tests moved from a check to a plain index over a
-live column, which is the case L1 says should be accepted.
+## Merging this tip into packet/BATCH-252
+1. Exactly two files conflict: `test/evidence/BUILDER-PENDING-1.expected-red.json` and the packet's record.
+   - Manifest: take this tip's longer claim, but keep the file name `0223_storage_reviews_on.sql`. The new expected text
+     `competing review changed stored data` merges by itself; make sure it stays. Taking this side whole leaves a path
+     (`0220_storage_reviews_on.sql`) that does not exist in the batch.
+   - Record: take this tip's record-claim block with the path changed to 0223.
+2. The migration change (a comment only) lands in `0223_storage_reviews_on.sql` by rename detection. Check that no
+   `0220_storage_reviews_on.sql` came back; `0220` is `labour_rate_lines` there. No function text changes, and no
+   migration 0224 to 0226 replaces one of its functions.
+3. `db/schema.snapshot.json` comes out byte for byte as the batch has it. Never take this branch's copy: it lacks the
+   batch's other migrations.
+4. `module-storage-materializer.ts` merges cleanly (the batch did not touch it). No test file was added, so shards,
+   CLASSIFIED and package.json do not change.
+5. Run again on the joined tree: the 11 controls of run 51000955339 (builder-pending-competing now against 0223), and the
+   test files module-storage-failed-leftovers, -undecided-review, -in-flight-guard and staff-upgrade-settles.
+6. Correct `BATCH-252.md` line 8: L1 is fixed, and its `git revert` sentence is not true (next section).
+7. `packet/ROLLBACK-DRIFT-1` already contains `11a9d462e` and restates two older tests: join it after this tip.
 
-## Join notes
-- Migration number: BATCH-251L holds 0220, 0221 and 0222, and UNIT-STOCK-2 also has a 0222. This one must move. 21
-  control entries name `0220_storage_reviews_on.sql`, as do the record and the snapshot.
-- No 0220 to 0222 file in BATCH-251L or UNIT-STOCK-2 replaces any of the five functions, so order does not matter there.
-- Trial merge with each of those two conflicts in: ci.yml, staff-signin.md, package.json, run-matrix.sh,
-  expected-red-live-target.test.ts, reachability-producers.ts. The materializer merges cleanly.
-- Shards postgres-182 and 183 are used here and there. CLASSIFIED: 1516 here, 1541 BATCH-251L, 1535 UNIT-STOCK-2.
-- The default flip is one clean commit and can be left out alone.
+## Turning reviews off again
+- `c69724ebd` is still one separate commit and nothing later changed its code. But it is not the last commit any more, and
+  a plain `git revert c69724ebd` now stops on conflicts:
+  - on this tip: `docs/operations/staff-signin.md` (round 1 edited the same long line);
+  - on BATCH-252 today: `package.json` and `test/helpers/reachability-producers.ts` (test lists);
+  - on BATCH-252 after this merge: all three.
+- The code that matters reverts cleanly: `staff-drafting.ts`, `staff-main.ts`, `customization-service.ts`, and the test
+  fixture, which then sets `on` for the clicked journeys again. By hand: keep the batch's test lists without
+  `staff-drafting-setting.test.ts`, run `regen-shared`, and put back only the sentences about the default.
+- The record's "so it can be left out" should say this. Without any code change, one deployment can be switched with
+  `STAFF_ERP_DRAFTING=no-storage`.
+- My first-round reason for leaving the default out (L1) is gone. Notes 1 and 2 remain, both loud; the orchestrator decides.
 
 ## Not verified
-- Any test, gate, count or timing in the record; full CI; the 14 re-pointed controls the lane did not run.
-- L1 on a real database: the function was run alone, and the refusal path after it was read.
-- A pending or leftover foreign key, and two go-lives of two companies running at the same moment.
-- The regenerated schema snapshot against a database.
+- Any test, by running it. Full CI on the joined tree. The 13 re-pointed controls the record still names as not run.
+- A failed dated report and a leftover foreign key or capture check on a database (the record says the same).
+- The refused second approval through the real Decisions page: tested on the storage service only, the page by its text.
