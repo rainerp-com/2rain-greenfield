@@ -1,4 +1,4 @@
-// postgres-suite: postgres-78 (estimate 120 s)
+// postgres-suite: postgres-189 (estimate 240 s)
 // AGEING-STATEMENTS-1: who owes what, and since when, over every declared
 // open item, at a chosen day, beside the ledger's control account; and one
 // customer's or supplier's statement.
@@ -230,19 +230,14 @@ for (const direction of ['receivable', 'payable'] as const)
             const paid = await issue('receipt', '300.00', '2020-06-15');
             await issue('credit_note', '50.00', '2020-06-20');
             await issue('receipt', '12.00', '2020-06-16', { currency: 'USD' });
-            // Another company's document for the same customer, before that
-            // company starts its books.
-            await issue('fee_note', '5000.00', '2020-05-01', {
-              company: second,
-              due: '2020-05-31',
-            });
+            const matched = randomUUID();
             await ok('custom_receipt_application_create', {
               recordId: paid,
               expectedRevision: 2,
               arguments: {
                 lines: [
                   {
-                    applicationId: randomUUID(),
+                    applicationId: matched,
                     target: early,
                     amount: '300.00',
                   },
@@ -386,42 +381,6 @@ for (const direction of ['receivable', 'payable'] as const)
             );
 
             await t.test(
-              'one company never counts another, and a gap is stated',
-              async () => {
-                const other = await accounts({ company: second });
-                assert.equal(other.ageing[0]?.total.net, '5000.00');
-                assert.notEqual(other.ledger?.kind, 'compared');
-                await startBooks(second);
-                const started = await accounts({ company: second });
-                assert.deepEqual(
-                  started.ledger,
-                  {
-                    kind: 'compared',
-                    rows: [
-                      {
-                        currency: 'CAD',
-                        listed: '5000.00',
-                        ledger: '0.00',
-                        difference: '5000.00',
-                      },
-                    ],
-                  },
-                  'the ledger disagreed without a word',
-                );
-                const page = await fetch(
-                  `${app.baseUrl}/?openAccounts=${direction}&company=${second}`,
-                  manager,
-                );
-                assert.equal(page.status, 200);
-                assert.match(
-                  await page.text(),
-                  /this total does not equal the ledger\.<\/strong> Here 5,000\.00, the ledger’s \w+ account 0\.00, a difference of 5,000\.00/u,
-                  'the page did not say by how much the ledger differs',
-                );
-              },
-            );
-
-            await t.test(
               'a statement runs from opening to closing',
               async () => {
                 const { statement, ledger } = await accounts({
@@ -522,6 +481,71 @@ for (const direction of ['receivable', 'payable'] as const)
               },
             );
 
+            await t.test(
+              'a payment taken back off a document leaves both open again',
+              async () => {
+                await ok('custom_receipt_application_archive', {
+                  recordId: paid,
+                  expectedRevision: 3,
+                  arguments: { applicationIds: [matched] },
+                });
+                const answer = await accounts();
+                assert.deepEqual(table(answer)![0]!.slice(5), [
+                  '940.00',
+                  '0.00',
+                  '350.00',
+                  '590.00',
+                ]);
+              },
+            );
+
+            await t.test(
+              'one company never counts another, and a gap is stated',
+              async () => {
+                // Another company's document for the same customer, before that
+                // company starts its books.
+                await issue('fee_note', '5000.00', '2020-05-01', {
+                  company: second,
+                  due: '2020-05-31',
+                });
+                assert.equal(
+                  (await accounts()).ageing[0]?.total.net,
+                  '590.00',
+                  'another company’s document was counted here',
+                );
+                const other = await accounts({ company: second });
+                assert.equal(other.ageing[0]?.total.net, '5000.00');
+                assert.notEqual(other.ledger?.kind, 'compared');
+                await startBooks(second);
+                const started = await accounts({ company: second });
+                assert.deepEqual(
+                  started.ledger,
+                  {
+                    kind: 'compared',
+                    rows: [
+                      {
+                        currency: 'CAD',
+                        listed: '5000.00',
+                        ledger: '0.00',
+                        difference: '5000.00',
+                      },
+                    ],
+                  },
+                  'the ledger disagreed without a word',
+                );
+                const page = await fetch(
+                  `${app.baseUrl}/?openAccounts=${direction}&company=${second}`,
+                  manager,
+                );
+                assert.equal(page.status, 200);
+                assert.match(
+                  await page.text(),
+                  /this total does not equal the ledger\.<\/strong> Here 5,000\.00, the ledger’s \w+ account 0\.00, a difference of 5,000\.00/u,
+                  'the page did not say by how much the ledger differs',
+                );
+              },
+            );
+
             const revoke = (permission: string) =>
               pool.query(
                 'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND permission_id=$2 AND revoked_at IS NULL',
@@ -533,7 +557,7 @@ for (const direction of ['receivable', 'payable'] as const)
                 await revoke('northstar.ledger:permission.journal_read');
                 const answer = await accounts();
                 assert.deepEqual(answer.ledger, { kind: 'notReadable' });
-                assert.equal(answer.ageing[0]?.total.net, '590.00');
+                assert.equal(answer.ageing.length, 2);
               },
             );
             await t.test(

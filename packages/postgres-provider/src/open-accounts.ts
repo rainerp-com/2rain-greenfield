@@ -428,6 +428,19 @@ export function createOpenAccountsGateway(options: {
   readonly release: (releaseId: string) => Promise<OpenAccountsRelease>;
 }): OpenAccountsGateway {
   const { pool, queryGateway, release } = options;
+  // A release never changes, so each side of it is bound once.
+  const bound = new WeakMap<
+    object,
+    Partial<Record<OpenItemDirection, OpenItemLedgerBinding | null>>
+  >();
+  const ledgerOf = (
+    def: V6NormalizedApplicationPackage,
+    direction: OpenItemDirection,
+  ) => {
+    const sides = bound.get(def) ?? {};
+    bound.set(def, sides);
+    return (sides[direction] ??= bindOpenItemLedger(def, direction));
+  };
   const read = async (
     view: RequestRuntimeView,
     request: OpenAccountsRequest,
@@ -443,7 +456,7 @@ export function createOpenAccountsGateway(options: {
     const { definition, storage } = await release(view.release.releaseId);
     const def = definition as V6NormalizedApplicationPackage;
     if (def.languageVersion !== 'v6') return { kind: 'undeclared' };
-    const binding = bindOpenItemLedger(def, request.direction);
+    const binding = ledgerOf(def, request.direction);
     if (!binding) return { kind: 'undeclared' };
     const allowed = await queryGateway.authorizeOpenItemLedger(
       view,

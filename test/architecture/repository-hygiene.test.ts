@@ -201,6 +201,7 @@ const suiteDefinitions = [
       'test/unit/open-item-carry-in.test.ts',
       'test/unit/open-item-customize.test.ts',
       'test/unit/open-item-detail.test.ts',
+      'test/unit/open-item-history.test.ts',
       'test/unit/open-item-issue-apply.test.ts',
       'test/unit/open-item-line-cost-object.test.ts',
       'test/unit/open-item-posting-customize.test.ts',

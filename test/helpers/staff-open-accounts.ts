@@ -21,7 +21,7 @@ export async function assertOwnerOpenAccounts(
   );
   const statement = (await visit(`${page}&party=${party}&print=yes`)).html;
   const rows = [
-    ...statement.matchAll(/<td class="numeric">([\d,.-]*)<\/td><\/tr>/gu),
+    ...statement.matchAll(/<td class="print-amount">([\d,.-]*)<\/td><\/tr>/gu),
   ].map((m) => m[1]);
   assert.deepEqual(
     [rows[0], rows.at(-1), statement.split(amount).length > 3],

@@ -154,10 +154,11 @@ export function openAccountsForm(
   </form>`;
 }
 
+/** Every party of the page, or the one line of a statement's own account. */
 function ageingTable(
   answer: Accounts,
   ask: OpenAccountsAsk,
-  linked: boolean,
+  whole: boolean,
 ): string {
   const words = OPEN_ACCOUNTS_WORDS[answer.direction];
   const heads = [
@@ -165,26 +166,34 @@ function ageingTable(
     'No due date',
     words.charges,
     words.credits,
-    words.net,
+    whole ? words.net : 'Balance',
   ];
   const cells = (row: Omit<AgeingRow, 'partyId' | 'partyTitle'>) =>
     [...row.bands, row.charges, row.credits, row.net]
-      .map((value) => `<td class="numeric">${h(groupedAmount(value))}</td>`)
+      .map(
+        (value) => `<td class="print-amount">${h(groupedAmount(value))}</td>`,
+      )
       .join('');
+  const party = (row: AgeingRow) =>
+    `<a href="${h(openAccountsHref({ ...ask, day: answer.day, party: row.partyId, print: false }))}">${h(row.partyTitle)}</a>`;
   return answer.ageing
-    .map(
-      ({ currency, rows, total }) =>
-        `<section class="print-section" data-currency="${h(currency ?? '')}"><h2>${h(currencyName(currency))}</h2><div class="data-table-wrap"><table><thead><tr><th scope="col">${words.party}</th>${heads
-          .map((head) => `<th scope="col" class="numeric">${h(head)}</th>`)
-          .join('')}</tr></thead><tbody>${rows
-          .map(
-            (row) =>
-              `<tr><th scope="row">${linked ? `<a href="${h(openAccountsHref({ ...ask, day: answer.day, party: row.partyId, print: false }))}">${h(row.partyTitle)}</a>` : h(row.partyTitle)}</th>${cells(row)}</tr>`,
-          )
-          .join(
-            '',
-          )}</tbody><tfoot><tr><th scope="row">Total ${h(currencyName(currency))}</th>${cells(total)}</tr></tfoot></table></div></section>`,
-    )
+    .map(({ currency, rows, total }) => {
+      const code = h(currencyName(currency));
+      const head = heads
+        .map((name) => `<th scope="col" class="print-amount">${h(name)}</th>`)
+        .join('');
+      const table = whole
+        ? `<thead><tr><th scope="col">${words.party}</th>${head}</tr></thead><tbody>${rows
+            .map(
+              (row) =>
+                `<tr><th scope="row">${party(row)}</th>${cells(row)}</tr>`,
+            )
+            .join(
+              '',
+            )}</tbody><tfoot><tr><th scope="row">Total ${code}</th>${cells(total)}</tr></tfoot>`
+        : `<thead><tr>${head}</tr></thead><tbody><tr>${cells(total)}</tr></tbody>`;
+      return `<section class="print-section" data-currency="${h(currency ?? '')}"><h2>${whole ? code : `Still open on ${h(answer.day)} · ${code}`}</h2><div class="print-table"><table>${table}</table></div></section>`;
+    })
     .join('');
 }
 
@@ -225,8 +234,8 @@ function statementTable(
   link: (entityId: string, recordId: string) => string | null,
 ): string {
   const money = (value: string | null) =>
-    `<td class="numeric">${value === null ? '' : h(groupedAmount(value))}</td>`;
-  return `<section class="print-section" data-statement-currency="${h(account.currency ?? '')}"><h2>${h(currencyName(account.currency))}</h2><div class="data-table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">Document</th><th scope="col">Due</th><th scope="col" class="numeric">Charges</th><th scope="col" class="numeric">Payments and credits</th><th scope="col" class="numeric">Balance</th></tr></thead><tbody>
+    `<td class="print-amount">${value === null ? '' : h(groupedAmount(value))}</td>`;
+  return `<section class="print-section" data-statement-currency="${h(account.currency ?? '')}"><h2>${h(currencyName(account.currency))}</h2><div class="print-table"><table><thead><tr><th scope="col">Date</th><th scope="col">Document</th><th scope="col">Due</th><th scope="col" class="print-amount">Charges</th><th scope="col" class="print-amount">Payments and credits</th><th scope="col" class="print-amount">Balance</th></tr></thead><tbody>
     <tr><td>${h(since)}</td><th scope="row">Opening balance</th><td></td><td></td><td></td>${money(account.opening)}</tr>${account.lines
       .map((line) => {
         const href = link(line.entityId, line.recordId);
@@ -265,15 +274,12 @@ export function openAccountsBody(
     const body = accounts.length
       ? accounts
           .map((a) => statementTable(a, statement!.since, answer.day, link))
-          .join('') +
-        (answer.ageing.length
-          ? `<h2>Still open on ${h(answer.day)}</h2>${ageingTable(answer, ask, false)}`
-          : '')
+          .join('') + ageingTable(answer, ask, false)
       : `<p>No documents up to ${h(answer.day)}.</p>`;
     if (ask.print)
       return {
         title,
-        html: `<article class="print-document" data-statement><header class="print-header"><p class="eyebrow">${h(company)}</p><h1>${h(title)}</h1>${facts}</header>${body}<footer class="print-footer"><p class="print-guidance">Use your browser's Print command to print this statement or save it as PDF.</p></footer></article>`,
+        html: `<article class="print-document" data-statement><header class="print-header"><p class="eyebrow">${h(company)}</p><h1>${h(title)}</h1><p>${h(statement?.since ?? '')} to ${h(answer.day)}</p></header>${body}<footer class="print-footer"><p class="print-guidance">Use your browser's Print command to print this statement or save it as PDF.</p></footer></article>`,
       };
     return {
       title,
