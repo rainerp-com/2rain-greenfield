@@ -1919,7 +1919,7 @@ export function matchesLinkedDocument(
     );
     return (
       rebuilt.status === 'parsed' &&
-      isDeepStrictEqual(preparePatchForRecording(rebuilt.patch), patch)
+      isDeepStrictEqual(patch, preparePatchForRecording(rebuilt.patch))
     );
   }
   const [header, link, lines, ...rest] = parsed.patch.patches;

@@ -141,10 +141,13 @@ const linked = [
   ...chain,
   ...draftSlotStock(slotStockTargets(apply(chain)), LINK),
 ];
-const release = (app: Authored) => {
+const release = (
+  app: Authored,
+  previous = readCompiledRelease('apps/web/release/app.compiled'),
+) => {
   const authored = { ...app, package: base.package };
   return nextPlatformRelease(
-    readCompiledRelease('apps/web/release/app.compiled'),
+    previous,
     authored,
     customPermissionBindings(authored),
   );
@@ -208,7 +211,10 @@ test('changing the links, removing them and making them again', () => {
     op(app, `${ns}operation.custom_visit_tool_start`).booking.stock,
     undefined,
   );
-  assert.ok(release(app));
+  // Over the live release that had it: no stored field may have to shrink,
+  // even when no other action of the app moves stock.
+  const live = release(apply(linked));
+  assert.ok(release(app, live as never));
   const again = apply([
     ...removed,
     ...draftSlotStock(slotStockTargets(app), LINK),

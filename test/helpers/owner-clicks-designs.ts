@@ -226,6 +226,27 @@ export async function clickBillDesign(
   return saveAndSend(o, design.name, design.title);
 }
 
+/**
+ * UNIT-STOCK-2: a record type that is booked and is in stock, with the record
+ * type that books it (the Builder's "Bookings that move stock").
+ */
+export async function clickBookingDesign(
+  o: OwnerClicks,
+  design: {
+    readonly name: string;
+    readonly booked: string;
+    readonly title: string;
+  },
+) {
+  await openBuilder(o);
+  const form = () => o.form('Preview booking');
+  await o.reveal('Bookings that move stock');
+  await o.fill('Record type that is booked', design.booked, form());
+  await o.fill('Record type that books it', design.name, form());
+  await o.press('Preview booking');
+  return saveAndSend(o, design.booked, design.title);
+}
+
 /** A payment or receipt applied to a document type (settlement form). */
 export async function clickSettlementDesign(
   o: OwnerClicks,

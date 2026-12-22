@@ -92,6 +92,6 @@ export const COMBINED_BUSINESS_GAPS: readonly CombinedBusinessGap[] =
       id: 'G12-rental-not-stock',
       step: 'rental',
       seenIn: RENTAL,
-      line: 'A rented unit is a record, not stock: handing it over and taking it back moves no inventory, so the rental fleet never appears in stock on hand or the inventory value.',
+      line: 'A rented unit can be stock when its record type is made with required links to its item and its two places (Bookings that move stock). This rental fleet is not: its Equipment was made without them, and it is also reserved by class, which cannot move stock yet. Its hand-overs move no inventory.',
     },
   ]);

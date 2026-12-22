@@ -18,7 +18,15 @@ import { statusValue } from './booking-rule-fixture.js';
 
 export type Booking = { bookingId: string; revision: number; state: string };
 
-export async function unitStockWorld(world: AgentWorld, admin: pg.Pool) {
+export async function unitStockWorld(
+  world: AgentWorld,
+  admin: pg.Pool,
+  /** UNIT-STOCK-2: the Visit's role, and what its Equipment is made with. */
+  made: {
+    readonly role: string;
+    readonly values: Readonly<Record<string, ImmutableJsonValue>>;
+  } = { role: 'rental', values: { status: statusValue('ready') } },
+) {
   const item = seededId(NAMES.notebook);
   const zone = (
     await admin.query<{ time_zone: string }>(
@@ -65,7 +73,7 @@ export async function unitStockWorld(world: AgentWorld, admin: pg.Pool) {
     (
       await world.create(
         'custom_equipment',
-        { name: `U-${randomUUID().slice(0, 6)}`, status: statusValue('ready') },
+        { name: `U-${randomUUID().slice(0, 6)}`, ...made.values },
         {
           stock_item: of,
           available_at: from,
@@ -115,7 +123,7 @@ export async function unitStockWorld(world: AgentWorld, admin: pg.Pool) {
       (view) =>
         world.runtime.operationGateway.previewUnitStock(
           view,
-          `${NS}:operation.custom_visit_rental_${verb}`,
+          `${NS}:operation.custom_visit_${made.role}_${verb}`,
           visit,
           booking,
           COMPANY,
@@ -141,7 +149,7 @@ export async function unitStockWorld(world: AgentWorld, admin: pg.Pool) {
           : null;
       return (
         await world.invoke(
-          `custom_visit_rental_${verb}`,
+          `custom_visit_${made.role}_${verb}`,
           {
             recordId: visit,
             expectedRevision: (await world.read('custom_visit', visit))
