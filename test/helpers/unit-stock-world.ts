@@ -107,6 +107,21 @@ export async function unitStockWorld(world: AgentWorld, admin: pg.Pool) {
       )
     ).rows[0]!;
 
+  /** What the review page shows for this press, read as the person's page
+   * does. Null when it moves no stock. */
+  const review = (visit: string, verb: 'start' | 'return', booking: string) =>
+    world.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      (view) =>
+        world.runtime.operationGateway.previewUnitStock(
+          view,
+          `${NS}:operation.custom_visit_rental_${verb}`,
+          visit,
+          booking,
+          COMPANY,
+        ),
+    );
+
   /** A visit whose booking of `unit` is confirmed and covers this moment. */
   async function confirmedVisit(unit: string) {
     const visit = (await world.create('custom_visit', { name: 'Visit' }))
@@ -114,20 +129,29 @@ export async function unitStockWorld(world: AgentWorld, admin: pg.Pool) {
     const press = async (
       verb: string,
       args: Record<string, ImmutableJsonValue>,
-      options: { idempotencyKey?: string } = {},
-    ) =>
-      (
+      options: { idempotencyKey?: string; unreviewed?: true } = {},
+    ) => {
+      const { unreviewed, ...sent } = options;
+      // A press that cannot be reviewed is still sent: the executor refuses it.
+      const reviewed =
+        (verb === 'start' || verb === 'return') &&
+        !unreviewed &&
+        !('stockItem' in args)
+          ? await review(visit, verb, String(args.bookingId)).catch(() => null)
+          : null;
+      return (
         await world.invoke(
           `custom_visit_rental_${verb}`,
           {
             recordId: visit,
             expectedRevision: (await world.read('custom_visit', visit))
               .revision,
-            arguments: args,
+            arguments: { ...args, ...reviewed?.arguments },
           },
-          options,
+          sent,
         )
       ).capabilityResult as unknown as Booking;
+    };
     const held = await press('hold', {
       resourceId: unit,
       quantity: '1',
@@ -179,6 +203,7 @@ export async function unitStockWorld(world: AgentWorld, admin: pg.Pool) {
     local,
     location,
     onHand,
+    review,
     sides,
     stockedUnit,
     storage,

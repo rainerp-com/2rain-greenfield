@@ -80,6 +80,8 @@ import {
   resolveInterval,
   shownInterval,
   slotBinding,
+  stockReview,
+  type StockReview,
   usesBookingValues,
 } from './booking-task.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
@@ -2916,6 +2918,8 @@ interface TaskSession {
     readonly presentation: TaskConfirmationSnapshot | null;
     /** What the review step showed for an input it resolved, by input id. */
     readonly shown: Readonly<Record<string, string>> | null;
+    /** UNIT-STOCK-2: the stock a hand-over moves, as shown and confirmed. */
+    readonly stock?: StockReview;
     /** The rows the plan includes, in order, with their canonical values. */
     readonly rows: readonly string[];
     readonly rowInputs: Readonly<
@@ -4244,7 +4248,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -4563,6 +4567,42 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(reviewed.message)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
+      const stock = await stockReview(
+        view,
+        current.action,
+        current.data.bookings,
+        current.data.record.recordId,
+        current.data.scope,
+        gateways,
+        (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
+      ).catch((failure: unknown) => ({
+        refusal:
+          bookingRefusal(
+            bookingCode(failure) ?? '',
+            '',
+            {
+              unit: reviewSlot ? bookingUnitWords(reviewSlot) : 'The unit',
+              owner: ownerLabel(surface),
+              role: 'booking',
+              zone: bookingZone(current.data),
+              pinnedDeadline: null,
+              verb: bookingVerbWords('change'),
+              handedOverAt: null,
+              states: null,
+            },
+            Date.now(),
+          )?.sentence ??
+          'The stock this moves could not be read just now. Nothing was changed. Try again.',
+      }));
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (stock && 'refusal' in stock)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(stock.refusal)}</p></div>${back}`,
+        );
       if (reviewed?.kind === 'reviewed' && reviewed.carried)
         current.inputs = { ...current.inputs, ...reviewed.carried };
       const prepared = Object.freeze({
@@ -4575,6 +4615,7 @@ async function submitTaskStage(
           reviewed?.kind === 'reviewed'
             ? Object.freeze({ ...reviewed.shown })
             : null,
+        ...(stock ? { stock } : {}),
         presentation,
         rows: Object.freeze(includedRows),
         rowInputs: Object.freeze(
@@ -4736,6 +4777,13 @@ async function submitTaskStage(
               ? (canonicalDecimal(value) ?? value)
               : value;
       }
+      // UNIT-STOCK-2: the stock this step moves, exactly as it was shown.
+      const stock = current.prepared?.stock?.arguments[step.stepId];
+      if (stock)
+        object.arguments = {
+          ...(object.arguments as Record<string, ImmutableJsonValue>),
+          ...stock,
+        };
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,

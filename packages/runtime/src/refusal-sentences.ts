@@ -205,6 +205,17 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} left as stock, and this app has since been changed so that its role no longer moves stock. Nothing was changed. Ask whoever changes the app to link the role to stock again, then return it.`,
       returnsToEntry: false,
     },
+    // UNIT-STOCK-2: the confirmation is for one item, from one place to another.
+    'booking.stockReviewChanged': {
+      sentence: (w) =>
+        `What handing over or returning ${w.unit} moves in stock changed after you reviewed it: its item, where it sits or where it goes. Nothing was changed. Review it again before you confirm.`,
+      returnsToEntry: true,
+    },
+    'booking.stockReviewRequired': {
+      sentence: (w) =>
+        `Handing over or returning ${w.unit} also moves its stock, so the item and both places must be reviewed first. Nothing was changed. Use Hand over or Return on the record.`,
+      returnsToEntry: false,
+    },
     'booking.stockLinkedRole': {
       sentence: (w) =>
         `${w.unit} is stock, so its booking can only be handed over and returned. Nothing was changed.`,

@@ -591,11 +591,20 @@ test('a unit that left as stock says so when a later release no longer links its
   const s = await u.stockedUnit();
   const v = await u.confirmedVisit(s.unit);
   const out = await v.handOver();
-  const next = await openComposedApplicationRuntime({
-    compiledApplication: unlinked(),
-    databaseUrl: world.databaseUrl,
-    tenantSlug: world.tenantSlug,
-  });
+  const compiledApplication = unlinked();
+  const open = () =>
+    openComposedApplicationRuntime({
+      compiledApplication,
+      databaseUrl: world.databaseUrl,
+      tenantSlug: world.tenantSlug,
+    });
+  // UNIT-STOCK-2: such a release is no longer activated while the unit is out.
+  await assert.rejects(open(), /booking\.stockUnitsOut/u);
+  // One that was activated before that check existed (0222) is still possible.
+  await admin.query(
+    'ALTER TABLE platform.active_release_pointers DISABLE TRIGGER booking_stock_activation',
+  );
+  const next = await open();
   try {
     const later = worldOver(
       next,
