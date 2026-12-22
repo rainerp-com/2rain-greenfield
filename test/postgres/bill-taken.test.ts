@@ -565,6 +565,7 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
                 assert.equal(
                   await refusal(press(id)),
                   'Billing what was taken needs permission to read its stock slips. Ask whoever manages roles.',
+                  'a person without the slip right was answered',
                 );
             } finally {
               await allow(true);

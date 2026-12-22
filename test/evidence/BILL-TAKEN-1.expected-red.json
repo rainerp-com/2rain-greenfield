@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "packet": "BILL-TAKEN-1",
+  "entries": [
+    {
+      "name": "taken-once-per-slip-line",
+      "file": "db/migrations/0224_supplied_quantity_claims.sql",
+      "claim": "One slip line has at most one live bill line, over every button and bill type (repeated billing): without the unique index two presses at once, or two bill types, bill the same goods twice.",
+      "original": "CREATE UNIQUE INDEX open_item_supplied_lines_quantity_line",
+      "replacement": "CREATE INDEX open_item_supplied_lines_quantity_line",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "one slip line has one live bill line",
+          "expected": "two presses at once billed one slip line twice"
+        }
+      ]
+    },
+    {
+      "name": "taken-not-more-than-out",
+      "file": "db/migrations/0224_supplied_quantity_claims.sql",
+      "claim": "A drafted bill of goods that came back is not issued (wrong amount): without the check at issue a bill for 7 is issued after the 7 were put back.",
+      "original": "          AND s.quantity > o.quantity_out) THEN",
+      "replacement": "          AND false) THEN",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "a draft of goods that came back is not issued",
+          "expected": "a bill of goods that came back was issued"
+        }
+      ]
+    },
+    {
+      "name": "taken-returned-then-shipped-again",
+      "file": "db/migrations/0224_supplied_quantity_claims.sql",
+      "claim": "Goods billed, put back and taken again are not billed a second time while the first bill stands (repeated billing): without the rule the customer owes for 14 after keeping 7.",
+      "original": "        AND c.quantity > o.quantity_out) THEN",
+      "replacement": "        AND false) THEN",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "goods taken again are not billed while the first bill stands",
+          "expected": "the same goods were billed twice"
+        }
+      ]
+    },
+    {
+      "name": "taken-billed-other-way",
+      "file": "db/migrations/0224_supplied_quantity_claims.sql",
+      "claim": "A line billed whole is never billed again by slip (repeated billing): without the rule an order billed 50.00 whole is billed 35.00 more by its slip.",
+      "original": "        AND w.released_at IS NULL AND w.consume_once AND w.quantity_line_id IS NULL\n",
+      "replacement": "        AND false\n",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "a line is billed whole or by slip, never both",
+          "expected": "a line billed in full was billed again by slip"
+        },
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "both ways at once: the second waits, then refuses",
+          "expected": "a whole line and a slip of it were billed at once"
+        }
+      ]
+    },
+    {
+      "name": "taken-claims-serialized",
+      "file": "db/migrations/0224_supplied_quantity_claims.sql",
+      "claim": "A whole-line press and a slip press at once cannot both commit (repeated billing): without the lock per order line neither sees the other.",
+      "original": "    PERFORM pg_advisory_xact_lock(hashtextextended(",
+      "replacement": "    PERFORM (hashtextextended(",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "both ways at once: the second waits, then refuses",
+          "expected": "a whole line and a slip of it were billed at once"
+        }
+      ]
+    },
+    {
+      "name": "taken-other-company",
+      "file": "db/migrations/0224_supplied_quantity_claims.sql",
+      "claim": "What is out counts only the bill's own company (crossed company boundary): without the filter another company's movement changes what may be billed.",
+      "original": "        AND m.company_id = company\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "only this company’s movements count",
+          "expected": "another company’s movement changed what is out"
+        }
+      ]
+    },
+    {
+      "name": "taken-quantity-not-ordered",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A bill charges the quantity taken, not the quantity ordered (wrong amount): with the ordered quantity an order for 10 at CAD 5 that took 7 is billed 50.00, not 35.00.",
+      "original": "takenCents(unit, line.cells.price ?? null)",
+      "replacement": "takenCents({ ...unit, out: line.cells.ordered! }, line.cells.price ?? null)",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"],
+        "namePattern": "7 of 10 taken is billed 35\\.00, once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "7 of 10 taken is billed 35.00, once",
+          "expected": "the bill is not the quantity taken times the price"
+        }
+      ]
+    },
+    {
+      "name": "taken-slip-read",
+      "file": "packages/postgres-provider/src/docgen-taken.ts",
+      "claim": "A person who may not read the stock slips learns nothing of them by pressing the button (wider access): without the check the press drafts a bill that names the slip and its quantity.",
+      "original": "  if (allowed !== 'eligible')",
+      "replacement": "  if (allowed === undefined)",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"],
+        "namePattern": "without the right to read slips the press refuses"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "without the right to read slips the press refuses, slips or none",
+          "expected": "a person without the slip right was answered"
+        }
+      ]
+    }
+  ]
+}

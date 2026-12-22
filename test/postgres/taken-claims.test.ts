@@ -268,7 +268,11 @@ test('BILL-TAKEN-1: the database bills a taken quantity once, never more than is
           await w.someoneWaits(() => settled);
         },
       });
-      assert.equal(await second, 'openItem.supplyDuplicate');
+      assert.equal(
+        await second,
+        'openItem.supplyDuplicate',
+        'two presses at once billed one slip line twice',
+      );
       // Another bill type's button is another supplier key, the same rule.
       assert.equal(
         await refusal(w.supply([claim], { supplier: OTHER_SUPPLIER })),
