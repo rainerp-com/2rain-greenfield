@@ -18,7 +18,12 @@ import {
   withAgentWorlds,
   type AgentWorld,
 } from '../agent/agent-world.js';
-import { NAMES, salesOrder, type Arranged } from '../agent/arrange.js';
+import {
+  NAMES,
+  salesOrder,
+  shipReserved,
+  type Arranged,
+} from '../agent/arrange.js';
 import { costedStockWork } from '../helpers/unit-stock-costs.js';
 import { costedUnitStock, VISIT_LINES } from '../helpers/unit-stock-fixture.js';
 import {
@@ -173,6 +178,20 @@ test('an order cannot reserve a unit a booking holds, or more than would be free
   });
   await reserve(sale, item, from, '1');
   assert.deepEqual(await figures(item), [], 'nothing is booked');
+});
+
+test('what an order reserved before the booking still ships, though more is promised than there is', async () => {
+  const [from, out] = [await u.location('Yard'), await u.location('Out')];
+  const item = await work.newItem();
+  await work.receive(item, from);
+  await work.takeOut(item, from, '15');
+  const [first, second] = [await order(item, '2'), await order(item, '3')];
+  const held = await reserve(first, item, from, '2');
+  await reserve(second, item, from, '3');
+  await u.confirmedVisit(await u.unitOf(from, out, item));
+  assert.deepEqual(await figures(item), [['Yard', '5', '1', '5', '0']]);
+  await shipReserved(world, first, held, item, '2', from);
+  assert.deepEqual(await figures(item), [['Yard', '3', '1', '3', '0']]);
 });
 
 test('a reservation made before the booking stays; Hand over names its order until it is released', async () => {

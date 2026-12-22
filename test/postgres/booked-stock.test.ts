@@ -141,6 +141,10 @@ test('a unit out with a customer cannot be shipped from the place where it is ou
   const v = await u.confirmedVisit(s.unit);
   const sent = await v.handOver();
   await assert.rejects(sell(u.item, s.out), heldBack('-1', '1'));
+  await assert.rejects(
+    moveAway({ from: s.out, out: s.from }),
+    heldBack('-1', '1'),
+  );
   assert.deepEqual(await u.sides(s), [0, 1]);
   await v.giveBack(sent.revision);
   assert.deepEqual(await u.sides(s), [1, 0]);
