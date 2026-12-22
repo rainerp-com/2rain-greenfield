@@ -53,6 +53,7 @@ import type {
 import {
   LineStockStorage,
   lineStockMachines,
+  slipLineBackSql,
   requireLineStockIsolation,
   waitingSlipNames,
   type LineStockMachines,
@@ -419,6 +420,7 @@ async function draftTake(
     name: string;
     state: string;
     returned: boolean;
+    returned_quantity: string | null;
     host_line: string;
     item: string;
     quantity: string;
@@ -426,12 +428,7 @@ async function draftTake(
     `SELECT s.${storage.id(slip)}::text AS slip,
             s.${storage.column(slip, machines.slip.nameFieldId)}::text AS name,
             s.${storage.column(slip, machines.slip.stateFieldId)}::text AS state,
-            EXISTS (
-              SELECT 1 FROM ${storage.table(back)} r
-               WHERE r.${storage.relation(back, machines.back.slipRelationId)} = s.${storage.id(slip)}
-                 AND r.${storage.company(back)} = s.${storage.company(slip)}
-                 AND r.${storage.column(back, machines.back.stateFieldId)} = $2
-            ) AS returned,
+            ${slipLineBackSql(storage, machines, slip, slipLine, '$2')},
             sl.${storage.relation(slipLine, binding.slip.hostLine)}::text AS host_line,
             sl.${storage.relation(slipLine, issue.roles.item!)}::text AS item,
             trim_scale(sl.${storage.column(slipLine, issue.roles.quantity!)})::text AS quantity
@@ -456,6 +453,9 @@ async function draftTake(
     slipName: row.name,
     slipState: 'taken',
     returned: row.returned,
+    ...(row.returned_quantity !== null && {
+      returnedQuantity: row.returned_quantity,
+    }),
     hostLineId: row.host_line,
     itemId: row.item,
     quantity: row.quantity,

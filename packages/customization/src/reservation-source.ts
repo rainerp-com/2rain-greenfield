@@ -231,7 +231,13 @@ function sourceProblem(
     slipLine === undefined ||
     !points(binding.slip.host, settled.slipEntityId, host.entity) ||
     !points(binding.slip.hostLine, slipLine, host.lineEntity) ||
-    !points(binding.return.host, settled.returnEntityId, host.entity)
+    !points(binding.return.host, settled.returnEntityId, host.entity) ||
+    (settled.returnLine !== undefined &&
+      !points(
+        settled.returnLine.originalLineRelationId,
+        settled.returnLine.entityId,
+        slipLine,
+      ))
   )
     return S.issue;
   if (!readable(release, host.entity) || !readable(release, host.lineEntity))

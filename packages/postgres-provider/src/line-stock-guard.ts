@@ -105,7 +105,53 @@ export interface LineStockMachines {
     readonly returned: string;
     readonly discarded: string;
     readonly slipRelationId: string;
+    /** RETURN-PART-1: the return's own lines, when it can put back a part. */
+    readonly lines?: {
+      readonly entityId: string;
+      readonly relationId: string;
+      readonly originalLineId: string;
+      readonly quantityFieldId: string;
+    };
   };
+}
+
+/**
+ * RETURN-PART-1: whether everything on a slip line is back, and how much its
+ * part returns put back, as two selected columns over aliases `s` (the slip)
+ * and `sl` (its line). `returned` is a bound parameter: the Returned state. A
+ * return without lines of its own put back everything still out.
+ */
+export function slipLineBackSql(
+  storage: LineStockStorage,
+  machines: LineStockMachines,
+  slip: StorageEntity,
+  slipLine: StorageEntity,
+  returned: string,
+): string {
+  const back = storage.entity(machines.back.entityId);
+  const returns = `FROM ${storage.table(back)} r
+               WHERE r.${storage.relation(back, machines.back.slipRelationId)} = s.${storage.id(slip)}
+                 AND r.${storage.company(back)} = s.${storage.company(slip)}
+                 AND r.${storage.column(back, machines.back.stateFieldId)} = ${returned}`;
+  const own = machines.back.lines;
+  if (!own)
+    return `EXISTS (
+              SELECT 1 ${returns}
+            ) AS returned,
+            NULL::text AS returned_quantity`;
+  const line = storage.entity(own.entityId);
+  const lines = `FROM ${storage.table(line)} rl
+                  WHERE rl.${storage.relation(line, own.relationId)} = r.${storage.id(back)}
+                    AND rl.${storage.company(line)} = r.${storage.company(back)}
+                    AND rl.${storage.archived(line)} IS NULL`;
+  return `EXISTS (
+              SELECT 1 ${returns}
+                 AND NOT EXISTS (SELECT 1 ${lines})
+            ) AS returned,
+            (SELECT trim_scale(coalesce(sum((
+                SELECT coalesce(sum(rl.${storage.column(line, own.quantityFieldId)}), 0) ${lines}
+                    AND rl.${storage.relation(line, own.originalLineId)} = sl.${storage.id(slipLine)})), 0))
+              ${returns})::text AS returned_quantity`;
 }
 
 /**
@@ -191,6 +237,16 @@ export function lineStockMachines(
       returned: String(back.state.to),
       discarded: String(backDiscard.toStateId),
       slipRelationId: String(back.roles.originalIssue),
+      ...(record(back.lines)
+        ? {
+            lines: {
+              entityId: String(back.lines.entity),
+              relationId: String(back.lines.relation),
+              originalLineId: String(back.lines.originalLine),
+              quantityFieldId: String(back.lines.quantity),
+            },
+          }
+        : {}),
     },
   };
 }

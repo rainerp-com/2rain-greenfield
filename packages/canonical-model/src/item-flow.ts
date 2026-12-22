@@ -309,6 +309,28 @@ export function stockSettlementRead(catalog: unknown, operationId: string) {
   )
     return null;
   const lineEntityId = slipEntityId + '_lines';
+  // RETURN-PART-1: a return with its own lines puts back what they state; one
+  // without any (and every whole return, which has no such key) puts back all
+  // that was still out.
+  const { lines: backLines } = reversal;
+  if (
+    backLines !== undefined &&
+    (!record(backLines) ||
+      typeof backLines.entity !== 'string' ||
+      typeof backLines.relation !== 'string' ||
+      typeof backLines.originalLine !== 'string' ||
+      typeof backLines.quantity !== 'string')
+  )
+    return null;
+  const returnLine = record(backLines)
+    ? Object.freeze({
+        queryId: listQuery(String(backLines.entity)),
+        entityId: String(backLines.entity),
+        parentRelationId: String(backLines.relation),
+        originalLineRelationId: String(backLines.originalLine),
+        quantityFieldId: String(backLines.quantity),
+      })
+    : undefined;
   return Object.freeze({
     direction: 'demand' as const,
     operationId,
@@ -334,6 +356,7 @@ export function stockSettlementRead(catalog: unknown, operationId: string) {
     returnHostRelationId: back.host,
     returnStateFieldId,
     returnedState,
+    ...(returnLine ? { returnLine } : {}),
   });
 }
 export type StockSettlementRead = NonNullable<

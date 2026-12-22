@@ -978,6 +978,15 @@ export function validateSurfaceLists(
                     pick.returnEntityId,
                     pick.returnStateFieldId,
                   ] as const,
+                  ...(pick.returnLine
+                    ? [
+                        [
+                          pick.returnLine.queryId,
+                          pick.returnLine.entityId,
+                          pick.returnLine.quantityFieldId,
+                        ] as const,
+                      ]
+                    : []),
                 ]
               : []),
           ] as const) {
