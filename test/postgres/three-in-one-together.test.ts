@@ -211,13 +211,21 @@ test('one company finishes a sale, a repair and a rental in one stock and one se
 
       // The same as stored: movements, ledger and documents.
       const moves = await stockMovements(f);
-      assert.deepEqual(moves.map((m) => [m.quantity, m.value]).slice(0, 4), [
-        ['10', '25'],
-        ['1', '5000'],
-        ['-1', null],
-        ['1', null],
-      ]);
-      assert.equal(moves.length, 6, 'the unit went out once');
+      // Received at cost, the unit out (two rows of one instant, in either
+      // order), then the kits sold and the kits for the job.
+      const rows = moves.map((m) => [m.quantity, m.value]);
+      assert.deepEqual(
+        [...rows.slice(0, 2), ...rows.slice(2, 4).sort(), ...rows.slice(4)],
+        [
+          ['10', '25'],
+          ['1', '5000'],
+          ['-1', null],
+          ['1', null],
+          ['-4', '-10'],
+          ['-3', '-7.5'],
+        ],
+        'the unit went out more than once, or goods moved at another cost',
+      );
       const value = moves.reduce((sum, m) => sum + Number(m.value ?? 0), 0);
       const net = await netByRole(f);
       assert.equal(net.inventory_asset, String(value * 100));

@@ -50,28 +50,28 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 | C1, C2 | gap | the role screen shows three boxes "Rental orders read (Rental orders)"; a used SKU has no plain sentence | name the price rule on its reads; a sentence |
 
 ## Fixtures (everything not done by a person)
-- The configuration is installed as the deployment's own compiled application, as COMBINED-BUSINESS-1's shards do: the same parser, compiler and release verification, but not sent, reviewed and approved change by change.
-- The two hosting steps (install, owner invitation), as in every clicked journey. The staff worker runs with its documented setting `STAFF_WORKER_UPGRADES=hold`. Home, the Staff and Decisions pages and handed-over addresses are opened by address.
+- The configuration is installed as the deployment's own compiled application: the same parser, compiler and release verification, but not sent, reviewed and approved change by change. The two hosting steps (install, owner invitation). Home, Staff, Decisions and handed-over addresses are opened by address.
+- **Time.** In `-together`, `-rates`, `-long-rates`, `-fleet` and `-one-unit` the booking engine's clock in the database is set back while a past rental is booked and handed over, as the older rental tests do; the times are typed into the page. In the two rates files the installation's limit for recording stock late is set from 7 to 60 days by one UPDATE. `-rental` changes no clock.
+- Passkeys are simulated by the browser; each other person sits at a separate network address (`clientAddresses`). The staff worker runs with `STAFF_WORKER_UPGRADES=hold`; `-distribution` and `-goods-back` run without a worker. In `-rental` a script on the clerk's own page sends the refused decision.
 
 ## Controls (`test/evidence/THREE-IN-ONE-1.expected-red.json`)
-Six, each red for its declared reason and restored green here, in a worktree of its own: `tio-return-wrong-cost` (distribution), `tio-technician-sees-invoices` (repair), `tio-quote-booked-unapproved` and `tio-rental-billed-agreed-time` (rental), `tio-unit-in-repair-booked` (fleet), `tio-deposit-as-income` (together). Three change the configuration, three change the product. On an earlier order of the fleet journey the fifth also showed the unit being booked while in repair.
+CONTROLS_TEXT
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
-- PostgreSQL, 1/1 each: `three-in-one-distribution` 242 s, `-repair` 237 s, `-rental` 234 s, `-fleet` 266 s, `-together` 268 s, measured with one to three other jobs beside them (`-rental` 280 s with three). About 85 to 110 s of each is the install. Database 114 MB at the end; the fixture uses `LINEAGE_INSTALL_VOLUME`.
-- Unit `three-in-one-setup` 5/5. Architecture, whole suite: 398 of 404; the six reds are the known ones that need a real docker or a non-root user (four matrix lock cases, two lease cases).
-- `tsc` (5120 MB) 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red `validate` OK (5086 entries).
-- **Not verified:** full CI and hosted runners; the older journeys (no file of theirs was edited); the configuration sent through review and approval; what a worker without the `hold` setting does to this application.
+GATES_TEXT
+- **Not verified:** full CI and hosted runners, which can be 1.7 to 2 times slower, so files may pass 300 s there; the older journeys (no file of theirs was edited); the configuration sent through review and approval; what a worker without the `hold` setting does to this application.
+
+## Review round 1 (REVISE on daac0dec8; every finding was right)
+One company now finishes all three, and the record says the others are copies. Days, a late return and four rates were added; so were the refusal at Approve, the two-job case (recorded, not fixed), and rows A1, D7, N8 to N12. The unit test on the technician never found the role: it now does, and says that supplier bills are read. The swallowed failure in `-repair` is an assertion.
 
 ## Test it yourself
 1. Install PostgreSQL as the lane brief says; `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`.
-2. `node --import tsx --test test/postgres/three-in-one-together.test.ts` (about 4 minutes): one company sells, repairs and rents, and the books agree. `-distribution`, `-repair`, `-rental` and `-fleet` run each business through.
-3. `node --import tsx --test test/unit/three-in-one-setup.test.ts` (20 s) reads the configuration alone.
+2. `node --import tsx --test test/postgres/three-in-one-together.test.ts` (about 5 minutes): one company sells, repairs and rents, finishes all of it, and the books agree. The other seven files show one part each.
 
 ## Decisions
-- A job's own Open and Close stay for customers' equipment; "Take unit in" and "Return unit to service" are two more moves for our own unit, because a linked step stops when its link is empty.
-- A rental order cannot be closed while its unit is out (the existing "release first" choice). A repair of our own unit is a job for a party named "Own fleet".
-- The starter chart has two cash accounts and a refund needs one, so 1000 is switched off, as in the earlier journeys. No tax, currency or variance account was chosen.
-- Five files rather than three, so each stays under 300 s.
+- "Take unit in" and "Return unit to service" are moves beside a job's Open and Close, because a linked step stops when its link is empty. A repair of our own unit is a job for a party named "Own fleet". A rental order cannot be closed while its unit is out.
+- 1000 Cash is switched off: a refund needs one cash account. No tax, currency or variance account was chosen. The clerk's role exists only to prove the refusal.
+- `-one-unit` and one block of `-distribution` pin today's gaps: BOOKING-EDGES-1 and BILL-TAKEN-1 turn them red on purpose and rewrite them.
 
 ```record-claim
 {"schemaVersion": "northstar.record-claim/v1", "packet": "THREE-IN-ONE-1", "base": "a970f63e3ff8cfeed98984dc830af63d17d9bdf6", "head": "c8513ecb11d69c578e67d84714a499a377490336", "changedPaths": [".github/workflows/ci.yml", "package.json", "scripts/run-matrix.sh", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/THREE-IN-ONE-1.expected-red.json", "test/helpers/reachability-producers.ts", "test/helpers/three-in-one-setup.ts", "test/helpers/three-in-one.ts", "test/postgres/three-in-one-distribution.test.ts", "test/postgres/three-in-one-fleet.test.ts", "test/postgres/three-in-one-rental.test.ts", "test/postgres/three-in-one-repair.test.ts", "test/postgres/three-in-one-together.test.ts", "test/unit/three-in-one-setup.test.ts"], "symbols": [{"path": "test/helpers/three-in-one-setup.ts", "name": "composeThreeInOne"}, {"path": "test/helpers/three-in-one.ts", "name": "withThreeInOne"}]}
