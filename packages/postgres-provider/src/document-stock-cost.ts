@@ -161,7 +161,7 @@ function checkCostOrder(inputs: BookInputs, proposed: CostMovement[]) {
     )
       throw new InventoryPostingError(
         'INVENTORY_DOCUMENT_COST_ORDER',
-        'Valued stock must follow its existing cost facts.',
+        'Stock of this item has already moved at a later date and time, and its cost is fixed. Enter a date and time after that, then try again.',
       );
   }
   return affected;
