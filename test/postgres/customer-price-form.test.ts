@@ -652,7 +652,7 @@ test(
               const key = (
                 await pool.query<{ key: string }>(
                   `SELECT r.idempotency_key::text AS key FROM platform.semantic_operation_receipts r
-                    WHERE r.tenant_id=$1 AND r.action_id=$2 ORDER BY r.created_at DESC LIMIT 1`,
+                    WHERE r.tenant_id=$1 AND r.action_id=$2 ORDER BY r.recorded_at DESC LIMIT 1`,
                   [
                     ...tenant,
                     `${NS}operation.custom_service_order_billing_generate`,
@@ -684,6 +684,26 @@ test(
                 'a committed try is taken for one that did nothing',
               );
               assert.equal((await retried(randomUUID()))?.kind, 'preview');
+            },
+          );
+
+          await t.test(
+            'a list given after the review makes an older page review again',
+            async () => {
+              const quay = await clientOf('Quay West');
+              const one = await orderOf('Quay one', quay);
+              const two = await orderOf('Quay two', quay);
+              const older = await review(one, 'assign', { list: 'GOLD' });
+              assert.equal(older.status, 200, words(older.html));
+              await publish(two, 'assign', { list: 'SILVER' });
+              const before = await given();
+              const answer = await confirm(one, older.html);
+              assert.equal(answer.status, 422);
+              assert.match(
+                words(answer.html),
+                /published since this review.*Nothing was published/u,
+              );
+              assert.deepEqual(await given(), before);
             },
           );
 

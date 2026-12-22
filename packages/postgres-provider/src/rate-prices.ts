@@ -93,6 +93,8 @@ export interface CustomerRatePrices {
   readonly nextPriority: number;
   /** One sentence for a period that starts now, and what follows it. */
   readonly now: string;
+  /** Whether this very proposal is published already (a second press). */
+  published(proposalText: string): boolean;
   /**
    * Were the proposal published: the same sentence on its first day and what
    * applies after it, and the last day it is really used (null for no end).
@@ -663,6 +665,16 @@ export function ratePrices(pool: Pool) {
         lists: [...new Set(given.map((list) => list.listId))],
         nextPriority: Math.max(0, ...given.map((list) => list.priority)) + 1,
         now: said(whyWords(terms(), now), changesAfter(terms(), now)),
+        published(proposalText) {
+          const { revision, version } = JSON.parse(proposalText) as {
+            revision?: string;
+            version?: string;
+          };
+          return (
+            tables.some((table) => table.version === version) ||
+            given.some((list) => list.revision === revision)
+          );
+        },
         after(proposalText) {
           const publishedAt = new Date().toISOString();
           const body: unknown = JSON.parse(proposalText);
