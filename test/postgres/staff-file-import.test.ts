@@ -50,6 +50,13 @@ function installed() {
         },
       ],
     }),
+    // Nothing on it is unique: only the import itself keeps a row single.
+    CustomizationPatchSchema.parse({
+      kind: 'addRecordType',
+      label: 'Yard',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Site name', type: 'text' }],
+    }),
   ]);
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
   if (applied.status !== 'applied') throw new Error('fixture');
@@ -78,10 +85,10 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
           surface: ns + 'surface.custom_depot_list',
           [ns + 'parameter.custom_depot_list_legal_entity_scope']: company,
         }).toString();
-      const importPath = (company: string) =>
+      const importPath = (company: string, type = 'depot') =>
         '/?' +
         new URLSearchParams({
-          importFile: ns + 'surface.custom_depot_list',
+          importFile: ns + 'surface.custom_' + type + '_list',
           importCompany: company,
         }).toString();
       const post = (
@@ -89,9 +96,10 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
         text: string,
         more: Record<string, string> = {},
         company = f.company,
+        type = 'depot',
       ) =>
         visit(
-          importPath(company),
+          importPath(company, type),
           new URLSearchParams({
             _csrf: csrf(handle),
             importAction: action,
@@ -172,7 +180,11 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
         [{ ...gate, fieldType: 'number', fieldToken: token }, 409],
         [{ ...gate, fieldType: 'money', fieldToken: token }, 404],
       ] as const)
-        assert.equal((await post('fieldSave', file, fields)).status, status);
+        assert.equal(
+          (await post('fieldSave', file, fields)).status,
+          status,
+          'another field was saved on this preview',
+        );
       assert.equal(
         await drafts(),
         0,
@@ -229,15 +241,30 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
       const refused = await post('check', bad, mapped);
       assert.equal(refused.status, 200);
       const words = said(refused.html);
-      t.diagnostic(words);
       assert.match(words, /Nothing can be added yet/u);
       assert.match(words, /Rows refused 3/u, words);
       assert.match(words, /4 Site name This value is required\./u, words);
       assert.doesNotMatch(words, /differs/u, words);
       assert.doesNotMatch(refused.html, /confirmToken/u);
+      // One unreadable cell stops the whole file: its good rows are not
+      // offered as if they were all of it.
+      const partly = await post(
+        'check',
+        'Code,Site name,Monthly fee\nD-8,Good,1.00\nD-9,Bad,about ten\n',
+        {
+          'column-1': own('code'),
+          'column-2': own('site_name'),
+          'column-3': own('monthly_fee'),
+        },
+      );
+      assert.match(said(partly.html), /"about ten" is not a number/u);
+      assert.doesNotMatch(
+        partly.html,
+        /confirmToken/u,
+        'a file with a refused row was offered as a whole',
+      );
       const checked = await post('check', file, mapped);
       const shown = said(checked.html);
-      t.diagnostic(shown);
       assert.match(shown, /Ready to add 3 records/u, shown);
       assert.match(shown, /Rows refused 0/u);
       assert.match(shown, /row 5, total row/u);
@@ -258,9 +285,9 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
           confirmToken,
           ...more,
         });
+        assert.deepEqual(await stored(), [], 'an unchecked file was added');
         assert.equal(other.status, 409, said(other.html));
       }
-      assert.deepEqual(await stored(), [], 'an unchecked file was added');
 
       // Two presses at once, then one more: the rows are added once.
       const presses = await Promise.all(
@@ -330,6 +357,83 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
       });
       assert.match(said(copied.html), /already has this value/u);
 
+      // Rows with nothing unique: two alike are two records, and the same
+      // file, its columns turned round, adds neither again.
+      const yards = async () =>
+        (
+          await pool.query<{ company: string }>(
+            `SELECT legal_entity_id AS company
+               FROM north_star_module.${physicalNameFor('table', ns + 'entity.custom_yard')}
+              WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL`,
+            [tenantId, environmentId],
+          )
+        ).rows.map((row) => row.company);
+      const add = async (
+        text: string,
+        choices: Record<string, string>,
+        company = f.company,
+      ) => {
+        const check = await post('check', text, choices, company, 'yard');
+        const offer = /name="confirmToken" value="([a-f0-9]{64})"/u.exec(
+          check.html,
+        )?.[1];
+        return offer
+          ? said(
+              (
+                await post(
+                  'confirm',
+                  text,
+                  { ...choices, confirmToken: offer },
+                  company,
+                  'yard',
+                )
+              ).html,
+            )
+          : said(check.html);
+      };
+      const plain = {
+        'column-1': ns + 'field.custom_yard_site_name',
+        'column-2': 'ignore',
+      };
+      assert.match(
+        await add('Site name,Note\nLay-by,x\nLay-by,x\n', plain),
+        /Added 2 records/u,
+      );
+      const turned = await add('Note,Site name\nx,Lay-by\nx,Lay-by\n', {
+        'column-1': 'ignore',
+        'column-2': ns + 'field.custom_yard_site_name',
+      });
+      assert.equal((await yards()).length, 2, 'a row was added twice');
+      assert.match(turned, /Nothing to add/u);
+
+      // An archived record still stands for its row: the file does not bring
+      // a second one in its place.
+      await pool.query(
+        `UPDATE north_star_module.${physicalNameFor('table', ns + 'entity.custom_yard')}
+            SET archived_at=clock_timestamp()
+          WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL`,
+        [tenantId, environmentId],
+      );
+      const archived = await add('Site name,Note\nLay-by,x\nLay-by,x\n', plain);
+      assert.deepEqual(await yards(), [], 'an archived row was added again');
+      assert.match(archived, /not added again 2 \(rows 2, 3\)/u, archived);
+      // The largest file the page takes goes through whole.
+      const full =
+        'Site name,Note\n' +
+        Array.from({ length: 100 }, (_, i) => `Bay ${String(i)},z\n`).join('');
+      const started = performance.now();
+      assert.match(await add(full, plain), /Added 100 records/u);
+      t.diagnostic(
+        '100 rows, check and confirm: ' +
+          String(Math.round(performance.now() - started)) +
+          ' ms',
+      );
+      assert.equal((await yards()).length, 100);
+      assert.match(
+        said((await post('upload', full + 'One more,z\n')).html),
+        /more than 100 rows/u,
+      );
+
       // Another company: a person of one company cannot name the other, with
       // the file, the check or a confirmation made for the first.
       const entityForm = await visit(
@@ -355,8 +459,9 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
         ['code', 'SOUTH'],
         ['name', 'South company'],
         ['status', ns + 'option.legal_entity_status_active'],
+        ['is_default', 'false'],
+        ['lists_only', 'false'],
       ] as const) {
-        creation.delete('empty:' + ns + 'field.legal_entity_' + name);
         creation.set('value:' + ns + 'field.legal_entity_' + name, value);
       }
       const madeSouth = await visit(
@@ -364,25 +469,27 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
         creation,
       );
       assert.equal(madeSouth.status, 200, said(madeSouth.html));
+      // A confirmation made for one company does not add to another, even
+      // for a person who may add to both; checked there, it does.
+      const fresh = 'Site name,Note\nCrossed yard,y\n';
       const offered = formField(
-        (await post('check', grown, mapped)).html,
+        (await post('check', fresh, plain, f.company, 'yard')).html,
         'confirmToken',
       );
-      // A confirmation for one company does not add to another, even for a
-      // person who may add to both.
+      const inSouth = async () =>
+        (await yards()).filter((company) => company === south).length;
       const crossed = await post(
         'confirm',
-        grown,
-        { ...mapped, confirmToken: offered },
+        fresh,
+        { ...plain, confirmToken: offered },
         south,
+        'yard',
       );
+      assert.equal(await inSouth(), 0, 'rows went into another company');
       assert.equal(crossed.status, 409, said(crossed.html));
-      assert.match(said(crossed.html), /nothing was added/u);
-      assert.equal(
-        (await stored()).length,
-        3,
-        'rows went into another company',
-      );
+      assert.match(await add(fresh, plain, south), /Added 1 record /u);
+      assert.match(await add(fresh, plain), /Added 1 record /u);
+      assert.equal(await inSouth(), 1);
       const narrowed = await pool.query(
         `UPDATE platform.current_policy_memberships m SET legal_entity_id=$3
            FROM platform.current_policy_roles r
@@ -392,24 +499,22 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
         [tenantId, environmentId, f.company, session.actor.principalId],
       );
       assert.ok(narrowed.rowCount);
-      assert.equal((await visit(importPath(south))).status, 404);
+      assert.equal((await visit(importPath(south, 'yard'))).status, 404);
       for (const action of ['upload', 'check', 'confirm'])
         assert.equal(
           (
             await post(
               action,
-              grown,
-              { ...mapped, confirmToken: offered },
+              fresh,
+              { ...plain, confirmToken: offered },
               south,
+              'yard',
             )
           ).status,
           404,
           action + ' reached another company',
         );
-      assert.ok(
-        (await stored()).every((r) => r.company === f.company),
-        'rows went into another company',
-      );
+      assert.equal(await inSouth(), 1, 'rows went into another company');
       const size = await pool.query<{ mb: string }>(
         "SELECT (pg_database_size('postgres')/1048576)::text AS mb",
       );

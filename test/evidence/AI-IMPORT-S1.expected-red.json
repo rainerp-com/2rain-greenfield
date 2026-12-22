@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "AI-IMPORT-S1",
+  "entries": [
+    {
+      "name": "file-import-rows-twice",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "claim": "The same rows sent again add nothing, whatever their order or columns' order: were a row's identity to follow the columns' order, the same rows with their columns turned round would be added a second time.",
+      "original": "          .sort(([a], [b]) => (a! < b! ? -1 : 1)),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-file-import.test.ts"],
+        "namePattern": "a file goes into one record type once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-file-import.test.ts",
+          "name": "a file goes into one record type once: reviewed fields, an honest check, whole or nothing, one company",
+          "expected": "a row was added twice"
+        }
+      ]
+    },
+    {
+      "name": "file-import-refused-counted",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "claim": "A row that cannot be read is never counted as imported: were refused rows not to withhold Confirm, a file with one unreadable amount would be offered as if its good rows were all of it.",
+      "original": "        refused.length === 0 &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-file-import.test.ts"],
+        "namePattern": "a file goes into one record type once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-file-import.test.ts",
+          "name": "a file goes into one record type once: reviewed fields, an honest check, whole or nothing, one company",
+          "expected": "a file with a refused row was offered as a whole"
+        }
+      ]
+    },
+    {
+      "name": "file-import-amount-changed",
+      "file": "packages/runtime/src/import-profile/plan.ts",
+      "claim": "An amount that changes between the file and the record is said, and stops Confirm: were every amount stored one unit off, the totals read back from the records would differ from the file's own cells and the page would say so instead of offering the file.",
+      "original": "    return toDecimalString(amount.value);\n",
+      "replacement": "    return toDecimalString({\n      ...amount.value,\n      units: amount.value.units + 1n,\n    });\n",
+      "test": {
+        "files": ["test/postgres/staff-file-import.test.ts"],
+        "namePattern": "a file goes into one record type once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-file-import.test.ts",
+          "name": "a file goes into one record type once: reviewed fields, an honest check, whole or nothing, one company",
+          "expected": "· differs"
+        }
+      ]
+    },
+    {
+      "name": "file-import-unchecked-file",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "claim": "Only the file, matching and result the person was shown are added: were Confirm not to compare its own check with the confirmed one, another file would be added on this confirmation.",
+      "original": "                !now.terms ||\n                !timingSafeEqual(",
+      "replacement": "                !now.terms ||\n                supplied === '' ||\n                !Buffer.compare(",
+      "test": {
+        "files": ["test/postgres/staff-file-import.test.ts"],
+        "namePattern": "a file goes into one record type once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-file-import.test.ts",
+          "name": "a file goes into one record type once: reviewed fields, an honest check, whole or nothing, one company",
+          "expected": "an unchecked file was added"
+        }
+      ]
+    },
+    {
+      "name": "file-import-other-company",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "claim": "A confirmation made for one company never adds rows to another: were it bound to neither the company nor its records, the same confirmation would add the rows to the second company.",
+      "original": "          t.input.company,\n          t.input.entityId,\n          terms,",
+      "replacement": "          t.input.entityId,\n          { ...(terms as object), ids: null, digest: null },",
+      "test": {
+        "files": ["test/postgres/staff-file-import.test.ts"],
+        "namePattern": "a file goes into one record type once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-file-import.test.ts",
+          "name": "a file goes into one record type once: reviewed fields, an honest check, whole or nothing, one company",
+          "expected": "rows went into another company"
+        }
+      ]
+    },
+    {
+      "name": "file-import-field-outside-review",
+      "file": "packages/postgres-provider/src/staff-import-field.ts",
+      "claim": "Only the field the person previewed is drafted for review: were the preview's token not checked, another field would be saved on that press.",
+      "original": "        if (!timingSafeEqual(Buffer.from(supplied, 'hex'), digest))\n          return 'stale';",
+      "replacement": "        if (supplied === digest.toString('utf8')) return 'stale';",
+      "test": {
+        "files": ["test/postgres/staff-file-import.test.ts"],
+        "namePattern": "a file goes into one record type once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-file-import.test.ts",
+          "name": "a file goes into one record type once: reviewed fields, an honest check, whole or nothing, one company",
+          "expected": "another field was saved on this preview"
+        }
+      ]
+    },
+    {
+      "name": "file-import-total-disagrees",
+      "file": "packages/runtime/src/import-profile/plan.ts",
+      "claim": "A file whose own total row does not equal its rows is refused with that sentence, never imported with the total quietly left out.",
+      "original": "    if (kind === 'totalMismatch' || disagrees.has(row)) {",
+      "replacement": "    if (kind === 'totalMismatch') {",
+      "test": {
+        "files": ["test/unit/file-import-plan.test.ts"],
+        "namePattern": "a total that disagrees"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-import-plan.test.ts",
+          "name": "a total that disagrees, another currency and an unproved separator or date order each refuse the row",
+          "expected": "0 !== 1"
+        }
+      ]
+    }
+  ]
+}

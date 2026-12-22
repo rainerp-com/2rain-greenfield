@@ -321,6 +321,27 @@ export function recordFileImport(
     });
   }
 
+  /**
+   * The rows that already have their record, archived ones included. Read
+   * before the timed writer transaction: a record that appears after this is
+   * met there again, by the row's own read and by the primary key, and then
+   * nothing is added.
+   */
+  async function addedBefore(view: RequestRuntimeView, t: Target, csv: Csv) {
+    const reader = importRecordReader(
+      queries,
+      view,
+      t.scope,
+      t.readBackQueryId,
+      t.owned,
+      true,
+    );
+    const already: number[] = [];
+    for (const [index, id] of recordIds(view, t, csv).entries())
+      if ((await reader(id)).outcome !== 'not-found') already.push(index + 2);
+    return already;
+  }
+
   /** The whole check, in one writer transaction; the mode decides its end. */
   async function evaluate(
     client: PoolClient,
@@ -329,6 +350,7 @@ export function recordFileImport(
     t: Target,
     csv: Csv,
     choices: readonly (Target['fields'][number] | null)[],
+    already: readonly number[],
     attemptId: string,
     onEvaluated: (row: number) => void,
   ): Promise<Checked> {
@@ -360,16 +382,6 @@ export function recordFileImport(
     const { headers } = csv;
     const plain = readRows(headers, csv.rows, csv.profile, choices);
     const all = recordIds(view, t, csv);
-    const reader = importRecordReader(
-      queries,
-      view,
-      t.scope,
-      t.readBackQueryId,
-      t.owned,
-    );
-    const already: number[] = [];
-    for (const [index, id] of all.entries())
-      if ((await reader(id)).outcome !== 'not-found') already.push(index + 2);
     const before = new Set(already);
     const rows = plain.rows.filter(({ row }) => !before.has(row));
     const refused: CellRefusal[] = plain.refused.filter(
@@ -595,6 +607,7 @@ export function recordFileImport(
     choices: readonly (Target['fields'][number] | null)[],
   ) {
     const attempt = randomUUID();
+    const already = await addedBefore(view, t, csv);
     return boundedImportAttempt((onEvaluated) =>
       rehearseRecordWrites(
         pool,
@@ -608,6 +621,7 @@ export function recordFileImport(
             t,
             csv,
             choices,
+            already,
             attempt,
             onEvaluated,
           ),
@@ -650,6 +664,7 @@ export function recordFileImport(
       const attempt = randomUUID();
       let committed: Checked;
       try {
+        const already = await addedBefore(view, t, csv);
         committed = await boundedImportAttempt((onEvaluated) =>
           commitRecordWrites(
             pool,
@@ -663,6 +678,7 @@ export function recordFileImport(
                 t,
                 csv,
                 choices,
+                already,
                 attempt,
                 onEvaluated,
               );
@@ -745,7 +761,7 @@ function fileProblem(error: RecordImportInputError): string {
     case 'import.fileTooLarge':
       return 'The file is larger than 256 KB. Split it and import each part.';
     case 'import.tooManyRecords':
-      return 'The file has more than 200 rows. Split it and import each part.';
+      return 'The file has more than 100 rows. Split it and import each part; a row already added is not added again.';
     case 'import.tooManyColumns':
       return 'The file has more than 64 columns.';
     case 'import.emptyFile':

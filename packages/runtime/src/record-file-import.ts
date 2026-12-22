@@ -12,7 +12,8 @@ import type { RequestRuntimeView } from './request-runtime-view.js';
  */
 export const FILE_IMPORT_LIMITS = Object.freeze({
   bytes: 256 * 1024,
-  records: 200,
+  /** What one whole-or-nothing write fits with room to spare (measured). */
+  records: 100,
   columns: 64,
 });
 

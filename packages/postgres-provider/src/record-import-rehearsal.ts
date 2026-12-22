@@ -371,6 +371,8 @@ export function importRecordReader(
   companyScope: LegalEntityReadScope,
   queryId: string,
   owned: boolean,
+  /** AI-IMPORT-S1: an archived record still stands for the row it came from. */
+  includeArchived = false,
 ) {
   const companies = legalEntityIdsFromIssuedReadScope(companyScope, view);
   if (companies.length !== 1) throw new ImportTargetUnavailableError();
@@ -393,7 +395,11 @@ export function importRecordReader(
       {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
         queryId,
-        arguments: { recordId, ...readArguments },
+        arguments: {
+          recordId,
+          ...(includeArchived ? { includeArchived } : {}),
+          ...readArguments,
+        },
       },
       executionContext,
     );

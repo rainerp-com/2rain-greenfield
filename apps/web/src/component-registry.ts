@@ -6976,6 +6976,7 @@ export interface FileImportPage {
       | { readonly at: 'preview'; readonly token: string }
       | {
           readonly at: 'saved';
+          readonly reused?: boolean;
           readonly reviewToken?: string;
           readonly withheld?: string;
         }
@@ -7006,6 +7007,10 @@ export function renderFileImportPage(page: FileImportPage): string {
   const again = `<p><a href="${h(page.startHref)}">Choose another file</a></p>`;
   const problem = (text: string | undefined) =>
     text ? `<p class="panel" role="alert">${h(text)}</p>` : '';
+  const draftMessage = (
+    code: 'FIELD_DRAFT_SAVED' | 'FIELD_DRAFT_REUSED' | 'FIELD_DRAFT_SUBMITTED',
+  ) =>
+    `<div role="status" ${messageAttributes({ code })}>${messageBody({ code }, '', 'h2')}</div>`;
   if (page.field) {
     const { label, type, step } = page.field;
     const words = `Add <strong>${h(label)}</strong> as optional ${h(NEW_FIELD_WORDS[type] ?? type)} on ${h(target.entityLabel)}.`;
@@ -7016,17 +7021,17 @@ export function renderFileImportPage(page: FileImportPage): string {
         : step.at === 'preview'
           ? `<p>${words}</p><p>Preview only. Nothing is saved or published. Records you have stay as they are; the new field is empty on them.</p><form method="post">${carried('fieldSave')}${same}${hidden('fieldToken', step.token)}<button class="primary-action" type="submit">Save draft</button></form>`
           : step.at === 'saved'
-            ? `<h2>Draft saved for review</h2><p>${words}</p>` +
+            ? `${draftMessage(step.reused ? 'FIELD_DRAFT_REUSED' : 'FIELD_DRAFT_SAVED')}<p>${words}</p>` +
               (step.reviewToken
                 ? `<form method="post">${carried('fieldSubmit')}${same}${hidden('fieldToken', step.reviewToken)}<button class="primary-action" type="submit">Send for review</button></form>`
                 : `<p>${h(step.withheld ?? '')}</p>`)
             : step.at === 'sent'
-              ? `<h2>Sent for review</h2><p>${words}</p><p>It is added once it is approved on <span data-staff-decisions>Decisions</span> and live. Then import the same file here again: the column finds its field.</p>`
+              ? `${draftMessage('FIELD_DRAFT_SUBMITTED')}<p>${words}</p><p>It is added once it is approved on <span data-staff-decisions>Decisions</span> and live. Then import the same file here again: the column finds its field.</p>`
               : `<p role="alert">${h(step.message)}</p>`;
     return `${heading}<section class="panel" data-import-field="${h(step.at)}">${body}<form method="post">${carried('match')}<button class="secondary-action" type="submit">Back to the columns</button></form></section>`;
   }
   if (!state || state.stage === 'file')
-    return `${heading}${problem(state?.problem)}<form class="panel" method="post" enctype="multipart/form-data">${hidden('importAction', 'upload')}<label>CSV file <input type="file" name="artifact" required accept=".csv,text/csv"></label><p>From a spreadsheet, choose Save as, CSV UTF-8. The first row names the columns. Up to 200 rows, 64 columns and 256 KB.</p><button class="primary-action" type="submit">Read the file</button></form>`;
+    return `${heading}${problem(state?.problem)}<form class="panel" method="post" enctype="multipart/form-data">${hidden('importAction', 'upload')}<label>CSV file <input type="file" name="artifact" required accept=".csv,text/csv"></label><p>From a spreadsheet, choose Save as, CSV UTF-8. The first row names the columns. Up to 100 rows, 64 columns and 256 KB.</p><button class="primary-action" type="submit">Read the file</button></form>`;
   if (state.stage === 'match') {
     const choice = (i: number) =>
       state.choices

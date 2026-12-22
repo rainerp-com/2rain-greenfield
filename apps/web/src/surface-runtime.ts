@@ -5348,6 +5348,7 @@ export async function renderFileImport(
           return at({ at: 'notSent', message: outcome.message }, 409);
         return at({
           at: 'saved',
+          reused: outcome.status === 'reused',
           ...('reviewToken' in outcome
             ? { reviewToken: outcome.reviewToken }
             : { withheld: outcome.withheld }),
