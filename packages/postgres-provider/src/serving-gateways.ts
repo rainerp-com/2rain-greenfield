@@ -953,6 +953,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.invoke(...args));
   }
 
+  /** CREDIT-PART-1: several confirmed operations, routed as one. */
+  override async invokeTogether(
+    ...args: Parameters<SemanticOperationGateway['invokeTogether']>
+  ): ReturnType<SemanticOperationGateway['invokeTogether']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeTogether(...args));
+  }
+
   async #gateway(view: unknown): Promise<SemanticOperationGateway> {
     const releaseId = viewReleaseId(view);
     return releaseId

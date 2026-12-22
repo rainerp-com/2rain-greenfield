@@ -81,7 +81,12 @@ test('one configured company buys, ships in parts, invoices and collects', async
       owed: '3',
       value: '0.00',
     });
-    const billOne = await billShipment(shop, 'Order 1, first shipment', '35');
+    const billOne = await billShipment(
+      shop,
+      'Order 1, first shipment',
+      '35',
+      ITEM + ' to be returned',
+    );
     const shippedAt = Date.now();
     const second = await buy(o, {
       name: 'Lot 2',
@@ -187,14 +192,20 @@ async function ship({ o }: Shop, quantity: string, value: string) {
  * Until it joins, "Bill lines" bills the whole order whatever was shipped, so
  * the invoice of one shipment is typed by hand (gap table, row D3).
  */
-async function billShipment({ o }: Shop, name: string, amount: string) {
+async function billShipment(
+  { o }: Shop,
+  name: string,
+  amount: string,
+  /** The line's own words, by which a credit's picker finds it. */
+  words = ITEM,
+) {
   await ownList(o, 'Customer invoices');
   await o.press('New');
   await o.fill('Name', name);
   await o.fill('Currency', 'CAD');
   await o.fill('Document date', companyToday());
   await o.choose('Customer', 'Customer', 'Customer A');
-  await o.fill('Line 1 item', ITEM);
+  await o.fill('Line 1 item', words);
   await o.fill('Line 1 amount', amount);
   await o.press('Save draft');
   const record = o.record();

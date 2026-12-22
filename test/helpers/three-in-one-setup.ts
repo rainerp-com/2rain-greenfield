@@ -51,6 +51,7 @@ import {
   bookingRuleTargets,
   lifecycleStateField,
 } from '../../packages/customization/src/booking-rules.js';
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
@@ -67,6 +68,8 @@ export const TYPES = {
   invoice: 'custom_customer_invoices',
   payment: 'custom_customer_payments',
   refund: 'custom_customer_refunds',
+  credit: 'custom_credit_notes',
+  creditRefund: 'custom_credit_refunds',
   deposit: 'custom_deposits_held',
   order: 'custom_sales_orders',
   job: 'custom_jobs',
@@ -161,6 +164,30 @@ function goodsSteps(): Step[] {
       draft: (authored) =>
         creditUse(authored, 'Customer refunds', 'Refund uses', 'RF'),
     },
+    // CREDIT-PART-1: a credit takes back chosen lines of one invoice, and
+    // what a paid invoice no longer owes is paid back from it.
+    {
+      name: 'Credit notes',
+      draft: (authored) =>
+        draftSettlement(authored, 'Credit notes', {
+          target: entity(TYPES.invoice),
+          applicationLabel: 'Credit uses',
+          prefix: 'CN',
+          creditRole: CREDIT_INVOICE_LINES,
+        }),
+    },
+    {
+      name: 'Credit refunds',
+      draft: (authored) =>
+        creditUse(
+          authored,
+          'Credit refunds',
+          'Credit refund uses',
+          'CRF',
+          undefined,
+          TYPES.credit,
+        ),
+    },
   ];
 }
 
@@ -170,9 +197,10 @@ function creditUse(
   applicationLabel: string,
   prefix: string,
   heldFor?: string,
+  credit: string = TYPES.payment,
 ) {
   const drafted = draftCustomerCreditRefund(authored, label, {
-    credit: entity(TYPES.payment),
+    credit: entity(credit),
     applicationLabel,
     prefix,
     ...(heldFor && { heldFor }),
@@ -692,10 +720,8 @@ export interface ThreeInOne {
   }[];
 }
 
-const composed = new Map<readonly Step[], ThreeInOne>();
-export function composeThreeInOne(steps: readonly Step[] = STEPS): ThreeInOne {
-  const ready = composed.get(steps);
-  if (ready) return ready;
+/** The shipped application with each step drafted and applied in turn. */
+export function composeSteps(steps: readonly Step[]): ThreeInOne {
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Row;
@@ -714,14 +740,23 @@ export function composeThreeInOne(steps: readonly Step[] = STEPS): ThreeInOne {
     changes.push({ name: step.name, patch: next.patch });
   }
   authored.package = base.package;
-  const made = { base, authored, changes };
+  return { base, authored, changes };
+}
+
+const composed = new Map<readonly Step[], ThreeInOne>();
+export function composeThreeInOne(steps: readonly Step[] = STEPS): ThreeInOne {
+  const ready = composed.get(steps);
+  if (ready) return ready;
+  const made = composeSteps(steps);
   composed.set(steps, made);
   return made;
 }
 
 /** The compiled application, for `withStaffBrowser({ initial })`. */
 export function threeInOneInitial(steps: readonly Step[] = STEPS) {
-  const { authored, changes } = composeThreeInOne(steps);
+  return initialOf(composeThreeInOne(steps));
+}
+export function initialOf({ authored, changes }: ThreeInOne) {
   return {
     authored,
     compiled: installableRelease(changes.map((change) => change.patch)),

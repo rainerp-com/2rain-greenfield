@@ -37,6 +37,24 @@
           "expected": "the unit does not say which part of recorded time is left out"
         }
       ]
+    },
+    {
+      "name": "batch-256-older-live-credit-not-named",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "The same money given twice: a typed credit dated before the invoice and still free is named before the invoice is credited by line, because a business that bills later can give it first.",
+      "original": "          [item.states.open, item.states.partiallySettled],\n        ],",
+      "replacement": "          [],\n        ],",
+      "test": {
+        "files": ["test/postgres/credit-invoice-typed.test.ts"],
+        "namePattern": "typed and line credits together never take more than the invoice billed, in either order"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-invoice-typed.test.ts",
+          "name": "typed and line credits together never take more than the invoice billed, in either order",
+          "expected": "a live credit dated before the invoice was not named"
+        }
+      ]
     }
   ]
 }

@@ -47,7 +47,8 @@ test('the shipped record types keep their fields and moves; the company works on
   const own = list(authored, 'entities').filter(
     (e) => !shipped.has(e.entityId),
   );
-  assert.equal(own.length, 29);
+  // CREDIT-PART-1 adds a credit with lines, its use, and a refund and its use.
+  assert.equal(own.length, 34);
   assert.ok(own.every((e) => String(e.entityId).includes(':entity.custom_')));
   // No order, invoice or bill of the platform is linked to.
   const builtIn = new Set(
