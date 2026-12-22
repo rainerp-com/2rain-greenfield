@@ -957,7 +957,7 @@ async function handleRequest(
             : 0) +
           (refund ? 3 : 0) +
           (form.previewRefundHeldFor === undefined ? 0 : 1) +
-          (role ? 1 : 0) +
+          (role ? (role.sharedNames ? 2 : 1) : 0) +
           STAFF_APPROVAL_CONTROLS.filter((name) => Object.hasOwn(form, name))
             .length +
           (payable ? payableControls.length : 0) +

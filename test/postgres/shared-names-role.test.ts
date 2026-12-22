@@ -139,15 +139,25 @@ test('a role is given the shared names by one reviewed box, and loses them the s
               [tenantId, environmentId, owner, f.company],
             );
             assert.ok(moved.rows.length);
-            const refusal = async () =>
-              (
+            // As the request asks it, before any review of the change exists.
+            const refusal = async () => {
+              await client.query('SAVEPOINT unprepared');
+              await client.query(
+                `DELETE FROM platform.release_activation_preparations
+                  WHERE (tenant_id,environment_id,preparation_id)=($1,$2,$3)`,
+                [tenantId, environmentId, preparation],
+              );
+              const { code } = (
                 await client.query<{ code: string | null }>(
                   `SELECT north_star_internal.staff_review_refusal($1,$2,q,NULL,NULL,false) AS code
                      FROM platform.staff_customize_review_requests q
                     WHERE (q.tenant_id,q.environment_id,q.patch_id)=($1,$2,$3)`,
                   [tenantId, environmentId, on.patch],
                 )
-              ).rows[0]!.code;
+              ).rows[0]!;
+              await client.query('ROLLBACK TO SAVEPOINT unprepared');
+              return code;
+            };
             // The author grant itself is asked for every company; put it back
             // on its own, so only the role's own rule answers here.
             await client.query(
@@ -175,8 +185,8 @@ test('a role is given the shared names by one reviewed box, and loses them the s
               );
             assert.equal(await readable(), true, 'a holder may write it');
             assert.deepEqual(
-              [refused, (await refusal()) === 'ROLE_NOT_DELEGABLE'],
-              ['ROLE_NOT_DELEGABLE', false],
+              [refused, await refusal()],
+              ['ROLE_NOT_DELEGABLE', null],
               'the request does not ask the author rule',
             );
           } finally {
@@ -207,7 +217,7 @@ test('a role is given the shared names by one reviewed box, and loses them the s
           before,
         );
 
-        // Who may give it: a person who holds all of it in marked roles.
+        // Who may give it: a person who holds all of it, the names included.
         const person = randomUUID();
         const give = async (
           key: string,
@@ -243,24 +253,25 @@ test('a role is given the shared names by one reviewed box, and loses them the s
               ],
             )
           ).rows[0]!.may;
-        const party = marked.grants.filter(([id]) => id === reads[2]);
+        const leave = () =>
+          pool.query(
+            `UPDATE platform.current_policy_memberships SET revoked_at=now()
+              WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)`,
+            [tenantId, environmentId, person],
+          );
         await give(
-          'names-without-contacts',
-          marked.grants.filter(([id]) => id !== reads[2]),
+          'all-but-the-names',
+          marked.grants.filter(([id]) => id !== MARK[0]),
         );
-        await give('contacts-without-names', party);
         assert.equal(
           await mayGive(),
           false,
-          'a person gave names that no role of theirs shows them',
+          'a person gave names that they do not see themselves',
         );
+        await leave();
         await give('all-of-it', marked.grants);
         assert.equal(await mayGive(), true);
-        await pool.query(
-          `UPDATE platform.current_policy_memberships SET revoked_at=now()
-            WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)`,
-          [tenantId, environmentId, person],
-        );
+        await leave();
 
         // A holder, by the rows the assignment consumer (0118) writes.
         await pool.query(

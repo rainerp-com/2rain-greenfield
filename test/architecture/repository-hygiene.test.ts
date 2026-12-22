@@ -270,6 +270,7 @@ const suiteDefinitions = [
       'test/unit/schedule-spread.test.ts',
       'test/unit/schedule-work.test.ts',
       'test/unit/search-key.test.ts',
+      'test/unit/shared-names.test.ts',
       'test/unit/signature-receipt.test.ts',
       'test/unit/signature-slot-admission.test.ts',
       'test/unit/signature-slot-consent-plan.test.ts',

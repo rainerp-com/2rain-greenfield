@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import pg from 'pg';
 import {
   SHARED_NAMES_PERMISSION_ID,
   SHARED_NAMES_RESOURCE_ID,
@@ -17,7 +18,14 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  currentPolicyBindingsFromPermissions,
+  PostgresCurrentPolicyGateway,
+} from '../../packages/postgres-provider/src/current-policy.js';
+import {
+  authorizeCurrentPolicy,
+  type ImmutableJsonValue,
+} from '../../packages/runtime/src/request-runtime-view.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 
 const ns = 'northstar.app';
@@ -184,6 +192,11 @@ test('a one-company role that sees shared names sees names, codes and units, and
               list(`${type}_list`),
               SemanticQueryPolicyDeniedError,
             );
+          // The page decides from grants it read once: the same rule there.
+          assert.ok(
+            !(await orders()).html.includes(name),
+            'the page opened the reads of another role',
+          );
           await unmark();
         },
       );
@@ -311,6 +324,79 @@ test('a one-company role that sees shared names sees names, codes and units, and
               ],
             }),
           );
+        },
+      );
+
+      await t.test(
+        'the decision stays a refusal, for a read alone, and a workflow needs the mark approved',
+        async () => {
+          const runtime = new pg.Pool({
+            ...pool.options,
+            max: 2,
+            user: 'north_star_runtime',
+          });
+          try {
+            const permissionId = `${ns}:permission.party_read`;
+            const bindings = currentPolicyBindingsFromPermissions([
+              {
+                action: 'read',
+                permissionId,
+                resource: { targetId: `${ns}:entity.party` },
+              },
+            ]);
+            const decide = (
+              kind: string,
+              ceiling?: ConstructorParameters<
+                typeof PostgresCurrentPolicyGateway
+              >[3],
+            ) =>
+              app.runtime.entry.run({ headers }, async (view) => {
+                const { decision, namesOnly } = await authorizeCurrentPolicy(
+                  new PostgresCurrentPolicyGateway(
+                    runtime,
+                    bindings,
+                    [],
+                    ceiling,
+                  ),
+                  view,
+                  permissionId,
+                  { kind, arguments: {} },
+                );
+                return [decision, namesOnly ?? false];
+              });
+            const read = 'registeredSemanticQueryPolicyInput';
+            assert.deepEqual(await decide(read), ['DENY', true]);
+            for (const kind of [
+              'semanticOperationEligibilityPolicyInput',
+              'registeredSemanticOperationPolicyInput',
+              'registeredSemanticDependentReadPolicyInput',
+              'registeredSemanticListFiguresPolicyInput',
+            ])
+              assert.deepEqual(await decide(kind), ['DENY', false], kind);
+            assert.deepEqual(
+              await decide(
+                read,
+                ({ permissionId: asked }) =>
+                  asked !== SHARED_NAMES_PERMISSION_ID,
+              ),
+              ['DENY', false],
+              'a ceiling that lacks the mark was given the names',
+            );
+            for (const operation of ['party_update', 'item_create'])
+              assert.equal(
+                await app.runtime.entry.run({ headers }, (view) =>
+                  app.runtime.operationGateway.previewEligibility(
+                    view,
+                    [`${ns}:operation.${operation}`],
+                    null,
+                  ),
+                ),
+                'ineligible',
+                operation,
+              );
+          } finally {
+            await runtime.end();
+          }
         },
       );
 

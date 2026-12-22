@@ -1,3 +1,4 @@
+import { SHARED_NAMES_LABEL } from '../../packages/customization/src/index.js';
 import assert from 'node:assert/strict';
 import type { Page } from '@playwright/test';
 import type pg from 'pg';
@@ -231,20 +232,29 @@ export async function clickRecordDesign(
  */
 export async function clickRoleDesign(
   o: OwnerClicks,
-  role: { readonly name: string; readonly permissions: readonly string[] },
+  role: {
+    readonly name: string;
+    readonly permissions: readonly string[];
+    /** SHARED-NAMES-1: tick the box; what the preview must then say. */
+    readonly names?: RegExp;
+    /** Set when the name is an existing role's: what the preview must say. */
+    readonly changes?: RegExp;
+  },
 ) {
   await openBuilder(o);
   const form = () => o.form('Preview role');
   await o.reveal('Staff role');
   await o.fill('Role name', role.name, form());
   for (const permission of role.permissions) await o.tick(permission, form());
+  if (role.names) await o.tick(SHARED_NAMES_LABEL, form());
   await o.press('Preview role');
   const shown = await o.text();
   assert.match(
     shown,
-    /Nobody holds it until an owner assigns it\./u,
-    'the role preview does not say nobody holds it yet: ' + shown,
+    role.changes ?? /Nobody holds it until an owner assigns it\./u,
+    'the role preview does not say who holds it: ' + shown,
   );
+  if (role.names) assert.match(shown, role.names, 'the names it opens');
   const title = 'Staff role ' + role.name;
   return saveAndSend(
     o,

@@ -136,12 +136,16 @@ export function sharedNameTypes(
       !hasSharedName(entityId)
     )
       continue;
-    const reads = queries.filter(
-      (query) =>
-        target(query.permission) === permission.permissionId &&
-        target(query.sourceEntity) === entityId,
-    );
-    if (reads.length === 0 || reads.some((query) => query.legalEntityScope))
+    // A type one company owns has no list without a company; a shared one may
+    // also have some that count one company's figures.
+    if (
+      !queries.some(
+        (query) =>
+          target(query.permission) === permission.permissionId &&
+          target(query.sourceEntity) === entityId &&
+          !query.legalEntityScope,
+      )
+    )
       continue;
     found.set(entityId, {
       entityId,

@@ -3,7 +3,9 @@
 -- on northstar.runtime:scope.shared-names, which the policy evaluator reads
 -- together with a read permission of the SAME role. No table, no grant to any
 -- database role, and no change to a role that is not marked: its grants, and so
--- its version, are byte for byte what they were.
+-- its version, are byte for byte what they were. Who may give the role is
+-- 0118's own rule, unchanged: the mark is one more pair a person must hold, and
+-- a person holds one company role at a time, so all of it is held in one role.
 
 -- The marked role's grants, sorted as staff_selected_grants sorts them. Not granted.
 CREATE FUNCTION north_star_internal.staff_shared_names_grants(grants jsonb) RETURNS jsonb
@@ -44,28 +46,6 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT substr(encode(sha256(convert_to(jsonb_build_array('staff-role/v1',role_key,label,grants)::text,'UTF8')),
     'hex'),1,32)::uuid AS version, role_key, label, grants, release_id, fence FROM roles
 $$;
-
--- From 0118: what a person who is not the owner may give.
-CREATE OR REPLACE FUNCTION north_star_internal.staff_membership_within_ceiling(
-  t uuid,e uuid,p uuid,company uuid,grants jsonb
-) RETURNS boolean LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
-DECLARE marked boolean := EXISTS (SELECT FROM jsonb_array_elements(grants) pair
-  WHERE pair->>0='northstar.runtime:permission.shared_names_read'); BEGIN
-  IF NOT platform.staff_has_role(t,e,p,'staff-owner') AND EXISTS (
-    SELECT pair->>0,pair->>1 FROM jsonb_array_elements(grants) pair
-    EXCEPT
-    SELECT g.permission_id,g.resource_id
-    FROM platform.current_policy_memberships m
-    JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
-    JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-    WHERE (m.tenant_id,m.environment_id,m.principal_id,m.legal_entity_id)=(t,e,p,company)
-      AND m.staff_company_assignment AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
-      -- SHARED-NAMES-1: a role that sees shared names is given only by a person
-      -- who holds all of it in roles that see them. Holding the mark in one
-      -- role and a read in another shows that person no such name.
-      AND (NOT marked OR north_star_internal.staff_role_sees_shared_names(t,e,r.role_id))
-  ) THEN RETURN false; END IF;
-  RETURN true; END $$;
 
 -- From 0207: who loses what, told before a role change is sent.
 CREATE OR REPLACE FUNCTION platform.staff_role_holder_losses(t uuid,e uuid,handle bytea,role text,kept text[])
