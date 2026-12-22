@@ -6,14 +6,25 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 
 import {
+  parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type LinkedStepPreview,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { DATE_TIME_VALUE_VERSION } from '../../packages/canonical-model/src/date-time-field.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import {
+  loadSurfaceComposition,
+  renderCompositionActions,
+  submitCompositionAction,
+} from '../../apps/web/src/surface-composition.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { manager, visitWorld, type World } from './booking-slot-ui-world.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
@@ -31,7 +42,13 @@ export interface Reviewed {
 
 /** The configured company as the next release of the demo deployment. */
 export function edgesRelease() {
-  const { authored } = composeThreeInOne();
+  const authored = structuredClone(composeThreeInOne().authored);
+  // The demo deployment has no staff roles, so any holder of the right to
+  // approve decides here; the journeys keep the named role.
+  for (const machine of authored.stateMachines as {
+    transitions: { approval?: { approver?: unknown } }[];
+  }[])
+    for (const move of machine.transitions) delete move.approval?.approver;
   return nextPlatformRelease(
     readCompiledRelease('apps/web/release/app.compiled'),
     authored,
@@ -61,17 +78,42 @@ async function approve(
     const decider = randomUUID();
     await world.runtime.entry.run(manager, async (view) => {
       const scope = [view.tenantId, view.environmentId];
-      const role = (
+      // The named role, with the one right to approve this move.
+      const approval = (
+        parsePinnedOperationCatalog(view.projections.operation.payload).find(
+          (one) => one.operationId === operationId,
+        )!.effect as {
+          approval: { deciderPermissionId: string; deciderResourceId: string };
+        }
+      ).approval;
+      const role = randomUUID();
+      await admin.query(
+        `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
+         VALUES ($1,$2,$3,'rental-approver') ON CONFLICT DO NOTHING`,
+        [...scope, role],
+      );
+      const named = (
         await admin.query<{ role_id: string }>(
           `SELECT role_id FROM platform.current_policy_roles
-            WHERE tenant_id=$1 AND environment_id=$2 AND role_key LIKE '%rental-approver'`,
+            WHERE tenant_id=$1 AND environment_id=$2 AND role_key='rental-approver'`,
           scope,
         )
       ).rows[0]!.role_id;
+      if (named === role)
+        await admin.query(
+          `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+           VALUES ($1,$2,$3,$4,$5)`,
+          [
+            ...scope,
+            role,
+            approval.deciderPermissionId,
+            approval.deciderResourceId,
+          ],
+        );
       await admin.query(
         `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
          VALUES ($1,$2,$3,$4,$5,$6)`,
-        [...scope, randomUUID(), decider, role, COMPANY],
+        [...scope, randomUUID(), decider, named, COMPANY],
       );
       const as = (principalId: string) =>
         new AuthenticatedRequestEntryAdapter(() =>
@@ -161,7 +203,12 @@ export function edgesOver(world: World) {
       rental: (name: string, starts: string, ends: string) =>
         world.create(
           TYPES.rental,
-          { name, currency: 'CAD', starts_at: starts, ends_at: ends },
+          {
+            name,
+            currency: 'CAD',
+            starts_at: { schemaVersion: DATE_TIME_VALUE_VERSION, civil: starts },
+            ends_at: { schemaVersion: DATE_TIME_VALUE_VERSION, civil: ends },
+          },
           { customer: customer.recordId },
         ),
     };
@@ -246,6 +293,17 @@ export function edgesOver(world: World) {
       bookingRevision: held.revision,
     });
   };
+  const setDate = async (rental: string, name: string, civil: string) =>
+    world.invoke(`${TYPES.rental}_update`, {
+      recordId: rental,
+      expectedRevision: (await world.read(TYPES.rental, rental)).revision,
+      patch: {
+        [`${NS}:field.${TYPES.rental}_${name}`]: {
+          schemaVersion: DATE_TIME_VALUE_VERSION,
+          civil,
+        },
+      },
+    });
   const state = async (type: string, recordId: string) =>
     String((await world.read(type, recordId)).values[STATE(type)]).split(
       `state.${type}_`,
@@ -260,6 +318,59 @@ export function edgesOver(world: World) {
     warnings,
     agreedRental,
     book,
+    setDate,
     TYPES,
+  };
+}
+
+/** The record page's Tasks of one record, driven as a form post does. */
+export function pageOf(world: World, type: string, recordId: string) {
+  const pageId = `${NS}:surface.${type}_detail`;
+  const scope = `${NS}:parameter.${type}_get_legal_entity_scope`;
+  const url = `/?surface=${encodeURIComponent(pageId)}&record=${recordId}&${encodeURIComponent(scope)}=${COMPANY}`;
+  const { queryGateway, operationGateway, operationMediation } = world.runtime;
+  const gateways = { queryGateway, operationGateway, operationMediation };
+  let token = '';
+  const surfaceOf = (view: RequestRuntimeView) =>
+    readCompiledSurfaceManifest(view).surfaces.find(
+      (s) => s.surfaceId === pageId,
+    )!;
+  return {
+    /** The buttons and notices the page shows. */
+    async actions() {
+      return world.runtime.entry.run(manager, async (view) =>
+        renderCompositionActions(
+          surfaceOf(view),
+          await loadSurfaceComposition(
+            view,
+            surfaceOf(view),
+            await world.read(type, recordId),
+            url,
+            COMPANY,
+            gateways,
+          ),
+          view,
+        ),
+      );
+    },
+    async post(action: string, submission: Record<string, string> = {}) {
+      const response = await world.runtime.entry.run(manager, (view) =>
+        submitCompositionAction(
+          view,
+          surfaceOf(view),
+          url,
+          {
+            compositionAction: `${NS}:action.${type}_${action}`,
+            ...(token ? { taskToken: token } : {}),
+            ...submission,
+          },
+          gateways,
+          (html, _data, statusCode) => ({ html, statusCode }),
+        ),
+      );
+      token =
+        /name="taskToken" value="([^"]+)"/u.exec(response.html)?.[1] ?? token;
+      return response.html;
+    },
   };
 }

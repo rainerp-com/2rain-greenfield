@@ -1,6 +1,7 @@
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
+import { stateLabelFromId } from './linked-step-review.js';
 import {
   BOOKING_LIMITED_COMMANDS,
   bookingStateLimit,
@@ -76,6 +77,9 @@ import {
   bookingHandedOverAt,
   bookingVerbWords,
   bookingNotices,
+  holdInputs,
+  intervalInstants,
+  notAvailable,
   periodCompared,
   recordPeriod,
   bookingValue,
@@ -3884,6 +3888,48 @@ async function submitTaskStage(
   let renderData: CompositionData | null = null;
   let displayInputs: Record<string, string> = {};
   let displayChoices: Record<string, SemanticRecordDto[]> = {};
+  // BOOKING-EDGES-1 (N7): why a record offered to be booked is not free.
+  let displayTaken: ReadonlyMap<string, string> | null = null;
+  // The hours a Hold is for: those typed or reviewed, else the record's own.
+  const freeFor = (
+    current: TaskSession,
+    data: CompositionData,
+    choices: readonly SemanticRecordDto[],
+    interval: string,
+  ) => {
+    const hold = holdInputs(view, current.action);
+    if (!hold || !choices.length) return Promise.resolve(null);
+    const zone = bookingZone(data);
+    const from = current.action.inputs.find(
+      (input) => input.inputId === hold.intervalInputId,
+    )?.periodFrom;
+    return notAvailable(
+      view,
+      hold.slotId,
+      choices.map((choice) => choice.recordId),
+      (value, fieldId) => {
+        const options = (
+          presentedField(view, fieldId) as {
+            options?: readonly { optionId: string; label: string }[];
+          } | null
+        )?.options;
+        return (
+          options?.find((option) => option.optionId === value)?.label ??
+          (value.includes(':state.')
+            ? stateLabelFromId(value, choices[0]!.entityId)
+            : null)
+        );
+      },
+      intervalInstants(interval, zone) ??
+        (from
+          ? recordPeriod(from, (id) => recordValue(data.record, id), zone)
+          : null),
+      data.scope,
+      gateways.queryGateway.invoke.bind(gateways.queryGateway),
+      (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
+      (entityId) => resourceLabel(view, entityId),
+    );
+  };
   let displaySuggestions: Readonly<Record<string, readonly string[]>> = {};
   let impactRows = '';
   // Presentation is reloaded through governed reads at every response boundary.
@@ -3897,6 +3943,7 @@ async function submitTaskStage(
     renderData = null;
     displayInputs = { ...inputs };
     displayChoices = {};
+    displayTaken = null;
     if (session) {
       try {
         await readTaskJournalsFirst(
@@ -3953,6 +4000,14 @@ async function submitTaskStage(
             session.data.record.recordId,
           );
           displayChoices[input.inputId] = choices;
+          const hold = holdInputs(view, session.action);
+          if (hold?.resourceInputId === input.inputId && !preparation)
+            displayTaken = await freeFor(
+              session,
+              fresh,
+              choices,
+              inputs[hold.intervalInputId] ?? '',
+            );
           if (inputs[input.inputId]) {
             const selected = choices.find(
               (choice) => choice.recordId === inputs[input.inputId],
@@ -4967,6 +5022,29 @@ async function submitTaskStage(
         const choice = choices.find(
           (choice) => choice.recordId === inputs[input.inputId],
         );
+        // N7: not free for the hours chosen: said beside the field. The
+        // engine decides again, under its locks, when it is confirmed.
+        const hold = holdInputs(view, current.action);
+        const taken =
+          choice &&
+          hold?.resourceInputId === input.inputId &&
+          inputs[hold.intervalInputId]
+            ? (
+                await freeFor(
+                  current,
+                  current.data,
+                  [choice],
+                  inputs[hold.intervalInputId]!,
+                )
+              )?.get(choice.recordId)
+            : undefined;
+        if (taken) {
+          error = 'Complete the required inputs.';
+          fieldErrors.set(
+            input.inputId,
+            `${text(recordValue(choice!, input.labelField!.targetId))} is not available: ${taken}.`,
+          );
+        }
         if (!choice) error = 'Choose an available reference.';
         else
           referenceLabels[input.inputId] = text(
@@ -5904,11 +5982,12 @@ async function submitTaskStage(
         );
       if (input.type === 'reference' && input.query && input.labelField) {
         const choices = displayChoices[input.inputId] ?? [];
+        const hold = holdInputs(view, current.action);
         // A declared record default preselects only until a value is submitted.
         const chosen =
           current.inputs[input.inputId] ??
           referenceDefault(input, renderData, choices);
-        control = `<select name="${h(input.inputId)}"${required}${invalid}><option value="">Select…</option>${choices.map((record) => `<option value="${h(record.recordId)}" ${chosen === record.recordId ? 'selected' : ''}>${h(text(recordValue(record, input.labelField!.targetId)))}</option>`).join('')}</select>`;
+        control = `<select name="${h(input.inputId)}"${required}${invalid}><option value="">Select…</option>${referenceOptions(choices, input.labelField.targetId, chosen, hold?.resourceInputId === input.inputId ? displayTaken : null)}</select>`;
       } else if (presentation?.kind === 'derived')
         // Read-only: taken from the selected row, never from the submission.
         control = `<output class="derived-value" data-derived-input>${h(renderData ? taskColumnText(renderData, presentation.column) : '—')}</output>`;
@@ -6012,6 +6091,25 @@ async function submitTaskStage(
     const liveReview = !direct;
     return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
   });
+}
+
+/** The records a reference input offers. BOOKING-EDGES-1 (N7): the ones that
+ * are not free for the hours shown stand apart, each with its reason; other
+ * hours may suit them, so they can be chosen and are checked again. */
+function referenceOptions(
+  choices: readonly SemanticRecordDto[],
+  labelField: string,
+  chosen: string,
+  taken: ReadonlyMap<string, string> | null,
+): string {
+  const option = (record: SemanticRecordDto) => {
+    const why = taken?.get(record.recordId);
+    const label = text(recordValue(record, labelField));
+    return `<option value="${h(record.recordId)}" ${chosen === record.recordId ? 'selected' : ''}>${h(why ? `${label} (not available: ${why})` : label)}</option>`;
+  };
+  const free = choices.filter((one) => !taken?.has(one.recordId));
+  const rest = choices.filter((one) => taken?.has(one.recordId));
+  return `${free.map(option).join('')}${rest.length ? `<optgroup label="Not available for these hours">${rest.map(option).join('')}</optgroup>` : ''}`;
 }
 
 /** BOOKING-TIMES-1: one optional time, the zone named under it. */
