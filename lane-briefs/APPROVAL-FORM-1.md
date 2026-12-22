@@ -20,4 +20,5 @@ BUILD:
  2. The owner composes the approver role, gives it the Approve right, invites a person and gives them the role, all by clicking with what exists; fix wrong or missing sentences you meet.
  3. One owner-by-clicking journey from a blank company in the style and honesty rules of test/postgres/owner-clicks-second-approver.test.ts: the owner designs a record with a quote-like approval, names the role, a second person signs in and approves on the record page; someone outside the role is not offered it; the person leaves the role, the page says the approval no longer counts, the owner alone replaces it, and the move runs.
 Controls: the form saves another role than the one shown; a person outside the role is offered the form; a step done beside the browser.
+TEST DATABASE SIZE: GitHub gives a test database 256 MB (fake-docker does not enforce it). A test that installs the application and goes through several releases needs `LINEAGE_INSTALL_VOLUME` from test/helpers/postgres.ts; measure the peak and give it above 200 MB. named-approver*.test.ts are being fixed on packet/BATCH-251L: leave them.
 Out of scope: naming a person directly; notifications.
