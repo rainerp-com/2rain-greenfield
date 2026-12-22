@@ -264,6 +264,17 @@ export interface RenderedReleaseDiff {
   readonly text: string;
 }
 
+/**
+ * DOC-GRANTS-1: go-live gives the owner seat the rights a customer link needs
+ * (staff_owner_seat_sync), so approving the link approves that access change.
+ */
+const customerLinkAccess = (label: string, fields: readonly string[]) =>
+  `Access change: when this goes live, the person in the owner seat gets the right to enroll the customer and to send “${label}”, showing ${
+    fields.length
+      ? `the company name and exactly these fields: ${fields.join(', ')}`
+      : 'the company name'
+  }. No other role gets this right from this change. The owner keeps it after the link is retired.`;
+
 export function renderReleaseDiff(input: {
   readonly diff: ReleaseDiffEnvelope;
   readonly from: DiffDefinition;
@@ -1011,7 +1022,7 @@ export function renderReleaseDiff(input: {
           link.label +
           '” to ' +
           entityLabel(to, link.entityId) +
-          '. Staff can ask the verified contact on ' +
+          '. A person with the right can ask the verified contact on ' +
           link.contactRelationId +
           ' to upload ' +
           link.purpose.categoryIds.join(', ') +
@@ -1021,6 +1032,7 @@ export function renderReleaseDiff(input: {
           link.maximumLifetimeHours +
           ' hours.',
         'Each upload is scanned before it is published on the Record with its submitter.',
+        customerLinkAccess(link.label, []),
       );
       continue;
     }
@@ -1033,7 +1045,7 @@ export function renderReleaseDiff(input: {
         link.label +
         '” to ' +
         entityLabel(to, link.entityId) +
-        '. Staff can issue the published ' +
+        '. A person with the right can issue the published ' +
         (publication?.label ?? purpose.revisionId) +
         ' to the verified contact on ' +
         link.contactRelationId +
@@ -1043,6 +1055,10 @@ export function renderReleaseDiff(input: {
       'The PDF shows the company name and ' +
         purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)).join(', ') +
         '. The Record records each authorized read.',
+      customerLinkAccess(
+        link.label,
+        purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)),
+      ),
     );
     // FAB-GAPS-2: a record with no line table is locked after a decision
     // the way a line-table record is: changed only while it is in its first
