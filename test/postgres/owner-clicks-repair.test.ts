@@ -304,35 +304,35 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         );
 
         // The technician holds the permission to take the parts, but may not
-        // read the job's lines, so the task is refused before it starts. In
-        // a tab of its own, unwatched, because a refusal page answers.
+        // read the job's lines, so the task is refused before it starts.
+        // Unwatched, because a refusal page answers.
+        await w.visit(jobAddress);
+        w.stop();
         recording = false;
-        const aside = await context.newPage();
-        await aside.goto(jobAddress);
-        const blindTake = aside
-          .locator('main button')
-          .filter({ hasText: /^\s*Take work lines from stock\s*$/u })
-          .first();
-        if (!(await blindTake.isVisible()))
-          await aside
-            .locator('main details')
-            .filter({ has: blindTake })
-            .first()
-            .locator('summary')
-            .first()
-            .click();
-        await blindTake.click();
-        await aside.getByText('Task unavailable').waitFor();
+        const blindTake = second
+          .locator('main')
+          .locator('button, a')
+          .filter({ hasText: /^\s*Take work lines from stock\s*$/u });
+        assert.ok(
+          (await blindTake.count()) > 0,
+          'the technician is not offered Take: ' + (await w.text()),
+        );
+        const menus = second.locator('main details').filter({ has: blindTake });
+        for (let i = 0; i < (await menus.count()); i++)
+          await menus.nth(i).locator('summary').first().click();
+        await blindTake.filter({ visible: true }).first().click();
+        await second.getByText('Task unavailable').waitFor();
         assert.equal(
-          await aside
+          await second
             .getByRole('button', { name: /^(?:Review|Confirm)/u })
             .count(),
           0,
           'the technician could take lines they may not read',
         );
-        await aside.waitForLoadState('networkidle');
-        await aside.close();
+        await second.goto(jobAddress);
+        await second.waitForLoadState('networkidle');
         recording = true;
+        await w.watch();
         clock.mark('approval');
 
         // Clock in, and out with the short story of what was done.
