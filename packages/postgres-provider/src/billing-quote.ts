@@ -29,7 +29,7 @@ import {
   readsBeyondRecord,
   runtimeBillingRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
-import type { BilledUse } from '../../domain/src/billing/billed-period.js';
+import type { BilledUse } from '../../canonical-model/src/billed-period.js';
 import { isPlainRoleSource } from '../../canonical-model/src/engine-role-source.js';
 import { readEngineRoles } from './engine-role-reader.js';
 import {

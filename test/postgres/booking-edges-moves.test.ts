@@ -15,7 +15,7 @@ import { edgesWorld, op } from '../helpers/booking-edges-world.js';
 let opened: ReturnType<typeof edgesWorld> | undefined;
 const shared = () => (opened ??= edgesWorld('booking-edges-moves'));
 after(async () => {
-  await (await opened)?.world.close();
+  await (await opened)?.world.close().catch(() => undefined);
 });
 const refusal = (run: Promise<unknown>) =>
   run.then(

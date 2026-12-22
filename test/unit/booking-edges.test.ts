@@ -23,7 +23,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { stillHeldBy } from '../../packages/canonical-model/src/linked-step.js';
 import { MOVE_CONDITION_SENTENCES } from '../../packages/canonical-model/src/move-condition.js';
-import { billedPeriodWords } from '../../packages/domain/src/billing/billed-period.js';
+import { billedPeriodWords } from '../../packages/canonical-model/src/billed-period.js';
 import { composeThreeInOne, TYPES } from '../helpers/three-in-one-setup.js';
 
 type Row = Record<string, unknown>;

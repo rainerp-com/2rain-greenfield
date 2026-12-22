@@ -1,0 +1,12 @@
+{
+  "packet": "BOOKING-EDGES-1",
+  "rationale": {
+    "unobserved": "BOOKING-EDGES-1 adds two optional keys that no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. A transition's conditions (what the owner wants looked at before a move, and whether it is refused or warned) are set only by the guardMove member; their execution evidence is test/postgres/booking-edges-moves.test.ts (a job does not close while its unit is in repair, a job without a unit does, a booked unit warns on its own move and through a linked one, a booking's record is named only to its reader) and test/unit/booking-edges.test.ts (form and assistant draft the same member, and a move whose linked step does what the condition asks carries none). An interval input's periodFrom (the two dates of the record a Hold starts from) is set only by addBookingSlotTasks; its execution evidence is test/postgres/booking-edges-hold.test.ts (the hours are the record's, other hours are compared, a later change is said and moves nothing)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].conditions.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].kind",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].otherwise",
+    "authoredLanguage:$.surfaces[].composition.actions[].inputs[].periodFrom.$presence"
+  ]
+}
