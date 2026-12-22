@@ -24,6 +24,13 @@ import {
   type CustomizationPatch,
 } from './patch.js';
 import { relationLabels } from './relation-labels.js';
+import {
+  draftGoodsBack,
+  goodsBackSource,
+  NO_COSTED_ARRIVAL,
+  savedGoodsBack,
+  type GoodsBackChoice,
+} from './supplier-return-draft.js';
 import { timeEntriesTargets } from './time-clock.js';
 
 /**
@@ -36,6 +43,8 @@ import { timeEntriesTargets } from './time-clock.js';
 export interface RecordAdditions {
   readonly timeEntries?: true;
   readonly recordCost?: true;
+  /** SUPPLIER-CREDIT-1: goods of an arrival can go back; alone in its change. */
+  readonly goodsBack?: GoodsBackChoice;
   readonly invoice?: {
     readonly label: string;
     readonly prefix: string;
@@ -64,6 +73,8 @@ export interface RecordAdditionOffers {
   readonly label: string;
   readonly timeEntries: RecordAdditionOffer;
   readonly recordCost: RecordAdditionOffer;
+  /** Only on a record type that receives stock at its own cost. */
+  readonly goodsBack?: RecordAdditionOffer;
   /** What else to know before billing here; `stockCaution` goes with the
    * box `recordCost` alone. */
   readonly billingCautions: readonly string[];
@@ -330,6 +341,15 @@ export function recordAdditionOffers(
         : { state: 'present' };
   const costBrings = typeof cost !== 'string' && changesStorage(cost);
   const stockCaution = stockAccountsCaution(base);
+  const goods = goodsBackSource(base, entityId);
+  const goodsBack: RecordAdditionOffer | undefined =
+    goods === 'present'
+      ? { state: 'present' }
+      : typeof goods !== 'string'
+        ? OFFERED
+        : goods === NO_COSTED_ARRIVAL
+          ? undefined
+          : no(goods);
   return {
     entityId,
     label: String(entity.label),
@@ -344,6 +364,7 @@ export function recordAdditionOffers(
             billable || (linked.state === 'offered' && costBrings),
           ),
     recordCost: costBrings ? linked : carried(linked, billable),
+    ...(goodsBack && { goodsBack }),
     invoice: billed(base, entityId)
       ? { state: 'present', choices: [] }
       : !amounts.length
@@ -404,12 +425,18 @@ export function draftRecordAdditions(
   if (
     !offers ||
     !choice ||
-    !keysOf(choice, ['timeEntries', 'recordCost', 'invoice']) ||
+    !keysOf(choice, ['timeEntries', 'recordCost', 'goodsBack', 'invoice']) ||
     (choice.timeEntries === undefined &&
       choice.recordCost === undefined &&
+      choice.goodsBack === undefined &&
       choice.invoice === undefined)
   )
     return null;
+  if (choice.goodsBack !== undefined)
+    return Object.keys(choice).length === 1 &&
+      offers.goodsBack?.state === 'offered'
+      ? draftGoodsBack(authored, entityId, choice.goodsBack)
+      : null;
   for (const box of ['timeEntries', 'recordCost'] as const)
     if (
       choice[box] !== undefined &&
@@ -471,6 +498,17 @@ export function savedRecordAdditions(
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return undefined;
   const members = parsed.patch.patches;
+  const goods = savedGoodsBack(members);
+  if (goods) {
+    const boxes = { goodsBack: goods.choice };
+    const again = parseCustomizationPatch(
+      draftRecordAdditions(authored, goods.target, boxes),
+    );
+    return again.status === 'parsed' &&
+      isDeepStrictEqual(preparePatchForRecording(again.patch), patch)
+      ? { target: goods.target, boxes }
+      : undefined;
+  }
   const time = members.find((m) => m.kind === 'addTimeEntries');
   const cost = members.find((m) => m.kind === 'declareLineStock');
   const at = members.findIndex((m) => m.kind === 'declareDocumentGeneration');

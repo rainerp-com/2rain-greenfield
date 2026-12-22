@@ -55,6 +55,11 @@ export const DeclareOpenItemSchema = z.strictObject({
   lines: z.strictObject({ relation: id, amountField: id }).optional(),
   /** A line-less item: its entered amount. */
   amountField: id.optional(),
+  /** SUPPLIER-CREDIT-1: a supplier credit for goods sent back: its required
+   * link to the return, its lines' to the return line and their quantity. */
+  returnedGoods: z
+    .strictObject({ return: id, line: id, quantity: id })
+    .optional(),
   /** State IDs of the record type's lifecycle. */
   states: z.strictObject({
     draft: id,
@@ -403,6 +408,15 @@ export function applyDeclareOpenItem(
       ...(patch.amountField === undefined
         ? {}
         : { amountFieldId: patch.amountField }),
+      ...(patch.returnedGoods === undefined
+        ? {}
+        : {
+            returned: {
+              returnRelationId: patch.returnedGoods.return,
+              lineRelationId: patch.returnedGoods.line,
+              quantityFieldId: patch.returnedGoods.quantity,
+            },
+          }),
       states: { machineId, ...patch.states },
       issue: {
         operationId: String(issue.operationId),

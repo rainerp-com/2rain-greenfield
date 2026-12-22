@@ -492,6 +492,9 @@ function docgenExecutor(
                 lineColumns.push(
                   `(COALESCE(${needed},0) - COALESCE(${have},0))`,
                 );
+              // SUPPLIER-CREDIT-1: the new line's link to the line it came from.
+              if (target.lines.backLinkRelationId)
+                lineColumns.push('record_id');
               const numberField = docgenLineNumberFieldId(sourceLines.entityId);
               const numbered = sourceLines.columns.some(
                 (c) => c.canonicalFieldId === numberField,
@@ -675,6 +678,9 @@ function docgenExecutor(
                 ...target.lines!.map,
                 ...(target.lines!.shortfall
                   ? [{ to: target.lines!.shortfall.toFieldId }]
+                  : []),
+                ...(target.lines!.backLinkRelationId
+                  ? [{ to: target.lines!.backLinkRelationId }]
                   : []),
               ].forEach(({ to }, k) => {
                 const raw = cells[k] ?? null;

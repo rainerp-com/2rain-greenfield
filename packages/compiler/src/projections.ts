@@ -10,6 +10,8 @@ import {
   DOCGEN_RATED_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_LINE_UNIT_SURFACE_READER,
+  DOCGEN_LINE_LINK_SURFACE_READER,
+  declaresGenerationLineLink,
   DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
@@ -1164,6 +1166,10 @@ export function lowerBaseProjectionPayloads(
           (g) => g.target.kind === 'create' && g.target.lines?.unit,
         )
           ? DOCGEN_LINE_UNIT_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // SUPPLIER-CREDIT-1: each new line links to the line it came from.
+        declaresGenerationLineLink(generations)
+          ? DOCGEN_LINE_LINK_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // BILLABLE-SOURCES-1: a collect generation needs its reader.
         generations.some((g) => g.target.kind === 'collect')

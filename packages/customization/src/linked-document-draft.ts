@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   type V6AuthoredApplicationPackage,
   COMPANY_ACCESS_INDEX,
+  PRICE_DIFFERENCE_ROLE,
   isOpenItemIssue,
   itemFlowsOf,
   bindOpenItems,
@@ -42,6 +43,7 @@ import { applyCustomizationPatches } from './apply.js';
 import { hasStockCostInputs } from './line-stock.js';
 import { lineStockTargets, draftLineStock } from './line-stock-draft.js';
 import { journalCostObjectTargets } from './targets.js';
+import { goodsReturnOf } from './supplier-return-draft.js';
 import { timeEntriesChange } from './time-clock.js';
 import {
   draftStockedBooking,
@@ -1370,6 +1372,8 @@ export function openDocument(
   direction: 'receivable' | 'payable' = 'receivable',
   /** A credit note: lined, against this account instead of cash. */
   creditRole?: string,
+  /** SUPPLIER-CREDIT-1: the return and its lines a supplier credit is for. */
+  goods?: { readonly entity: string; readonly lines: string },
 ) {
   const lined = side === 'debit' || creditRole !== undefined;
   const id = (kind: string, local: string) =>
@@ -1425,12 +1429,31 @@ export function openDocument(
             label: 'Lines',
             fields: [
               { label: 'Item', type: 'text' },
+              ...(goods ? [requiredQuantity('Quantity')] : []),
               { label: 'Amount', type: 'money', currency },
             ],
           },
         ]
       : []),
     { kind: 'addLink', entity, label: party, target, required: true },
+    ...(goods
+      ? [
+          {
+            kind: 'addLink',
+            entity,
+            label: 'Goods sent back',
+            target: goods.entity,
+            required: true,
+          },
+          {
+            kind: 'addLink',
+            entity: lineTableEntityId(entity),
+            label: 'Line sent back',
+            target: goods.lines,
+            required: true,
+          },
+        ]
+      : []),
     {
       kind: 'declareOpenItem',
       entity,
@@ -1452,6 +1475,13 @@ export function openDocument(
             },
           }
         : { amountField: field('amount') }),
+      ...(goods && {
+        returnedGoods: {
+          return: id('relation', 'goods_sent_back'),
+          line: id('relation', 'lines_line_sent_back'),
+          quantity: field('lines_quantity'),
+        },
+      }),
       states: {
         draft: id('state', 'draft'),
         open: id('state', 'open'),
@@ -1490,7 +1520,28 @@ export function staffSettlementTargets(
     direction: 'receivable' | 'payable';
     stock: boolean;
     recognized: boolean;
+    /** SUPPLIER-CREDIT-1: the return whose goods this bill type billed. */
+    goods?: { entity: string; lines: string };
   }[] = [];
+  // Only a bill compared with what arrived, without sales tax, clears goods.
+  const goodsOf = (item: {
+    entityId: string;
+    posting?:
+      | { counterRole: { stockLines?: { receiptLink: string } | undefined } }
+      | undefined;
+  }) => {
+    const link = item.posting?.counterRole.stockLines?.receiptLink;
+    const line = model.relations.find((r) => r.relationId === link)
+      ?.targetEntity.targetId;
+    return line &&
+      model.openItemPostings?.some(
+        (rule) =>
+          rule.openItemEntityId === item.entityId && rule.receiptComparison,
+      ) &&
+      !model.documentTaxes?.some((tax) => tax.entityId === item.entityId)
+      ? goodsReturnOf(authored, line)
+      : undefined;
+  };
   for (const op of result.binding.operations.values()) {
     if (!isOpenItemIssue(op)) continue;
     const item = op.item;
@@ -1525,6 +1576,7 @@ export function staffSettlementTargets(
       stock: !!item.posting.counterRole.stockLines,
       // Its lines' revenue may still be deferred over the coming months.
       recognized: !!item.posting.counterRole.recognition,
+      ...(goodsOf(item) && { goods: goodsOf(item)! }),
     });
   }
   const key = (label: string) =>
@@ -1599,6 +1651,8 @@ export function draftSettlement(
     staffCreditRoleLabel(target.direction, creditRole) === undefined
   )
     return null;
+  const goods = creditRole === PRICE_DIFFERENCE_ROLE ? target.goods : undefined;
+  if (creditRole === PRICE_DIFFERENCE_ROLE && !goods) return null;
   const outgoing = target.direction === 'payable';
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
   const application = recordTypeEntityId(
@@ -1617,6 +1671,7 @@ export function draftSettlement(
         'credit',
         target.direction,
         creditRole,
+        goods,
       ),
       ...applicationDocument(
         application,
@@ -2249,7 +2304,11 @@ export function matchesLinkedDocument(
       }
       // OWNER-PURCHASE-2: a credit note and its application, rebuilt whole
       // from the bill or invoice type, the account and the names.
-      const [, credit, against, use, , target] = rest;
+      // SUPPLIER-CREDIT-1: one for goods sent back has two links more.
+      const [, credit, against, use, , target] =
+        rest[1]?.kind === 'addLink' && rest[2]?.kind === 'addLink'
+          ? [rest[0], ...rest.slice(3)]
+          : rest;
       if (
         credit?.kind === 'declareOpenItem' &&
         credit.side === 'credit' &&

@@ -144,6 +144,8 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
            * of the new line ("order only what the job is short of").
            */
           short: z.strictObject({ needed: id, have: id, into: id }).optional(),
+          /** SUPPLIER-CREDIT-1: a link on the new line to the line it is of. */
+          backLink: id.optional(),
         })
         .optional(),
       /**
@@ -152,6 +154,9 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
        */
       perLine: z.strictObject({ relation: id }).optional(),
       repeat: z.enum(['once', 'eachPress']).default('once'),
+      /** SUPPLIER-CREDIT-1: a date and time of the new record that is the
+       * moment the button is pressed. */
+      stamp: id.optional(),
     }),
     z.strictObject({
       kind: z.literal('bill'),
