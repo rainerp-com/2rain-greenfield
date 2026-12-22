@@ -1109,7 +1109,7 @@ test('an open-item machine admits all ten bound moves, and offers every source f
     grants: { queries: [], operations: [] },
   };
   const compiled = compileOpenItems(
-    { ...authored, workflows: [workflow] },
+    withoutNumberInputs({ ...authored, workflows: [workflow] }),
     bindings,
   );
   assert.ok(

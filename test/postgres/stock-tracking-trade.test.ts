@@ -229,8 +229,10 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
       },
     );
 
+    // The sale's own shipment, read before any correction joins the order.
+    let sent: Awaited<ReturnType<typeof w.lastShipment>> | undefined;
     const corrections = async () => {
-      const shipped = await w.lastShipment(sale.orderId);
+      const shipped = (sent ??= await w.lastShipment(sale.orderId));
       const left = await w.movementsOf(shipped.shipmentId);
       const correction = async (
         kind: 'correction' | 'reversal',
