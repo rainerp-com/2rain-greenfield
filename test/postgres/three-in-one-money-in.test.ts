@@ -3,7 +3,7 @@
  * MONEY-TO-BANK-1, customers' money: the configured company takes two
  * payments, banks them in one deposit and undoes it; two people then bank
  * them at the same moment and one is told so; a refund leaves the account
- * the owner picks. Straight-to-bank payments: `three-in-one-money-direct`.
+ * the owner picks. Straight-to-bank payments: `owner-clicks-bank-receipt`.
  * All by clicking. At the end undeposited funds is zero and
  * the bank holds exactly what came in less what went out.
  */

@@ -22,6 +22,8 @@ import {
   draftCustomerReceipt,
   draftLinkedDocument,
   draftPatchFromRequest,
+  draftSettlement,
+  draftSupplierSettlement,
   matchesLinkedDocument,
   parseCustomizationPatch,
   pinCompiledPostings,
@@ -294,4 +296,53 @@ test('MONEY-TO-BANK-1: approval rebuilds a payment type that goes straight to th
         false,
         `approval accepts ${roles.join(' and ')} with ${usual} first`,
       );
+});
+
+test('MONEY-TO-BANK-1: a supplier payment posts to cash without the choice, is approved as before, and never takes it', () => {
+  const pinned = (authored: Json, change: CustomizationPatch) => {
+    const applied = applyCustomizationPatches(
+      authored,
+      [change],
+      undefined,
+      true,
+    );
+    assert.ok(applied.status === 'applied', JSON.stringify(applied));
+    const after = applied.authored as Json;
+    return {
+      after,
+      saved: pinCompiledPostings(change, normalizeApplicationPackage(after)),
+    };
+  };
+  const { after: billed } = pinned(
+    base,
+    recorded(
+      draftSupplierSettlement(base, 'Expense bill', {
+        target: party,
+        prefix: 'EB',
+        paymentLabel: 'Expense payment',
+        paymentPrefix: 'EP',
+        applicationLabel: 'Expense allocation',
+      }),
+    ),
+  );
+  const choice = {
+    target: ns + 'entity.custom_expense_bill',
+    prefix: 'SP',
+    applicationLabel: 'Second allocation',
+  };
+  const { saved } = pinned(
+    billed,
+    recorded(draftSettlement(billed, 'Second payment', choice)),
+  );
+  assert.ok(JSON.stringify(saved).includes('northstar.ledger:role.cash'));
+  assert.equal(
+    matchesLinkedDocument(billed, saved),
+    true,
+    'a supplier payment can no longer be approved',
+  );
+  assert.equal(
+    draftSettlement(billed, 'Second payment', { ...choice, goesTo: 'bank' }),
+    null,
+    'money paid out was offered the received-money choice',
+  );
 });
