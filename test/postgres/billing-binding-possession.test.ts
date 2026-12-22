@@ -168,9 +168,16 @@ test(
           s: Awaited<ReturnType<typeof rental>>,
           out: BookingStep,
           at: number,
+          effectiveAt?: number,
         ) => {
           await clock(at);
-          const back = await s.book('return', { ...step(out), reason: null });
+          const back = await s.book('return', {
+            ...step(out),
+            ...(effectiveAt !== undefined && {
+              effectiveAt: new Date(effectiveAt).toISOString(),
+            }),
+            reason: effectiveAt === undefined ? null : 'Written down later',
+          });
           assert.equal(back.state, 'returned');
           return back;
         };
@@ -295,6 +302,34 @@ test(
               (await s.lines()).map((l) => l.amount),
               ['90.00'],
               'the back-dated hand-over must start the charge (lost or invented days)',
+            );
+          },
+        );
+
+        await t.test(
+          'a hand-over and a return both recorded late bill the days between the two stated times',
+          async () => {
+            // Agreed five days. Both are recorded six days ago: out eight days
+            // ago, back seven days ago.
+            const s = await rental('Both late', -9, -4);
+            const recordedAt = (await midnight(-6)) + HOUR;
+            const out = await handOver(
+              s,
+              recordedAt,
+              await midnight(-8),
+              'Written down later',
+            );
+            await giveBack(s, out, recordedAt + HOUR, await midnight(-7));
+            const [leg] = await s.possession(out.bookingId);
+            assert.deepEqual(
+              [Date.parse(leg!.start), Date.parse(leg!.end!)],
+              [await midnight(-8), await midnight(-7)],
+            );
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            assert.deepEqual(
+              (await s.lines()).map((l) => l.amount),
+              ['30.00'],
+              'one day between the two stated times must be billed, not the days until it was written down',
             );
           },
         );

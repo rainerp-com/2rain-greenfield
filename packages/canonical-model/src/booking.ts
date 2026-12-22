@@ -8,6 +8,7 @@ export {
   BookingResourceBlocks,
   BookingResourcePlan,
   BookingResourceEligibility,
+  MAX_BOOKING_BACKDATE_DAYS,
 } from './booking-binding-schema.js';
 import {
   anyOfTextEqualities,

@@ -7,6 +7,7 @@ import {
   type StaffLineColumn,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
+import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
 import {
   type MapFrameDocument,
@@ -650,7 +651,9 @@ async function handleRequest(
           (form.chargePrefix === undefined ? 0 : 1) +
           (form.chargeComparison === undefined ? 0 : 1) +
           (chain ? 2 : 0) +
-          (booking ? bookingControls.length : 0) +
+          (booking
+            ? bookingControls.filter((key) => Object.hasOwn(form, key)).length
+            : 0) +
           (receipt ? 3 : 0) +
           (refund ? 3 : 0) +
           (role ? 1 : 0) +
@@ -1538,6 +1541,7 @@ const bookingControls = [
   'previewBookedItem',
   'previewBookedHome',
   'previewBookedOut',
+  'previewBookedLate',
 ];
 const lineControlNames = [
   ...bookingControls,
@@ -1642,19 +1646,24 @@ function previewCharge(form: Readonly<Record<string, string>>) {
   };
 }
 
-/** UNIT-STOCK-2: the four names beside the booking record's own. */
+/** UNIT-STOCK-2: the four names beside the booking record's own, and how many
+ * days late a move may be recorded. */
 function previewBooking(form: Readonly<Record<string, string>>) {
   if (!bookingControls.some((key) => Object.hasOwn(form, key)))
     return undefined;
-  const [record, itemLink, homeLink, outLink] = bookingControls.map((key) =>
-    form[key]?.trim(),
+  const [record, itemLink, homeLink, outLink, late] = bookingControls.map(
+    (key) => form[key]?.trim(),
   );
+  const lateDays = Number(late || 0);
   return record &&
     itemLink &&
     homeLink &&
     outLink &&
-    [record, itemLink, homeLink, outLink].every((name) => name.length <= 80)
-    ? { record, itemLink, homeLink, outLink }
+    [record, itemLink, homeLink, outLink].every((name) => name.length <= 80) &&
+    Number.isInteger(lateDays) &&
+    lateDays >= 0 &&
+    lateDays <= MAX_BOOKING_BACKDATE_DAYS
+    ? { record, itemLink, homeLink, outLink, ...(lateDays && { lateDays }) }
     : null;
 }
 

@@ -6,6 +6,7 @@ import {
   BOOKING_USAGE_BINDING,
   BOOKING_USAGE_CAPABILITY,
   CanonicalIdSchema,
+  MAX_BOOKING_BACKDATE_DAYS,
   canonicalize,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -58,8 +59,6 @@ const VERB_ID: Record<Verb3, string> = {
   start: 'start',
   return: 'return',
 };
-/** The days a hand-over or return may be recorded late, at most (§3.2). */
-export const MAX_BOOKING_BACKDATE_DAYS = 31;
 export const DEFAULT_CORRECTION_AGE_DAYS = 31;
 export const BOOKING_SLOT_ROLE = /^[a-z][a-z0-9_]{0,39}$/u;
 export const DEFAULT_BOOKING_HOLD_SECONDS = 900;
