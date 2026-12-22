@@ -48,6 +48,7 @@ Sandbox, Node 22.22.2, PostgreSQL 16 via fake-docker, vendored zone data.
 - Unit: the 161 files that reach the changed code, 2445/2445.
 - Architecture, all files: 394/401. Six reds are the sandbox-only ones APPROVAL-FORM-1 lists (container guard 3, lock deadline 1, lease 2); the shard budget was this packet's, fixed and re-run green.
 - Typecheck, eslint, prettier, `regen-shared --check`, `check-expected-red.sh` (4899 entries): clean. `db/schema.snapshot.json` regenerated; the replay snapshot was regenerated and did not change.
+- Preflight: every step but lock-observability, which needs a folder root cannot write (as APPROVAL-FORM-1).
 - Not run: full CI, browser specs, `owner-clicks-repair` after its helper was split, other PostgreSQL files.
 
 ## Test it yourself
