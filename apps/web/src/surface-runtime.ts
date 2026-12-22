@@ -2143,8 +2143,11 @@ async function renderSurfaceRuntimeWithDataInContext(
             ]),
           )
           .digest('hex');
-        const submitted = reads.preview ?? reads.ask;
-        if (submitted && base !== submitted.base)
+        if (reads.preview && base !== reads.preview.base)
+          return renderApplicationDiagnostic(409, {
+            code: 'FIELD_PREVIEW_STALE',
+          });
+        if (reads.ask && base !== reads.ask.base)
           return renderApplicationDiagnostic(409, {
             code: 'FIELD_PREVIEW_STALE',
           });

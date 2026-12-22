@@ -213,6 +213,18 @@ test('the assistant fills in the new record form; only the person previews and s
         );
         assert.equal(forced.status, 400);
 
+        const asked = turns.length;
+        const stale = await visit(
+          builder,
+          new URLSearchParams({
+            _csrf: csrf(handle),
+            previewBase: 'f'.repeat(64),
+            previewAsk: words,
+          }),
+        );
+        assert.equal(stale.status, 409, 'a stale page asked the model');
+        assert.equal(turns.length, asked);
+
         // 6. The model fails: a plain sentence, the form still works.
         const askAs = (request: string) =>
           visit(
