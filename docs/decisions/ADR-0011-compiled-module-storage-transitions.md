@@ -402,7 +402,8 @@ with its design. An object a recorded step applied, and everything of a release
 that is or was live, may never be missing. A plan that entered an attempt and
 never switched explains the columns it added, and its rules only where they
 stand on columns no live design names; every kind so admitted accepts an empty
-value. A design that names such a column with other rules is refused. A rule on a
+value. An index that is not unique enforces nothing and is explained over any
+column. A design that names such a column with other rules is refused. A rule on a
 live column and a column a backfill wrote stay unaccounted. A platform upgrade's
 generation is EXPIRED only once the live fence has moved past it. Nothing is
 dropped.

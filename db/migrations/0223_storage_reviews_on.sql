@@ -4,7 +4,8 @@
 -- every staff storage review at ANOTHER_REVIEW_PENDING for ever, and a lapsed
 -- one stayed a live root for ever. An upgrade's preparation admits another
 -- approval while the live fence is the one it names, so it can still go live
--- after a failure. Hence two rules:
+-- after a failure (after its storage was finished, READY_TO_SWAP, only under
+-- the approval that finished it). Hence two rules:
 --   * it is settled (EXPIRED) only once the live fence has moved past it: the
 --     switch compares that fence and no approval can name it again. Never one
 --     that is live, was ever live, switched or may have switched;
