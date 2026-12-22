@@ -368,7 +368,7 @@ export function bookingVerb(operation: string): string {
 }
 
 /**
- * BILL-TAKEN-1: the database's refusals of a billed stock quantity (0223), in
+ * BILL-TAKEN-1: the database's refusals of a billed stock quantity (supplied_quantity_claims), in
  * plain words. They name no record: the press names the line and the bill
  * itself when it can see the reason before it writes.
  */

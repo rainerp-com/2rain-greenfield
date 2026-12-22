@@ -830,32 +830,28 @@ export function draftLinkedDocument(
       if (!model) return null;
       // Use the same eligible mappings as standalone line billing. Never
       // fall back to a different amount, customer, or an existing invoice.
-      const amount = lineAmountId(entity, invoice.amountLabel);
+      const total = lineAmountId(entity, invoice.amountLabel);
+      // BILL-TAKEN-1: with a price per unit, the price is what is billed.
+      const taken = invoice.priceLabel !== undefined;
+      const amount = taken ? lineAmountId(entity, invoice.priceLabel) : total;
       const customer =
         entity.replace(':entity.', ':relation.') +
         '_' +
         slug(headerReference.label.trim());
-      const price =
-        invoice.priceLabel === undefined
-          ? undefined
-          : lineAmountId(entity, invoice.priceLabel);
       const choices = (
-        price === undefined
-          ? lineBillingTargets(model)
-          : takenBillingTargets(model)
+        taken ? takenBillingTargets(model) : lineBillingTargets(model)
       ).filter(
         (t) =>
           t.source === entity &&
           t.document === bill &&
           t.customer === customer &&
-          t.amount === (price ?? amount),
+          t.amount === amount,
       );
       if (choices.length !== 1) return null;
-      const member =
-        price === undefined
-          ? draftLineBilling(choices, lineBillingKey(choices[0]!), 'Bill lines')
-              .member
-          : lineBillingMember(choices[0]!, 'Bill what was taken', amount);
+      const member = taken
+        ? lineBillingMember(choices[0]!, 'Bill what was taken', total)
+        : draftLineBilling(choices, lineBillingKey(choices[0]!), 'Bill lines')
+            .member;
       return { ...order, patches: [...enlarged.patches, member] };
     }
     const patches = [...change.patches, lifecycle, flow];

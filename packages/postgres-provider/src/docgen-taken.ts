@@ -15,7 +15,7 @@ import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
  * BILL-TAKEN-1 (design BILL-SHIPPED-1, slice 1): what a source record's lines
  * took from stock, one unit per line of a confirmed (Taken) slip, with what
  * is still out of it by the stock movements themselves
- * (`north_star_internal.stock_line_out`, 0223), never by the slip's own
+ * (`north_star_internal.stock_line_out`, supplied_quantity_claims), never by the slip's own
  * number. `docgen-bill.ts` reviews, withdraws and drafts them; the database
  * enforces the same rules again when the rows are written and issued.
  */

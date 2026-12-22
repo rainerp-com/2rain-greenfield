@@ -3079,7 +3079,7 @@ export async function recordSuppliedLines(
       }[];
       /** X5-DOCGEN slice 2 (0159): consumed among draft and issued rows. */
       readonly consumeOnce?: boolean;
-      /** BILL-TAKEN-1 (0223): the stock quantity this line bills, once. */
+      /** BILL-TAKEN-1 (supplied_quantity_claims): the stock quantity this line bills, once. */
       readonly claim?: {
         readonly quantityLineId: string;
         readonly originLineId: string;

@@ -1121,7 +1121,8 @@ function billProblem(
   if ((bill.lines.kind === 'taken') !== (bill.earned.kind === 'taken'))
     return `${decl.label}: a line billed by what it took is earned on the day it was taken, and only such a line is.`;
   // A stored amount of the line, in the currency the bill is in.
-  const amountIn = (fieldId: string, ask: string): Field | string => {
+  // Null: the field is no such amount.
+  const amountIn = (fieldId: string): Field | string | null => {
     const amount = fieldOn(lines.entityId, fieldId);
     const kind = amount?.fieldType.kind;
     const currency = amount && lineAmountCurrency(def, amount);
@@ -1131,7 +1132,7 @@ function billProblem(
       (kind !== 'moneyFieldType' && kind !== 'exactDecimalFieldType') ||
       !currency
     )
-      return ask;
+      return null;
     // Fix round 1: a fixed-currency amount bills only in that fixed code; a
     // stored currency field could name another and mislabel every cent.
     if (
@@ -1150,31 +1151,23 @@ function billProblem(
   };
   if (bill.lines.kind === 'relation') {
     // A11: a stored amount of the line, in cents at most.
-    const ask = `Choose an amount of ${lines.label} to bill: a stored amount in a currency.`;
-    const whole = fieldOn(lines.entityId, bill.lines.amountFieldId);
-    if (
-      whole &&
-      lineAmountCurrency(def, whole) &&
-      !readOnlyComputed(def).has(whole.fieldId) &&
-      'scale' in whole.fieldType &&
-      whole.fieldType.scale > 2
-    )
-      return `${whole.label} keeps more than 2 decimals; invoices hold cents.`;
-    const amount = amountIn(bill.lines.amountFieldId, ask);
+    const amount = amountIn(bill.lines.amountFieldId);
+    if (!amount)
+      return `Choose an amount of ${lines.label} to bill: a stored amount in a currency.`;
     if (typeof amount === 'string') return amount;
+    if ('scale' in amount.fieldType && amount.fieldType.scale > 2)
+      return `${amount.label} keeps more than 2 decimals; invoices hold cents.`;
   } else {
     const taken = takenProblem(def, bill.lines, source, lines);
     if (taken) return taken;
-    const price = amountIn(
-      bill.lines.priceFieldId,
-      `Choose a price of ${lines.label}: a stored amount in a currency.`,
-    );
+    const price = amountIn(bill.lines.priceFieldId);
+    if (!price)
+      return `Choose a price of ${lines.label}: a stored amount in a currency.`;
     if (typeof price === 'string') return price;
     if (bill.lines.totalFieldId !== undefined) {
-      const total = amountIn(
-        bill.lines.totalFieldId,
-        `Choose a total of ${lines.label} to compare with: a stored amount in a currency.`,
-      );
+      const total = amountIn(bill.lines.totalFieldId);
+      if (!total)
+        return `Choose a total of ${lines.label} to compare with: a stored amount in a currency.`;
       if (typeof total === 'string') return total;
       if (total.fieldId === price.fieldId)
         return `Choose a price and a total of ${lines.label} that are two fields.`;

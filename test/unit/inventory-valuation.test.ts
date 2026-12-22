@@ -11,6 +11,7 @@ import {
 } from '../../packages/postgres-provider/src/inventory-shipment-cost.js';
 import {
   itemCostFigures,
+  landedCoverageSentence,
   replayInventoryValue,
   display,
   divide,
@@ -695,6 +696,7 @@ import {
   type BookInputs,
   frozenCostBook,
 } from '../../packages/postgres-provider/src/document-stock-cost.js';
+import { readableCostBook } from '../../packages/postgres-provider/src/frozen-cost-book.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 const bookInput = (
   history: CostMovement[],
@@ -1169,4 +1171,107 @@ test('OWNER-DISTRIBUTION-1: a receipt dated before booked stock is refused in wo
     'Stock of this item has already moved at a later date and time, and its cost is fixed. Enter a date and time after that, then try again.',
     'the refusal has no plain sentence',
   );
+});
+
+/** Ten received at CAD 8 on a built-in receipt, its cost stored when it was
+ * posted, with CAD 10 of charges on its live supplier bill. */
+function chargedReceipt() {
+  const receipt = movement('1', '10');
+  const rational = (n: string) => ({ n, d: '1' });
+  return {
+    history: [receipt],
+    receipts: costs([['1', '8']]),
+    charges: new Map([['1', { n: 10n, d: 1n }]]),
+    book: {
+      facts: {
+        '1': {
+          disposition: 'complete' as const,
+          coverageReason: null,
+          unvaluedQuantityDelta: rational('0'),
+          components: [
+            {
+              currency: 'CAD',
+              minorScale: 2,
+              coveredQuantityDelta: rational('10'),
+              unitCost: rational('8'),
+              valueDelta: rational('80'),
+              minorDelta: '8000',
+            },
+          ],
+        },
+      },
+      withheld: [] as string[],
+      minorUnits: { CAD: 2 },
+    },
+  };
+}
+
+test('OWNER-DISTRIBUTION-1: a receipt with a posted cost keeps the ledger value, and the page says its bill charges are not in it', () => {
+  const { history, receipts, charges, book } = chargedReceipt();
+  const stated = (frozen?: ReturnType<typeof readableCostBook>) => [
+    itemCostFigures(
+      replayInventoryValue(history, receipts, charges, frozen).items.get(
+        'item',
+      ),
+    ).inventory_value,
+    landedCoverageSentence('item', history, charges, frozen),
+  ];
+  assert.deepEqual(stated(), [
+    'CAD 90.00',
+    'Allocated by actual receipt value',
+  ]);
+  assert.deepEqual(
+    stated(readableCostBook(book, history)),
+    [
+      'CAD 80.00',
+      'Freight and other bill charges are not included: the receipts have a posted cost',
+    ],
+    'the sentence claims charges the value does not hold',
+  );
+  // One receipt before stock accounting was on, one after it.
+  history.push(movement('2', '10'));
+  receipts.set(JSON.stringify(['2', '2']), {
+    ...receipts.get(JSON.stringify(['1', '1']))!,
+  });
+  charges.set('2', { n: 5n, d: 1n });
+  assert.deepEqual(stated(readableCostBook(book, history)), [
+    'CAD 165.00',
+    'Freight and other bill charges are included only for receipts without a posted cost',
+  ]);
+});
+
+test('OWNER-DISTRIBUTION-1: an item with one withheld cost is stated from none of its stored costs, and other items keep theirs', () => {
+  const { history, receipts, charges, book } = chargedReceipt();
+  const readable = { ...fresh('2', '4') };
+  const hidden = { ...fresh('3', '4') };
+  const other = { ...fresh('4', '4'), item: 'other' };
+  history.push(readable, hidden, other);
+  const lot = {
+    ...book.facts['1'],
+    components: [
+      {
+        ...book.facts['1'].components[0]!,
+        coveredQuantityDelta: { n: '4', d: '1' },
+        minorDelta: '1000',
+      },
+    ],
+  };
+  const facts = { ...book.facts, '2': lot, '4': lot };
+  const frozen = readableCostBook({ ...book, facts, withheld: ['3'] }, history);
+  const items = replayInventoryValue(history, receipts, charges, frozen).items;
+  const shown = (item: string) => {
+    const f = itemCostFigures(items.get(item));
+    return [f.inventory_value, f.unvalued_quantity];
+  };
+  // The built-in receipt is again stated from its own lines, charges included.
+  assert.deepEqual(
+    shown('item'),
+    ['CAD 90.00', '8'],
+    'a stored cost was shown beside a withheld one',
+  );
+  assert.equal(
+    landedCoverageSentence('item', history, charges, frozen),
+    'Allocated by actual receipt value',
+  );
+  assert.deepEqual(shown('other'), ['CAD 10.00', '0']);
 });

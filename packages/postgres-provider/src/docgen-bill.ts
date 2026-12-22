@@ -93,7 +93,7 @@ import { holdBusinessWriteFence } from './write-fence.js';
  * slip's line, at the quantity it still has out, times the source line's
  * price (docgen-taken.ts). Review, withdrawal, write and receipt are the
  * same path; its rows also claim the slip line, the source line and the
- * quantity, and the database refuses a second claim (0223).
+ * quantity, and the database refuses a second claim (supplied_quantity_claims).
  */
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Bill = DocumentGenerationBillTarget;
@@ -199,7 +199,7 @@ interface SuppliedRow {
   readonly declaration_digest: string | null;
   readonly issued: boolean;
   readonly released: boolean;
-  /** BILL-TAKEN-1: the claim (0223); null on a whole-line row. */
+  /** BILL-TAKEN-1: the claim (supplied_quantity_claims); null on a whole-line row. */
   readonly quantity_line_id: string | null;
   readonly quantity: string | null;
 }

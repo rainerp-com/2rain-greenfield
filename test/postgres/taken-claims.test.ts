@@ -1,6 +1,6 @@
 // postgres-suite: postgres-189 (estimate 20 s)
 /**
- * BILL-TAKEN-1: the database's own rules for a billed stock quantity (0223),
+ * BILL-TAKEN-1: the database's own rules for a billed stock quantity (supplied_quantity_claims),
  * called directly as the runtime role, so no check of the page or the press
  * can hide a missing one. Movements, receipts and issue grants are written as
  * the test owner; every rule is asked through the two functions every
