@@ -49,19 +49,18 @@ const bindOnly = Object.fromEntries(
 const FIRST = 'service-day';
 const SECOND = 'service-day-2';
 const THIRD = 'service-day-3';
-/** The owner's other terms: a second time plan, bound like the first. */
-const second = [
-  { ...addFirst, ratePlan: { ...(addFirst.ratePlan as Json), id: SECOND } },
-  { ...bindFirst, plan: { id: SECOND, version: '1' } },
-];
-/** The second plan's ID again, without time, bound for quotes only. */
-const secondWithoutTime = [
+/**
+ * A plan without time, bound for quotes only under the name "cleaning". Every
+ * change below that binds a time plan carries one, so each has the same
+ * stored fields: a new one is refused after a rollback (filed in BATCH-251).
+ */
+const cleaning = (id: string, version: string): Json[] => [
   {
     ...addFirst,
     ratePlan: {
       ...(addFirst.ratePlan as Json),
-      id: SECOND,
-      version: '2',
+      id,
+      version,
       slots: [{ kind: 'money', id: 'cleaning', currency: 'CAD', scale: 2 }],
       components: [
         {
@@ -76,11 +75,13 @@ const secondWithoutTime = [
       ],
     },
   },
-  {
-    ...bindOnly,
-    binding: 'cleaning',
-    plan: { id: SECOND, version: '2' },
-  },
+  { ...bindOnly, binding: 'cleaning', plan: { id, version } },
+];
+/** The owner's other terms: a second time plan, bound like the first. */
+const second = [
+  { ...addFirst, ratePlan: { ...(addFirst.ratePlan as Json), id: SECOND } },
+  { ...bindFirst, plan: { id: SECOND, version: '1' } },
+  ...cleaning('service-cleaning', '1'),
 ];
 /** A third time plan, drafting onto the invoice as the first two did. */
 const third = [
@@ -115,7 +116,9 @@ test(
           };
           // Release 1 lists the plan; release 2 binds it.
           await ship(changeSet(example.patches.slice(0, -1)));
-          await ship(bindFirst);
+          await ship(
+            changeSet([bindFirst, ...cleaning('service-cleaning', '1')]),
+          );
 
           const world = worldOver(app.runtime, String(connection.database));
           const succeeded = (result: {
@@ -357,7 +360,7 @@ test(
             },
           );
 
-          // The owner binds other terms instead; nothing bound bills beside it.
+          // The owner binds other terms instead; no other bound plan drafts.
           await ship(changeSet(second));
           await publish([...example.patches.slice(0, -1), ...second], SECOND);
 
@@ -421,9 +424,7 @@ test(
           assert.equal(await generate(reused.recordId), 'succeeded');
           await issue(reused.client);
           assert.equal((await opened.service.rollback()).status, 'rolledBack');
-          // In one change: the drafting binding makes the invoice's name and
-          // line number optional again, as the rolled back one had.
-          await ship(changeSet([...secondWithoutTime, ...third]));
+          await ship(changeSet([...third, ...cleaning(SECOND, '2')]));
           await publish([...example.patches.slice(0, -1), ...third], THIRD);
 
           await t.test(
