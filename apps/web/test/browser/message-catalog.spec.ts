@@ -992,6 +992,11 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'swap commits, a two-transaction interleaving that test/postgres/' +
     'write-fence.test.ts forces against real PostgreSQL; the mapping from ' +
     'MODULE_WRITE_RELEASE_MOVED is covered by the unit mapping test.',
+  OPERATION_WAITED_TOO_LONG:
+    'Write path. Needs a second transaction holding a row the write waits ' +
+    'for, which test/postgres/staff-signin.test.ts arranges against real ' +
+    'PostgreSQL; the mapping from 55P03 is covered there and by the unit ' +
+    'mapping test in surface-runtime-contract.test.ts.',
   OPERATION_REVIEW_EXPIRED:
     'Write path. Needs a review issued by one server and confirmed on another, ' +
     'or after its time, which test/postgres/staff-receipt-payable.test.ts ' +

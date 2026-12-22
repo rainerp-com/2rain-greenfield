@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "BUILDER-EXISTING-1",
+  "entries": [
+    {
+      "name": "additions-replay-compares-whole",
+      "file": "packages/customization/src/record-additions.ts",
+      "claim": "An addition to an existing record type is reviewable only when it is exactly what its boxes rebuild (a release activated that should be refused): were the replay to stop comparing the stored change, one that carries a member more, or collects costs elsewhere, passes as reviewed.",
+      "original": "  return same ? { target: entityId, boxes } : undefined;",
+      "replacement": "  return expected ? { target: entityId, boxes } : undefined;",
+      "test": {
+        "files": ["test/unit/record-additions.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-additions.test.ts",
+          "name": "the replay rebuilds every choice, and a design of its boxes only",
+          "expected": "was rebuilt as reviewed"
+        }
+      ]
+    },
+    {
+      "name": "additions-billing-once",
+      "file": "packages/customization/src/record-additions.ts",
+      "claim": "A record type whose lines a bill or collect button bills already is never given a second button that bills them again (a repeated posting): were an existing billing button not looked for, a second invoice for the same lines is drafted. Another way to charge (a posting rule, a rate plan, a raised record) is named to the author and the approver, not refused.",
+      "original": "      ['bill', 'collect'].includes(",
+      "replacement": "      ['none'].includes(",
+      "test": {
+        "files": ["test/unit/record-additions.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-additions.test.ts",
+          "name": "a box that is already there cannot be added twice",
+          "expected": "added twice"
+        }
+      ]
+    },
+    {
+      "name": "additions-token-binds-choices",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "claim": "What is saved and sent for review is what the author was shown: were the token not bound to the drafted change, the token of a two-box preview saves a one-box change.",
+      "original": "            target.previewBase,\n            parsed.patch,\n",
+      "replacement": "            target.previewBase,\n",
+      "test": {
+        "files": ["test/postgres/staff-record-additions.test.ts"],
+        "namePattern": "an assistant"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-record-additions.test.ts",
+          "name": "an assistant’s additions to an existing record type open in the form, and go live only as previewed",
+          "expected": "a token saved other choices than those previewed"
+        }
+      ]
+    },
+    {
+      "name": "additions-existing-records-unchanged",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "claim": "Adding the cost of stock to a record type in use changes nothing its records store: were the edit that adds the cost link to change a field of the type as well, what existing records hold is read differently after the go-live.",
+      "original": "  posting.costObjectLink = (posting.roles as Json).costObject;\n",
+      "replacement": "  posting.costObjectLink = (posting.roles as Json).costObject;\n  list(work, 'fields').find((f) => f.fieldId === host.quantity)!.label = 'Other';\n",
+      "test": {
+        "files": ["test/unit/record-additions.test.ts"],
+        "namePattern": "what an existing record stores"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-additions.test.ts",
+          "name": "what an existing record stores is left exactly as it was",
+          "expected": "the additions changed the stored fields of an existing type"
+        }
+      ]
+    },
+    {
+      "name": "additions-approver-reads-older-records",
+      "file": "packages/customization/src/render.ts",
+      "claim": "The approver's bound text says that lines on older records can be billed too and may have been billed another way (a repeated posting): were the sentence left out, a second person approves without reading it; only the author was told.",
+      "original": "    out.add(\n      olderRecordsBillingSentence(to, button.sourceEntityId, button.label),\n    );\n",
+      "replacement": "    void olderRecordsBillingSentence;\n",
+      "test": {
+        "files": ["test/unit/record-additions.test.ts"],
+        "namePattern": "the approver reads"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-additions.test.ts",
+          "name": "the approver reads what the additions mean for the records already there",
+          "expected": "the approver is not told that older records may be billed already"
+        }
+      ]
+    }
+  ]
+}

@@ -39,6 +39,7 @@ import {
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
+  LINE_STOCK_QUANTITIES,
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
@@ -792,6 +793,11 @@ export interface TaskStepPreviewRequest {
   readonly recordId: string;
   readonly expectedRevision: number;
   readonly company: string;
+  /**
+   * PRICE-FORMS-2: the request key of an earlier try of this step whose
+   * outcome is not known. When that try did commit, the answer is null.
+   */
+  readonly retryOf?: string;
 }
 export type TaskStepPreview =
   | ({ readonly kind: 'preview' } & Omit<OperationReview, 'input'>)
@@ -808,7 +814,9 @@ export interface RegisteredCapabilityOperationExecutor {
   previewUnitStock?(
     request: UnitStockPreviewRequest,
   ): Promise<UnitStockPreview | null>;
-  previewTaskStep?(request: TaskStepPreviewRequest): Promise<TaskStepPreview>;
+  previewTaskStep?(
+    request: TaskStepPreviewRequest,
+  ): Promise<TaskStepPreview | null>;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
     view: IssuedRequestRuntimeView,
@@ -1831,7 +1839,7 @@ export class SemanticOperationGateway {
     operationId: string,
     at: Pick<
       TaskStepPreviewRequest,
-      'recordId' | 'expectedRevision' | 'company'
+      'recordId' | 'expectedRevision' | 'company' | 'retryOf'
     >,
   ): Promise<TaskStepPreview | null> {
     assertRequestRuntimeView(view);
@@ -2924,6 +2932,10 @@ function assertClosedOperationArguments(
     );
   }
   const admitted = new Set(contract.closedArgumentKeys);
+  // TAKE-QUANTITY-1: a Take draft (the only operation with this binding) may
+  // name what to take per line. Its executor checks every entry.
+  if ('lineStock' in definition && definition.lineStock)
+    admitted.add(LINE_STOCK_QUANTITIES);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',

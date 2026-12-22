@@ -45,6 +45,7 @@ import {
 // runtime package so the operations assistant reads the same table.
 export {
   BOOKING_REFUSALS,
+  LATE_RECORD_NOTE,
   bookingHandedOverAt,
   bookingRefusal,
   zoned,
@@ -646,6 +647,147 @@ export function intervalValue(value: string) {
     return null;
   }
 }
+
+// ---- BOOKING-TIMES-1: when a hand-over or a return happened ----
+
+/** The form fields of the stated time. They are the Task's own, not declared
+ * inputs, so every bookable record has them without a new release. */
+export const WHEN_AT = 'bookingWhen';
+export const WHEN_OFFSET = 'bookingWhenOffset';
+
+/** The booking a Task's first step acts on, from the live release. */
+export interface StepBooking {
+  readonly bindingVersion?: string;
+  readonly kind?: string;
+  readonly operation?: string;
+}
+export function firstStepBooking(
+  view: RequestRuntimeView,
+  action: Action,
+): StepBooking | undefined {
+  return (
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (op) => op.operationId === action.steps[0]?.operation.targetId,
+    ) as { booking?: StepBooking } | undefined
+  )?.booking;
+}
+
+/** The hand-over or return whose time a person may state, and the input that
+ * carries the note a late record needs. */
+export interface StatableMove {
+  readonly stepId: string;
+  readonly operation: 'start' | 'return';
+  readonly noteInputId: string;
+}
+/**
+ * A Task that does one hand-over or return and nothing else, and does not set
+ * the time itself. A class is handed over as of now only (0221), and a Task of
+ * several steps does each as of now, so neither is asked; nor is a Task whose
+ * own confirmation layout would not show the time.
+ */
+export function statableMove(
+  action: Action,
+  booking: StepBooking | undefined,
+): StatableMove | null {
+  const [step, ...others] = action.steps;
+  if (!step || others.length || step.each || action.rows) return null;
+  if (action.presentation?.task) return null;
+  const bound = (key: string) =>
+    step.bindings.find((b) => b.path.join('.') === `arguments.${key}`)?.value;
+  const note = bound('reason');
+  return booking?.bindingVersion === 'booking.fulfilment/v1' &&
+    booking.kind !== 'class' &&
+    (booking.operation === 'start' || booking.operation === 'return') &&
+    note?.source === 'input' &&
+    !bound('effectiveAt')
+    ? {
+        stepId: step.stepId,
+        operation: booking.operation,
+        noteInputId: note.inputId,
+      }
+    : null;
+}
+
+export type WhenOutcome =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'value'; readonly instant: string }
+  | { readonly kind: 'problem'; readonly problem: string };
+/** The offsets to choose from when a wall time happens twice; else none. */
+export function repeatedOffsets(
+  civil: string,
+  zone: string | null,
+): readonly number[] {
+  const read = civil && zone ? resolveTypedEntry(civil, zone) : null;
+  return read?.status === 'refused' && read.code === 'DATE_TIME_AMBIGUOUS'
+    ? (read.offsets ?? [])
+    : [];
+}
+/** The typed wall time as one instant of the business calendar's zone. A time
+ * that happens twice is asked about, never guessed (S6). */
+export function resolveWhen(
+  civil: string,
+  offset: string,
+  zone: string | null,
+): WhenOutcome {
+  if (!civil) return { kind: 'empty' };
+  const problem = (sentence: string) => ({
+    kind: 'problem' as const,
+    problem: sentence,
+  });
+  if (!zone)
+    return problem(
+      'The business calendar has no time zone yet, so a time cannot be entered.',
+    );
+  // An offset counts only for a time that happens twice and has that offset.
+  const offsets = repeatedOffsets(civil, zone);
+  const result = resolveTypedEntry(
+    civil,
+    zone,
+    offsets.find((o) => String(o) === offset),
+  );
+  if (result.status === 'resolved')
+    return { kind: 'value', instant: result.instant };
+  const time = wall(civil).slice(11);
+  if (offsets.length)
+    return problem(
+      `Which ${time}? It happens twice on that day in ${zone}; choose ${offsets.map(offsetLabel).join(' or ')}.`,
+    );
+  return problem(
+    result.code === 'DATE_TIME_NONEXISTENT'
+      ? `${time} does not exist on that day in ${zone}.`
+      : 'Enter a date and time.',
+  );
+}
+
+/** When the move is confirmed to have happened: read back from the instant
+ * that is sent, never from what was typed. With none stated it says so, since
+ * a browser sends a half-typed time as an empty one. */
+export function whenWords(
+  operation: StatableMove['operation'],
+  instant: string | null,
+  zone: string | null,
+): string {
+  const verb = operation === 'start' ? 'Handed over' : 'Came back';
+  if (!instant || !zone) return `${verb} at the moment this is confirmed.`;
+  const at = zoned(instant, zone);
+  const day = new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+    .format(new Date(instant))
+    // Some ICU versions write a comma after the weekday; the words do not vary.
+    .replace(',', '');
+  const civil = at.replace(' ', 'T');
+  const which = repeatedOffsets(civil, zone).find((o) => {
+    const one = resolveTypedEntry(civil, zone, o);
+    return one.status === 'resolved' && one.instant === instant;
+  });
+  return `${verb} on ${day} at ${at.slice(11)}${which === undefined ? '' : ` ${offsetLabel(which)}`} (${zone}).`;
+}
+
 /** How a reviewed interval reads: both wall times, offsets when chosen, the zone by name. */
 export function shownInterval(value: string, zone: string | null): string {
   const v = intervalValue(value);

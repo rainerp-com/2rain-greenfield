@@ -26,7 +26,7 @@ Three boxes and an optional payment on "New record with lines", each an existing
 | Technician finds the job in a list | **not possible yet** (gap 1): the owner hands over the job's address |
 | Take pressed before the approval | clicked by the owner, refused, nothing moved |
 | Technician asks, owner approves, technician opens | clicked |
-| Clock in, clock out with a short story (up to 200 characters) | clicked; the story is stored and shown once, **no page lists it** (gap 4) |
+| Clock in, clock out with a short story (up to 200 characters) | clicked; the story is stored and, since TIME-NOTES-1 joined (BATCH-253), listed with the entry on the record page and in My time |
 | Three parts taken, CAD 7.50 on the job and the ledger | the owner prepares the slip, the technician confirms it (review, below) |
 | Both lines billed (CAD 165.00), paid, applied | clicked; labour is a typed line amount |
 | Two designs for the same job in one review (G02) | **not possible yet**: the signed-in Builder has no form for a set |
@@ -37,8 +37,8 @@ Disclosed: the technician's browser connects from a second address through a pla
 ## Gaps (exact step, what is seen, missing block)
 1. A role is held in one company; items, contacts and locations belong to every company, so every list that shows them answers "Access denied", the job hides its lines **and Take on them is refused to the technician**, and home answers "Company access required". Needs a permission ruling.
 2. Confirming a costed take needs seven reads (movements, receipts, orders, bills) or it answers "Access denied"; the page then shows "a record you cannot open" for the item.
-3. Any design going live later switches stock accounting off until the owner confirms the same accounts again; the next receipt answers only "Access denied".
-4. The Time list's read (`time_entries_for_record`, 0133) does not return the note: needs a migration.
+3. Closed by STOCK-BOOKS-CARRY-2 in batch 253 (0229, 0230): an unrelated design keeps stock accounting on; only a design that changes how the action works needs the accounts confirmed again, and the refusal now says so.
+4. Closed by TIME-NOTES-1 in batch 253 (migration 0228): the Time list now returns the note.
 5. Take is offered on a draft job; its refusal does not say the job is not open.
 6. The job's margin leaves out its invoice (billed lines carry no link back to the job). 7. Only one record type can collect costs.
 8. The 31st sign-in request within 15 minutes answers "Unable to verify this request", with no word about waiting.

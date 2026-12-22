@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "TIME-NOTES-1",
+  "entries": [
+    {
+      "name": "note-needs-the-time-permission",
+      "claim": "A person who may open the record but does not hold its time permission is refused by SQL itself, so no note reaches them.",
+      "file": "db/migrations/0228_time_entry_notes.sql",
+      "original": "  IF p IS NULL OR NOT north_star_internal.time_holds(t,e,p,company,permission,entity) THEN RAISE EXCEPTION 'timeClock.readRefused'; END IF;",
+      "replacement": "  IF p IS NULL THEN RAISE EXCEPTION 'timeClock.readRefused'; END IF;",
+      "test": {
+        "files": ["test/postgres/time-clock.test.ts"],
+        "namePattern": "^TIME\\-NOTES\\-1: a person who may open the record but not see its time never reads a note$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-clock.test.ts",
+          "name": "TIME-NOTES-1: a person who may open the record but not see its time never reads a note",
+          "expected": "a person without the time permission read a note"
+        }
+      ]
+    },
+    {
+      "name": "note-stays-in-its-company",
+      "claim": "A note is read only in its entry's own company.",
+      "file": "db/migrations/0228_time_entry_notes.sql",
+      "original": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb);",
+      "replacement": "      ),'[]'::jsonb);",
+      "test": {
+        "files": ["test/postgres/time-clock.test.ts"],
+        "namePattern": "^TIME\\-NOTES\\-1: a reader in company A never reads a note of company B$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-clock.test.ts",
+          "name": "TIME-NOTES-1: a reader in company A never reads a note of company B",
+          "expected": "a company A reader read a company B note"
+        }
+      ]
+    },
+    {
+      "name": "note-on-its-own-entry",
+      "claim": "Each entry is read with its own note, never another entry's on the same record.",
+      "file": "db/migrations/0228_time_entry_notes.sql",
+      "original": "'note',v.note,",
+      "replacement": "'note',(SELECT n.note FROM platform.time_entry_revisions n WHERE (n.tenant_id,n.environment_id,n.entity_id,n.record_id)=(t,e,entity,record) AND n.note IS NOT NULL ORDER BY n.recorded_at DESC LIMIT 1),",
+      "test": {
+        "files": ["test/postgres/time-clock.test.ts"],
+        "namePattern": "^TIME\\-NOTES\\-1: each entry is read with the note typed at its own clock out, from the page or from the top bar$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-clock.test.ts",
+          "name": "TIME-NOTES-1: each entry is read with the note typed at its own clock out, from the page or from the top bar",
+          "expected": "a note was read on the wrong entry"
+        }
+      ]
+    },
+    {
+      "name": "my-time-lists-own-entries-only",
+      "claim": "My time keeps only the viewer's own entries of each record it reads.",
+      "file": "packages/postgres-provider/src/time-clock.ts",
+      "original": "                row.principalId === view.principalId &&\n                entryIds.has(row.entryId),",
+      "replacement": "                entryIds.size > 0 && row.entryId !== '',",
+      "test": {
+        "files": ["test/postgres/time-clock.test.ts"],
+        "namePattern": "^TIME\\-NOTES\\-1: My time lists the viewer's own entries across record types and companies, and only those$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-clock.test.ts",
+          "name": "TIME-NOTES-1: My time lists the viewer's own entries across record types and companies, and only those",
+          "expected": "My time listed an entry of another person"
+        }
+      ]
+    }
+  ]
+}

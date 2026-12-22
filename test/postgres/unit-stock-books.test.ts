@@ -428,6 +428,16 @@ test('a hand-over dated before the books start is refused, as a location transfe
       message:
         "INVENTORY_STOCK_ACCOUNTING_REFUSED: Choose a time on or after the day this company's books start.",
     });
+    // BOOKING-TIMES-1: a time the person stated is refused as that time.
+    await assert.rejects(
+      v.press('start', {
+        bookingId: v.bookingId,
+        bookingRevision: v.revision,
+        effectiveAt: new Date().toISOString(),
+        reason: 'Written down later',
+      }),
+      { message: 'booking.beforeBooksStart' },
+    );
   } finally {
     await start('2020-01-01');
   }

@@ -394,6 +394,24 @@ test('customer credit refund check refuses every counter but cash', () => {
     'refused',
     'refund check accepted a credit that never posted',
   );
+  // Target issue makes the binder refuse that credit first. A refund saved
+  // before target issue still binds, so only this check refuses it.
+  const legacyCredit = withRefundPosting(unpostedRefund(false), [
+    CASH,
+  ]) as Json & {
+    openItemPostings: Json[];
+  };
+  legacyCredit.openItemPostings = legacyCredit.openItemPostings.filter(
+    (rule) => rule.openItemEntityId !== receipt,
+  );
+  assert.deepEqual(
+    checkCustomerCreditRefund(legacyCredit, refund),
+    {
+      status: 'refused',
+      reason: 'The credit never posted, so there is nothing to refund.',
+    },
+    'refund check accepted a credit that never posted',
+  );
   assert.equal(
     checkCustomerCreditRefund(withRefundPosting(next, [CASH]), invoice).status,
     'refused',
@@ -610,6 +628,22 @@ test('customer credit refund is never offered as an invoice for a new receipt', 
     staffReceiptTargets(refunded, staffLineReferenceTargets(refunded)).map(
       (t) => t.target,
     ),
+    [invoice],
+    'a refund was offered as an invoice to settle',
+  );
+  // A refund saved before target issue keeps the bare issue an invoice has;
+  // only its cash counter tells the two apart.
+  const legacy = draftCustomerCreditRefund(base, 'Customer refund', {
+    ...choice,
+    targetIssue: false,
+  });
+  assert.ok(legacy.status === 'drafted');
+  const legacyRefunded = apply(base, legacy.change);
+  assert.deepEqual(
+    staffReceiptTargets(
+      legacyRefunded,
+      staffLineReferenceTargets(legacyRefunded),
+    ).map((t) => t.target),
     [invoice],
     'a refund was offered as an invoice to settle',
   );

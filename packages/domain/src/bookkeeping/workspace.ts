@@ -260,8 +260,9 @@ function chartSetupAction(id: (kind: string, name: string) => string) {
  * accounts by code. The review step shows each account's code, name and kind
  * and the confirmation binds those exact accounts. The accounts are permanent
  * once chosen; the starter chart may suggest codes but never chooses them.
- * After a new design is published, the same task enables the action again
- * with the same accounts.
+ * An enabled action stays enabled when a design goes live, unless the design
+ * changes how it works; then the same task enables it again with the same
+ * accounts (STOCK-BOOKS-CARRY-2).
  */
 function stockSetupAction(id: (kind: string, name: string) => string) {
   const inputs = [
@@ -290,7 +291,7 @@ function stockSetupAction(id: (kind: string, name: string) => string) {
     actionId: id('action', 'bookkeeping_stock_setup'),
     label: 'Set up stock accounting',
     description:
-      'Choose the accounts stock posts to and enable one published stock action. The review shows each account by code, name and kind. The accounts are permanent once chosen. Enable each action again after a new design is published.',
+      'Choose the accounts stock posts to and enable one published stock action. The review shows each account by code, name and kind. The accounts are permanent once chosen. An enabled action stays enabled until a design changes how it works.',
     orderKey: 35,
     conditions: [],
     inputs: inputs.map(([name, , label, required], index) => ({

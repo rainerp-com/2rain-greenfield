@@ -1,3 +1,4 @@
+import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
 import {
   duplicateKindsSentence,
   duplicateWorkLogKinds,
@@ -24,7 +25,10 @@ import {
 } from '../../../packages/customization/src/time-clock.js';
 import {
   draftLinkedStep,
+  draftLinkedStepRemoval,
+  linkedStepRemovalSentence,
   linkedStepSentence,
+  type LinkedStepRemoval,
   type LinkedStepTarget,
 } from '../../../packages/customization/src/linked-step.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
@@ -111,6 +115,7 @@ import {
 import type { PopupOption } from '../../../packages/canonical-model/src/popup-actions.js';
 import type { AddressInstallation } from '../../../packages/runtime/src/address-gateway.js';
 import {
+  RUNNING_CHARGE_PAGE_LIMIT,
   canonicalizeAndHash,
   DEFAULT_TIME_TOTAL_SCALE,
   layoutDigest,
@@ -240,6 +245,7 @@ interface CustomizationTargets {
   readonly bookingRules?: ServiceTargets['bookingRules'];
   readonly lineFills?: ServiceTargets['lineFills'];
   readonly linkedSteps?: ServiceTargets['linkedSteps'];
+  readonly linkedStepRemovals?: ServiceTargets['linkedStepRemovals'];
   readonly lineStock?: ServiceTargets['lineStock'];
   readonly moveKinds?: ServiceTargets['moveKinds'];
   readonly lineStockEdits?: ServiceTargets['lineStockEdits'];
@@ -354,6 +360,7 @@ interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
       }[];
+      readonly chargeSoFar?: true;
     };
   }[];
   readonly recordTypes: readonly {
@@ -989,6 +996,27 @@ export async function renderCustomizeScreen(
         // CUSTOMIZE-FORMS-1: the three members drafted from listed choices,
         // through the same draft functions the AI drafter uses.
         if (submission.kind === 'addLinkedStep') {
+          if (submission.remove === 'true') {
+            const removals = (await loadTargets()).linkedStepRemovals ?? [];
+            const member = draftLinkedStepRemoval(removals, {
+              kind: 'addLinkedStep',
+              entity: String(submission.entity ?? ''),
+              action: String(submission.move ?? ''),
+              remove: true,
+            });
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Linked step preview"><p>${escapeHtml(
+                linkedStepRemovalSentence(
+                  removals.find(
+                    (r) =>
+                      r.entityId === member.entity &&
+                      r.action === member.action,
+                  )!,
+                ),
+              )}</p></section>`,
+            );
+          }
           const targets = (await loadTargets()).linkedSteps ?? [];
           const member = linkedStepSubmission(submission);
           const step = draftLinkedStep(targets, member);
@@ -1789,6 +1817,32 @@ export async function renderCustomizeScreen(
         'Some choices on that form are missing or were not offered. Open Customize again and choose from the lists.',
         code,
       );
+    // STORAGE-DEADLOCK-1: the database cancelled this because another session
+    // was using the same tables. Say what that means, never its own words.
+    if (databaseConflict(error)) {
+      const patchId = submission?.patchId;
+      if (submission?.action === 'approve' && patchId)
+        return failure(
+          'The database was busy with something else at the same moment, so this change was not approved. Nothing was changed. Pressing Approve again is safe.',
+          code,
+          button('approve', 'Approve', {
+            patchId,
+            ...(submission.reviewedDigest && {
+              reviewedDigest: submission.reviewedDigest,
+            }),
+          }),
+        );
+      if (submission?.action === 'activate' && patchId)
+        return failure(
+          'The database was busy with something else at the same moment, so this did not finish. Pressing Activate again is safe: it carries on from where it stopped, and does nothing more if the change is already live.',
+          code,
+          button('activate', 'Activate', { patchId }),
+        );
+      return failure(
+        'The database was busy with something else at the same moment, so this did not finish. Open Customize again to see where it stands, then try again.',
+        code,
+      );
+    }
     return failure(
       error instanceof Error ? error.message : String(error),
       code,
@@ -1982,6 +2036,7 @@ function overviewGroups(
       content:
         validationSelector(targets) +
         linkedStepForms(targets.linkedSteps ?? []) +
+        linkedStepRemovalForms(targets.linkedStepRemovals ?? []) +
         postingRuleForms(targets.postingRuleForms ?? []) +
         permissionForm(targets),
     },
@@ -2863,7 +2918,12 @@ async function savedViewForm(
         `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
     )
     .join(' ');
-  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+  // RUNNING-CHARGE-2: a record type a price rule bills can show each row's
+  // charge so far.
+  const charge = view.chargeSoFar
+    ? `<fieldset class="panel"><legend>Charge so far</legend><label for="saved-view-charge"><input type="checkbox" id="saved-view-charge" name="view_charge" value="on"> Show the charge so far (before tax) on each row</label><p class="muted">Each row shows what is already on an invoice, drafts included, and what Generate charges would still draft, for people allowed to see the prices and the invoices. It is shown only, never posted. This list then shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page.</p></fieldset>`
+    : '';
+  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
 }
 
 /** The typed patch a form describes; the service validates it. */
@@ -3275,6 +3335,7 @@ export function patchFromForm(
                 ]
               : [],
         ),
+        ...(form.view_charge === 'on' && { chargeSoFar: true }),
       };
     case 'arrangeLayout': {
       if (form.formLayout)
@@ -3696,14 +3757,50 @@ function backLink(): string {
   return '<p><a href="/?customize">Back to Customize</a></p>';
 }
 
+/** A serialization failure, a deadlock or a lock wait that ran out: PostgreSQL
+ *  rolled the statement's transaction back because of another session. */
+const DATABASE_CONFLICTS = new Set(['40001', '40P01', '55P03']);
+
+/** BATCH-253: refusals about an earlier check's test records already carry
+ *  their own sentence and the records' names, whatever database error caused
+ *  them. The same codes as the provider's VERIFICATION_REFUSAL_SENTENCES
+ *  (a unit test compares the two lists). */
+export const SPEAKS_FOR_ITSELF: ReadonlySet<string> = new Set([
+  'VERIFICATION_PROBE_RECORDS_LEFT_LIVE',
+  'VERIFICATION_PROBE_RECORDS_TOUCHED',
+  'VERIFICATION_LEFTOVER_CLEANUP_FAILED',
+  'VERIFICATION_PROBE_RECORD_UNREADABLE',
+  'VERIFICATION_CLEANUP_INCOMPLETE',
+  'VERIFICATION_CLEANUP_CONNECTION_WAIT',
+]);
+
+function databaseConflict(error: unknown): boolean {
+  const own = error as { code?: unknown; cleanupError?: { code?: unknown } };
+  if (
+    [own?.code, own?.cleanupError?.code].some((code) =>
+      SPEAKS_FOR_ITSELF.has(String(code)),
+    )
+  )
+    return false;
+  for (
+    let cause = error, depth = 0;
+    typeof cause === 'object' && cause !== null && depth < 8;
+    cause = (cause as { cause?: unknown }).cause, depth += 1
+  )
+    if (DATABASE_CONFLICTS.has(String((cause as { code?: unknown }).code)))
+      return true;
+  return false;
+}
+
 function renderFailure(
   page: RenderPage,
   message: string,
   code: string | null = null,
+  again = '',
 ): CustomizeScreenResponse {
   return page(
     'Customize',
-    `${pageHeading('That did not work')}<p data-customize-refusal="${escapeHtml(code ?? 'ERROR')}">${escapeHtml(message)}</p>${backLink()}`,
+    `${pageHeading('That did not work')}<p data-customize-refusal="${escapeHtml(code ?? 'ERROR')}">${escapeHtml(message)}</p>${again}${backLink()}`,
     'data-customize-result="refused"',
     409,
   );
@@ -4539,6 +4636,59 @@ export function renderStaffActivationSettings(
   );
 }
 
+/** STAFF-PICKERS-1: each name links back to Staff or Decisions, vouched for. */
+export async function renderStaffNames(
+  listed: StaffNameList,
+  identityOrigin: string,
+  seal: NonNullable<StaffTransport['sealNames']>,
+  stylesheetHref: string,
+) {
+  const { kind, rows } = listed;
+  const h = escapeHtml;
+  const sealed = rows.length
+    ? await seal(
+        rows.map(({ id, name, detail }) => ({ kind, id, name, detail })),
+      )
+    : [];
+  const page = identityOrigin + (kind === 'contact' ? '/staff' : '/decisions');
+  const title =
+    kind === 'contact'
+      ? 'Choose the contact a sign-in belongs to'
+      : 'Choose the company for a staff role';
+  const items = rows.map((row, index) => {
+    const words = `${h(row.name)}${row.detail ? ' · ' + h(row.detail) : ''}`;
+    const state =
+      row.state === null
+        ? ''
+        : row.state === 'Not linked'
+          ? ' · No sign-in linked'
+          : row.state === 'Not eligible'
+            ? ' · Cannot be linked: this contact does not have the active role a sign-in needs'
+            : ` · Linked to ${h(row.state)}`;
+    const id = ` <small>ID ${h(row.id)}</small>`;
+    return row.state === 'Not eligible'
+      ? `<li data-staff-name="${h(row.id)}">${words}${state}${id}</li>`
+      : `<li data-staff-name="${h(row.id)}"><a href="${h(
+          page +
+            '#' +
+            new URLSearchParams({ chosen: sealed[index]! }).toString(),
+        )}">${words}</a>${state}${id}</li>`;
+  });
+  return renderPage(
+    stylesheetHref,
+    title,
+    pageHeading(title) +
+      `<form class="panel" method="get"><input type="hidden" name="staff-names" value="${kind}"><label>Search by name<input name="search" maxlength="64" value="${h(listed.search)}"></label><button class="primary-action">Search</button></form>` +
+      (items.length
+        ? `<ul class="panel">${items.join('')}</ul>`
+        : '<p class="panel">Nothing you may read matches.</p>') +
+      (listed.more
+        ? '<p>More names match. Type part of the name to find the others.</p>'
+        : '') +
+      `<p><a href="${h(page)}">Back without choosing</a></p>`,
+  );
+}
+
 export function renderCompanyAddressSettings(
   companies: readonly { id: string; label: string }[],
   accounts: readonly AddressInstallation[],
@@ -5212,7 +5362,18 @@ function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
   return targets
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names. Time recorded: when they confirm. If the link is empty, the move stops.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link, x.operation), `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})`]))}</select></label><button>Review linked step</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names. Time recorded: when they confirm. If the link is empty, the move stops.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link, x.operation), `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})${x.needsApproval ? ', with its own approval' : ''}`]))}</select></label><button>Review linked step</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+function linkedStepRemovalForms(
+  removals: readonly LinkedStepRemoval[],
+): string {
+  return removals
+    .map(
+      (r) =>
+        `<form method="post"><fieldset class="panel"><legend>Take a linked step off ${escapeHtml(r.label)}</legend><p>${escapeHtml(r.action)} on a ${escapeHtml(r.label)} also does ${escapeHtml(r.operationLabel)} on the ${escapeHtml(r.targetLabel)} it links to. To change the step, take it off first.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="remove" value="true"><input type="hidden" name="entity" value="${escapeHtml(r.entityId)}"><input type="hidden" name="move" value="${escapeHtml(r.action)}"><button>Review taking it off</button></fieldset></form>`,
     )
     .join('');
 }

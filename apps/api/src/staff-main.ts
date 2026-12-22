@@ -513,8 +513,16 @@ async function main() {
             { storageReviews: draftingSetting === 'on' },
           )
         : undefined;
+    // AI-NEW-RECORD-1: off unless the deployment asks for it and holds a key.
+    const assistantSetting = process.env.STAFF_ERP_ASSISTANT ?? 'off';
+    check(assistantSetting === 'on' || assistantSetting === 'off');
+    const assistantModel =
+      drafts && assistantSetting === 'on'
+        ? await (await import('./staff-assistant.js')).staffAssistantModel()
+        : undefined;
     const app = await createPilotApplication({
       ...(drafts && { drafting: drafts.drafting }),
+      ...(assistantModel && { assistantModel }),
       realm,
       // This server installs no additional per-query filters.
       queryPolicyNarrowing: 'none',
