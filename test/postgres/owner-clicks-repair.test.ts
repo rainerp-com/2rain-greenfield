@@ -309,8 +309,8 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.visit(jobAddress);
         w.stop();
         recording = false;
+        // Relative to the page, so it is also found inside a menu below.
         const blindTake = second
-          .locator('main')
           .locator('button, a')
           .filter({ hasText: /^\s*Take work lines from stock\s*$/u });
         assert.ok(

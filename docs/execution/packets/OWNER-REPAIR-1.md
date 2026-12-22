@@ -4,10 +4,8 @@ Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/OWNER-REPAIR-1` from `origin/main` `817c849c7`. No migration, no permission, no grant, no limit or timeout changed, no workflow dispatched. No §4 Critical path edited; one change touches what a design may be approved as (`matchesLinkedDocument`), so read it.
 
-## Start (what exists, what was missing, the slice)
-- Exists: the clicked journeys and their honesty rules (`owner-clicks*`, BATCH-250B); in the engine, approval on a move (`requireApproval`), take steps after an approval (APPROVAL-COMPOSES-1), clocked time (TIME-CLOCK-1), stock cost on a record (COST-OBJECT-SOURCES-1), roles (ROLE-PUBLISH-SIGNED-1).
-- Missing on the staff path, found by clicking: the signed-in Builder offered none of approval, clocked time or stock cost; a move that needs an approval could only be refused (`MODULE_MOVE_APPROVAL_REQUIRED`), nothing asked for one; the staff ERP did not wire the clock; one unreadable section refused every task on the page; the role screen listed the same words for different records ("Open" twice).
-- Slice: three boxes and an optional payment on "New record with lines", each an existing change member; "Ask for approval" on a record page's move that needs one; the clock wired; the two page faults fixed. Any owner-built record with lines can use them.
+## Slice
+Three boxes and an optional payment on "New record with lines", each an existing change member; "Ask for approval" on a record page's move that needs one; the clock wired; the two page faults fixed. Any owner-built record with lines can use them.
 
 ## What was built
 1. **New record with lines** gains: *People clock in and out on each record* (`addTimeEntries`, and the time rules once), *Opening a record needs an approval* (`requireApproval`; Take then works only while Open), *Record the cost of taken stock on each record* (`declareJournalCostObject` + `costObjectLink`), and a payment under *Customer invoice* (the members `draftSettlement` drafts, so invoice and payment are one review). The reviewer's replay rebuilds the whole change from the boxes and compares all of it.
@@ -26,27 +24,24 @@ Branch `packet/OWNER-REPAIR-1` from `origin/main` `817c849c7`. No migration, no 
 | Ten parts received at CAD 2.50 | clicked |
 | Invite, link to a contact, give the role | clicked; the Staff ID, record ID and company ID are copied from the pages (gap 9) |
 | Technician finds the job in a list | **not possible yet** (gap 1): the owner hands over the job's address |
-| Take pressed before the approval | clicked, refused, nothing moved |
+| Take pressed before the approval | clicked by the owner, refused, nothing moved |
 | Technician asks, owner approves, technician opens | clicked |
 | Clock in, clock out with a short story (up to 200 characters) | clicked; the story is stored and shown once, **no page lists it** (gap 4) |
-| Three parts taken, CAD 7.50 on the job and the ledger | clicked by the technician |
+| Three parts taken, CAD 7.50 on the job and the ledger | the owner prepares the slip, the technician confirms it (review, below) |
 | Both lines billed (CAD 165.00), paid, applied | clicked; labour is a typed line amount |
 | Two designs for the same job in one review (G02) | **not possible yet**: the signed-in Builder has no form for a set |
 
 Read on pages first: the slip (3, CAD -7.50), the job's margin panel (parts 7.50), invoice and payment previews, 7 on hand, the trial balance. Then in storage: both movements, ledger by role, both documents settled, one closed entry by the technician with the note, four own approvals. Not clicks: home, the invitation link, the Staff and Decisions pages the owner opens to manage the technician, the job address.
-
 Disclosed: the technician's browser connects from a second address through a plain TCP relay, and the listener passes addresses on as the documented ingress setting expects (`STAFF_TRUSTED_INGRESS_ADDRESSES`). From one address the journey needs 32 sign-in requests (counted from its steps); the limit is 30 per 15 minutes (gap 8).
-
 Frozen gap list, checked by clicking: G03, G06, G07 and G09 hold as closed; G04 only for owner-built receipts (gap 10); G02 not on this path; G05 not checked. The list file is unchanged: its rows are observed by the demo tests.
 
 ## Gaps (exact step, what is seen, missing block)
-1. A role is held in one company; items, contacts and locations belong to every company, so every list that shows them answers "Access denied", the job hides its lines, and home answers "Company access required". Needs a permission ruling.
+1. A role is held in one company; items, contacts and locations belong to every company, so every list that shows them answers "Access denied", the job hides its lines **and Take on them is refused to the technician**, and home answers "Company access required". Needs a permission ruling.
 2. Confirming a costed take needs seven reads (movements, receipts, orders, bills) or it answers "Access denied"; the page then shows "a record you cannot open" for the item.
 3. Any design going live later switches stock accounting off until the owner confirms the same accounts again; the next receipt answers only "Access denied".
 4. The Time list's read (`time_entries_for_record`, 0133) does not return the note: needs a migration.
 5. Take is offered on a draft job; its refusal does not say the job is not open.
-6. The job's margin leaves out its invoice ("Not in it: invoices…"): billed lines carry no link back to the job.
-7. Only one record type can collect costs (a manual journal line names one type).
+6. The job's margin leaves out its invoice (billed lines carry no link back to the job). 7. Only one record type can collect costs.
 8. The 31st sign-in request within 15 minutes answers "Unable to verify this request", with no word about waiting.
 9. Linking a person and giving a role take typed IDs; nothing offers people and companies by name.
 10. The stock accounts task offers only owner-built actions, not the built-in goods receipt, so supply needs two designs.
@@ -63,16 +58,22 @@ Journey: `repair-click-wrong-amount`, `repair-click-request-beside-browser`, `re
 - `tsc` (5120 MB) 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red validate OK (4802 entries). One control run was lost to memory (three journeys at once on 15 GB; "Page crashed") and rerun green.
 - Not verified: full CI, browser spec suites, the whole architecture and compiler suites, unit walkthroughs and compile-perf; PostgreSQL files not named here; the forms at a narrow width. The two pages the technician is refused at the end answer "Company access required" (gap 1), so what the role itself withholds is proven by the job page's missing buttons and its control.
 
+## Review round 1 (`claude/review-OWNER-REPAIR-1`: ACCEPT, no blocking defect; the ruling named N1 to N5 and N8)
+- **N1 fixed.** Only a task whose steps are all clock operations goes on while a section is unread. Tested on the sales order's *Invoice* with its lines refused, and on all built-in tasks. **What it costs:** the technician's role cannot read items (gap 1), so the job's lines are unread for them and *Take work lines from stock* now answers "Task unavailable". The journey says so: the owner prepares the slip, the technician still confirms it. Giving it back needs the permission ruling of gap 1.
+- **N2, N3 fixed.** The newest open request decides the page; a waiting one offers *Ask again*; the refusal no longer claims the record changed. **N4 fixed:** asking for a version already asked for goes on to the confirmation, which the engine still refuses without an approval.
+- **N5 fixed.** The applied words are the old ones again; a "Jobs" chain with the digest recorded at `817c849c7` replays to the same bytes. Only the role screen and the preview correct the plural. **N8 fixed:** the preview says the time rules are for the whole business.
+- Also fixed, a few lines each: N6 (the preview says approval does not hold back billing), N9 (a declined request and its reason are shown).
+- Listed: N7 lines added after the approval are not approved again. N10 asking answers with a page, so a refresh asks again (nothing is stored twice). N11 "Clock in on Glass". At the join: "Time is not priced or posted" becomes "not posted" with LABOUR-COST-2, and `learn-tour` button counts are recounted.
+- Controls: `repair-click-wrong-amount` now changes the product (a bill drafted at a tenth). `repair-click-request-beside-browser` can only test the journey, and its claim says so. New: `unread-lines-task-refused`, `stored-time-entries-same-words`.
+- Run again: @@RUN@@
+
 ## Test it yourself
 1. Install PostgreSQL as the lane brief says, then `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/owner-clicks-repair.test.ts` (about 9 minutes): `ok 1`, and `job on screen` shows the margin row 0.00, 7.50, 0.00, 7.50, -7.50.
 2. In the staff ERP as the owner: Locations, a warehouse, More, Customize, *New record with lines*. Name it, add a customer and an item link, a money field, tick *People clock in and out on each record*, Preview; choose *Plan outgoing stock · Take at moving average cost*, Preview; tick the two new boxes, fill in the invoice and the payment, Preview, Save draft, Send for review, approve.
-3. Give a colleague a role that may open it. They press Open, *Ask for approval*; you find it under your account menu, *Record approvals*.
+3. Give a colleague a role that may open it. They press Open, *Ask for approval*; press Open again to see *Ask again*; you find it under your account menu, *Record approvals*.
 
 ## Decisions
-- Boxes on the new-record form, not a new change kind: approval and Take's step must be declared together (a binding cannot be declared again after a lifecycle change).
-- The asker may never approve from this form; the engine's `requesterMayDecide` stays out of it.
-- Payment moved into the job's design: one review fewer for the owner, and under the sign-in limit without touching it.
-- The note is asserted where it is typed and in storage, not claimed as readable.
+- Boxes on the new-record form, not a new change kind: approval and Take's step must be declared together (a binding cannot be declared again after a lifecycle change). The asker may never approve from this form.
 - Edits outside the topic, minimal: role labels (`staff-role-selection.ts`), settlement members reused in `linked-document-draft.ts`, one line in `pilot-composition-root.ts`. `packet/BATCH-251` also edits `staff-field-preview.ts` and `component-registry.ts`, OWNER-APPROVER-1 `surface-runtime.ts` and `surface-composition.ts`: expect small joins.
 
 ```record-claim
