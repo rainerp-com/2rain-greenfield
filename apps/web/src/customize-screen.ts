@@ -4475,7 +4475,7 @@ function documentTemplateForm(
     ${current ? retireLinks(current.revisionId) : ''}
     <label>Template name <input name="label" required maxlength="80" value="${value(current?.label)}"></label>
     <label>Document kind <select name="documentKind" ${current ? 'disabled' : ''}>${options(kinds, current?.documentKind)}</select></label>
-    <label>Issued number <select name="identity" required>${options(identityOptions, current ? current.headerQueryId + '/' + current.identityFieldId : undefined)}</select></label>
+    <label>Issued number <select name="identity" required>${options(current?.identityFieldId === null ? [[current.headerQueryId + '/', 'No number'], ...identityOptions] : identityOptions, current ? current.headerQueryId + '/' + (current.identityFieldId ?? '') : undefined)}</select></label>
     <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
     <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
     ${fieldSlots}

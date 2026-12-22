@@ -449,6 +449,9 @@ const contractFixture = (() => {
       title: 'Repair agreement',
       text: 'We repair what is named here.',
       fields: ['Name'],
+      number: 'Name',
+      // The drafter leaves what the customer signs as to its own default.
+      signsAs: 'Authorized representative',
       consentTitle: 'Repair agreement consent',
       consentText,
       slotName: 'Customer signature',

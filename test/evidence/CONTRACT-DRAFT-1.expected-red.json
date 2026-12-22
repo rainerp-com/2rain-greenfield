@@ -32,27 +32,42 @@
         {
           "file": "test/unit/contract-draft.test.ts",
           "name": "a record type, its document, signature, sign link and guard compile in one change set",
-          "expected": "guardMove"
+          "expected": "the contract lacks a part"
         },
         {
           "file": "test/unit/contract-draft.test.ts",
           "name": "the same contract compiles in one change set with a record that books a period",
-          "expected": "null"
+          "expected": "nothing waits for the signature"
         },
         {
           "file": "test/unit/contract-draft.test.ts",
           "name": "a contract design always guards the action it names",
-          "expected": "guardMove"
+          "expected": "nothing waits for the signature"
         },
         {
           "file": "test/unit/contract-draft.test.ts",
           "name": "the choices read back from the change draft the same members again",
-          "expected": "null"
+          "expected": "nothing waits for the signature"
         },
         {
           "file": "test/unit/contract-draft.test.ts",
           "name": "a contract changed after it was drafted is not admitted",
-          "expected": "undefined"
+          "expected": "nothing waits for the signature"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "what the customer signs as is chosen, told and read back",
+          "expected": "nothing waits for the signature"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "an amount in a fixed currency prints with that currency",
+          "expected": "nothing waits for the signature"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the approver’s text names all a contract does",
+          "expected": "Agree on Field jobs will be refused"
         }
       ]
     },
@@ -87,6 +102,138 @@
           "file": "test/unit/contract-draft.test.ts",
           "name": "an amount never prints without its currency, nor a time without its zone",
           "expected": "zoneless time"
+        }
+      ]
+    },
+    {
+      "name": "contract-unchosen-field-shown",
+      "claim": "The customer is never shown a field the owner did not choose as the document’s number.",
+      "file": "packages/customization/src/contract-draft.ts",
+      "original": "  const number = numberField(choice.number, printed);\n",
+      "replacement": "  const number =\n    numberField(choice.number, printed) ??\n    listed.find((f) => f.kind === 'textFieldType')!;\n",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the customer is shown only the fields the owner chose",
+          "expected": "a field nobody chose is shown"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the same contract compiles in one change set with a record that books a period",
+          "expected": "number: null"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "only a contract may go without a number",
+          "expected": "an invoice without a number"
+        }
+      ]
+    },
+    {
+      "name": "contract-signs-as-assumed",
+      "claim": "The customer signs as what the owner chose, never as words the platform supplies.",
+      "file": "packages/customization/src/contract-draft.ts",
+      "original": "    capacityLabel: signsAs,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "what the customer signs as is chosen, told and read back",
+          "expected": "signs as words nobody chose"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the approver’s text names all a contract does",
+          "expected": "and signs as “Customer”. not in"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the same contract compiles in one change set with a record that books a period",
+          "expected": "signsAs: 'Customer'"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the choices read back from the change draft the same members again",
+          "expected": "signsAs: 'Customer'"
+        }
+      ]
+    },
+    {
+      "name": "contract-signs-as-untold",
+      "claim": "The author reads what the customer signs as before it is kept on receipts for good.",
+      "file": "packages/customization/src/contract-draft.ts",
+      "original": "The customer signs as “${choice.signsAs.trim()}”. These words stay on the receipt. When signing",
+      "replacement": "When signing",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "what the customer signs as is chosen, told and read back",
+          "expected": "the author is not told what the customer signs as"
+        }
+      ]
+    },
+    {
+      "name": "contract-leaves-untold",
+      "claim": "The author reads that the document leaves the company, how, and for how long.",
+      "file": "packages/customization/src/contract-draft.ts",
+      "original": "${title} leaves your company: a person sends it",
+      "replacement": "${title} is signed: a person sends it",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the words a person confirms name the document, the consent, the wait and the typed amounts",
+          "expected": "the author is not told the document leaves the company"
+        }
+      ]
+    },
+    {
+      "name": "contract-fixed-amount-bare",
+      "claim": "An amount in a fixed currency is never printed on a contract without that currency.",
+      "file": "packages/customization/src/contract-draft.ts",
+      "original": "    return code && !field.label",
+      "replacement": "    return code && !code && !field.label",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "an amount in a fixed currency prints with that currency",
+          "expected": "bare fixed amount"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the approver’s text names all a contract does",
+          "expected": "Shows “Security deposit (USD)” from not in"
+        }
+      ]
+    },
+    {
+      "name": "contract-signs-as-unapproved",
+      "claim": "The approver’s text names what the contact signs as.",
+      "file": "packages/customization/src/render.ts",
+      "original": ", and signs as “${signer.capacityLabel}”.",
+      "replacement": ".",
+      "test": {
+        "files": ["test/unit/contract-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the approver’s text names all a contract does",
+          "expected": "and signs as “Customer”. not in"
         }
       ]
     }

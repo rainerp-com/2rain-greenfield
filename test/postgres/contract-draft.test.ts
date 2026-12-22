@@ -32,7 +32,15 @@ const WAITS = "Agree waits for the customer's signature on this version.";
 const choice: ContractChoice = {
   title: 'Service agreement',
   text: 'We do the work named here at the times named here.',
-  fields: ['Name', 'Starts at', 'Ends at', 'Agreed price', 'Currency'],
+  fields: [
+    'Starts at',
+    'Ends at',
+    'Agreed price',
+    'Currency',
+    'Security deposit',
+  ],
+  number: null,
+  signsAs: 'Customer',
   consentTitle: 'Service agreement consent',
   consentText: 'I agree to the terms of this service agreement.',
   slotName: 'Customer signature',
@@ -68,6 +76,11 @@ test(
                       label: 'Agreed price',
                       type: 'money',
                       currency: { kind: 'stored', fieldLabel: 'Currency' },
+                    },
+                    {
+                      label: 'Security deposit',
+                      type: 'money',
+                      currency: { kind: 'fixed', code: 'USD' },
                     },
                   ],
                 }
@@ -115,11 +128,12 @@ test(
           field(local),
         );
       for (const local of [
-        'name',
+        // Not the name: nobody chose to print it, so nothing asks for it.
         'starts_at',
         'ends_at',
         'agreed_price',
         'currency',
+        'security_deposit',
       ])
         await disclose(local);
       for (const name of ['view', 'download'])
@@ -145,6 +159,7 @@ test(
             name: 'Roof repair',
             currency: 'CAD',
             agreed_price: '1450.25',
+            security_deposit: '300',
             starts_at: at('2027-03-08T09:30'),
             ends_at: at('2027-03-09T17:00'),
           },
@@ -198,13 +213,17 @@ test(
           for (const words of [
             'Service agreement',
             choice.text,
-            'Name: Roof repair',
             'Starts at: March 8, 2027, 09:30 UTC-06:00 America/Edmonton',
             'Ends at: March 9, 2027, 17:00 UTC-06:00 America/Edmonton',
             'Agreed price: 1,450.25',
             'Currency: CAD',
+            'Security deposit (USD): 300',
           ])
             assert.ok(printed.includes(words), `${words} in:\n${printed}`);
+          assert.ok(
+            !printed.includes('Roof repair'),
+            'the customer reads a name nobody chose to print',
+          );
           assert.equal(await agree(), WAITS, 'read, not signed');
           await sign(invite);
           assert.equal(await agree(), 'succeeded');

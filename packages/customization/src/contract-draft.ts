@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
+import { unprintableInPdf } from '../../canonical-model/src/documents.js';
 import { applyCustomizationPatches } from './apply.js';
 import { slug } from './apply/shared.js';
 import { catalogDefinition } from './document-generation-draft.js';
@@ -40,6 +41,12 @@ export interface ContractChoice {
   readonly text: string;
   /** The labels of the record's own fields to print, in this order. */
   readonly fields: readonly string[];
+  /** Which of `fields` also stands at the top as the document's number, by its
+   * label; null for a document without one. Never chosen for the owner. */
+  readonly number: string | null;
+  /** What the customer signs as, in the owner's words, such as "Customer". It
+   * is shown when signing and kept on the receipt for good. */
+  readonly signsAs: string;
   readonly consentTitle: string;
   readonly consentText: string;
   /** The name of the signature on the record, such as "Customer signature". */
@@ -62,6 +69,11 @@ export const CONTRACT_TEXT_LIMIT = 500;
 /** With the heading and the text this fills the 24 blocks of a template. */
 export const CONTRACT_FIELD_LIMIT = 22;
 const NAME_LIMIT = 60;
+/** How long the customer's link stays open once a person sends it. */
+const LINK_HOURS = 8;
+
+/** The currencies a template's own format can name. */
+const TEMPLATE_CURRENCIES = ['CAD', 'USD', 'EUR', 'GBP'] as const;
 
 const sentence = (text: string): never => {
   throw new Error(text);
@@ -95,6 +107,12 @@ function templateMember(
     );
   const title = named(choice.title, 'the document');
   const text = choice.text.trim();
+  // Refused here, not when somebody presses Generate PDF on a live record.
+  const unprintable = unprintableInPdf(title) ?? unprintableInPdf(text);
+  if (unprintable !== null)
+    return sentence(
+      `The printed document cannot show the character “${unprintable}”. Write it another way.`,
+    );
   if (text.length > CONTRACT_TEXT_LIMIT)
     return sentence(
       `The printed text can be at most ${String(CONTRACT_TEXT_LIMIT)} characters; it has ${String(text.length)}.`,
@@ -106,8 +124,34 @@ function templateMember(
   // One query prints the whole document; the record's own page reads it.
   const query = target.queries[0]!;
   const listed = query.fields;
+  const entity = (definition.entities as Json[]).find(
+    (e) => e.entityId === entityId,
+  );
+  const amounts = ((entity?.reportSource as Json | undefined)?.amounts ??
+    []) as {
+    fieldId: string;
+    currency?: { kind: string; fieldId?: string; currencyCode?: string };
+  }[];
+  const currencyOf = (fieldId: string) =>
+    amounts.find((a) => a.fieldId === fieldId)?.currency;
+  // The renderer prints an exact amount as a bare number, so one in a fixed
+  // currency carries that currency in its printed name.
+  const fixedCode = (fieldId: string) => {
+    const currency = currencyOf(fieldId);
+    return currency?.kind === 'fixed' ? currency.currencyCode : undefined;
+  };
+  const printedName = (field: { fieldId: string; label: string }) => {
+    const code = fixedCode(field.fieldId);
+    return code && !field.label.endsWith(`(${code})`)
+      ? `${field.label} (${code})`
+      : field.label;
+  };
   const printed = choice.fields.map((label) => {
-    const found = listed.filter((f) => same(f.label, label));
+    // A saved change states the printed name, a form the field's own.
+    const own = listed.filter((f) => same(f.label, label));
+    const found = own.length
+      ? own
+      : listed.filter((f) => same(printedName(f), label));
     if (found.length !== 1)
       return sentence(
         found.length
@@ -120,13 +164,8 @@ function templateMember(
     return sentence('Print each field once.');
   // An amount in the record's own currency prints as a bare number, so the
   // currency has to stand on the document too.
-  const entity = (definition.entities as Json[]).find(
-    (e) => e.entityId === entityId,
-  );
-  const amounts = ((entity?.reportSource as Json | undefined)?.amounts ??
-    []) as { fieldId: string; currency?: { kind: string; fieldId?: string } }[];
   for (const field of printed) {
-    const currency = amounts.find((a) => a.fieldId === field.fieldId)?.currency;
+    const currency = currencyOf(field.fieldId);
     if (
       currency?.kind !== 'stored' ||
       printed.some((f) => f.fieldId === currency.fieldId)
@@ -141,7 +180,11 @@ function templateMember(
     const type = (definition.fields as Json[]).find(
       (d) => d.fieldId === f.fieldId,
     )?.fieldType as Json | undefined;
-    return type?.kind === 'moneyFieldType' ? [String(type.currencyCode)] : [];
+    const code =
+      type?.kind === 'moneyFieldType'
+        ? type.currencyCode
+        : fixedCode(f.fieldId);
+    return TEMPLATE_CURRENCIES.some((c) => c === code) ? [String(code)] : [];
   });
   // A date-time saved with its own zone prints in it; one without would print
   // in a zone nobody chose.
@@ -155,15 +198,13 @@ function templateMember(
     return sentence(
       `${loose.label} is kept without a time zone, so it cannot be printed on a contract.`,
     );
-  const identity = listed.find(
-    (f) => f.kind === 'textFieldType' || f.kind === 'integerFieldType',
-  )!;
+  const number = numberField(choice.number, printed);
   const at = (fieldId: string) => `${query.queryId}/${fieldId}`;
   const drafted = templatePatchFromForm(
     {
       label: title,
       documentKind: 'contract',
-      identity: at(identity.fieldId),
+      identity: at(number?.fieldId ?? ''),
       heading: title,
       body: text,
       ...Object.fromEntries(
@@ -182,20 +223,48 @@ function templateMember(
   const [namespace, local] = entityId.split(':entity.') as [string, string];
   const stem = `custom_${local}_${slug(title)}`;
   const templateId = `${namespace}:template.${stem}`;
-  if (
-    ((definition.documentTemplateRevisions ?? []) as Json[]).some(
-      (r) => r.templateId === templateId,
-    )
-  )
+  // An ID keeps the first 40 characters of a name, so two names can share one.
+  const taken = ((definition.documentTemplateRevisions ?? []) as Json[]).filter(
+    (r) => r.templateId === templateId,
+  );
+  if (taken.length)
     return sentence(
-      `${target.label} already has a document named ${title}; choose another name.`,
+      taken.some((r) => same(String(r.label), title))
+        ? `${target.label} already has a document named ${title}; choose another name.`
+        : `${target.label} already has a document whose name starts like ${title}; choose a name that differs earlier.`,
     );
   // The form gives a revision a random ID; a random ID cannot be rebuilt.
   return {
     ...drafted,
+    layout: drafted.layout.map((block) =>
+      block.kind === 'field' ? { ...block, label: printedName(block) } : block,
+    ),
     templateId,
     revisionId: `${namespace}:revision.${stem}_1`,
   };
+}
+
+/** The printed field that is the document's number, or null for none. It is
+ * always one of the printed ones: the customer's link shows every field the
+ * template reads, and the owner is told only of those it prints. */
+function numberField<
+  Field extends { readonly label: string; readonly kind: string },
+>(number: string | null, printed: readonly Field[]): Field | null {
+  if (number === null) return null;
+  if (!number.trim())
+    return sentence(
+      'Choose which printed field is the document’s number, or no number.',
+    );
+  const found = printed.find((f) => same(f.label, number));
+  if (!found)
+    return sentence(
+      `${number.trim()} is not among the fields to print. Add it, or choose another number for the document, or no number.`,
+    );
+  if (found.kind !== 'textFieldType' && found.kind !== 'integerFieldType')
+    return sentence(
+      `${found.label} cannot be the document’s number. Choose a printed field that holds text or a whole number, or no number.`,
+    );
+  return found;
 }
 
 /** Everything a contract is drafted from, over the design with its document. */
@@ -219,6 +288,11 @@ function prepared(definition: Json, entityId: string, choice: ContractChoice) {
   // No default words: the owner says what the customer agrees to.
   if (!consentText.trim())
     return sentence('Write the words the customer agrees to when signing.');
+  const signsAs = choice.signsAs.trim();
+  if (!signsAs || signsAs.length > NAME_LIMIT)
+    return sentence(
+      `Say what the customer signs as, in at most ${String(NAME_LIMIT)} characters: such as “Customer” for a private person, or “Authorized representative” for a company.`,
+    );
   const slot = {
     kind: 'addSignatureSlot',
     entityId,
@@ -226,6 +300,8 @@ function prepared(definition: Json, entityId: string, choice: ContractChoice) {
     label: named(choice.slotName, 'the signature'),
     consentTitle: named(consentTitle, 'the consent'),
     consentText: consentText.trim(),
+    capacityLabel: signsAs,
+    maximumLifetimeHours: LINK_HOURS,
   };
   if (!targets.signatureTargets?.some((t) => t.entityId === entityId))
     return sentence(
@@ -331,15 +407,22 @@ export function contractChoice(
   const { template, slot, guard } = parts;
   const layout = template.layout as Json[];
   const consent = slot.consent as Json;
+  const signer = (slot.signers as Json[])[0];
+  const printed = layout.filter((b) => b.kind === 'field');
+  const number = template.identityFieldId as string | null;
   const locale = CONSENT_LOCALES.find(
     (l) => l === (template.format as Json).locale,
   );
   return {
     title: String(template.label),
     text: String(layout.find((b) => b.kind === 'text')?.text ?? ''),
-    fields: layout.flatMap((b) =>
-      b.kind === 'field' ? [String(b.label)] : [],
-    ),
+    fields: printed.map((b) => String(b.label)),
+    // One that is not printed has no name here and is never drafted again.
+    number:
+      number === null
+        ? null
+        : String(printed.find((b) => b.fieldId === number)?.label ?? number),
+    signsAs: String(signer?.capacityLabel ?? ''),
     consentTitle: String(consent.title),
     consentText: String(consent.text),
     slotName: String(slot.label),
@@ -376,15 +459,17 @@ export function matchesContract(
   }
 }
 
-/** What a contract does, in the words a person confirms and a reviewer reads. */
+/** What a contract does, in the words its author confirms. The approver reads
+ * the compiled change instead (`renderReleaseDiff`). */
 export function contractSentences(
   typeLabel: string,
   choice: ContractChoice,
 ): readonly string[] {
   const [title, action] = [choice.title.trim(), choice.action.trim()];
   return [
-    `Each of the ${typeLabel} can be printed as ${title}. It prints: ${choice.fields.map((f) => f.trim()).join(', ')}.`,
-    `The customer is asked to sign ${title}. When signing, they agree to “${choice.consentTitle.trim()}”: ${choice.consentText.trim()}`,
+    `Each of the ${typeLabel} can be printed as ${title}. It prints: ${choice.fields.map((f) => f.trim()).join(', ')}. ${choice.number === null ? 'It has no number.' : `${choice.number.trim()} also stands at the top, as its number.`}`,
+    `${title} leaves your company: a person sends it from the record, and the customer reads all of it, with your company’s name, through a link that works from outside, for up to ${String(LINK_HOURS)} hours.`,
+    `The customer signs as “${choice.signsAs.trim()}”. These words stay on the receipt. When signing, they agree to “${choice.consentTitle.trim()}”: ${choice.consentText.trim()}`,
     `${action} is refused until ${choice.slotName.trim()} is signed on a document made from the record as it is then. A voided signature does not count.`,
     `The fields of the ${typeLabel} can be edited only in the first stage, so what was signed cannot change afterwards.`,
     'Amounts on the document are the ones a person typed on the record. They are not compared with the published prices that are billed.',

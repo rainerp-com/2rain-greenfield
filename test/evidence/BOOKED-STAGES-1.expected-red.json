@@ -104,6 +104,23 @@
           "expected": "declareLifecycle"
         }
       ]
+    },
+    {
+      "name": "bs1-any-consent",
+      "claim": "The staff worker admits a design with a contract only with the consent the form drafts: its words as the form writes them, under this signature’s own consent (silent harm: a signature kept against another consent). The words themselves are the author’s, and the approver’s text shows them.",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "      return isDeepStrictEqual(expected, patch);",
+      "replacement": "      return isDeepStrictEqual(\n        ...([expected, patch as typeof expected].map((set) =>\n          set.patches.map((m) => ({ ...m, consent: null })),\n        ) as [unknown, unknown]),\n      );",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a contract is admitted only as drafted, and needs its stages and a consent revision",
+          "expected": "consent words the form cannot write"
+        }
+      ]
     }
   ]
 }

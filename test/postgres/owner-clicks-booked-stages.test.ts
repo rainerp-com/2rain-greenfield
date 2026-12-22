@@ -56,6 +56,11 @@ const DESIGN = {
       'Fields to print, one name on each line',
       'Name\nCurrency\nStarts at\nEnds at\nAgreed price',
     ],
+    ['The document’s number, printed at the top', 'Name'],
+    [
+      'The customer signs as, such as Customer for a private person or Authorized representative for a company',
+      'Customer',
+    ],
     ['Consent title', 'Service agreement consent'],
     [
       'What the customer agrees to when signing, in your own words (20 to 4000 characters)',
@@ -65,6 +70,7 @@ const DESIGN = {
   says: [
     'Each of the Visit can also carry these amounts, in its own currency: Agreed price, Deposit.',
     'Tool can be held, confirmed or moved only while the record is Contracted.',
+    'The customer signs as “Customer”.',
     'Contract is refused until Customer signature is signed on a document made from the record as it is then.',
     'Hand over moves one from the first place to the second, and Return moves it back.',
   ],

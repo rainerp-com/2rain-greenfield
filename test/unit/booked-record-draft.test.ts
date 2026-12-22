@@ -565,6 +565,8 @@ const signed: BookedRecordChoice = {
     title: 'Service agreement',
     text: 'We provide what is named here.\nIt stays ours.',
     fields: ['Name', 'Currency', 'Starts at', 'Ends at', 'Agreed price'],
+    number: 'Name',
+    signsAs: 'Customer',
     slotName: 'Customer signature',
     consentTitle: 'Service agreement consent',
     consentText: 'I agree to the terms of this service agreement.',
@@ -652,6 +654,20 @@ test('a contract is admitted only as drafted, and needs its stages and a consent
     }),
     false,
     'a longer invitation',
+  );
+  assert.equal(
+    changed('addDocumentField', (m) => {
+      (m.consent as Row).text = ` ${String((m.consent as Row).text)}`;
+    }),
+    false,
+    'consent words the form cannot write',
+  );
+  assert.equal(
+    changed('addDocumentField', (m) => {
+      (m.consent as Row).consentId = `${NS}consent.custom_other_words`;
+    }),
+    false,
+    'words kept under another consent',
   );
   assert.match(
     bookedConsentId(base, signed)!,

@@ -15,6 +15,8 @@ import {
   staffContractChoice,
   staffContractControls,
 } from '../../apps/web/src/staff-contract-fields.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { compileDocumentTemplates } from '../../packages/compiler/src/document-templates.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
   applyCustomizationPatches,
@@ -29,6 +31,7 @@ import {
   matchesContract,
   parseCustomizationPatch,
   preparePatchForRecording,
+  renderReleaseDiff,
   serializeRelease,
   type ContractChoice,
   type CustomizationPatch,
@@ -96,6 +99,8 @@ const choice: ContractChoice = {
   title: 'Service agreement',
   text: 'We do the work named here for the price named here.',
   fields: ['Name', 'Agreed price', 'Currency'],
+  number: 'Name',
+  signsAs: 'Customer',
   consentTitle: 'Service agreement consent',
   consentText: 'I agree to the terms of this service agreement.',
   slotName: 'Customer signature',
@@ -145,6 +150,7 @@ test('a record type, its document, signature, sign link and guard compile in one
   assert.deepEqual(
     contract.map((m) => m.kind),
     CONTRACT_PARTS,
+    'the contract lacks a part',
   );
   await compiledAlone([...type, ...contract]);
 });
@@ -165,15 +171,20 @@ test('the same contract compiles in one change set with a record that books a pe
   ];
   const dated = {
     ...choice,
-    fields: ['Name', 'Currency', 'Starts at', 'Ends at'],
+    // No name and no number: neither is ever chosen for the owner.
+    fields: ['Currency', 'Starts at', 'Ends at'],
+    number: null,
   };
   const drafted = contractMembers(authored(members), JOB, dated, 1);
+  assert.ok(contractChoice(drafted), 'nothing waits for the signature');
   assert.deepEqual(contractChoice([...members, ...drafted]), dated);
+  assert.ok(matchesContract(authored(members), JOB, drafted));
   await compiledAlone([...members, ...drafted]);
 });
 
 test('a contract design always guards the action it names', () => {
   const slot = contract[1] as unknown as Row;
+  assert.ok(contractChoice(contract), 'nothing waits for the signature');
   assert.deepEqual(contract.at(-1), {
     kind: 'guardMove',
     entity: JOB,
@@ -204,6 +215,7 @@ function refusedWhole(over: Partial<ContractChoice>): string {
 }
 
 test('the choices read back from the change draft the same members again', () => {
+  assert.ok(contractChoice(contract), 'nothing waits for the signature');
   assert.deepEqual(contractChoice([...type, ...contract]), choice);
   assert.equal(contractConsentRevision(contract), 1);
   assert.ok(matchesContract(definition, JOB, contract));
@@ -244,6 +256,7 @@ test('other consent words are not admitted', () => {
 });
 
 test('a contract changed after it was drafted is not admitted', () => {
+  assert.ok(contractChoice(contract), 'nothing waits for the signature');
   const edits: Record<string, (m: Row[]) => void> = {
     'a field the reviewer is not told about': (m) => {
       (m[2]!.purpose as Row).disclosedFieldIds = [
@@ -263,9 +276,16 @@ test('a contract changed after it was drafted is not admitted', () => {
     'another signer capacity': (m) => {
       (m[1]!.signers as Row[])[0]!.capacityLabel = 'Witness';
     },
+    'another field as its number': (m) => {
+      m[0]!.identityFieldId = at('field.custom_field_jobs_currency');
+    },
   };
   for (const [name, edit] of Object.entries(edits))
-    assert.equal(matchesContract(definition, JOB, edited(edit)), false, name);
+    assert.equal(
+      matchesContract(definition, JOB, edited(edit), choice),
+      false,
+      name,
+    );
 });
 
 test('each refusal is one sentence', () => {
@@ -316,8 +336,200 @@ test('an amount never prints without its currency, nor a time without its zone',
   );
 });
 
+/** The fields the customer's link shows, by label. */
+const disclosed = (members: readonly unknown[], on: Row) => {
+  const link = (members as Row[]).find((m) => m.kind === 'declareCustomerLink');
+  return ((link!.purpose as Row).disclosedFieldIds as string[])
+    .map((id) => (on.fields as Row[]).find((f) => f.fieldId === id)!.label)
+    .sort();
+};
+
+test('the customer is shown only the fields the owner chose', () => {
+  const fields = ['Agreed price', 'Currency'];
+  const nameless = contractMembers(
+    definition,
+    JOB,
+    { ...choice, fields, number: null },
+    1,
+  );
+  assert.deepEqual(
+    disclosed(nameless, definition),
+    fields,
+    'a field nobody chose is shown',
+  );
+  assert.equal((nameless[0] as unknown as Row).identityFieldId, null);
+  // A number is one of the printed fields, so the list a person confirms is
+  // all the customer reads.
+  assert.equal(
+    why({ fields, number: 'Name' }),
+    'Name is not among the fields to print. Add it, or choose another number for the document, or no number.',
+  );
+  assert.equal(
+    why({ number: 'Agreed price' }),
+    'Agreed price cannot be the document’s number. Choose a printed field that holds text or a whole number, or no number.',
+  );
+  assert.equal(
+    why({ number: '' }),
+    'Choose which printed field is the document’s number, or no number.',
+  );
+  assert.deepEqual(disclosed(contract, definition), [
+    'Agreed price',
+    'Currency',
+    'Name',
+  ]);
+});
+
+test('only a contract may go without a number', () => {
+  const whole = authored([
+    ...type,
+    ...contractMembers(definition, JOB, { ...choice, number: null }, 1),
+  ]);
+  const refusal = (edit: (revision: Row) => void) => {
+    const copy = structuredClone(whole);
+    edit(
+      (copy.documentTemplateRevisions as Row[]).find((r) =>
+        String(r.templateId).endsWith('_service_agreement'),
+      )!,
+    );
+    return compileDocumentTemplates(normalizeApplicationPackage(copy) as never)
+      .message;
+  };
+  assert.equal(
+    refusal(() => {}),
+    undefined,
+  );
+  assert.equal(
+    refusal((r) => {
+      r.documentKind = 'invoice';
+    }),
+    'The issued identity must bind to a selected text or integer field.',
+    'an invoice without a number',
+  );
+});
+
+test('what the customer signs as is chosen, told and read back', () => {
+  assert.ok(contractChoice(contract), 'nothing waits for the signature');
+  const signer = (members: readonly unknown[]) =>
+    ((members[1] as Row).signers as Row[])[0]!.capacityLabel;
+  assert.equal(signer(contract), 'Customer', 'signs as words nobody chose');
+  const company = { ...choice, signsAs: 'Authorized representative' };
+  const other = contractMembers(definition, JOB, company, 1);
+  assert.equal(signer(other), 'Authorized representative');
+  assert.deepEqual(contractChoice(other), company);
+  assert.ok(matchesContract(definition, JOB, other));
+  assert.equal(
+    why({ signsAs: ' ' }),
+    'Say what the customer signs as, in at most 60 characters: such as “Customer” for a private person, or “Authorized representative” for a company.',
+  );
+  assert.match(
+    contractSentences('Field jobs', choice).join('\n'),
+    /The customer signs as “Customer”\./u,
+    'the author is not told what the customer signs as',
+  );
+});
+
+/** A record type with amounts whose currency is fixed, and one of its own. */
+const fixedType = [
+  {
+    ...(type[0] as Row),
+    fields: [
+      ...((type[0] as Row).fields as Row[]),
+      {
+        label: 'Security deposit',
+        type: 'money',
+        currency: { kind: 'fixed', code: 'USD' },
+      },
+    ],
+  },
+  ...type.slice(1),
+];
+const fixedChoice = { ...choice, fields: ['Name', 'Security deposit'] };
+
+test('an amount in a fixed currency prints with that currency', () => {
+  const on = authored(fixedType);
+  const members = contractMembers(on, JOB, fixedChoice, 1);
+  assert.ok(contractChoice(members), 'nothing waits for the signature');
+  const template = members[0] as unknown as Row;
+  assert.deepEqual(
+    (template.layout as Row[])
+      .filter((b) => b.kind === 'field')
+      .map((b) => b.label),
+    ['Name', 'Security deposit (USD)'],
+    'bare fixed amount',
+  );
+  assert.equal((template.format as Row).currency, 'USD');
+  // Read back with its currency, and still the same bytes.
+  assert.deepEqual(contractChoice(members)?.fields, [
+    'Name',
+    'Security deposit (USD)',
+  ]);
+  assert.ok(matchesContract(on, JOB, members));
+});
+
+test('the approver’s text names all a contract does', () => {
+  const members = contractMembers(authored(fixedType), JOB, fixedChoice, 1);
+  const { text } = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalizeApplicationPackage(structuredClone(base)) as never,
+    storage: [],
+    to: normalizeApplicationPackage(
+      authored([...fixedType, ...members]),
+    ) as never,
+  });
+  for (const words of [
+    'for up to 8 hours.',
+    'The PDF shows the company name and Name, Security deposit.',
+    'Prints “Name” at the top as the document’s number.',
+    'Shows “Security deposit (USD)” from',
+    choice.consentText,
+    'signs, shown as “Customer”, and signs as “Customer”.',
+    'Agree on Field jobs will be refused until “Customer signature” is signed by the customer',
+  ])
+    assert.ok(text.includes(words), `${words} not in:\n${text}`);
+});
+
+test('a name or text the PDF cannot print, or that makes no name of its own, is refused at the draft', () => {
+  assert.equal(
+    why({ text: 'Za\u017c\u00f3\u0142\u0107' }),
+    'The printed document cannot show the character “\u017c”. Write it another way.',
+  );
+  assert.match(
+    why({ title: '\u0414\u043e\u0433\u043e\u0432\u043e\u0440' }),
+    /cannot show the character/u,
+  );
+  const long = 'Agreement for the work we do at your place';
+  assert.equal(
+    why(
+      { title: `${long} two` },
+      authored([
+        ...type,
+        ...contractMembers(
+          definition,
+          JOB,
+          { ...choice, title: `${long} one` },
+          1,
+        ),
+      ]),
+    ),
+    `Field jobs already has a document whose name starts like ${long} two; choose a name that differs earlier.`,
+  );
+});
+
 test('the words a person confirms name the document, the consent, the wait and the typed amounts', () => {
   const words = contractSentences('Field jobs', choice).join('\n');
+  assert.match(
+    words,
+    /leaves your company.* through a link that works from outside, for up to 8 hours/u,
+    'the author is not told the document leaves the company',
+  );
+  assert.match(
+    words,
+    /It prints: Name, Agreed price, Currency\. Name also stands at the top, as its number\./u,
+  );
+  assert.match(
+    contractSentences('Field jobs', { ...choice, number: null }).join('\n'),
+    /It has no number\./u,
+  );
   assert.match(words, /printed as Service agreement/u);
   assert.ok(words.includes(choice.consentText));
   assert.match(words, /Agree is refused until Customer signature is signed/u);
@@ -336,6 +548,17 @@ test('the form fragment posts the choice, posts it again unchanged, and has no c
     'the owner writes the consent words',
   );
   assert.match(blank, /not compared with the published prices/u);
+  // No silent default for the number or for what the customer signs as.
+  assert.match(blank, /<option value="" selected>Choose<\/option>/u);
+  assert.match(blank, /<input name="designContractSignsAs"[^>]* value="">/u);
+  const none = { ...choice, number: null };
+  assert.deepEqual(
+    staffContractChoice(
+      Object.fromEntries(staffContractControls(none)),
+      'Agree',
+    ),
+    none,
+  );
   const posted = Object.fromEntries(staffContractControls(choice));
   assert.deepEqual(staffContractChoice(posted, 'Agree'), choice);
   // A browser ends each line of a text box with CRLF.

@@ -700,7 +700,7 @@ test('sign-slot-two-contacts: each contact link is named by its own label; the c
   }).text;
   assert.ok(
     text.includes(
-      'The contact in the link “Customer” signs, shown as “Customer”.',
+      'The contact in the link “Customer” signs, shown as “Customer”, and signs as “Authorized representative”.',
     ),
     text,
   );
