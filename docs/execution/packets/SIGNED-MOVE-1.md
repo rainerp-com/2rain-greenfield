@@ -51,7 +51,7 @@ Two older controls (SIGN-SLOT-CUSTOMIZE S2 and S3) follow `signature_record_line
 
 ## Gates
 Sandbox, 2026-12-22, Node 22.22.2, PostgreSQL 16, code head `5749ead77`. No workflow dispatched.
-- PostgreSQL, tests passed/failed: signed-move 9/0 (new), contract-signatures 27/0, guard-move 6/0, x3-guarded-moves 8/0, signature-slot-consent-floor 11/0, signature-slot-rollback 1/0 (steps inside the file; the first two count the whole test too).
+- PostgreSQL, tests passed/failed: signed-move 9/0 (new), contract-signatures 27/0, guard-move 7/0, x3-guarded-moves 9/0, signature-slot-consent-floor 12/0, signature-slot-rollback 1/0.
 - Unit, all 271 files: 3429 passed, 4 failed. Two (CI shard packing, regenerated lists) were real and are fixed. The other two are `compile-perf-combined`, which timed out while four suites shared the machine; alone it passes (44.6 s cold, 50.0 s on the base). The failing files were run again, not the whole suite.
 - Architecture: 395 passed, 6 failed. The six are the sandbox-only ones other lanes list (3 container guard, 1 lock deadline, 2 lease).
 - Typecheck, eslint, prettier, `regen-shared --check`: clean. Expected-red validate: 4883 entries. Preflight: 17 of 18 steps; lock-observability fails in the sandbox, as other lanes list.
