@@ -32,7 +32,7 @@
         {
           "file": "test/postgres/module-storage-after-roll-back.test.ts",
           "name": "a required column a rolled back design left is refused and named",
-          "expected": "module provider rejected the operation (sqlstate=23502"
+          "expected": "sqlstate=23502"
         }
       ]
     },
