@@ -330,11 +330,15 @@ stored occurrence). Generate refuses `billing.coverageUnknown`, naming the old p
 nothing, on each record whose old charges are for work a plan it drafts would bill again: time beside time,
 the same meter, or a fee with the same component ID (the rule `billedTwiceProblem` applies when binding).
 The same holds for a plan id used again for other work. Other old charges, such as a fee whose rule was
-rolled back, leave the record billable; a draft that still carries one takes no new line. A record the old plan never billed bills normally. The way out, record by
+rolled back, leave the record billable; a draft that still carries one takes no new line. But days a plan
+that is gone billed, by time or a recurring fee, are never billed again by a time or recurring-fee charge of
+whatever kind (`periodBilledBefore`; a flat weekly price after a daily one), unless that charge already
+billed some of them beside the old one. A record the old plan never billed bills normally. The way out, record by
 record, is to void the invoice that carries the old charges (a draft is issued first, then voided); the
 next Generate bills the record once under the new plan. The same plan id bound again with a version that
 lacks a component it billed refuses the same way (BATCH-251L B1); one that keeps the component id for
-another kind of charge is not recognised until coverage returns the stored plan version (a migration).
+another kind of charge is recognised by the old charge's own occurrence when any drafted plan would bill
+that work or those days again (BILLING-FOLLOWUPS-1).
 The member adds one text field and no table; a planner refusal of it is a
 re-baseline.
 
