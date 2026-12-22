@@ -745,6 +745,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
     schemaVersion: z.literal('northstar.signature-slot-retire/v1'),
     fieldId: canonicalId,
     retireCustomerLinks: z.array(canonicalId).min(1).optional(),
+    /** SIGNED-MOVE-1: the rules on an action that wait for this slot. */
+    retireRules: z.array(canonicalId).min(1).max(128).optional(),
   }),
   DocumentCategoryDefinitionSchema.extend({
     kind: z.literal('addUploadCategory'),

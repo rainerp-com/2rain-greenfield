@@ -2,7 +2,8 @@
  * SIGNED-MOVE-1: `guardMove` with `requires: { kind: 'signed' }`. A person's
  * move waits for the record's own signature slot. It is the X3 guard with
  * "signature" evidence; the compiler allows a slot in that one place only;
- * the record's edits are limited to its first state. The database half is
+ * the record's edits stop where that move lands, never because of the slot
+ * alone (review B1). The database half is
  * test/postgres/signed-move.test.ts. Order and Customer are test cases only.
  */
 import assert from 'node:assert/strict';
@@ -12,7 +13,10 @@ import test from 'node:test';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
-import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
+import {
+  consentChangeForms,
+  renderCustomizeScreen,
+} from '../../apps/web/src/customize-screen.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
@@ -37,6 +41,9 @@ import {
   type DiffDefinition,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
+import { signedMoveDefaultMessage } from '../../packages/customization/src/guard-move.js';
+import { draftSlotRetire } from '../../packages/customization/src/signature-slot-draft.js';
+import { editLimitOf } from '../../packages/customization/src/signed-terms.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
@@ -221,28 +228,124 @@ test('apply writes one guard on every move into the state, and names the action 
   });
   assert.equal(
     rule.message,
-    "Accept waits for the customer's signature on this version.",
+    "Accept waits for the customer's signature on this version. If it was signed before the last change or move, void that signature, make a new PDF and ask again.",
+  );
+  // The rule schema holds 240 characters; very long names keep the first half.
+  const long = signedMoveDefaultMessage('A'.repeat(80), 'B'.repeat(80));
+  assert.ok(long.length <= 240 && long.endsWith('signature on this version.'));
+});
+
+const states = (...names: string[]) =>
+  names.map((name) => at('state.custom_order_form_' + name));
+/** The states a record is edited in; null when it is edited in all. */
+const editedIn = (d: Row) => {
+  const limit = editLimitOf(operation(d, update).precondition);
+  return limit.kind === 'none' ? null : (limit as { states: string[] }).states;
+};
+const ruleIds = (d: Row) =>
+  rows(d, 'formulaRules')
+    .filter((r) => r.targetId === order)
+    .map((r) => String(r.ruleId));
+const retireSlot = (retireRules?: readonly string[]) =>
+  ({
+    kind: 'retireSignatureSlot',
+    schemaVersion: 'northstar.signature-slot-retire/v1',
+    fieldId: slotId,
+    ...(retireRules && { retireRules }),
+  }) as unknown as CustomizationPatch;
+const closing = {
+  kind: 'declareLifecycle',
+  extend: true,
+  entity: order,
+  states: [{ label: 'Closed' }, { label: 'Checked' }],
+  transitions: [
+    { label: 'Close', from: 'Accepted', to: 'Closed' },
+    { label: 'Check', from: 'Quote', to: 'Checked' },
+  ],
+};
+
+test('a signature slot alone changes nothing about editing (B1)', () => {
+  assert.equal(
+    editedIn(authored([unguarded])),
+    null,
+    'a slot froze the record',
   );
 });
 
-test('a signature slot limits the record’s edits to its first state', () => {
-  const free = authored([set(...members, template)]);
-  assert.equal(operation(free, update).precondition ?? null, null);
+test('the waiting rule stops edits where its move lands, whichever came first', () => {
   for (const chain of [
-    [unguarded],
     [whole],
-    // The stages came after the slot: the guard still sets the limit.
+    [unguarded, guard],
+    // The stages came after the slot.
     [set(members[0]!, members[1]!, template, slot), set(members[2]!), guard],
-  ] as unknown as CustomizationPatch[][]) {
-    const { precondition } = operation(authored(chain), update) as {
-      precondition?: { value: { value: string } };
-    };
-    assert.equal(
-      precondition?.value.value,
-      at('state.custom_order_form_quote'),
-      'the terms can change past the first state',
+  ] as unknown as CustomizationPatch[][])
+    assert.deepEqual(
+      editedIn(authored(chain)),
+      states('quote', 'offered'),
+      'the terms can change after the signed move',
     );
-  }
+});
+
+test('the limit goes when the slot and its rule are retired, and a rule left behind is refused', () => {
+  const live = authored([whole]);
+  const off = authored([whole, retireSlot(ruleIds(live))]);
+  assert.equal(editedIn(off), null, 'the record stayed frozen');
+  assert.deepEqual(ruleIds(off), []);
+  assert.equal(
+    (
+      compileDocuments(normalized([whole, retireSlot()]) as never) as {
+        message?: string;
+      } | null
+    )?.message,
+    'A move waits for the signature slot “Customer signature”, so the slot cannot be retired.',
+  );
+  assert.equal(
+    compileDocuments(
+      normalized([whole, retireSlot(ruleIds(live))]) as never,
+    ) !== null &&
+      'message' in
+        (compileDocuments(
+          normalized([whole, retireSlot(ruleIds(live))]) as never,
+        ) as object),
+    false,
+  );
+  assert.equal(
+    refused(retireSlot([at('rule.other')]) as unknown as Row, [whole]),
+    'Choose only rules on an action that wait for this signature slot.',
+  );
+  // The service names the rules itself, as it names the contact links.
+  const slots = customizationTargets(live as never).signatureSlots ?? [];
+  assert.deepEqual(
+    draftSlotRetire(live, slots, slotId),
+    retireSlot(ruleIds(live)),
+  );
+});
+
+test('a state added after the signed one is fixed too; one added before it is not', () => {
+  assert.deepEqual(
+    editedIn(authored([whole, closing as unknown as CustomizationPatch])),
+    states('quote', 'offered', 'checked'),
+  );
+});
+
+test('an edit rule the record has for another reason is kept', () => {
+  const lines = {
+    kind: 'addLineTable',
+    entity: order,
+    label: 'Lines',
+    fields: [{ label: 'Description', type: 'text', required: true }],
+  };
+  const lined = [set(...members, lines, template, slot)];
+  const only = states('quote');
+  assert.deepEqual(editedIn(authored(lined)), only);
+  const guarded = authored([...lined, guard as unknown as CustomizationPatch]);
+  assert.deepEqual(editedIn(guarded), only);
+  const off = retireSlot(ruleIds(guarded));
+  assert.deepEqual(
+    editedIn(authored([...lined, guard as unknown as CustomizationPatch, off])),
+    only,
+    'retiring a slot lifted another rule',
+  );
 });
 
 test('each refusal is one sentence', () => {
@@ -377,18 +480,48 @@ test('type, stages, document, slot and guard compile in one change set, above ev
   assert.ok(OPERATION_READER_MAXIMUM >= SIGNED_MOVE_OPERATION_READER);
 });
 
-test('the reviewer reads what waits, for whom, and that edits stop', () => {
-  const { text } = renderReleaseDiff({
+const diffText = (
+  from: readonly CustomizationPatch[],
+  to: readonly CustomizationPatch[],
+) =>
+  renderReleaseDiff({
     diff: { changes: [] } as never,
-    from: normalized([unguarded]) as unknown as DiffDefinition,
-    to: normalized([unguarded, guard as never]) as unknown as DiffDefinition,
+    from: normalized(from) as unknown as DiffDefinition,
+    to: normalized(to) as unknown as DiffDefinition,
     storage: [],
-  });
+  }).text;
+const STOPS =
+  'Order Form can no longer be edited while it is “Accepted”. That includes records already there. In its other stages, editing stays as it is.';
+
+test('the reviewer reads what waits, for whom, and where edits stop', () => {
+  const plain = [set(...members, template)];
+  assert.doesNotMatch(diffText(plain, [unguarded]), /edited/u);
+  const guarded = [unguarded, guard as unknown as CustomizationPatch];
+  const text = diffText([unguarded], guarded);
   assert.ok(
     text.includes(
-      'Accept and Accept at once on Order Form will be refused until “Customer signature” is signed by the customer on a document made from the record as it is then. A voided signature does not count, and a record changed after signing must be signed again. Order Form can be edited only while “Quote”, so what was signed cannot change afterwards.',
+      'Accept and Accept at once on Order Form will be refused until “Customer signature” is signed by the customer on a document made from the record as it is then. A voided signature does not count. After a change to the record itself or to lines the document prints, or after another action on it, it must be signed again.',
     ),
     text,
+  );
+  assert.ok(text.includes(STOPS), 'the approver is not told edits stop');
+  // A later stage says only what it adds.
+  assert.match(
+    diffText(guarded, [...guarded, closing as unknown as CustomizationPatch]),
+    /Order Form can no longer be edited while it is “Closed”\./u,
+  );
+  const off = diffText(guarded, [
+    ...guarded,
+    retireSlot(ruleIds(authored(guarded))),
+  ]);
+  assert.match(
+    off,
+    /“Accept” and “Accept at once” on Order Form no longer wait for “Customer signature”: a person can press them with no signature\./u,
+  );
+  assert.match(
+    off,
+    /Order Form can be edited again while it is “Accepted”\./u,
+    'the approver is not told edits return',
   );
 });
 
@@ -459,6 +592,17 @@ test('the drafter and the form choose the listed slot and draft the same member'
     overview.html,
     /Rule on an action: Order Form waits for “Customer signature”/u,
   );
+  assert.match(
+    overview.html,
+    /in which stages Order Form can then no longer be edited/u,
+  );
+  // The preview page names the stage, not only the reviewer's text.
+  assert.equal(
+    offers.guardMoves
+      ?.find((t) => t.entityId === order)
+      ?.moves.find((m) => m.operationId === accept)?.signedTerms,
+    STOPS,
+  );
   await renderCustomizeScreen(service, '/?customize', {
     action: 'draft',
     kind: 'guardMove',
@@ -468,4 +612,9 @@ test('the drafter and the form choose the listed slot and draft the same member'
     message: '',
   });
   assert.deepEqual(drafts, [guard]);
+  // The retire form says which actions stop waiting.
+  assert.match(
+    consentChangeForms(customizationTargets(authored([whole]) as never)),
+    /“Accept” and “Accept at once” on Order Form no longer wait/u,
+  );
 });

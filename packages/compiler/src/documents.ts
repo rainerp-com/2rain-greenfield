@@ -23,6 +23,7 @@ import {
   type CustomerLinkDefinition,
 } from '../../canonical-model/src/document-template-schema.js';
 import type { DocumentSignatureFieldDefinition } from '../../canonical-model/src/schemas.js';
+import { anyOfTextEqualities } from '../../canonical-model/src/predicate-kernel.js';
 import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
 import { compileDocumentTemplates } from './document-templates.js';
 
@@ -474,6 +475,12 @@ function editableStates(
   if (hasLines && updates.length === 0) return 'every';
   const states = new Set<string>();
   for (const update of updates) {
+    // SIGNED-MOVE-1: "any of these states" names each state it allows.
+    const any = anyOfTextEqualities(update.precondition);
+    if (any && any.fieldId === machine.stateField.fieldId) {
+      for (const state of any.values) states.add(state);
+      continue;
+    }
     const p = update.precondition as {
       kind?: unknown;
       operator?: unknown;

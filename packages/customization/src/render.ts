@@ -6,7 +6,11 @@ import {
   bookingDetailIds,
   bookingWindowIds,
 } from './resource-rows-revision.js';
-import { guardMoveRuleSentence } from './guard-move.js';
+import {
+  guardMoveRuleSentence,
+  signedGuardRemovedSentence,
+} from './guard-move.js';
+import { editLimitChanges } from './signed-terms.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
@@ -1695,9 +1699,16 @@ export function renderReleaseDiff(input: {
   for (const rule of from.formulaRules ?? []) {
     if (!to.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
       lines.push(
-        `Removes the save check “${rule.message}” from ${entityLabel(from, rule.targetId)}.`,
+        // SIGNED-MOVE-1: the approver reads that the action is open again.
+        signedGuardRemovedSentence(
+          from as unknown as Parameters<typeof signedGuardRemovedSentence>[0],
+          rule as unknown as Parameters<typeof signedGuardRemovedSentence>[1],
+        ) ??
+          `Removes the save check “${rule.message}” from ${entityLabel(from, rule.targetId)}.`,
       );
   }
+  // SIGNED-MOVE-1 (review B1): where records stop or start being editable.
+  lines.push(...editLimitChanges(from as never, to as never));
   for (const entry of to.operationRoleNarrowings ?? []) {
     if (
       from.operationRoleNarrowings?.some(
