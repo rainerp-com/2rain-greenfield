@@ -81,6 +81,14 @@ test('an owner links a sign-in and gives a role by name, two of the same name to
 
         // Link: person by name, contact by name in the ERP, words, passkey.
         await page.goto(staff);
+        // Names have an allowance of 30: one link takes three of it, not four.
+        const asked: string[] = [];
+        const listen = (req: { url(): string }) => {
+          const { pathname } = new URL(req.url());
+          if (['/people', '/chosen', '/link-review'].includes(pathname))
+            asked.push(pathname);
+        };
+        page.on('request', listen);
         await page.getByLabel('Search people by name').fill('sam');
         await button(page, 'Find people by name').click();
         await button(page, /^Sam Lee · Staff ID /u)
@@ -116,6 +124,12 @@ test('an owner links a sign-in and gives a role by name, two of the same name to
         assert.equal(new URL(page.url()).hash, '');
         await button(page, 'Link record').click();
         await page.getByText('Record linked.').waitFor();
+        page.off('request', listen);
+        assert.deepEqual(
+          asked,
+          ['/people', '/chosen', '/link-review'],
+          'one link by name asked for names more often than it needs',
+        );
         assert.deepEqual(
           (
             await pool.query(
@@ -164,6 +178,50 @@ test('an owner links a sign-in and gives a role by name, two of the same name to
           ).rows,
           [{ who: second.id, company: f.company }],
           'the role went to another person or company than the words named',
+        );
+
+        // Nobody found: the page says who is never listed.
+        await page.goto(staff);
+        await page.getByLabel('Search people by name').fill('olive');
+        await button(page, 'Find people by name').click();
+        await page
+          .getByText(/The owner and full approvers are not listed/u)
+          .waitFor();
+        // The allowance is used up while a contact is being chosen: the page
+        // says how long to wait, not that the choice is no longer good.
+        const last = await page.evaluate(async () => {
+          let status = 0;
+          for (let i = 0; i < 30; i++)
+            status = (
+              await fetch('/people', {
+                method: 'POST',
+                headers: {
+                  'content-type': 'application/json',
+                  'x-erp-csrf':
+                    document.querySelector<HTMLMetaElement>('meta[name=csrf]')!
+                      .content,
+                },
+                body: JSON.stringify({ search: 'x', after: '' }),
+              })
+            ).status;
+          return status;
+        });
+        assert.equal(last, 403, 'the allowance was not used up');
+        await page
+          .getByRole('link', { name: 'Choose the contact by name' })
+          .click();
+        await page
+          .locator('[data-staff-name]')
+          .filter({ hasText: 'W-02' })
+          .getByRole('link')
+          .click();
+        await page.waitForURL((url) => url.origin === r.identityOrigin);
+        const said = page.getByRole('status').first();
+        await said.getByText(/./u).first().waitFor();
+        assert.match(
+          await said.innerText(),
+          /^Too many requests came from this network address\. Wait \d+ minutes?, then try again\.$/u,
+          'the wait was hidden behind another reason',
         );
 
         // The other Sam, with no role, may read no contact: none is offered.
