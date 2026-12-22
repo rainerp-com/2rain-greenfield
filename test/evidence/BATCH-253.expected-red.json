@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BATCH-253",
+  "entries": [
+    {
+      "name": "b253-typed-quantity-reaches-the-slip",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "The quantities a person confirmed go to the slip together with the stock and time arguments of the other pieces (silent harm: the page confirms 2 and the slip takes everything still owed).",
+      "original": "      if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;\n",
+      "replacement": "      void quantities;\n",
+      "test": {
+        "files": ["test/postgres/take-quantity.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/take-quantity.test.ts",
+          "name": "the page shows the figures, and Take asks for each owed line",
+          "expected": "the slip is not what the person typed"
+        }
+      ]
+    }
+  ]
+}
