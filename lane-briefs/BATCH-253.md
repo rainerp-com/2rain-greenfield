@@ -29,7 +29,7 @@ ORDER (each pushed on its own merge commit; what is not ready is skipped and tri
  4. BOOKING-TIMES-1
  5. AI-NEW-RECORD-1
  6. STARTER-INSTALL-1
- 7. AGEING-STATEMENTS-1 (its own test open-accounts was red on GitHub: merge only after its fix round says done)
+ 7. AGEING-STATEMENTS-1 2fdb64323 (round-2 ACCEPT: ready; renumber shard 189)
  8. PRICE-FORMS-2, BILLING-FOLLOWUPS-1 (both REVISE now: only after a round-2 ACCEPT)
  9. any other packet that has a review saying ACCEPT by then. Never one whose record says STOP on the owner's decision, unless its review says the built part stands alone.
 Pieces 3 to 6 get a small fix round from lane NOTES-253, one after another (finishing commit `fix(<ID>): review round 1 done`): merge the tip you find, and merge the later tip again when it comes.
