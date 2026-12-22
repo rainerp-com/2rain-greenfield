@@ -71,6 +71,7 @@ import {
   bookingVerbWords,
   bookingNotices,
   bookingValue,
+  firstStepBooking,
   intervalEntry,
   intervalField,
   intervalValue,
@@ -4307,7 +4308,10 @@ async function submitTaskStage(
   // T6: a booking refusal of step 1 that returns to the entry step.
   let bookingNotice = '';
   // BOOKING-TIMES-1: a hand-over or return may say when it happened.
-  const move = statableMove(view, current.action);
+  const move = statableMove(
+    current.action,
+    firstStepBooking(view, current.action),
+  );
   let whenProblem = '';
   /** The unit a booking sentence names: the booking's, or the one chosen. */
   const bookingUnitWords = (slot: string) => {

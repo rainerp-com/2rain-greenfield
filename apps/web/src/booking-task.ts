@@ -655,6 +655,23 @@ export function intervalValue(value: string) {
 export const WHEN_AT = 'bookingWhen';
 export const WHEN_OFFSET = 'bookingWhenOffset';
 
+/** The booking a Task's first step acts on, from the live release. */
+export interface StepBooking {
+  readonly bindingVersion?: string;
+  readonly kind?: string;
+  readonly operation?: string;
+}
+export function firstStepBooking(
+  view: RequestRuntimeView,
+  action: Action,
+): StepBooking | undefined {
+  return (
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (op) => op.operationId === action.steps[0]?.operation.targetId,
+    ) as { booking?: StepBooking } | undefined
+  )?.booking;
+}
+
 /** The hand-over or return whose time a person may state, and the input that
  * carries the note a late record needs. */
 export interface StatableMove {
@@ -665,27 +682,16 @@ export interface StatableMove {
 /**
  * A Task that does one hand-over or return and nothing else, and does not set
  * the time itself. A class is handed over as of now only (0221), and a Task of
- * several steps does each as of now, so neither is asked.
+ * several steps does each as of now, so neither is asked; nor is a Task whose
+ * own confirmation layout would not show the time.
  */
 export function statableMove(
-  view: RequestRuntimeView,
   action: Action,
+  booking: StepBooking | undefined,
 ): StatableMove | null {
   const [step, ...others] = action.steps;
   if (!step || others.length || step.each || action.rows) return null;
-  const booking = (
-    parsePinnedOperationCatalog(view.projections.operation.payload).find(
-      (op) => op.operationId === step.operation.targetId,
-    ) as
-      | {
-          booking?: {
-            bindingVersion?: string;
-            kind?: string;
-            operation?: string;
-          };
-        }
-      | undefined
-  )?.booking;
+  if (action.presentation?.task) return null;
   const bound = (key: string) =>
     step.bindings.find((b) => b.path.join('.') === `arguments.${key}`)?.value;
   const note = bound('reason');

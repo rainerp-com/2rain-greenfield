@@ -22,6 +22,7 @@ import {
   resolveInterval,
   resolveWhen,
   shownInterval,
+  statableMove,
   whenWords,
   type LiveBookings,
 } from '../../apps/web/src/booking-task.js';
@@ -879,6 +880,50 @@ test('BOOKING-TIMES-1: a stated time is one instant of the business zone, read b
     whenWords('return', null, zone),
     'Came back at the moment this is confirmed.',
   );
+});
+
+test('BOOKING-TIMES-1: the time is asked only where it is sent whole and shown back', () => {
+  const booking = {
+    bindingVersion: 'booking.fulfilment/v1',
+    kind: 'unit',
+    operation: 'start',
+  };
+  const step = {
+    stepId: 'one',
+    operation: { targetId: 'x:operation.out' },
+    bindings: [
+      {
+        path: ['arguments', 'reason'],
+        value: { source: 'input', inputId: 'x:input.note' },
+      },
+    ],
+  };
+  const asked = (over: Row = {}, bound: Row = {}) =>
+    statableMove({ steps: [step], ...over } as never, { ...booking, ...bound });
+  assert.deepEqual(asked(), {
+    stepId: 'one',
+    operation: 'start',
+    noteInputId: 'x:input.note',
+  });
+  assert.equal(
+    asked({}, { operation: 'return', kind: 'pool' })?.operation,
+    'return',
+  );
+  const timed = {
+    path: ['arguments', 'effectiveAt'],
+    value: { source: 'input', inputId: 'x:input.at' },
+  };
+  for (const [over, bound] of [
+    [{ steps: [step, step] }],
+    [{ steps: [{ ...step, each: 'lines' }] }],
+    [{ steps: [{ ...step, bindings: [] }] }],
+    [{ steps: [{ ...step, bindings: [...step.bindings, timed] }] }],
+    [{ presentation: { task: {} } }],
+    [{}, { kind: 'class' }],
+    [{}, { operation: 'swap' }],
+    [{}, { bindingVersion: 'booking.kit/v1' }],
+  ] as const)
+    assert.equal(asked(over, bound), null, JSON.stringify([over, bound]));
 });
 
 test('BOOKING-TIMES-1: only a refusal of a stated time returns to the field', () => {
