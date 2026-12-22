@@ -316,8 +316,7 @@ test('the posted controls round-trip, and a form with any other control is refus
     };
     assert.deepEqual(staffDesignChoice(form), choice);
     assert.equal(staffDesignChoice({ ...form, previewType: 'text' }), null);
-    const { previewLabel: _name, ...unnamed } = form as Record<string, string>;
-    assert.equal(staffDesignChoice(unnamed), null);
+    assert.equal(staffDesignChoice({ ...form, previewLabel: ' ' }), null);
   }
 });
 
@@ -351,7 +350,8 @@ function scripted(input: { patches: Row[] }): DraftingModel {
 }
 /** What a model writes for a member: no hidden key, no assigned version. */
 const asDrafted = (member: Row): Row => {
-  const { companyAccessIndex: _hidden, ...shown } = member;
+  const shown = { ...member };
+  delete shown.companyAccessIndex;
   if (member.kind === 'bindRatePlan') delete shown.schemaVersion;
   return shown;
 };

@@ -157,6 +157,7 @@ import {
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
+import { ratePrices } from './rate-prices.js';
 import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
@@ -284,6 +285,8 @@ export interface ComposedApplicationRuntime {
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
   readonly taskInputReview: ReturnType<typeof composedTaskInputReview>;
+  /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
+  readonly ratePrices: ReturnType<typeof ratePrices>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
   readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
@@ -605,6 +608,7 @@ export async function createComposedApplicationRuntime(
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),
       ),
+      ratePrices: ratePrices(runtimePool),
       taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:

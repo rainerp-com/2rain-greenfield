@@ -1,11 +1,10 @@
-// postgres-suite: postgres-190 (estimate 480 s)
+// postgres-suite: postgres-186 (estimate 480 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
 import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';
 import {
   assertBrowserOnly,
-  booksOnScreen,
   clickedDocument,
   clickFirstLocation,
   companyTask,
@@ -184,14 +183,195 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         ]);
         clock.mark('prices');
 
-        // Hold, confirm, hand over and take back the one machine.
-        await o.press('Hold Machines');
-        t.diagnostic('hold: ' + (await o.text()));
-        await o.fill('Machines', 'Loader 7');
-        await o.fill('Start', wall(1));
-        await o.fill('End', until);
-        await o.press('Hold Machines');
-        t.diagnostic('held: ' + (await o.text()));
+        // Before any hand-over the time cannot be worked out: the review
+        // says why, names the rule, and offers nothing to confirm.
+        await o.press('Generate charges');
+        await o.press('Review Generate charges');
+        const early = await o.text();
+        t.diagnostic('early: ' + early);
+        assert.match(
+          early,
+          /Nothing was drafted\. The charges under rate plan “Daily rate” cannot be drafted: no hand-over is recorded/u,
+        );
+        await o.press('Back to order');
+
+        // Hold, confirm, hand over and take back the one machine: each a
+        // task on the order's page, reviewed and confirmed.
+        const task = async (
+          label: string,
+          fields: readonly (readonly [string, string])[] = [],
+        ) => {
+          await o.press(label);
+          for (const [name, value] of fields) await o.fill(name, value);
+          await o.press('Review ' + label);
+          t.diagnostic(label + ' review: ' + (await o.text()));
+          await o.press('Confirm ' + label);
+          const done = await o.text();
+          t.diagnostic(label + ' done: ' + done);
+          assert.match(done, new RegExp(label + ': done', 'u'));
+          await o.press('Back to order');
+        };
+        await task('Hold Machines', [
+          ['Start', from],
+          ['End', until],
+          ['Which Machines', 'Loader 7'],
+        ]);
+        await task('Confirm Machines');
+        await task('Hand over Machines');
+        await task('Return Machines');
+        clock.mark('booked, out and back');
+
+        // Generate charges: its review is the preview, amount by amount.
+        await o.press('Generate charges');
+        await o.press('Review Generate charges');
+        const preview = await o.text();
+        t.diagnostic('preview: ' + preview);
+        assert.match(
+          preview,
+          new RegExp(
+            `These charges are drafted onto one invoice\\. Total CAD ${TOTAL}\\.`,
+            'u',
+          ),
+        );
+        const lines = await o.table();
+        assert.deepEqual(lines.columns, ['Price rule', 'From', 'To', 'Amount']);
+        assert.deepEqual(
+          lines.rows.map((row) => [row[0], row[3]]),
+          [
+            ['Daily rate', DAILY],
+            ['Delivery fee', FEE],
+          ],
+          'the preview does not show one day at CAD 45.00 and the fee once',
+        );
+        assert.deepEqual(
+          await chargesOf(f, order),
+          [],
+          'the preview drafted something',
+        );
+        await o.press('Confirm Generate charges');
+        assert.match(await o.text(), /Generate charges: done/u);
+        const drafted = await chargesOf(f, order);
+        assert.deepEqual(
+          drafted.map(({ plan, cents, issued }) => [plan, cents, issued]),
+          [
+            ['Daily rate', '4500', false],
+            ['Delivery fee', '2500', false],
+          ],
+          'one press did not draft one line per rule at the shown amounts',
+        );
+        assert.equal(new Set(drafted.map((line) => line.invoice)).size, 1);
+
+        // A second press adds nothing, and its review says so.
+        await o.press('Back to order');
+        await o.press('Generate charges');
+        await o.press('Review Generate charges');
+        assert.match(await o.text(), /Nothing new to charge\./u);
+        await o.press('Confirm Generate charges');
+        assert.match(await o.text(), /Generate charges: done/u);
+        assert.deepEqual(
+          await chargesOf(f, order),
+          drafted,
+          'a second press charged the same time or fee again',
+        );
+        clock.mark('charges');
+
+        // The invoice: found by its customer, dated, issued.
+        await o.sidebar('Rental invoice');
+        await o.openRow('Customer A', 'Draft');
+        t.diagnostic('invoice: ' + (await o.text()));
+        const invoice = o.record();
+        assert.equal(invoice, drafted[0]!.invoice);
+        await o.press('Edit');
+        await o.fill('Document date', today);
+        await o.press('Save draft');
+        await o.press('Issue');
+        const issued = await o.preview();
+        assertColumns(issued.columns, ISSUE_COLUMNS);
+        assert.deepEqual(
+          [issued.summary, issued.rows],
+          [
+            `Total CAD ${TOTAL}. Account map 0.`,
+            [
+              ['1100 Accounts receivable', 'receivable', '', TOTAL, ''],
+              ['4000 Revenue', 'revenue', '', '', TOTAL],
+            ],
+          ],
+          'the invoice page did not move CAD 70.00 from revenue to the receivable',
+        );
+        await o.press('Confirm Issue');
+        assert.match(await o.text(), /Number RI-000001/u);
+
+        // Billed and issued: the order still owes nothing new.
+        await o.sidebar('Rental orders');
+        await o.open('Order 1');
+        await o.press('Generate charges');
+        await o.press('Review Generate charges');
+        assert.match(await o.text(), /Nothing new to charge\./u);
+        await o.press('Confirm Generate charges');
+        assert.equal((await chargesOf(f, order)).length, 2);
+
+        // The customer's payment, issued and applied to the invoice.
+        await o.sidebar('Customer receipt');
+        await o.press('New');
+        await o.fill('Customer', 'Customer A');
+        await o.fill('Name', 'Transfer');
+        await o.fill('Currency', 'CAD');
+        await o.fill('Document date', today);
+        await o.fill('Amount', TOTAL);
+        await o.press('Save');
+        await o.open('Transfer');
+        const payment = o.record();
+        await o.press('Issue');
+        const paid = await o.preview();
+        assert.deepEqual(paid.rows, [
+          ['1100 Accounts receivable', 'receivable', '', '', TOTAL],
+          ['1050 Undeposited funds', 'undeposited funds', '', TOTAL, ''],
+        ]);
+        await o.press('Confirm Issue');
+        await o.press('Show open balances');
+        await o.fill('Document', `RI-000001 · CAD ${TOTAL}`);
+        await o.fill('Amount to apply (CAD)', TOTAL);
+        await o.press('Review payment');
+        assert.deepEqual((await o.preview()).rows, [
+          [`CAD ${TOTAL}`, `CAD ${TOTAL}`, `CAD ${TOTAL}`],
+        ]);
+        await o.press('Confirm payment application');
+        assert.match(await o.text(), /Applied 70\.00 CAD Balance 0\.00 CAD/u);
+        clock.mark('invoice, payment and application');
+
+        // The books on the company page first, the database second.
+        await o.sidebar('Companies');
+        await o.open('DEFAULT');
+        await o.open('Trial balance');
+        assert.deepEqual(
+          (await o.tables()).map((table) => table.rows),
+          [
+            [
+              ['CAD', '1050', 'Undeposited funds', 'asset', TOTAL, '0.00'],
+              ['CAD', '4000', 'Revenue', 'income', '0.00', TOTAL],
+            ],
+            [['CAD', TOTAL, TOTAL, '0.00', 'Balanced']],
+          ],
+          'the trial balance on the company page',
+        );
+        assert.deepEqual(await netByRole(f), {
+          receivable: '0',
+          revenue: '-7000',
+          undeposited_funds: '7000',
+        });
+        assert.deepEqual(
+          [
+            await clickedDocument(f, 'custom_rental_invoice', invoice),
+            await clickedDocument(f, 'custom_customer_receipt', payment),
+          ],
+          [
+            { state: 'settled', number: 'RI-000001', balance: '0' },
+            { state: 'settled', number: 'RC-000001', balance: '0' },
+          ],
+        );
+        o.assertClean('during the booked record');
+        assertBrowserOnly(requests, o.takeRequests(), o.aborted());
+        o.stop();
       },
       {
         drafts: true,
