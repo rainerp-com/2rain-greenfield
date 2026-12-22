@@ -211,6 +211,142 @@
           "expected": "the deposit is still on the books"
         }
       ]
+    },
+    {
+      "name": "bs1-lock-page-only",
+      "claim": "The record page offers no Edit in a stage where records cannot be edited (silent harm: a person types a change that is then lost).",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "    documentEditable &&\n    operationAvailableForRecord(update, record)\n      ? `<a class=\"secondary-action\" href=\"${escapeHtml(surfaceHref(form, record.recordId, false, context))}\">Edit</a>`",
+      "replacement": "    documentEditable\n      ? `<a class=\"secondary-action\" href=\"${escapeHtml(surfaceHref(form, record.recordId, false, context))}\">Edit</a>`",
+      "test": {
+        "files": ["test/postgres/booked-stages-lock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "approved at 1,450: the page and a request refuse 1,000",
+          "expected": "the page offers Edit"
+        }
+      ]
+    },
+    {
+      "name": "bs1-lock-lines-open",
+      "claim": "The lines of a record are fixed with it (silent harm: an approved order whose lines, and so its amount, change afterwards).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      requirePrecondition(guard.precondition, parent.values, 'parent');",
+      "replacement": "      void [guard.precondition, parent.values];",
+      "test": {
+        "files": ["test/postgres/booked-stages-lock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "the lines of a record are fixed with it",
+          "expected": "a line changed"
+        }
+      ]
+    },
+    {
+      "name": "bs1-old-approval-counts",
+      "claim": "After Revise the approval given before does not count (silent harm: 1,000 goes out on the approval of 1,450).",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "  return result.rows[0]?.consumed === true;",
+      "replacement": "  return result.rows.length === 1;",
+      "test": {
+        "files": ["test/postgres/booked-stages-lock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "Revise ends the approval: Contract and sending wait for a new one",
+          "expected": "the old approval counts"
+        }
+      ]
+    },
+    {
+      "name": "bs1-paper-from-a-quote",
+      "claim": "The document to sign is made only while the record is Approved (silent harm: the customer is asked to sign an amount nobody approved).",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "original": "    if (!preview) requireSigningStage(view, template, initial.record);",
+      "replacement": "    if (preview) requireSigningStage(view, template, initial.record);",
+      "test": {
+        "files": ["test/postgres/booked-stages-lock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "Revise ends the approval: Contract and sending wait for a new one",
+          "expected": "made from a Quote"
+        }
+      ]
+    },
+    {
+      "name": "bs1-approved-unlocked",
+      "claim": "The form's record cannot be edited while Approved (silent harm: an approved 1,450 is edited to 1,000 with no new approval).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "    { label: 'Approved', role: 'inProgress', locked: true },",
+      "replacement": "    { label: 'Approved', role: 'inProgress' },",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a contract joins the same change: the customer signs it, and Contract waits",
+          "expected": "state.custom_service_visits_approved"
+        }
+      ]
+    },
+    {
+      "name": "bs1-locked-stage-still-edited",
+      "claim": "A release whose locked stage can still be edited is refused (silent harm: a release activated that should be refused).",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "    if (open === undefined) continue;",
+      "replacement": "    if (open !== '') continue;",
+      "test": {
+        "files": ["test/unit/locked-stages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/locked-stages.test.ts",
+          "name": "a release whose locked stage can still be edited is refused",
+          "expected": "admitted"
+        }
+      ]
+    },
+    {
+      "name": "bs1-locked-stage-old-reader",
+      "claim": "A program that does not know a locked stage is kept from such a release (silent harm: a later change made by it drops the lock).",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresLockedStages(revision))",
+      "replacement": "  if (declaresLockedStages(null))",
+      "test": {
+        "files": ["test/unit/locked-stages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/locked-stages.test.ts",
+          "name": "a program that does not know the setting is kept from such a release",
+          "expected": "an older program would serve a stage it does not know is locked"
+        }
+      ]
+    },
+    {
+      "name": "bs1-lock-goes-with-a-new-stage",
+      "claim": "A stage added later joins the stages that can be edited, and the locks stay (silent harm: records stuck, or a lock lost).",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "    rulesWaitingFor(authored as never, patch.entity).length ||\n    lockedStatesOf(machine).length\n",
+      "replacement": "    rulesWaitingFor(authored as never, patch.entity).length\n",
+      "test": {
+        "files": ["test/unit/locked-stages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/locked-stages.test.ts",
+          "name": "a stage added later can be edited, and the locks stay",
+          "expected": "paused"
+        }
+      ]
     }
   ]
 }
