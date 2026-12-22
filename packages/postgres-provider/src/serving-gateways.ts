@@ -42,6 +42,7 @@ import {
   createOpenAccountsGateway,
   type OpenAccountsRelease,
 } from './open-accounts.js';
+import { createRecordMergeGateway } from './record-merge.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -586,12 +587,21 @@ export function composeServingGateways(
     queryGateway,
     release: async (releaseId) => (await servingFor(releaseId)).openItems(),
   });
+  // MERGE-RECORDS-1: the duplicate's own archive, with where it leads.
+  const recordMerges = createRecordMergeGateway({
+    pool: runtimePool,
+    operationGateway,
+    mediation: operationMediation,
+    queryGateway,
+    release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+  });
   return {
     companyCivilDays,
     policy,
     timeClock,
     viewer,
     openAccounts,
+    recordMerges,
     operationGateway,
     queryGateway,
     recordApprovals,
