@@ -20,10 +20,15 @@ Lane 2026-12-22, `packet/AGEING-STATEMENTS-1` from `origin/packet/BATCH-251L` at
 8. **Reads only**, in one `READ ONLY` repeatable snapshot (`withReportReadSnapshot`).
 
 ## Gates (this machine, Node 22.22.2, PostgreSQL 16 through `fake-docker.sh`)
-GATES_PLACEHOLDER
+- Typecheck, eslint and prettier on every touched file: clean. `regen-shared --check`: current.
+- `test/unit/open-item-history.test.ts` 9/9. `test/integration/surface-data-binding.test.ts` 169/169. The touched unit, integration and contract files: UNIT_RESULT
+- PostgreSQL, added: `open-accounts` 20/20 (10 per side), run on `413b70d60`.
+- PostgreSQL, touched: `from-blank-sale` and `from-blank-purchase` JOURNEY_RESULT
+- PostgreSQL, neighbours of the moved list check: `open-item-accounts` 10/10, `customer-statements` 11/11, `report-read-only` 3/3, run before the last page-only commits.
+- Architecture: every file ran, some in separate runs. Seven tests cannot pass in this sandbox and are left to CI: four container-guard tests and the matrix-lock test need `docker ps`, which `fake-docker.sh` lacks; two lease tests need a user who is not root. ARCH_NOTE
 
 ## Controls (`test/evidence/AGEING-STATEMENTS-1.expected-red.json`)
-CONTROLS_PLACEHOLDER
+All six ran red and restored here: `ageing-ledger-difference-stated`, `ageing-later-payment`, `ageing-later-withdrawal`, `ageing-other-company`, `ageing-two-currencies`, `ageing-withheld-list`.
 
 ## Test it yourself
 1. Sign in as the owner of a company with at least one issued invoice. Open the round account button at the top right and choose **Who owes us** (or **What we owe** once you have a supplier bill type).
@@ -37,10 +42,11 @@ Automated: `test/postgres/open-accounts.test.ts` (both sides), and the end of `f
 - A backdated document counts from its document date, as the ledger does, not from the day it was typed.
 - Credits and unused payments are a column beside the bands, not aged. The due day itself is not late. No due date has its own column.
 - A statement line is a document, payment or withdrawal; matching a payment to an invoice moves nothing and is not a line.
+- `section-blocks-s1/golden-renders.json` was regenerated: only the stylesheet's hash differs (checked by comparing with the hash masked).
 - The bands are chosen on the page and kept in its address; the ordinary ones are 30, 60, 90.
 - The page is read whole up to 10,000 documents and applications (REPORTS' bound), not the 100-row page size of a list; above that it asks for one customer.
 - `authorizeOpenItemDetail`'s list check moved into a shared private method, unchanged; the X38 tests below cover it.
-- Files other topics own, edited minimally: `surface-runtime.ts` (two menu links, one page function), `app-server.ts` (one route), `serving-gateways.ts`, both composition roots, `ledger-styles.ts` (five rules).
+- Files other topics own, edited minimally: `surface-runtime.ts` (two menu links, one page function), `app-server.ts` (one route), `component-registry.ts` (the page's markup), `serving-gateways.ts`, both composition roots, `ledger-styles.ts` (five rules).
 
 ## Not built (follow-ups)
 - Saving a company's own bands; a link in the side menu or on the customer's page (MENU-VISIBILITY-1 owns the menu). The two links show to everybody; the page itself refuses.
