@@ -80,7 +80,7 @@ interface CatalogQuery {
 /** The storage plan of a release, by content hash: it never changes. */
 const storagePlans = new Map<string, Promise<StorageTargetPayloadV1>>();
 
-function storageOf(pool: Pool, view: RequestRuntimeView) {
+export function storageOf(pool: Pool, view: RequestRuntimeView) {
   const key = view.release.contentHash;
   const known = storagePlans.get(key);
   if (known) return known;

@@ -57,3 +57,62 @@ export function billedMoreThanOutSentence(
   const of = unit ? ` ${unit}` : '';
   return `${name}: ${plainDecimal(billed)}${of} billed by button, but only ${plainDecimal(out)}${of} still out, because goods came back. A draft bill is corrected by pressing the billing button again; an issued one must be voided.`;
 }
+
+/** A bill with lines a person typed: they name no slip. */
+export interface HandTypedBill {
+  /** Null while it is a draft. */
+  readonly number: string | null;
+  /** It names the very record that is billed. */
+  readonly linked: boolean;
+  /** What its typed lines come to. */
+  readonly cents: bigint;
+}
+
+const NAMED_BILLS = 3;
+
+/**
+ * Said before the press and by it, never refused: a typed line may charge for
+ * the same goods, and nothing stored can tell. Bills that name the record
+ * come first; a long list is counted, not cut off in silence.
+ */
+export function handTypedSentences(
+  record: string,
+  found: {
+    readonly bills: readonly HandTypedBill[];
+    readonly complete: boolean;
+  },
+): readonly string[] {
+  const said = (bills: readonly HandTypedBill[], whose: string) => {
+    if (!bills.length) return [];
+    const names = bills
+      .slice(0, NAMED_BILLS)
+      .map(
+        (bill) =>
+          `${bill.number ?? 'a draft bill'} (${centsText(bill.cents)} typed by hand)`,
+      );
+    const more = bills.length - names.length;
+    if (more) names.push(`${String(more)} more`);
+    const list =
+      names.length > 1
+        ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`
+        : names[0]!;
+    return [
+      `Check ${list} ${whose} before you issue the new draft: this button cannot tell what a typed line charges for, and the same goods could be billed twice.`,
+    ];
+  };
+  return [
+    ...said(
+      found.bills.filter((bill) => bill.linked),
+      `for ${record}`,
+    ),
+    ...said(
+      found.bills.filter((bill) => !bill.linked),
+      `of the same customer`,
+    ),
+    ...(found.complete
+      ? []
+      : [
+          'This customer has more bills than could be read here; older ones were not checked for lines typed by hand.',
+        ]),
+  ];
+}

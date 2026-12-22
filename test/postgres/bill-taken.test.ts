@@ -60,7 +60,16 @@ const role = (name: string) => `northstar.ledger:role.${name}`;
 test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t) => {
   const applied = applyCustomizationPatches(
     firstPartyAuthored,
-    [takenOrderChange()],
+    // The owner lets a bill name its order, by hand and optional.
+    [
+      takenOrderChange(),
+      {
+        kind: 'addLink',
+        entity: `${NS}entity.${BILL}`,
+        target: `${NS}entity.${ORDER}`,
+        label: 'Order',
+      } as never,
+    ],
     undefined,
     true,
   );
@@ -259,11 +268,12 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             readonly item?: string;
             readonly name?: string;
           }[],
+          buyer = customer,
         ) => {
           const { recordId } = await world.create(
             ORDER,
             { name, currency: 'CAD' },
-            { customer, location },
+            { customer: buyer, location },
           );
           const ids: string[] = [];
           for (const [k, line] of lines.entries())
@@ -678,6 +688,29 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
         );
 
         await t.test(
+          'a part taken is billed at the price of that part, never the whole line',
+          async () => {
+            const parts = await order('Order 15', [{ ...ten, perSlip: '4' }]);
+            await ship(parts.id);
+            const { documentId } = await press(parts.id);
+            assert.deepEqual(
+              await shown(documentId!),
+              [['4 EA · Order 15/1', '20.00']],
+              '4 of 10 at 5.00 is not billed 20.00',
+            );
+            await issue(documentId!, '20');
+            await editLine(parts.lines[0]!, { batch_size: '6' });
+            await ship(parts.id);
+            const rest = await press(parts.id);
+            assert.deepEqual(
+              await shown(rest.documentId!),
+              [['6 EA · Order 15/2', '30.00']],
+              'the other 6 are not billed 30.00',
+            );
+          },
+        );
+
+        await t.test(
           'a line that never takes stock is named on every press',
           async () => {
             const nine = await order('Order 9', [
@@ -882,6 +915,67 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             } finally {
               await allow(true);
             }
+          },
+        );
+        await t.test(
+          'a bill typed by hand is named before Confirm and by the press',
+          async () => {
+            const buyer = await master(
+              'party',
+              { number: 'C-02', name: 'Account B', contact_summary: 'Terms' },
+              false,
+            );
+            const sold = await order('Order 16', [ten], buyer);
+            await ship(sold.id);
+            const typedBill = async (amount: string, named?: string) => {
+              const { recordId } = await world.create(
+                BILL,
+                { currency: 'CAD' },
+                { customer: buyer, ...(named && { order: named }) },
+              );
+              await world.create(
+                `${BILL}_lines`,
+                { line_number: '1', item: 'Seal kits', amount },
+                { parent: recordId },
+              );
+              return recordId;
+            };
+            const issued = await typedBill('35', sold.id);
+            await issue(issued, '35');
+            const number = (
+              await pool.query<{ number: string }>(
+                `SELECT ${col(`${BILL}_number`)} AS number FROM ${table(BILL)} WHERE tenant_id=$1 AND record_id=$2`,
+                [scope[0], issued],
+              )
+            ).rows[0]!.number;
+            await typedBill('12.5');
+            // It names another order: not about this one.
+            await typedBill('99', first.id);
+            const said = (record: string) => [
+              `Check ${number} (35.00 typed by hand) for ${record} before you issue the new draft: this button cannot tell what a typed line charges for, and the same goods could be billed twice.`,
+              'Check a draft bill (12.50 typed by hand) of the same customer before you issue the new draft: this button cannot tell what a typed line charges for, and the same goods could be billed twice.',
+            ];
+            const { review, result } = await pressPage(sold.id);
+            for (const sentence of said('this record'))
+              assert.ok(
+                review.includes(sentence),
+                'the typed bills were not named before Confirm',
+              );
+            const done = await result();
+            for (const sentence of said('Order 16'))
+              assert.ok(
+                done.includes(sentence),
+                'the typed bills were not named by the press',
+              );
+            assert.ok(
+              !`${review}${done}`.includes('99.00'),
+              'a bill of another order was named',
+            );
+            // Nothing left to bill: nothing to warn about.
+            assert.equal(
+              await refusal(press(sold.id)),
+              'Nothing new to bill on Order 16.',
+            );
           },
         );
         const size = await pool.query<{ mb: string }>(

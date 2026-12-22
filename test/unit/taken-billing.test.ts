@@ -41,6 +41,7 @@ import {
 import { linePositionWords } from '../../apps/web/src/line-position.js';
 import { PRICED_LINES_NOT_SUPPLIED } from '../../packages/canonical-model/src/line-pricing.js';
 import {
+  handTypedSentences,
   notFromStockSentence,
   typedTotalSentence,
 } from '../../packages/canonical-model/src/taken-billing-words.js';
@@ -372,4 +373,30 @@ test('the table of owed stock says when more is billed than is out', () => {
   ]);
   assert.deepEqual(words('3'), []);
   assert.deepEqual(words(null), []);
+});
+
+test('bills typed by hand are named, a long list is counted, an unread rest is said', () => {
+  const bill = (number: string | null, linked = false) => ({
+    number,
+    linked,
+    cents: 5000n,
+  });
+  assert.deepEqual(
+    handTypedSentences('Order 1', { bills: [], complete: true }),
+    [],
+  );
+  const [linked, others, rest] = handTypedSentences('Order 1', {
+    bills: [
+      bill('CB-9'),
+      bill('CB-8', true),
+      ...['CB-7', 'CB-6', 'CB-5'].map((n) => bill(n)),
+    ],
+    complete: false,
+  });
+  assert.match(linked!, /^Check CB-8 \(50\.00 typed by hand\) for Order 1 /u);
+  assert.match(
+    others!,
+    /CB-9 .*CB-7 .*CB-6 .* and 1 more of the same customer/u,
+  );
+  assert.match(rest!, /older ones were not checked/u);
 });

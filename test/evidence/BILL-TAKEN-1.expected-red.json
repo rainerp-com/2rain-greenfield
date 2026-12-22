@@ -429,6 +429,74 @@
           "expected": "a quantity was told to a person who may not read slip lines"
         }
       ]
+    },
+    {
+      "name": "taken-part-not-whole-line",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A part taken is billed at the order's price for exactly that quantity (wrong amount, repeated billing): with the whole line's stored amount an order for 10 at CAD 5 that took 4, then 6, is billed 50.00 twice.",
+      "original": "            ? takenCents(unit, line.cells.price ?? null)\n            : cents(",
+      "replacement": "            ? cents(line.cells.total ?? null)\n            : cents(",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a part taken is billed at the price of that part, never the whole line",
+          "expected": "4 of 10 at 5.00 is not billed 20.00"
+        }
+      ]
+    },
+    {
+      "name": "taken-typed-bill-said",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A press beside a bill typed by hand for the same customer names that bill (possible second billing, nobody told).",
+      "original": "        if (lines.length)\n          for (const text of handTyped",
+      "replacement": "        if (lines.length < 0)\n          for (const text of handTyped",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "the typed bills were not named by the press"
+        }
+      ]
+    },
+    {
+      "name": "taken-typed-bill-before-confirm",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "claim": "A bill typed by hand is named before the person confirms, not only after the draft exists.",
+      "original": "                  ...(typed.get(button.operationId) ?? []),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "the typed bills were not named before Confirm"
+        }
+      ]
+    },
+    {
+      "name": "taken-typed-bill-of-other-order",
+      "file": "packages/postgres-provider/src/docgen-hand-typed.ts",
+      "claim": "A typed bill that names another record is not held against this one (a false warning teaches people to ignore the true one).",
+      "original": "IS NULL`).join(' AND ')}))` : ''}",
+      "replacement": "IS NULL`).join(' AND ')}) OR true)` : ''}",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "a bill of another order was named"
+        }
+      ]
     }
   ]
 }

@@ -17,6 +17,7 @@ import {
   type LineStockSlipLine,
 } from '../../canonical-model/src/line-stock.js';
 import {
+  handTypedSentences,
   notFromStockSentence,
   typedTotalSentence,
 } from '../../canonical-model/src/taken-billing-words.js';
@@ -35,9 +36,14 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { Pool } from 'pg';
-import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
+import {
+  DOCGEN_CAPABILITY,
+  type DocumentGenerationBillTarget,
+} from '../../canonical-model/src/document-generation.js';
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { storageOf } from './charge-so-far.js';
+import { handTypedBills, issueOf } from './docgen-hand-typed.js';
 import {
   frozenLineStockBindings,
   lineStockMachines,
@@ -128,6 +134,29 @@ export function lineStockPositionRead(
               binding,
               figures.lines.map((line) => line.lineId),
             ).catch(() => null));
+          // Only when there is something to bill, as the press itself says it.
+          const typed = new Map<string, readonly string[]>();
+          if (
+            pool &&
+            billed &&
+            figures.lines.some((line) => {
+              const claimed = billed.get(line.lineId);
+              return (
+                claimed !== undefined &&
+                decimalUnits(line.taken) - decimalUnits(line.putBack) >
+                  decimalUnits(claimed)
+              );
+            })
+          )
+            for (const button of buttons)
+              typed.set(
+                button.operationId,
+                await typedCautions(pool, view, company, record, button).catch(
+                  () => [
+                    'Bills typed by hand could not be checked; look for one that already charges for these goods.',
+                  ],
+                ),
+              );
           return {
             ...base,
             status: 'ready' as const,
@@ -135,7 +164,10 @@ export function lineStockPositionRead(
             ...(buttons.length && {
               billing: buttons.map((button) => ({
                 operationId: button.operationId,
-                cautions: cautions(button.lines),
+                cautions: [
+                  ...cautions(button.lines),
+                  ...(typed.get(button.operationId) ?? []),
+                ],
               })),
             }),
             ...(billed && {
@@ -153,9 +185,48 @@ export function lineStockPositionRead(
   };
 }
 
+/**
+ * BILL-TAKEN-1: bills with lines typed by hand that may charge for the same
+ * goods. Asked only after `billedQuantities` found that the person may read
+ * every bill type of these buttons.
+ */
+async function typedCautions(
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+  record: { readonly entityId: string; readonly recordId: string },
+  button: TakenButton,
+): Promise<readonly string[]> {
+  const issue = issueOf(
+    view.projections.operation.payload,
+    button.documentEntityId,
+  );
+  if (!issue?.item.lines) return unavailable();
+  const storage = await storageOf(pool, view);
+  return handTypedSentences(
+    'this record',
+    await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        handTypedBills(
+          client,
+          storage,
+          issue,
+          button,
+          record.entityId,
+          record.recordId,
+          company,
+        ),
+    ),
+  );
+}
+
 interface TakenButton {
   readonly operationId: string;
   readonly documentEntityId: string;
+  readonly counterpartyRelationId: string;
+  readonly currency: DocumentGenerationBillTarget['currency'];
   readonly lines: {
     readonly priceFieldId: string;
     readonly totalFieldId?: string | undefined;
@@ -175,6 +246,8 @@ function takenButtons(
           sourceEntityId: string;
           target: {
             documentEntityId?: string;
+            counterpartyRelationId?: string;
+            currency?: TakenButton['currency'];
             lines?: TakenButton['lines'] & {
               kind?: string;
               takeOperationId?: string;
@@ -186,12 +259,16 @@ function takenButtons(
   ).flatMap(({ operationId, sourceEntityId, target }) =>
     sourceEntityId === binding.host.entity &&
     target.documentEntityId &&
+    target.counterpartyRelationId &&
+    target.currency &&
     target.lines?.kind === 'taken' &&
     target.lines.takeOperationId === takeOperationId
       ? [
           {
             operationId,
             documentEntityId: target.documentEntityId,
+            counterpartyRelationId: target.counterpartyRelationId,
+            currency: target.currency,
             lines: target.lines,
           },
         ]

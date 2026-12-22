@@ -22,7 +22,6 @@ import {
   type NamedDiscount,
 } from '../../canonical-model/src/priced-supply.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
-import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
   readablePressNotes,
@@ -71,8 +70,10 @@ import {
   takenSource,
   type TakenUnit,
 } from './docgen-taken.js';
+import { handTypedBills, issueOf } from './docgen-hand-typed.js';
 import {
   centsText,
+  handTypedSentences,
   notFromStockSentence,
   plainDecimal,
   typedTotalSentence,
@@ -327,16 +328,11 @@ export async function executeBill(
       : undefined;
   if (taken)
     await requireSlipRead(ctx, r, taken.slipEntityId, company, refused);
-  const issue = parsePinnedOperationCatalog(
+  const issue = issueOf(
     r.view.projections.operation.payload,
-  )
-    .flatMap((o) => ('openItem' in o && o.openItem ? [o.openItem] : []))
-    .find(
-      (binding) =>
-        isOpenItemIssue(binding) &&
-        binding.item.entityId === bill.documentEntityId,
-    );
-  if (!isOpenItemIssue(issue) || !issue.item.lines) throw unbound();
+    bill.documentEntityId,
+  );
+  if (!issue?.item.lines) throw unbound();
   const item = issue.item;
   const document = entityOf(item.entityId);
   const describeFieldId =
@@ -1220,6 +1216,27 @@ export async function executeBill(
               ofLine(
                 notFromStockSentence(takenWords(line)),
                 'A line of this record does not come from stock and is not billed by this button.',
+              ),
+            );
+        // Said beside a new draft, never refused: a typed line names no slip.
+        if (lines.length)
+          for (const text of handTypedSentences(
+            recordName,
+            await handTypedBills(
+              client,
+              storage,
+              issue,
+              bill,
+              source.entityId,
+              sourceId,
+              company,
+            ),
+          ))
+            notes.push(
+              ofTaken(
+                text,
+                'A bill typed by hand may already charge for some of this.',
+                toldBill,
               ),
             );
         for (const draft of lines) {
