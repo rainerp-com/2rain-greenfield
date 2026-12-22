@@ -48,6 +48,7 @@ import {
   ALL_COPIES,
   applyTo,
   billOrder,
+  countedOrder,
   supplyApplication,
   supplyAuthored,
 } from '../helpers/priced-supply-fixture.js';
@@ -392,6 +393,35 @@ test('of an amount and the one worked out from it, both texts say which is bille
   );
 });
 
+test('the form says beside the billed amount when it is before a discount', () => {
+  const counted = supplyAuthored(countedOrder());
+  const described = (on: unknown, order: string, amount = 'amount') =>
+    lineBillingTargets(on).find(
+      (t) =>
+        t.source === entity(order) &&
+        t.document === entity('priced_invoice') &&
+        t.amount === field(`${order}_lines_${amount}`),
+    )!.description;
+  // Calculated without its discounts, or the one a rule takes them off.
+  assert.match(
+    described(counted, 'counted_order'),
+    /\/ Amount \(Amount is the amount before Amount off, No charge, Percent off: .* choose an amount after the discount, such as Net\.\) · /u,
+  );
+  assert.match(
+    described(types, 'mixed_order'),
+    /\/ Amount \(Amount is the amount before Rebate percent: /u,
+  );
+  // After its discount, or typed: nothing is known to be wrong with it.
+  for (const [order, amount] of [
+    ['mixed_order', 'net'],
+    ['priced_order', 'amount'],
+    ['plain_order', 'amount'],
+    ['both_order', 'amount'],
+    ['cost_order', 'amount'],
+  ] as const)
+    assert.doesNotMatch(described(types, order, amount), /amount before/u);
+});
+
 test('the AI drafter answers the same question, and an open one is refused', () => {
   const target = listed('both_order');
   const draft = (more: object) =>
@@ -596,19 +626,33 @@ test('a billed line is priced once, half to even', () => {
 
 test('a result that is not the amount billed names both figures and the discount', () => {
   const off = [{ name: '“Percent off”', value: '5' }];
-  assert.equal(billedAmountDiffers(9500n, 9500n, off, []), null);
+  assert.equal(billedAmountDiffers(9500n, 9500n, off, [], false), null);
   assert.match(
-    billedAmountDiffers(9500n, 9501n, [], [])!,
-    /^is 95\.00, but .* gives 95\.01 and no discount was copied; it was not billed\./u,
+    billedAmountDiffers(9500n, 9501n, [], [], false)!,
+    /^is 95\.00, but .* gives 95\.01 and no discount was copied; it was not billed\. Correct the line,/u,
   );
   assert.match(
-    billedAmountDiffers(10000n, 9500n, off, [])!,
-    /gives 95\.00 with “Percent off” 5 copied;/u,
+    billedAmountDiffers(10000n, 9500n, off, [], false)!,
+    /gives 95\.00 with “Percent off” 5 copied;.* bill an amount after the discount, such as Net\./u,
   );
   assert.match(
-    billedAmountDiffers(5n, 10000n, [], off)!,
+    billedAmountDiffers(5n, 10000n, [], off, false)!,
     /^is 0\.05, but .* gives 100\.00 without “Percent off” 5, which is not copied;/u,
   );
+  // Nobody can correct a calculated amount on the line.
+  assert.match(
+    billedAmountDiffers(513n, 512n, [], [], true)!,
+    /^is 5\.13, but .* gives 5\.12 .* Bill this line on a document that does not price its lines, or change its quantity or price\.$/u,
+  );
+  for (const [copied, missing] of [
+    [off, []],
+    [[], off],
+    [[], []],
+  ])
+    assert.doesNotMatch(
+      billedAmountDiffers(500n, 600n, copied!, missing!, true)!,
+      /Correct the line/u,
+    );
 });
 
 test('a discount is recognised from the rules, also through a computed value', () => {

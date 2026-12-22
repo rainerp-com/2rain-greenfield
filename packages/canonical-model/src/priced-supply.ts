@@ -345,13 +345,15 @@ export interface NamedDiscount {
  * pricing gives another amount than the one the owner chose to bill, or null
  * when both are the same to the cent. Both are in the document's currency
  * (the binder admits no other). Names both figures and the discount that was
- * copied, or that the line has and the button does not copy.
+ * copied, or that the line has and the button does not copy, and the way out:
+ * a calculated amount cannot be corrected on the line, only what it is made of.
  */
 export function billedAmountDiffers(
   chosen: bigint,
   result: bigint,
   copied: readonly NamedDiscount[],
   missing: readonly NamedDiscount[],
+  calculated: boolean,
 ): string | null {
   if (chosen === result) return null;
   const said = (discounts: readonly NamedDiscount[]) =>
@@ -362,5 +364,13 @@ export function billedAmountDiffers(
       ? [`without ${said(missing)}, which is not copied`]
       : []),
   ];
-  return `is ${inUnits(chosen)}, but the pricing of the document it is billed on gives ${inUnits(result)} ${why.length ? why.join(' and ') : 'and no discount was copied'}; it was not billed. Correct the line, or the amount or discount this button bills.`;
+  const out =
+    copied.length && result < chosen
+      ? 'If this is the amount before the discount, bill an amount after the discount, such as Net. Otherwise change the line, or the amount or discount this button bills.'
+      : !calculated
+        ? 'Correct the line, or the amount or discount this button bills.'
+        : why.length
+          ? 'Change what the amount is calculated from, or the amount or discount this button bills.'
+          : 'Bill this line on a document that does not price its lines, or change its quantity or price.';
+  return `is ${inUnits(chosen)}, but the pricing of the document it is billed on gives ${inUnits(result)} ${why.length ? why.join(' and ') : 'and no discount was copied'}; it was not billed. ${out}`;
 }
