@@ -117,13 +117,13 @@ const STEPS: readonly ((authored: Row) => unknown)[] = [
     set([
       recordType('Billing rates', [
         { label: 'Name', type: 'text', required: true },
-        { label: 'Rate', type: 'decimal', required: true },
+        { label: 'Rate', type: 'decimal', scale: 4, required: true },
       ]),
       link(RATES, 'Person', 'party'),
       recordType('Visits', [
         { label: 'Name', type: 'text', required: true },
         { label: 'Currency', type: 'currency', required: true },
-        { label: 'Rate', type: 'decimal' },
+        { label: 'Rate', type: 'decimal', scale: 4 },
       ]),
       link(VISIT, 'Customer', 'party'),
     ]),

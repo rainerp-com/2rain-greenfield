@@ -385,9 +385,8 @@ function billDeclaration(
     documentEntityId: bill.document,
     counterpartyRelationId: bill.counterparty,
     currency: bill.currency,
-    earned: bill.earned,
-    ...(bill.fence?.length && { fenceFieldIds: bill.fence }),
   };
+  const fence = bill.fence?.length ? { fenceFieldIds: bill.fence } : {};
   if (bill.lines.kind === 'time') {
     const { rate, approved, describe, ...time } = bill.lines;
     // Approved time stays billed only while the record stays approved.
@@ -422,6 +421,8 @@ function billDeclaration(
           ...(approved && { approvedStateIds: approved.states }),
           describeFieldId: describe,
         },
+        earned: bill.earned,
+        ...fence,
         ...(held?.length && { holdStateIds: held }),
       },
     };
@@ -465,6 +466,8 @@ function billDeclaration(
         ...(bill.lines.copy?.length && { copy: bill.lines.copy }),
         ...(bill.lines.lock && { lock: bill.lines.lock }),
       },
+      earned: bill.earned,
+      ...fence,
       ...(holdStates?.length && { holdStateIds: holdStates }),
     },
   };

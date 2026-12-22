@@ -224,16 +224,24 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
         ].flatMap((id) => [...amountsOf(id).values()]),
       );
       const currencies = texts.filter((f) => declared.has(f.fieldId));
+      const codes = texts.filter(
+        (f) =>
+          f.fieldType.kind === 'textFieldType' &&
+          f.fieldType.maximumLength === 3,
+      );
       const rates: TimeBillingChoice[] = [
         ...plainNumbers(source).map((f) => ({
           id: rateKey({ fieldId: f.fieldId }),
           label: `${f.label} of the ${entity.label}`,
         })),
         ...linksOf(source).flatMap((link) =>
-          plainNumbers(link.targetEntity.targetId).map((f) => ({
-            id: rateKey({ via: link.relationId, fieldId: f.fieldId }),
-            label: `${f.label} of its ${linkLabel(link.relationId)}`,
-          })),
+          // A built-in number (a credit limit) is not a price of time.
+          plainNumbers(link.targetEntity.targetId)
+            .filter((f) => /:field\.custom_/u.test(f.fieldId))
+            .map((f) => ({
+              id: rateKey({ via: link.relationId, fieldId: f.fieldId }),
+              label: `${f.label} of its ${linkLabel(link.relationId)}`,
+            })),
         ),
         ...tables
           .filter((t) => t.entityId !== source && t.entityId !== item.entityId)
@@ -269,7 +277,7 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
                     }),
                     label:
                       person || pair
-                        ? `${f.label} in ${table.label}, the row of ${[
+                        ? `${f.label} in ${table.label}, the row for ${[
                             ...(person
                               ? [
                                   `the person who clocked the time (${linkLabel(person.relationId)})`,
@@ -277,7 +285,7 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
                               : []),
                             ...(pair
                               ? [
-                                  `the ${entity.label}’s ${linkLabel(pair.record)} (${linkLabel(pair.table)})`,
+                                  `its own ${linkLabel(pair.record)} (${linkLabel(pair.table)})`,
                                 ]
                               : []),
                           ].join(' and ')}`
@@ -293,7 +301,7 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
       for (const customer of linksOf(source).filter(
         (r) => r.targetEntity.targetId === party,
       ))
-        for (const currency of currencies.length ? currencies : texts) {
+        for (const currency of currencies.length ? currencies : codes) {
           const mapping: Mapping = {
             source,
             document: item.entityId,

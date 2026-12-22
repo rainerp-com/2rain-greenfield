@@ -339,7 +339,6 @@ export async function executeBillTime(
         refused(`${recordName} has no customer or currency to bill.`);
 
       // 2. The time, under the presser's own permission to see it.
-      await client.query('SAVEPOINT time_read');
       const entries = await client
         .query<{ entries: readonly TimeEntry[] }>(
           'SELECT platform.time_entries_for_record($1,$2,$3,$4,$5) AS entries',
@@ -353,8 +352,7 @@ export async function executeBillTime(
         )
         .then(
           (read) => read.rows[0]!.entries,
-          async (error: unknown) => {
-            await client.query('ROLLBACK TO SAVEPOINT time_read');
+          (error: unknown) => {
             if (
               error instanceof Error &&
               error.message === 'timeClock.readRefused'
