@@ -307,7 +307,11 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
           ]);
           // The item form picks its preferred location from a list of records.
           const ITEM = NS + 'surface.item_form';
-          const { answer, status } = await post(
+          reply = (request) => [
+            value(request, 'SKU', 'B-1', { cell: '1!A2' }),
+            value(request, 'Reorder up to', '20', { cell: '1!B2' }),
+          ];
+          const item = await post(
             {
               surface: ITEM,
               operation: NS + 'operation.item_create',
@@ -317,12 +321,19 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
               {
                 name: 'item.csv',
                 type: 'text/csv',
-                bytes: Buffer.from('@@\n'),
+                bytes: Buffer.from(
+                  'SKU,Reorder up to,Preferred location\nB-1,20,Main one\n',
+                ),
               },
             ],
           );
-          assert.equal(status, 200, answer.message);
-          console.error(asked.at(-1)!.system, answer);
+          assert.equal(item.status, 200, item.answer.message);
+          assert.deepEqual(
+            notes(item),
+            [null, null],
+            'a field the form draws was not known to the fill',
+          );
+          assert.ok(!asked.at(-1)!.system.includes('Preferred location'));
         },
       );
 
@@ -721,6 +732,38 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             assert.equal(await input('notes').inputValue(), 'Gutter leaks');
             assert.equal(await input('bank_account').inputValue(), '');
             assert.equal(await stored(), kept, 'the pop-up saved by itself');
+
+            // The pop-up's bank field is no answer for a file, but it is a name.
+            const claimed = async (name: string) =>
+              (await dialog
+                .locator('[data-form-fill]')
+                .getAttribute(`data-fill-${name}`))!;
+            reply = (request) => [
+              value(request, 'Notes', 'Gutter leaks', { cell: '1!B1' }),
+            ];
+            const listed = await post(
+              {
+                surface: DETAIL,
+                mode: 'popup',
+                operation: await claimed('operation'),
+                action: await claimed('action'),
+                record: saved,
+                page: new URL(tab.url()).search,
+              },
+              [
+                {
+                  name: 'visit.csv',
+                  type: 'text/csv',
+                  bytes: Buffer.from('Notes,Gutter leaks\nBank account,none\n'),
+                },
+              ],
+            );
+            assert.equal(listed.status, 200, listed.answer.message);
+            assert.deepEqual(
+              listed.answer.fields.map((entry) => entry.notes ?? null),
+              [null],
+              'a field the pop-up draws was not known to the fill',
+            );
 
             // A person quicker than the inline review reviews on its own page
             // and comes back: the inputs are drawn again, still marked.

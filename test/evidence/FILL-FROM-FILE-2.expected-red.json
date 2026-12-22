@@ -891,6 +891,106 @@
           "expected": "a longer cell of currency words took longer"
         }
       ]
+    },
+    {
+      "name": "fill-two-column-table-counted",
+      "claim": "In a sheet of two columns a value of the left column is a cell of a table: its rows are counted (d).",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "  if (names !== null && at !== names) {",
+      "replacement": "  if (names !== null) {",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(a sheet of two columns with several rows is a table: no row of it is certain)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a sheet of two columns with several rows is a table: no row of it is certain",
+          "expected": "one of several records of a two-column sheet was certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-list-every-row-a-name",
+      "claim": "A sheet is a list of names and values only when every row is one.",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "      ...(stray === null ? [] : [`the file also has a row “${clip(stray)}”`]),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(names and values need every name to be one: a row of something else is named)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "names and values need every name to be one: a row of something else is named",
+          "expected": "a table was read as a list of names and values"
+        }
+      ]
+    },
+    {
+      "name": "fill-heading-above-list-values",
+      "claim": "A heading above the values of a list is named, also beside the name of a field of the form.",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "      !filled.some(\n",
+      "replacement": "      form.fitting(textOf(row.cells[names])).length === 0 &&\n      !filled.some(\n",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(the heading above a list’s values is judged, also beside a field’s name)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "the heading above a list’s values is judged, also beside a field’s name",
+          "expected": "a heading above the values was not named"
+        }
+      ]
+    },
+    {
+      "name": "fill-heading-of-another-drawn-field",
+      "claim": "A heading that names another field the form draws, also one no file fills, is no proof.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "  const drawn = [...fields, ...others];",
+      "replacement": "  const drawn = [...fields, ...others.slice(0, 0)];",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(a heading is judged by every field the form draws, also those no file fills|a column that is a field of the form says nothing about the figure beside it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a heading is judged by every field the form draws, also those no file fills",
+          "expected": "the name of another field of the form proved this one"
+        },
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a column that is a field of the form says nothing about the figure beside it",
+          "expected": "a known field of the form marked the figure beside it"
+        }
+      ]
+    },
+    {
+      "name": "fill-form-sends-every-name",
+      "claim": "The page hands the fill the names of every field it draws.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      .filter((fieldId) => !filled.has(fieldId))\n",
+      "replacement": "      .filter((fieldId) => !filled.has(fieldId) && fieldId === '')\n",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "headings are judged by every field the form draws, not only the fillable ones",
+          "expected": "a field the form draws was not known to the fill"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up is filled the same way, only where the person types",
+          "expected": "a field the pop-up draws was not known to the fill"
+        }
+      ]
     }
   ]
 }
