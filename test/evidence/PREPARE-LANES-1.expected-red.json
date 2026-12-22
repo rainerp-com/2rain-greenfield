@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "PREPARE-LANES-1",
+  "entries": [
+    {
+      "name": "area-uses-its-own-context",
+      "file": "packages/postgres-provider/src/verification-areas.ts",
+      "claim": "A checking area's scenarios write only in that area: were its lane to run under the company's own context, its test records would be written among the company's records, and the count per environment says so.",
+      "original": "        const identity = { ...pick(home), environmentId };",
+      "replacement": "        const identity = {\n          ...pick(home),\n          environmentId: locked.length ? environmentId : home.environmentId,\n        };",
+      "test": {
+        "files": ["test/postgres/verification-lanes.test.ts"],
+        "namePattern": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-lanes.test.ts",
+          "name": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean",
+          "expected": "wrote its test records in another environment"
+        }
+      ]
+    },
+    {
+      "name": "closed-list-stays-home",
+      "file": "packages/postgres-provider/src/verification-lanes.ts",
+      "claim": "Only a scenario kind on the closed list leaves the company's environment: were every kind to move, one whose answer depends on what only that environment has would be asked in an empty area and a real fault could pass.",
+      "original": "  if (scenario.kind !== 'declaredEvidence') return 'home';",
+      "replacement": "  if (scenario.kind !== 'declaredEvidence') return 'any';",
+      "test": {
+        "files": ["test/unit/verification-lanes.test.ts"],
+        "namePattern": "only the closed list leaves the company environment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-lanes.test.ts",
+          "name": "only the closed list leaves the company environment",
+          "expected": "coupledRecord left the company environment"
+        }
+      ]
+    },
+    {
+      "name": "coupled-release-stays-whole",
+      "file": "packages/postgres-provider/src/verification-lanes.ts",
+      "claim": "A release that probes coupled records, which read real roles, is never split.",
+      "original": "  const whole = scenarios.some((scenario) => scenario.kind === 'coupledRecord');",
+      "replacement": "  const whole = scenarios.some(() => false);",
+      "test": {
+        "files": ["test/unit/verification-lanes.test.ts"],
+        "namePattern": "every scenario is in exactly one lane, and the same plan gives the same split"
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-lanes.test.ts",
+          "name": "every scenario is in exactly one lane, and the same plan gives the same split",
+          "expected": "a release with a coupled record was split"
+        }
+      ]
+    },
+    {
+      "name": "first-failure-stops-lanes",
+      "file": "packages/postgres-provider/src/verification-lanes.ts",
+      "claim": "A scenario that fails in any lane refuses the check with its own error and stops the others.",
+      "original": "        this.fail(error);\n        throw error;\n      }\n    }\n  }",
+      "replacement": "        void error;\n      }\n    }\n  }",
+      "test": {
+        "files": ["test/unit/verification-lanes.test.ts"],
+        "namePattern": "the first failure stops every lane, is thrown as it is, and every lane still cleans up"
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-lanes.test.ts",
+          "name": "the first failure stops every lane, is thrown as it is, and every lane still cleans up",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "evidence-waits-for-areas",
+      "file": "packages/postgres-provider/src/verification-lanes.ts",
+      "claim": "Evidence is stored, and the design offered for review, only once every checking area has finished and is clean: were the check to return with the company's own lane, a failed area clean-up would be missed.",
+      "original": "    const failure = this.#failure as { readonly error: unknown } | null;",
+      "replacement": "    const failure =\n      settled[0].status === 'fulfilled'\n        ? null\n        : (this.#failure as { readonly error: unknown } | null);",
+      "test": {
+        "files": ["test/postgres/verification-lanes.test.ts"],
+        "namePattern": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-lanes.test.ts",
+          "name": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean",
+          "expected": "a design was offered for review although an area was left unclean"
+        }
+      ]
+    },
+    {
+      "name": "area-cleans-up",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "Every record a checking area wrote is read back and archived: were an area to skip its clean-up, its test records would stay live there.",
+      "original": "          () => executor.archiveProbeRecords(),\n",
+      "replacement": "          () =>\n            lane?.index ? Promise.resolve() : executor.archiveProbeRecords(),\n",
+      "test": {
+        "files": ["test/postgres/verification-lanes.test.ts"],
+        "namePattern": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-lanes.test.ts",
+          "name": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean",
+          "expected": "or left one live"
+        }
+      ]
+    },
+    {
+      "name": "area-leftovers-cleared",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "What an earlier, unfinished check left live in a checking area is cleared before that area is used again.",
+      "original": "              unfinished.map((releaseId) =>\n                areaReleaseId(releaseId, area.context.environmentId),\n              ),",
+      "replacement": "              [],",
+      "test": {
+        "files": ["test/postgres/verification-lanes.test.ts"],
+        "namePattern": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-lanes.test.ts",
+          "name": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean",
+          "expected": "the area's leftovers were not cleared before its next check"
+        }
+      ]
+    },
+    {
+      "name": "worker-skips-areas",
+      "file": "db/migrations/0223_checking_areas.sql",
+      "claim": "The workflow worker never visits a checking area.",
+      "original": "   WHERE e.checks_environment_id IS NULL ORDER BY e.tenant_id, e.id",
+      "replacement": "   ORDER BY e.tenant_id, e.id",
+      "test": {
+        "files": ["test/postgres/verification-lanes.test.ts"],
+        "namePattern": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-lanes.test.ts",
+          "name": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean",
+          "expected": "the workflow worker would visit a checking area"
+        }
+      ]
+    },
+    {
+      "name": "area-never-live",
+      "file": "db/migrations/0223_checking_areas.sql",
+      "claim": "No release can go live in a checking area.",
+      "original": "BEFORE UPDATE ON platform.active_release_pointers\nFOR EACH ROW EXECUTE",
+      "replacement": "BEFORE UPDATE ON platform.active_release_pointers\nFOR EACH ROW WHEN (false) EXECUTE",
+      "test": {
+        "files": ["test/postgres/verification-lanes.test.ts"],
+        "namePattern": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-lanes.test.ts",
+          "name": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean",
+          "expected": "a checking area accepted a live release"
+        }
+      ]
+    },
+    {
+      "name": "area-has-no-members",
+      "file": "db/migrations/0223_checking_areas.sql",
+      "claim": "Nobody can be made a member of a checking area.",
+      "original": "BEFORE INSERT OR UPDATE ON platform.current_policy_memberships\nFOR EACH ROW EXECUTE",
+      "replacement": "BEFORE INSERT OR UPDATE ON platform.current_policy_memberships\nFOR EACH ROW WHEN (false) EXECUTE",
+      "test": {
+        "files": ["test/postgres/verification-lanes.test.ts"],
+        "namePattern": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-lanes.test.ts",
+          "name": "a design is checked in three environments at once, by the same scenarios, and the checking areas stay closed and clean",
+          "expected": "a checking area accepted a member"
+        }
+      ]
+    }
+  ]
+}

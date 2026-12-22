@@ -15,18 +15,19 @@ import {
 import type { Pool, PoolClient } from 'pg';
 
 import { PostgresImmutableReleaseRepository } from './release-repository.js';
-import { timedStep } from './preparation-clock.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
 import {
   CHECKING_AREAS,
   singleVerificationLane,
 } from './verification-lanes.js';
 
-/** One checking area with the candidate staged in it. */
+/** One checking area; `stage` puts the candidate in it. */
 export interface CheckingArea {
   readonly context: TrustedRequestContext;
-  readonly evidenceId: MintedUuid;
-  readonly releaseId: MintedUuid;
+  readonly stage: () => Promise<{
+    readonly evidenceId: MintedUuid;
+    readonly releaseId: MintedUuid;
+  }>;
 }
 
 /** The release id a candidate is staged under in one area: always the same. */
@@ -78,7 +79,7 @@ async function ensureAreas(
 }
 
 /**
- * Runs `run` with the candidate staged in each checking area, holding each
+ * Runs `run` with the checking areas to stage the candidate in, holding each
  * area's release-scope lock on `admin`, the connection that already holds the
  * company environment's (so nothing else can be checking there).
  */
@@ -96,43 +97,37 @@ export async function withCheckingAreas<T>(
   if (singleVerificationLane.getStore()) return run([]);
   const locked: string[] = [];
   try {
-    const areas = await timedStep('areas', async () => {
-      const contexts: TrustedRequestContext[] = [];
-      for (const environmentId of await ensureAreas(admin, home)) {
-        const identity = { ...pick(home), environmentId };
-        const key = releaseScopeLockKey(identity);
-        await admin.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
-          key,
-        ]);
-        locked.push(key);
-        contexts.push(
-          await new AuthenticatedRequestEntryAdapter(
-            async () => identity,
-          ).enter({}),
-        );
-      }
-      const repository = new PostgresImmutableReleaseRepository(pool);
-      return Promise.all(
-        contexts.map(async (context): Promise<CheckingArea> => {
+    const areas: CheckingArea[] = [];
+    const repository = new PostgresImmutableReleaseRepository(pool);
+    for (const environmentId of await ensureAreas(admin, home)) {
+      const identity = { ...pick(home), environmentId };
+      const key = releaseScopeLockKey(identity);
+      await admin.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+        key,
+      ]);
+      locked.push(key);
+      const context = await new AuthenticatedRequestEntryAdapter(
+        async () => identity,
+      ).enter({});
+      areas.push({
+        context,
+        // Run by the area's own lane, beside the company's.
+        stage: async () => {
           const staged = await repository.stageTenantReleaseCandidate(context, {
             appPackageRevisionId: candidate.appPackageRevisionId,
             compiledRelease: candidate.compiledRelease,
             createdBy: context.principalId,
             environmentId: context.environmentId,
-            releaseId: areaReleaseId(
-              candidate.releaseId,
-              context.environmentId,
-            ),
+            releaseId: areaReleaseId(candidate.releaseId, environmentId),
             tenantId: context.tenantId,
           });
           return {
-            context,
             evidenceId: staged.verificationEvidenceId,
             releaseId: staged.releaseId,
           };
-        }),
-      );
-    });
+        },
+      });
+    }
     return await run(areas);
   } finally {
     for (const key of locked.reverse())

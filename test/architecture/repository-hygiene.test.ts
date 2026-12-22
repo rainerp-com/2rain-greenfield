@@ -289,6 +289,7 @@ const suiteDefinitions = [
       'test/unit/upgrade-staging-retry.test.ts',
       'test/unit/ux-empty-wording.test.ts',
       'test/unit/verification-cleanup-order.test.ts',
+      'test/unit/verification-lanes.test.ts',
       'test/unit/verification-leftovers.test.ts',
       'test/unit/verification-sentence-ports.test.ts',
       'test/unit/viewer-filters.test.ts',

@@ -2453,24 +2453,24 @@ async function insertArtifactLinks(
   command: RegisterTenantReleaseCommand<CompileSuccess>,
   artifacts: readonly ContentAddressedArtifact[],
 ): Promise<void> {
-  for (const artifact of artifacts) {
-    await client.query(
-      `INSERT INTO platform.tenant_release_artifact_links (
-         tenant_id,
-         environment_id,
-         release_id,
-         content_hash,
-         artifact_kind
-       ) VALUES ($1, $2, $3, $4, $5)`,
-      [
-        command.tenantId,
-        command.environmentId,
-        command.releaseId,
-        artifact.contentHash,
-        artifact.artifactKind,
-      ],
-    );
-  }
+  await client.query(
+    `INSERT INTO platform.tenant_release_artifact_links (
+       tenant_id,
+       environment_id,
+       release_id,
+       content_hash,
+       artifact_kind
+     )
+     SELECT $1::uuid, $2::uuid, $3::uuid, link.*
+       FROM unnest($4::text[], $5::text[]) AS link`,
+    [
+      command.tenantId,
+      command.environmentId,
+      command.releaseId,
+      artifacts.map((artifact) => artifact.contentHash),
+      artifacts.map((artifact) => artifact.artifactKind),
+    ],
+  );
 }
 
 async function insertProjectionLinks(
@@ -2505,26 +2505,26 @@ async function insertChunkLinks(
   command: RegisterTenantReleaseCommand<CompileSuccess>,
   chunks: readonly ChunkLink[],
 ): Promise<void> {
-  for (const chunk of chunks) {
-    await client.query(
-      `INSERT INTO platform.tenant_release_chunk_links (
-         tenant_id,
-         environment_id,
-         release_id,
-         projection_instance_id,
-         chunk_id,
-         chunk_hash
-       ) VALUES ($1, $2, $3, $4, $5, $6)`,
-      [
-        command.tenantId,
-        command.environmentId,
-        command.releaseId,
-        chunk.projectionInstanceId,
-        chunk.chunkId,
-        chunk.chunkHash,
-      ],
-    );
-  }
+  await client.query(
+    `INSERT INTO platform.tenant_release_chunk_links (
+       tenant_id,
+       environment_id,
+       release_id,
+       projection_instance_id,
+       chunk_id,
+       chunk_hash
+     )
+     SELECT $1::uuid, $2::uuid, $3::uuid, link.*
+       FROM unnest($4::text[], $5::text[], $6::text[]) AS link`,
+    [
+      command.tenantId,
+      command.environmentId,
+      command.releaseId,
+      chunks.map((chunk) => chunk.projectionInstanceId),
+      chunks.map((chunk) => chunk.chunkId),
+      chunks.map((chunk) => chunk.chunkHash),
+    ],
+  );
 }
 
 function revisionFromRow(row: RevisionRow): AppPackageRevision {

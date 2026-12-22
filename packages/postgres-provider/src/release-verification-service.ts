@@ -720,7 +720,7 @@ export class PostgresReleaseVerificationService {
      * login cannot write. Not called when evidence already exists.
      */
     beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
-    /** PREPARE-LANES-1: checking areas the candidate is staged in. */
+    /** PREPARE-LANES-1: checking areas to stage the candidate in. */
     areas: readonly CheckingArea[] = [],
   ): Promise<DurableReleaseVerificationEvidence> {
     const snapshot = snapshotExecutionCommand(command);
@@ -819,8 +819,7 @@ export class PostgresReleaseVerificationService {
       areas.map((area, at) => async () => {
         const staged = {
           compiledRelease: command.compiledRelease,
-          evidenceId: area.evidenceId,
-          releaseId: area.releaseId,
+          ...(await timedStep('areas', area.stage)),
         };
         await this.assertStagedCandidate(area.context, staged, binding);
         // Only the company's environment knows which releases have evidence:
