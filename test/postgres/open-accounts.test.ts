@@ -515,12 +515,13 @@ for (const direction of ['receivable', 'payable'] as const)
                   }
                 };
                 await move('100.00');
+                const answer = await read({ day: '2020-06-30' });
+                await move('-100.00');
                 assert.deepEqual(
-                  await read({ day: '2020-06-30' }),
+                  answer,
                   { kind: 'unproven' },
                   'a figure was shown that its own history does not prove',
                 );
-                await move('-100.00');
                 await accounts();
               },
             );
