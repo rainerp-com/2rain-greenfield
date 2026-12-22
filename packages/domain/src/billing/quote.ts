@@ -327,6 +327,10 @@ const choosesRates = (c: TimeComponent) =>
   Object.keys(c.rates).length > 1 &&
   (c.combination?.rule ?? 'bestPrice') === 'bestPrice' &&
   !c.partial &&
+  !c.cap &&
+  !c.minimumMoney &&
+  !c.minimumDuration &&
+  !c.discount &&
   c.partialTime === 'wholeStarted';
 function calculate(
   planInput: unknown,
