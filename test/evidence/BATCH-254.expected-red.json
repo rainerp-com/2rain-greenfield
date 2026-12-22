@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "packet": "BATCH-254",
+  "entries": [
+    {
+      "name": "b254-part-back-counted-as-part",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "A part put back is shown as that part, and what was taken still counts it (a wrong quantity): were only whole returns counted, 7 taken and 2 back would read 5 taken and nothing put back.",
+      "original": "        decimalUnits(s.returned ? s.quantity : (s.returnedQuantity ?? '0')),\n",
+      "replacement": "        decimalUnits(s.returned ? s.quantity : '0'),\n",
+      "test": {
+        "files": ["test/unit/take-quantity.test.ts"],
+        "namePattern": "^a part put back is counted as that part, and only it is owed again$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/take-quantity.test.ts",
+          "name": "a part put back is counted as that part, and only it is owed again",
+          "expected": "7 taken and 2 back did not read 2 put back and 2 owed"
+        }
+      ]
+    },
+    {
+      "name": "b254-part-back-not-whole-slip",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "claim": "The record's page reads a return's own lines (a wrong quantity): were a part return taken for the whole slip, 2 of 6 back would read 6 put back and 6 owed.",
+      "original": "    if (!parts.length)\n",
+      "replacement": "    if (parts.length >= 0)\n",
+      "test": {
+        "files": ["test/postgres/line-stock-part-return.test.ts"],
+        "namePattern": "^an order of 6 with 2 put back needs 2 again, everywhere it is counted$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-part-return.test.ts",
+          "name": "2 of 6 back: 2 are needed again, 4 are out",
+          "expected": "the page counted a part put back as the whole slip"
+        },
+        {
+          "file": "test/postgres/line-stock-part-return.test.ts",
+          "name": "the next Take prepares exactly the 2",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

@@ -1757,9 +1757,13 @@ export function lineStockFigures(
       (s) => s.hostLineId === p.lineId && s.itemId === p.itemId,
     );
     if (line.itemId === null || (!line.stocked && mine.length === 0)) return [];
-    const back = mine
-      .filter((s) => s.returned)
-      .reduce((sum, s) => sum + decimalUnits(s.quantity), 0n);
+    // RETURN-PART-1: a part return put back what it states, not the slip.
+    const back = mine.reduce(
+      (sum, s) =>
+        sum +
+        decimalUnits(s.returned ? s.quantity : (s.returnedQuantity ?? '0')),
+      0n,
+    );
     return [
       {
         lineId: line.lineId,

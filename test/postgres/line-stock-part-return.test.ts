@@ -30,6 +30,7 @@ import {
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { lineStockPositionRead } from '../../packages/postgres-provider/src/line-stock-position-read.js';
 import { readReservationLineFigures } from '../../packages/postgres-provider/src/reservation-line-figures.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
@@ -416,6 +417,24 @@ test(
             await missing(),
           ];
 
+          // BATCH-254: the figures on the record's own page (TAKE-QUANTITY-1).
+          const shownFigures = async () => {
+            const [figures] = await runtime.entry.run(manager, (view) =>
+              lineStockPositionRead(runtime.queryGateway)(view, COMPANY, {
+                entityId: entity,
+                recordId,
+              }),
+            );
+            assert.ok(figures?.status === 'ready', JSON.stringify(figures));
+            assert.equal(figures.strays, false, 'a returned line is no stray');
+            return figures.lines.map((l) => [
+              l.ordered,
+              l.taken,
+              l.putBack,
+              l.owed,
+            ]);
+          };
+
           assert.deepEqual(await counted(), [6, '0', 0], 'nothing taken');
           const slip = await take();
           await post(stock.issueOperationId, slip);
@@ -426,6 +445,11 @@ test(
             async () => {
               await putBack(slip, '2');
               assert.deepEqual(await counted(), [2, '4', 1]);
+              assert.deepEqual(
+                await shownFigures(),
+                [['6', '6', '2', '2']],
+                'the page counted a part put back as the whole slip',
+              );
             },
           );
           await t.test('the next Take prepares exactly the 2', async () => {
@@ -439,12 +463,14 @@ test(
             assert.deepEqual(rows, [{ quantity: '2' }]);
             await post(stock.issueOperationId, next);
             assert.deepEqual(await counted(), [0, '6', 2]);
+            assert.deepEqual(await shownFigures(), [['6', '8', '2', '0']]);
           });
           await t.test(
             'a return without lines brings back all that is still out',
             async () => {
               await putBack(slip);
               assert.deepEqual(await counted(), [4, '2', 1]);
+              assert.deepEqual(await shownFigures(), [['6', '8', '6', '4']]);
               const { rows } = await pool.query<{ quantity: string }>(
                 `SELECT trim_scale(m.quantity_delta)::text AS quantity FROM platform.inventory_movement_facts m
                    JOIN platform.inventory_movement_facts i ON i.movement_id=m.reversal_of_movement_id

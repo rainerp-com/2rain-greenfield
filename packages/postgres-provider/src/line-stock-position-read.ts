@@ -382,16 +382,44 @@ async function figuresOf(
       },
     ]),
   ]);
-  const returned = new Set(
-    returns
-      .filter(
-        (row) =>
-          cell(row, machines.back.stateFieldId) === machines.back.returned,
-      )
-      .map((row) =>
-        required(linked(row, machines.back.slipRelationId)?.recordId),
-      ),
+  // RETURN-PART-1: a return with lines of its own put back what they state; one
+  // without lines put back everything still out. As `slipLineBackSql` counts.
+  const returned = new Set<string>();
+  const partBack = new Map<string, bigint>();
+  const confirmed = returns.filter(
+    (row) => cell(row, machines.back.stateFieldId) === machines.back.returned,
   );
+  if (confirmed.length > MAXIMUM_SLIPS) return unavailable();
+  const own = machines.back.lines;
+  await inBatches(confirmed, async (row) => {
+    const parts = own
+      ? await rowsOf(
+          own.entityId,
+          'parentScope',
+          own.relationId,
+          row.recordId,
+          [
+            {
+              relationId: own.originalLineId,
+              of: slipLineEntity,
+              fieldId: fieldOf(slipLineEntity, 'line_number'),
+            },
+          ],
+        )
+      : [];
+    if (!parts.length)
+      returned.add(
+        required(linked(row, machines.back.slipRelationId)?.recordId),
+      );
+    for (const part of parts) {
+      const line = required(linked(part, own!.originalLineId)?.recordId);
+      partBack.set(
+        line,
+        (partBack.get(line) ?? 0n) +
+          decimalUnits(required(exact(cell(part, own!.quantityFieldId)))),
+      );
+    }
+  });
   const taken = slips.filter(
     (row) => cell(row, machines.slip.stateFieldId) === machines.slip.taken,
   );
@@ -419,6 +447,9 @@ async function figuresOf(
         slipName: cell(slip, machines.slip.nameFieldId) ?? '',
         slipState: 'taken',
         returned: returned.has(slip.recordId),
+        ...(partBack.has(row.recordId) && {
+          returnedQuantity: unitsDecimal(partBack.get(row.recordId)!),
+        }),
         hostLineId: required(linked(row, binding.slip.hostLine)?.recordId),
         itemId: required(linked(row, issue.roles.item!)?.recordId),
         quantity: required(exact(cell(row, issue.roles.quantity!))),
@@ -467,7 +498,11 @@ async function figuresOf(
     lines: lineStockFigures(hostLines, slipLines),
     waiting: waiting.length ? (waiting[0] ?? '') : null,
     strays: slipLines.some(
-      (line) => !line.returned && lineIds.get(line.hostLineId) !== line.itemId,
+      (line) =>
+        !line.returned &&
+        decimalUnits(line.quantity) >
+          decimalUnits(line.returnedQuantity ?? '0') &&
+        lineIds.get(line.hostLineId) !== line.itemId,
     ),
   };
 }
