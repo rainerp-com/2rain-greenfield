@@ -26,7 +26,7 @@ Branch `packet/UNIT-STOCK-2` from `origin/packet/BATCH-251` df7329037, joined wi
 - Note 6: a transfer dated before the books start is refused (`stockAccounting.beforeBooks`, in words), as a legacy location transfer is.
 - Note 7: a start-up or operator rollback that the units stop says so, with the way out; the old release stays live.
 - Note 8: the staff worker asks before it prepares a review, and the author reads the reason. No staff design removes a link today, so only the sentence is tested.
-- Note 9: the header of 0221 points to the next migration.
+- Note 9: the header of 0221 points to the next migration (not kept in BATCH-252: a migration of the batch before it is append-only).
 - Weak controls: `unit-stock-neutral-decision` now writes NO outcome, which also exercises the document arm of `stock_movement_complete`; `unit-stock-instant-compared` removes the database's own comparison; rollback is tested and has `unit-stock-rollback-waits`.
 - Not fixed, listed (ruling): note 4, a second tracked role for a linked record type is added only after every unit is back: unlink, add, link again; the refusals do not say so. Note 5, if the application clock runs ahead of the database's, a hand-over right after a receipt of the same item can be refused; a retry clears it.
 - One older fixture completed, no assertion removed: the enrolled company in `unit-stock-custody` now has the books start that enrolment requires.
