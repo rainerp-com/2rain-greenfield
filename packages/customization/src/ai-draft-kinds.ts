@@ -318,7 +318,7 @@ export const DRAFTER_KINDS = {
   addLinkedStep: {
     input: LinkedStepDraft,
     guidance:
-      'When a person confirms a listed move (action, by its label) on a listed record type (entity), the same confirmation also does a listed step (link and operation, such as Hand over) on the record that link names. Use only the listed linked step targets. Time is when they confirm; an empty link stops the move. One step per move; a person always confirms, never a workflow or the assistant.',
+      'When a person confirms a listed move (action, by its label) on a listed record type (entity), the same confirmation also does a listed step (link and operation, such as Hand over) on the record that link names. Use only the listed linked step targets. Time is when they confirm; an empty link stops the move. A step listed with needsApproval runs only when its own approval covers the linked record; say so. One step per move; a person always confirms, never a workflow or the assistant. To take off a listed step a move does today, give entity, action and remove true, with no link or operation.',
   },
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),

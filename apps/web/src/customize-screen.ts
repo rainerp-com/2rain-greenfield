@@ -25,7 +25,10 @@ import {
 } from '../../../packages/customization/src/time-clock.js';
 import {
   draftLinkedStep,
+  draftLinkedStepRemoval,
+  linkedStepRemovalSentence,
   linkedStepSentence,
+  type LinkedStepRemoval,
   type LinkedStepTarget,
 } from '../../../packages/customization/src/linked-step.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
@@ -242,6 +245,7 @@ interface CustomizationTargets {
   readonly bookingRules?: ServiceTargets['bookingRules'];
   readonly lineFills?: ServiceTargets['lineFills'];
   readonly linkedSteps?: ServiceTargets['linkedSteps'];
+  readonly linkedStepRemovals?: ServiceTargets['linkedStepRemovals'];
   readonly lineStock?: ServiceTargets['lineStock'];
   readonly moveKinds?: ServiceTargets['moveKinds'];
   readonly lineStockEdits?: ServiceTargets['lineStockEdits'];
@@ -992,6 +996,27 @@ export async function renderCustomizeScreen(
         // CUSTOMIZE-FORMS-1: the three members drafted from listed choices,
         // through the same draft functions the AI drafter uses.
         if (submission.kind === 'addLinkedStep') {
+          if (submission.remove === 'true') {
+            const removals = (await loadTargets()).linkedStepRemovals ?? [];
+            const member = draftLinkedStepRemoval(removals, {
+              kind: 'addLinkedStep',
+              entity: String(submission.entity ?? ''),
+              action: String(submission.move ?? ''),
+              remove: true,
+            });
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Linked step preview"><p>${escapeHtml(
+                linkedStepRemovalSentence(
+                  removals.find(
+                    (r) =>
+                      r.entityId === member.entity &&
+                      r.action === member.action,
+                  )!,
+                ),
+              )}</p></section>`,
+            );
+          }
           const targets = (await loadTargets()).linkedSteps ?? [];
           const member = linkedStepSubmission(submission);
           const step = draftLinkedStep(targets, member);
@@ -1985,6 +2010,7 @@ function overviewGroups(
       content:
         validationSelector(targets) +
         linkedStepForms(targets.linkedSteps ?? []) +
+        linkedStepRemovalForms(targets.linkedStepRemovals ?? []) +
         postingRuleForms(targets.postingRuleForms ?? []) +
         permissionForm(targets),
     },
@@ -5274,7 +5300,18 @@ function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
   return targets
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names. Time recorded: when they confirm. If the link is empty, the move stops.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link, x.operation), `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})`]))}</select></label><button>Review linked step</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names. Time recorded: when they confirm. If the link is empty, the move stops.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link, x.operation), `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})${x.needsApproval ? ', with its own approval' : ''}`]))}</select></label><button>Review linked step</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+function linkedStepRemovalForms(
+  removals: readonly LinkedStepRemoval[],
+): string {
+  return removals
+    .map(
+      (r) =>
+        `<form method="post"><fieldset class="panel"><legend>Take a linked step off ${escapeHtml(r.label)}</legend><p>${escapeHtml(r.action)} on a ${escapeHtml(r.label)} also does ${escapeHtml(r.operationLabel)} on the ${escapeHtml(r.targetLabel)} it links to. To change the step, take it off first.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="remove" value="true"><input type="hidden" name="entity" value="${escapeHtml(r.entityId)}"><input type="hidden" name="move" value="${escapeHtml(r.action)}"><button>Review taking it off</button></fieldset></form>`,
     )
     .join('');
 }

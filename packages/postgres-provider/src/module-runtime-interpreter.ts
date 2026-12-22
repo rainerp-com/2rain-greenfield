@@ -1901,13 +1901,40 @@ export class PostgresModuleRuntimeInterpreter
     return withTrustedRequestTransaction(
       this.pool,
       request.context,
-      async (client) =>
-        previewLinkedSteps(
+      async (client) => {
+        const storage = await this.#loadPinnedStorageTarget(client, request);
+        return previewLinkedSteps(
           client,
-          await this.#loadPinnedStorageTarget(client, request),
+          storage,
           request,
           (run) => withModuleRuntimeRole(client, run),
-        ),
+          // LINKED-STEP-MOVE-2: the very call the confirm makes, undone at
+          // once, so the review and the confirm cannot disagree about which
+          // decision counts and the review never uses one up.
+          async (target, recordId, expectedRevision, company) => {
+            await client.query('SAVEPOINT linked_move_approval');
+            const stands = await withModuleRuntimeRole(client, () =>
+              consumeMoveApproval(
+                client,
+                storage,
+                requiredEntity(
+                  storage,
+                  target.definition.effect.entity.targetId,
+                ),
+                {
+                  view: request.view,
+                  definition: target.definition,
+                  input: { recordId, expectedRevision },
+                },
+                recordId,
+                company,
+              ),
+            );
+            await client.query('ROLLBACK TO SAVEPOINT linked_move_approval');
+            return stands;
+          },
+        );
+      },
     );
   }
 

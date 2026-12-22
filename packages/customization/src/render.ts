@@ -1839,17 +1839,29 @@ export function renderReleaseDiff(input: {
       `New ${relation.required ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.${earlier}`,
     );
   }
-  const originalMachines = new Set(
-    (from.stateMachines ?? []).map((machine) => machine.machineId),
+  const originalMachines = new Map(
+    (from.stateMachines ?? []).map((machine) => [machine.machineId, machine]),
   );
   for (const machine of to.stateMachines ?? []) {
-    if (originalMachines.has(machine.machineId)) continue;
     const states = new Map(
       (machine.states as Json[]).map((state) => [
         state.stateId,
         String(state.label),
       ]),
     );
+    const original = originalMachines.get(machine.machineId);
+    if (original) {
+      // LINKED-STEP-MOVE-2: a lifecycle keeps its ID when it gains actions.
+      const known = new Set(
+        (original.transitions as Json[]).map((t) => t.transitionId),
+      );
+      for (const transition of machine.transitions as Json[])
+        if (!known.has(transition.transitionId))
+          lines.push(
+            `New action on ${entityLabel(to, String((machine.entity as Json).targetId))}: "${String(transition.label)}" changes "${states.get((transition.fromState as Json).targetId)}" to "${states.get((transition.toState as Json).targetId)}" after confirmation.`,
+          );
+      continue;
+    }
     const initial = states.get((machine.initialState as Json).targetId);
     lines.push(
       `New lifecycle for ${entityLabel(to, String((machine.entity as Json).targetId))}. Records start at "${initial}".`,
@@ -2737,7 +2749,22 @@ function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
     readonly name: string;
     readonly approval: Json;
     readonly states: string;
+    /** The values the approved move asks for, by label. */
+    readonly asks: string;
   }
+  // LINKED-STEP-MOVE-2: an approval taken off and put on again in one change
+  // keeps its move and approver, but may now ask for values.
+  const asksOf = (definition: DiffDefinition, transition: Json) =>
+    (
+      ((transition.approval as Json).argumentFields ??
+        transition.argumentFields ??
+        []) as Json[]
+    )
+      .map(
+        ({ targetId }) =>
+          `"${String(definition.fields.find((field) => field.fieldId === targetId)?.label ?? targetId)}"`,
+      )
+      .join(', ');
   const found = (definition: DiffDefinition) => {
     const label = (entityId: unknown) =>
       String(
@@ -2756,6 +2783,7 @@ function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
             name: `${label((machine.entity as Json).targetId)} "${String(transition.label)}"`,
             approval: transition.approval as Json,
             states: '',
+            asks: asksOf(definition, transition),
           });
     }
     for (const operation of definition.operations ?? [])
@@ -2770,6 +2798,7 @@ function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
                 `"${stateLabels.get(state.targetId) ?? String(state.targetId)}"`,
             )
             .join(', '),
+          asks: '',
         });
       }
     return all;
@@ -2802,16 +2831,22 @@ function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
   const before = found(from);
   const after = found(to);
   const lines: string[] = [];
-  for (const [id, { name, approval, states }] of after) {
+  for (const [id, { name, approval, states, asks }] of after) {
     const was = before.get(id);
+    const asked = `${name}: the person who asks for the approval enters ${asks}, and the approval covers those values.`;
     const may = approval.requesterMayDecide === true;
     const place = states ? ` while in ${states}` : '';
     if (!was) {
       lines.push(
         `${name}: now needs an approval${place}, decided by ${who(to, approval)}.${may ? ` The person who asked may also decide it${ifHeld(approval)}.` : ''}${waits(approval)}`,
       );
+      if (asks) lines.push(asked);
       continue;
     }
+    if (was.asks !== asks)
+      lines.push(
+        asks ? asked : `${name}: the approval no longer covers ${was.asks}.`,
+      );
     if (who(from, was.approval) !== who(to, approval))
       lines.push(
         approval.approver || !was.approval.approver
@@ -2868,8 +2903,62 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
   const before = stepsOf(from);
   const after = stepsOf(to);
   const lines: string[] = [];
+  // LINKED-STEP-MOVE-2 (review B1): a step's ID names only the record type and
+  // the action, so another operation or link on that action keeps the ID.
+  const same = (a: Step, b: Step) => canonicalize(a) === canonicalize(b);
+  const actionOf = (
+    definition: DiffDefinition,
+    { machine, transition }: { machine: Json; transition: Json },
+  ) =>
+    `${entityLabel(definition, String((machine.entity as Json).targetId))} "${String(transition.label)}"`;
+  /** `“Send out” on the Visit its “Visit” link names`. */
+  const does = (definition: DiffDefinition, step: Step) => {
+    const operation = definition.operations?.find(
+      (op) => op.operationId === step.operationId,
+    );
+    const relation = definition.relations?.find(
+      (r) => r.relationId === step.relationId,
+    );
+    const target = relation
+      ? entityLabel(
+          definition,
+          String((relation.targetEntity as Json).targetId),
+        )
+      : 'linked record';
+    return `“${String(operation?.label ?? step.operationId)}” on the ${target} its “${relationLabels(definition)(step.relationId)}” link names`;
+  };
+  /** The approval the move a step does needs, if any. */
+  const stepApproval = (definition: DiffDefinition, step: Step) => {
+    if (step.operationKind !== 'move') return undefined;
+    const operation = definition.operations?.find(
+      (op) => op.operationId === step.operationId,
+    );
+    const id = (
+      (operation?.effect as Json | undefined)?.transition as Json | undefined
+    )?.targetId;
+    return (definition.stateMachines ?? [])
+      .flatMap((machine) => (machine.transitions ?? []) as Json[])
+      .find((transition) => transition.transitionId === id)?.approval;
+  };
   for (const [stepId, { step, machine, transition }] of after) {
-    if (before.has(stepId)) continue;
+    const was = before.get(stepId);
+    if (was && same(was.step, step)) {
+      // Review N1: the step stands, but the move it does now waits (or no
+      // longer waits) for an approval, and so does this action.
+      const waited = stepApproval(from, was.step) !== undefined;
+      const waits = stepApproval(to, step) !== undefined;
+      if (waited !== waits)
+        lines.push(
+          waits
+            ? `${actionOf(to, { machine, transition })} also does ${does(to, step)}, so it now waits too: unless that record has already moved, neither record moves without an approval that covers it as it is.`
+            : `${actionOf(to, { machine, transition })} also does ${does(to, step)}, and no longer waits for an approval of it.`,
+        );
+      continue;
+    }
+    if (was)
+      lines.push(
+        `${actionOf(to, { machine, transition })} does another linked step from now on: ${does(to, step)}. It no longer does ${does(from, was.step)}.`,
+      );
     const entity = String((machine.entity as Json).targetId);
     const a = entityLabel(to, entity);
     const toState = String(
@@ -2916,11 +3005,12 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
           )?.label ?? '?',
         );
       const moveLabel = String(targetTransition?.label ?? 'the move');
+      const approved = targetTransition?.approval !== undefined;
       const from = stateLabel(targetTransition?.fromState);
       const toB = stateLabel(targetTransition?.toState);
       const lower = (text: string) => text.toLowerCase();
       lines.push(
-        `When a person moves a ${a} to ${toState}, that same confirmation also moves the ${target} it links to from ${from} to ${toB} (${moveLabel}), with the same checks as pressing ${moveLabel}. If the ${lower(target)} was already ${toB} when the person reviewed, the ${lower(a)} moves and both records say so. If the ${lower(target)} cannot be moved — it is not ${from}, its own checks refuse, or the person may not ${lower(moveLabel)} it — the ${lower(a)} does not move. Rules on this move see the ${lower(target)} before it is moved.`,
+        `When a person moves a ${a} to ${toState}, that same confirmation also moves the ${target} it links to from ${from} to ${toB} (${moveLabel}), with the same checks as pressing ${moveLabel}. If the ${lower(target)} was already ${toB} when the person reviewed, the ${lower(a)} moves and both records say so. If the ${lower(target)} cannot be moved — it is not ${from}, its own checks refuse, or the person may not ${lower(moveLabel)} it — the ${lower(a)} does not move. Rules on this move see the ${lower(target)} before it is moved.${approved ? ` ${moveLabel} needs its own approval: without one that covers the ${lower(target)} as it is, neither record moves.` : ''}`,
         'A person confirms; no workflow or assistant can do this step on its own.',
       );
       continue;

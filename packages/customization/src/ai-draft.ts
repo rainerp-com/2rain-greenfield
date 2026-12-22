@@ -23,7 +23,7 @@ import {
   draftBookingSlot,
 } from './booking-slot.js';
 import { draftBookingStates } from './booking-states.js';
-import { draftLinkedStep } from './linked-step.js';
+import { draftLinkedStep, draftLinkedStepRemoval } from './linked-step.js';
 import { draftLineStock } from './line-stock-draft.js';
 import { draftRatePlanBinding } from './billing-binding-draft.js';
 import {
@@ -586,6 +586,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Linked step targets (addLinkedStep): a record type, its moves a person confirms, and the steps on the record a link names (link and operation IDs):',
           ...targets.linkedSteps.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.linkedStepRemovals?.length
+      ? [
+          'Linked steps moves do today (addLinkedStep with remove true takes one off; name entity and action only):',
+          ...targets.linkedStepRemovals.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.lineStock?.length
@@ -2006,7 +2012,11 @@ function convertMember(
     case 'addPopupActionRevision':
       return [popupCommand(base.popupActions ?? [], req.button)];
     case 'addLinkedStep':
-      return [draftLinkedStep(local().linkedSteps ?? [], input)];
+      return [
+        (input as { remove?: unknown }).remove === true
+          ? draftLinkedStepRemoval(local().linkedStepRemovals ?? [], input)
+          : draftLinkedStep(local().linkedSteps ?? [], input),
+      ];
     case 'declareLineStock':
       return [draftLineStock(local().lineStock ?? [], input)];
     case 'declareDocumentGeneration':
