@@ -1,6 +1,7 @@
 # MARK-SENT-1 — Anyone who may issue a document can record that it was sent, and nothing issued is forgotten
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Tier Critical (migration `0237_open_item_sends`, provisional: 0237 to 0239 belong to batch 255, but this branch's stream must be contiguous, so integration renumbers it). Branch `packet/MARK-SENT-1` from `origin/packet/BATCH-254` `abe1ec436`. No workflow dispatched, no dependency, no new permission.
 
 ## Start (what exists, what was missing, the slice)
