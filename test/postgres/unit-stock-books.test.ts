@@ -422,7 +422,8 @@ test('a hand-over dated before the books start is refused, as a location transfe
   await start('2999-01-01');
   try {
     await assert.rejects(v.handOver(), {
-      message: "Choose a time on or after the day this company's books start.",
+      message:
+        "INVENTORY_STOCK_ACCOUNTING_REFUSED: Choose a time on or after the day this company's books start.",
     });
   } finally {
     await start('2020-01-01');
