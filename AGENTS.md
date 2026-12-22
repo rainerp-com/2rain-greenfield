@@ -1,80 +1,54 @@
-# AGENTS.md — greenfield ERP operating doctrine
+# AGENTS.md — operating doctrine
 
-Single operating doctrine for every agent in this repository. CLAUDE.md points
-here. **Rewritten 2026-09-04 by user ruling** to remove the overhead the first six
-weeks accumulated; **§3-§6 amended 2026-11-15** (one trunk; review after the
-merge). Earlier doctrine is verbatim under `.agents/skills/*/ARCHIVE.md`. If anything here conflicts
-with the plan or an accepted ADR, say so and stop — do not improvise.
+The one doctrine for every agent in this repository. If it conflicts with the
+plan or an accepted ADR, say so and stop; do not improvise.
 
 ## 1. What this repository is
 
-- The greenfield north-star ERP. Program authority:
-  `docs/greenfield-north-star-erp-platform-plan.md`. Authority order:
-  plan > accepted ADRs (`docs/decisions/`) > skills (`.agents/skills/`) > this file.
-- Execution state: `docs/execution/ledger.md` (what landed),
-  `docs/execution/current-plan.md` (what is next; read its top section first).
-- The prior repository `/home/rvham/2rain_erp` is a read-only quarry
-  (`salvage-admission` skill).
+- The greenfield north-star ERP. Authority order:
+  `docs/greenfield-north-star-erp-platform-plan.md` > accepted ADRs
+  (`docs/decisions/`) > this file > skills (`.agents/skills/`).
+- What is next: `docs/execution/current-plan.md`, top section. What landed:
+  `docs/execution/ledger.md`. What is open: `gh pr list`.
+- **Pre-tenant mode is in force**
+  ([ADR-0066](docs/decisions/ADR-0066-pre-tenant-development-re-baselines-the-release-lineage.md))
+  until `docs/execution/rulings/first-tenant.md` exists: a storage change the
+  planner refuses is a re-baseline (`git-workflow`), not a transition. Gates that
+  are lighter meanwhile: [build-mode.md](docs/execution/build-mode.md).
 
-## 2. The rule that governs the rest — proportion
+## 2. Proportion
 
-Six weeks of measurement (`docs/execution/program-reviews/2026-09-01-inventory-ledger.md`)
-showed the method finding defects at four to six review rounds a packet.
-This doctrine keeps
-what found the defects and removes what only produced rounds.
+Spend effort where a mistake would be silent. Build the smallest true slice, then
+widen it. Prefer a generic block any owner-built record can use over a screen or
+rule for one industry. Add no process that does not catch a defect.
 
-**Pre-tenant development mode is in force** ([ADR-0066](docs/decisions/ADR-0066-pre-tenant-development-re-baselines-the-release-lineage.md)).
-There is no production tenant. Until the first one, a storage change the planner
-refuses is resolved by re-baselining the release lineage, not by building a
-transition. The kernel's immutability mechanics stay in code and in tests.
+## 3. Who does what
 
-## 3. Unit, partition, topology — corrected 2026-09-05
+- **The unit is a vertical**: one user-visible capability end to end, on one
+  branch, by one BUILD agent that owns everything inside it, including tests, pins,
+  manifests, its record and the small edits its gates demand elsewhere.
+- **Parallelism is by dependency.** Verticals that both enter the posting kernel
+  or both change the same feature's code run one after the other. Everything else
+  runs in parallel. Migration, rung and shard numbers are provisional and are
+  renumbered at merge.
+- **The orchestrator** charters verticals, launches lanes and reviewers, rules on
+  stops, joins finished branches and keeps the plan honest.
+- **The owner** tests when they choose. They merge a green, reviewed pull request
+  or tell the orchestrator to queue it.
+- **Decide and continue.** Choose the sensible option, note it in one line in the
+  record, and go on. A BUILD agent stops and reports to the orchestrator only for:
+  (a) a one-way door: a canonical language version, a ruling on money, time or
+  identity, anything that survives a lineage reset; (b) a collision with a parallel
+  vertical; (c) a red it cannot make green honestly; (d) a product-visible choice
+  the plan does not settle.
+- The orchestrator settles a stop with the recommended option and reports it.
+  Only these wait for the owner: tax treatment, who may access what, credentials,
+  security settings, and installing software.
 
-**The unit is a vertical**: everything an office worker needs for one
-user-visible capability (the goods receipt end to end, then the sale). It is
-chartered once, worked continuously and merged on CI green. **A vertical is never split by review size or lease convenience.** It
-splits only at a user-observable boundary, and only by the orchestrator.
+## 4. Review
 
-**Partition by dependency, not by file.** The serialization in this codebase is
-the mount chain — `builder.ts`, the release lineage, the migration number
-(renumbered at merge in build mode, §5; strict mode: still serializes) — plus
-the posting kernel and the three record files. Two verticals that both mount a
-module or both enter the posting kernel run **one after the other**; leases
-between them are pointless; two that share none of that run in parallel with no
-lease. **One trunk:** a branch is cut from `main`, never stacked on another, and
-merges within two days or is dropped.
-
-**Topology — the human is not the message bus.**
-
-- **The BUILD agent owns the vertical end to end**: reads the charter, builds
-  every slice, pushes, and **integrates its own vertical on CI green**
-  (`git-workflow`, Integration). It writes the record and its two rows itself.
-- **The orchestrator drives the program** (owner, 2026-11-17): it charters the
-  next vertical (≤ 60 lines), launches BUILD lanes itself as Claude subagents
-  (Opus for Critical or design-heavy work, Sonnet for mechanical work), launches
-  and adjudicates the read of the trunk itself (§4), and keeps the plan honest.
-  It does not stand between a writer and `main`.
-- **The user tests when they choose** at a slice's "Test it yourself" and owns
-  one-way doors and the week-6 decision. No review passes through the user.
-- **Reviewers and writers read the kernel note, not the records.**
-  `docs/architecture/posting-kernel-guarantees.md` states what the posting
-  kernel guarantees, at which symbol, and why, in under sixty lines. The
-  records and archives exist for the day something breaks.
-
-**Checkpoints, not stops.** Every slice ends with a "Test it yourself" block
-runnable in under ten minutes. **Stop only on the STOP list:** (a) a one-way
-door — a canonical language version, a ruling on money, time or identity,
-anything that survives a lineage reset; (b) a real dependency collision with a
-parallel vertical; (c) a CI red the writer cannot make green honestly inside
-the slice; (d) a design fork with product-visible consequences the plan does
-not settle. Everything else the writer decides, notes in one line, and
-continues. Mechanics: `mission-cadence`.
-
-## 4. Review — one read of the trunk, after the merge
-
-- **Nothing waits for a review.** While pre-tenant (no `rulings/first-tenant.md`,
-  ADR-0066's switch) a vertical merges on CI green; review reads `main` afterwards.
-- **Critical set.** Git pathspecs below include the posting-trigger/rebuild container. RLS/grant SQL is also Critical, including SQL embedded in executable files.
+- **Critical set.** The git pathspecs below, plus RLS and grant SQL anywhere,
+  including SQL embedded in executable files. CI reads this block.
 
 <!-- critical-pathspecs -->
 `packages/postgres-provider/src/inventory-posting-service.ts`
@@ -89,82 +63,62 @@ continues. Mechanics: `mission-cadence`.
 `test/architecture/engines.manifest.json`
 <!-- end-critical-pathspecs -->
 
-- **A read is owed** — one fresh-naive Codex arm the orchestrator launches over
-  the Critical diff on `main` since the last read — when that diff passes 400
-  changed lines, and before a stage gate, the week-6 decision or the first tenant.
-- **It asks whether the diff can do silent harm**: a wrong quantity or amount, a
-  lost or repeated posting, a crossed tenant or company boundary, a wider grant,
-  a missing audit row, a release passed that should be refused. Silent defects
-  are fixed with a test. A failure that announces itself is filed as one line.
-- **No confirm arms.** A fix merges on CI green and is in the next read's range.
-  Mechanics: `review-tiers`.
+- **Critical work is reviewed before it merges**, by a fresh agent that did not
+  write it. So is any change to money totals, bookings, permissions or company
+  boundaries, signing, or `.github/`. Everything else merges on green CI.
+- **The question is silent harm**: a wrong quantity or amount, a lost or repeated
+  posting, a crossed tenant or company boundary, a wider grant, a missing audit
+  row, a release passed that should be refused. Such a defect is fixed with a test.
+  A failure that announces itself is filed in one line.
+- Before the first tenant, everything on `main` in the Critical set that no review
+  has read is read. Mechanics: `review-tiers`.
 
 ## 5. Gates
 
-- For the [merge queue](docs/execution/evidence-on-demand.md#packet-and-main-ci), lanes may open PRs from `packet/<ID>`. Include `docs/execution/packets/<ID>.md` with its PR run URL before queueing. A pending CI tier is ineligible. The orchestrator queues PRs, with a Critical read first for changes to `.github/` or §4 Critical paths.
-- Each queue entry must pass full CI on its cumulative SHA. Migration and rung PRs use the train until MERGE-QUEUE-1 control 4 is green and HOT-FILES-1 is on main. The orchestrator batches ledger and review-log rows on the fallback train.
-- Lanes never push main, use `--admin` or bypass a ruleset. Before every direct main push the orchestrator runs `node scripts/check-merge-window.mjs <owner> <tip>`. Executable or Critical ranges and red main require exact full green. Live main queue commits are ineligible for trains.
-- Lanes get migration and release schema snapshots [from CI](docs/execution/evidence-on-demand.md#regenerating-the-schema-snapshots-without-postgresql-ci-9). The evidence workflow runs up to five named tests in files mode. Preflight checks the [PostgreSQL shard budget](docs/execution/evidence-on-demand.md#postgresql-shard-time-budget-ci-9).
-- **Evidence depth is proportionate.** One discriminating red per claim that a
-  silent harm cannot happen. Elsewhere: tests. Nothing else is owed.
-- **Resolving shared-file conflicts.** After `git merge origin/main`, take main's
-  side of each conflicted derived file (`package.json` test lists, hygiene
-  inventory, `reachability-producers.ts`, `CLASSIFIED`, `expectedTableCount`;
-  keep both sides of the manifest's `tables`), run
-  `node scripts/regen-shared.mjs --after-merge origin/main` (it runs
-  `scripts/renumber-migrations.mjs` and `scripts/renumber-rungs.mjs`, then
-  regenerates), commit. It names and refuses a dropped path or lowered count
-  unless `--accept-removals`. CI runs `--check`.
-- Docs-only commits re-run `scripts/check-records.sh` only; CI covers the rest
-  on push.
-- Standing rules that do not relax: no hard-delete paths for business data;
-  elapsed-time logic uses a monotonic source and timing tests inject a clock;
-  a gate observes the fact it asserts, never a proxy.
+- **CI green is the acceptance gate.** Work lands through a pull request from
+  `packet/<ID>` and the merge queue, which runs full CI on the merged result. Never
+  push `main`, bypass the ruleset or use `--admin`.
+  [How CI selects tests, runs controls and makes snapshots](docs/execution/evidence-on-demand.md).
+- Locally run format, lint, typecheck and the tests you touch; CI runs the rest.
+- **One expected-red control per claim that a silent harm cannot happen.**
+  Elsewhere, tests are enough.
+- Never weaken or delete a test, control, threshold or limit to get to green.
+- A gate observes the fact it asserts, never a proxy. Elapsed time uses a monotonic
+  source and tests inject the clock (WSL2 steps its wall clock back under load).
+- No hard-delete path for business data. No secrets in source, fixtures or prompts.
+- **After merging `origin/main`**, take main's side of each conflicted derived file
+  (`package.json` test lists, hygiene inventory, `reachability-producers.ts`,
+  `CLASSIFIED`, `expectedTableCount`; keep both sides of the manifest's `tables`),
+  run `node scripts/regen-shared.mjs --after-merge origin/main`, and commit. It
+  renumbers migrations and rungs, regenerates, and refuses a dropped path or a
+  lowered count. Regenerate the two schema snapshots when a migration changed.
+- Keep deployed code at or above the newest patch-parser and surface-reader floors
+  any tenant has used.
 
-## 6. Records — one page, and the doctrine is frozen
+## 6. Records
 
-- **A packet record is at most 80 lines**, in the template in
-  `mission-cadence`: claims, gates, controls (silent-harm claims only),
-  test-it-yourself, the `record-claim` block, decisions in one line each.
-- A ledger row and a review-log row are **one line each**. `lanes.md` is retired:
-  with one trunk, `gh pr list` shows what is open.
-- **No new queue row without the step it blocks.** Non-blocking findings are one
-  line in `current-plan-archive.md`, table *Filed during the freeze*.
-- **Doctrine is delete-to-add.** A rule is added to this file or a skill only by
-  deleting one of equal or greater length.
-  Skill sizes are capped: `mission-cadence` 120, `review-tiers` 100,
-  `git-workflow` 150 lines; `program-review`, `ux-grammar`, `salvage-admission`
-  and `capture-learnings` unchanged.
+- A packet record is `docs/execution/packets/<ID>.md`, at most 80 lines, in the
+  template in `mission-cadence`. State what is red or not verified.
+- The orchestrator adds one ledger row and one review-log row per landed packet,
+  one line each. A finding that blocks nothing is one line in
+  `docs/execution/current-plan-archive.md`, *Filed during the freeze*.
+- Doctrine describes what is done now. When a ruling changes a rule, replace the
+  rule here in the same change; git keeps the old text. Name no model here.
 
-## 7. Who edits what
+## 7. Working copies
 
-The BUILD agent edits everything inside its vertical, including pins, manifests,
-records and rows, and small bridges into accepted artifacts that its gates
-demand — disclosed in one line, never stopped for. The orchestrator, when open,
-makes the same mechanical edits on `main` directly. Nobody stops a lane for an
-edit of a few lines.
+A lane works in its own worktree or clone and stages files by explicit path. Never
+`git add -A` or a bare `git stash`: the stash and the shared checkout hold other
+lanes' work. Mechanics: `git-workflow`.
 
-## 8. Conduct and environment
+## 8. Skills
 
-- No secrets in source, fixtures, package revisions or prompts.
-- WSL2 steps its wall clock backward ~2s under load (§5): tests inject a clock.
-- A lane works in its own `git worktree`; never `git add -A`; never bare
-  `git stash`/`pop` (`git-workflow`).
-- Adjudicated lessons go to `learnings.md` via `capture-learnings`.
-
-## 9. Skills
-
-`mission-cadence` (the vertical and its checkpoints) · `review-tiers` (the read
-of the trunk) · `git-workflow` (branches, freeze, merge, push, worktrees) ·
-`program-review` (stage-boundary whole-app review, unchanged) ·
-`salvage-admission` · `ux-grammar` · `capture-learnings`.
-
-## 10. What was retired
-
-**2026-11-15:** the arm before a merge; the second arm on a fix; stacked
-branches; lane rows; the 150-line record. **2026-09-04:** one user-selected
-packet at a time; the tier matrix and the Fable confirm; the two-REVISE cap and
-the convergence questions; Band A negative controls outside the Critical set;
-the local full matrix as the acceptance gate; four parallel lanes; the
-orchestrator-never-edits rule; unbounded packet records. Each is in the
-skills' `ARCHIVE.md` files.
+| Skill | Read it when |
+|---|---|
+| `mission-cadence` | chartering a vertical or writing a packet record |
+| `git-workflow` | merging, re-baselining, using worktrees or the stash |
+| `review-tiers` | writing or judging a review |
+| `ux-grammar` | touching any screen, component or navigation |
+| `salvage-admission` | bringing anything over from `/home/rvham/2rain_erp` (read-only) |
+| `program-review` | a stage boundary, to decide on a whole-app review |
+| `capture-learnings` | a confirmed lesson should outlive the packet |

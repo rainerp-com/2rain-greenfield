@@ -1,62 +1,46 @@
 ---
 name: review-tiers
-description: The read of the trunk — when one is owed, what it reads, the one
-  question it is asked, and how a finding ends. Read before writing a read prompt.
+description: How a review is asked for, what counts as a finding and how it ends.
+  Read before writing a review prompt or ruling on a verdict.
 ---
 
-# Review — one read of the trunk, after the merge (rewritten 2026-11-15)
+# Review
 
-## Nothing waits for a review
+`AGENTS.md` §4 says what is reviewed before it merges.
 
-While pre-tenant (no `docs/execution/rulings/first-tenant.md` — ADR-0066's
-switch), every vertical merges on CI green. Review reads `main` afterwards. From
-the first tenant on, the unread range must be empty before a release is
-activated for a tenant; a merge still never waits.
+## How much
 
-## The unread range
+- **Default:** one design read if the approach is not obvious, one review of the
+  code, one fix round proved by tests.
+- **Money and ledger, booking writes, permissions and company boundaries, signing,
+  and migrations that replace an existing writer:** also a second read of the fixes.
+- **Stop when rounds stop finding production defects.** If a round finds only
+  wording or evidence problems, land the work or re-scope it.
 
-`git diff <read-through> main -- <Critical paths>` (`AGENTS.md` §4), where
-`<read-through>` is the `main` SHA in the newest `read` row of `review-log.md`.
-Paths decide what is read, never the writer: nobody classifies their own diff
-out. A merge that touches a Critical path is logged `merged — unread`.
+## The prompt
 
-## When a read is owed
+Give a fresh, read-only reviewer the repository, the exact base and head SHAs,
+`docs/architecture/posting-kernel-guarantees.md` when the kernel is involved, and
+what the writer did not verify. Ask one question:
 
-- the unread range passes **400 changed lines** (`git diff --shortstat`); or
-- before a stage-gate packet, the week-6 decision, or `rulings/first-tenant.md`.
+> Can this diff silently store a wrong quantity or amount, lose or repeat a
+> posting, cross a tenant or company boundary, grant more than declared, skip an
+> audit row, or let verification or activation pass a release it should refuse?
 
-Otherwise none. The orchestrator, or whichever lane is open, writes the prompt.
+Do not fence off what the reviewer may look at, and say that the writer's framing
+is a claim under test.
 
-## What the read is
+## How a finding ends
 
-- **Fresh naive Codex, launched by the orchestrator** (owner, 2026-11-17), never
-  by the writing lane: `codex exec -s read-only` in a detached worktree at the
-  read-through SHA. `gpt-6.1-sol` xhigh for the Critical read; `gpt-6-astra`
-  for a lighter read the orchestrator wants on a non-Critical diff.
-- It reads the unread diff and `docs/architecture/posting-kernel-guarantees.md`,
-  never the records.
-- **One question:** can this diff, silently, store a wrong quantity or amount,
-  lose or repeat a posting, cross a tenant or company boundary, grant more than
-  declared, skip an audit row, or let verification or activation pass a release
-  it should refuse?
-- **Prompt ≤ 40 lines**: repository, the two SHAs with a `git ls-remote` line,
-  the paths, the question, what the writer did not verify, and "this framing is
-  a claim under test; say plainly if it steers you".
-
-## What counts, and how it ends
-
-- **A silent defect** is fixed with a test and merges on CI green. **No confirm
-  arm, ever:** the fix is inside the next read's range by construction.
-- **A failure that announces itself** — a false refusal, a red check, an error
-  naming its cause — and everything else (evidence, wording, naming) is one
-  line in `current-plan-archive.md`. It is fixed when a real package hits it.
-- The read is one `read` row in `review-log.md`: the `main` SHA read through,
-  the verdict, the date, one sentence. That row moves `<read-through>`.
-- The orchestrator verifies a finding by reading the code before ruling on it;
-  a verdict covers the SHA it read, and later commits are simply unread.
+- The orchestrator reads the code before accepting or rejecting a finding.
+- **A silent defect** is fixed with a test before the merge.
+- **A failure that announces itself**, and anything about evidence, wording or
+  naming, is one line in `current-plan-archive.md`.
+- A verdict covers the SHA it read. Never edit a reviewer's result to pass a gate.
+- The verdict is one row in `review-log.md`: SHA, packet, reviewer, verdict, date.
 
 ## Evidence
 
-One discriminating red in `test/evidence/<packet>.expected-red.json` for each
-claim that a silent harm cannot happen; the control observes the fact (a row, a
-counter, a constraint), never a proxy, and dies alone. Everything else: tests.
+One control in `test/evidence/<packet>.expected-red.json` for each claim that a
+silent harm cannot happen. It observes the fact (a row, a counter, a constraint)
+and fails for the declared reason. Everything else: tests.

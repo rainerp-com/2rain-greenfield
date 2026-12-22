@@ -117,18 +117,12 @@ a Critical or migration lane cites a successful full run on its packet tip or di
 one with `gh workflow run ci.yml --ref packet/<id> -f tier=full`. Check the
 tested SHA when citing a pull request run, which tests a synthetic merge.
 
-For the merge queue, lanes may open PRs from `packet/<ID>` with
-`docs/execution/packets/<ID>.md` in the PR. Cite the PR's actual CI run URL before
-queueing. The orchestrator queues each PR and completes its Critical read first
-if it touches `.github/` or an AGENTS.md §4 Critical path. Migration and rung PRs
-take the train until MERGE-QUEUE-1 control 4 is green and HOT-FILES-1 is on main.
-The orchestrator batches the landed ledger and review-log rows by train.
+Everything lands through a pull request from `packet/<ID>` and the merge queue. The
+PR contains `docs/execution/packets/<ID>.md`, which cites a CI run URL: the queue
+refuses a record whose tier is still pending.
 
 Every merge group runs full on its own cumulative SHA. A dispatch on a
-`gh-readonly-queue/` ref also requires full. During the two-PR pilot, verify that
-both records landed, `CI gate` passed, main equals the merge-group head SHA, each
-merge has two parents with main first, and the main push summary cites the reused
-full run. Stop and report any SHA or parent mismatch.
+`gh-readonly-queue/` ref also requires full.
 
 On main, the push itself runs the selected tier in a per-SHA concurrency group.
 Quick applies only to regular, non-executable Markdown at paths exempted by
@@ -137,26 +131,6 @@ named root documents. Both gates require full for symlinks, any change to
 `scripts/non-executable-pathspec.json`, or any Critical change anywhere in
 the push, including an edit to the Critical pathspec block. A new branch or missing, zero or unavailable
 push base requires full. The reachability job names the tier and exact SHA.
-
-For the fallback train, the orchestrator reserves the merge window
-under the packet or train name. From current origin/main, merge one to three
-packet tips in order with `--no-ff`. Resolve numbering and regenerate artifacts
-inside each merge resolution. Each merge keeps the packet tip as its second
-parent and gets its own review-log row keyed by that SHA.
-
-Push the final commit to `candidate/<owner>` and dispatch
-`gh workflow run ci.yml --ref candidate/<owner> -f tier=full`. Lanes never push main, use `--admin` or bypass the ruleset. Before every direct
-main push, the orchestrator runs `node scripts/check-merge-window.mjs <owner> <40-character-tip-SHA>`.
-The check refuses any introduced commit reachable from a live main queue ref.
-An executable or Critical range requires a successful full reachability job on
-that exact tip. A docs-only range can use the exemption when main is healthy.
-The newest completed full main push must be green, with no newer failed or
-cancelled push. After a red quick on main, each docs-only merge needs an exact
-full on its candidate until a subsequent full main push goes green or the
-failed quick passes on rerun. Pending full or unclassified runs require exact full candidate
-evidence too. If main advances, rebuild on current main. If the train is red,
-identify the packet that owns the failing job, drop it and rebuild the rest
-from current main with a fresh full run. Watch the main push through completion.
 
 ## Re-merging a packet
 
