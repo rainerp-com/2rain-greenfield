@@ -13,9 +13,11 @@ import {
   applyCustomizationPatches,
   bookableResourceTargets,
   bookingOwnerTargets,
+  CustomizationPatchSchema,
   draftBookableResource,
   draftBookingSlot,
   draftLinkedDocument,
+  preparePatchForRecording,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -84,7 +86,9 @@ export function letsRelease(
       },
     ) as { patches: unknown[] } | null;
     assert.ok(change, label + ' was not drafted');
-    chain.push(...change.patches);
+    chain.push(
+      preparePatchForRecording(CustomizationPatchSchema.parse(change)),
+    );
   }
   chain.push(
     ...([['lets', 'Rented unit', 'units'], ...(more.links ?? [])] as const).map(
