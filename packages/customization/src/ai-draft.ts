@@ -67,9 +67,11 @@ import { catalogDefinition } from './document-generation-draft.js';
 import { customerCreditRefundPreview } from './customer-credit-refund.js';
 import {
   draftCustomerReceipt,
+  draftSettlement,
   draftSupplierSettlement,
   staffLineReferenceTargets,
   staffReceiptTargets,
+  staffSettlementTargets,
 } from './linked-document-draft.js';
 import {
   distinctStaffReferences,
@@ -285,6 +287,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Customer invoice record types a receipt can be linked to; receipts wait in undeposited funds for a bank deposit (changeSet selection customerReceipt; target is the ID):',
           ...targets.customerReceipts.map((choice) =>
             JSON.stringify({ target: choice.target, label: choice.label }),
+          ),
+        ]
+      : []),
+    ...(targets.creditNotes?.length
+      ? [
+          'Bill and invoice record types a credit note can be applied to (changeSet selection creditNote; target is the ID):',
+          ...targets.creditNotes.map((choice) =>
+            JSON.stringify({
+              target: choice.target,
+              label: choice.label,
+              direction: choice.direction,
+            }),
           ),
         ]
       : []),
@@ -1025,11 +1039,13 @@ function withGuidedChoices<T>(
     customerCreditRefunds: _ignored,
     supplierSettlements: _planted,
     customerReceipts: _receipts,
+    creditNotes: _credits,
     ...rest
   } = targets;
   void _ignored;
   void _planted;
   void _receipts;
+  void _credits;
   const suppliers =
     options.definition && options.supplierReadable
       ? supplierSettlementChoices(options.definition, options.supplierReadable)
@@ -1038,8 +1054,13 @@ function withGuidedChoices<T>(
     options.definition && options.receiptReadable
       ? customerReceiptChoices(options.definition, options.receiptReadable)
       : [];
+  const credits =
+    options.definition && options.receiptReadable
+      ? creditNoteChoices(options.definition, options.receiptReadable)
+      : [];
   const withSuppliers = {
     ...rest,
+    ...(credits.length ? { creditNotes: credits } : {}),
     ...(suppliers.length ? { supplierSettlements: suppliers } : {}),
     ...(invoices.length ? { customerReceipts: invoices } : {}),
   };
@@ -1051,6 +1072,27 @@ function withGuidedChoices<T>(
   return choices.length
     ? { ...withSuppliers, customerCreditRefunds: choices }
     : withSuppliers;
+}
+
+/**
+ * OWNER-PURCHASE-2: the bill and invoice types the Customize credit form
+ * offers (staffSettlementTargets), over the same readable list.
+ */
+function creditNoteChoices(
+  definition: Readonly<Record<string, unknown>>,
+  readable: readonly StaffLineReference[],
+) {
+  return staffSettlementTargets(
+    canonicalAuthoredProjection(catalogDefinition(definition)),
+    readable,
+  ).flatMap(({ target, label, direction }) => {
+    const shown = label
+      .replace(/[\p{Cc}\p{Cf}]/gu, '')
+      .normalize('NFC')
+      .replace(/\s+/gu, ' ')
+      .trim();
+    return shown ? [{ target, label: shown, direction }] : [];
+  });
 }
 
 /**
@@ -1211,6 +1253,11 @@ export function kindChoiceSystemPrompt(
     ...(targets.customerReceipts?.length
       ? [
           'Customer receipts deposited to the bank later, and their application to invoices, are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
+        ]
+      : []),
+    ...(targets.creditNotes?.length
+      ? [
+          'Credit notes from a supplier or to a customer, and their application to bills or invoices, are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
         ]
       : []),
     `Record types today: ${targets.recordTypes.map((entity) => entity.label).join(', ') || '(none)'}.`,
@@ -2341,6 +2388,43 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
     return parsed.status === 'parsed'
       ? { status: 'parsed', patch: parsed.patch, guided: 'customerReceipt' }
       : invalid('selection: the customer receipt does not parse.');
+  },
+  creditNote(selection, context, invalid) {
+    if (!context.definition || !context.receiptReadable)
+      return invalid(
+        'selection: no credit note can be set up here; draft another change or report unsupported.',
+      );
+    const offered = offeredChangeSetSelections({
+      creditNotes: creditNoteChoices(
+        context.definition,
+        context.receiptReadable,
+      ),
+    }).creditNote;
+    if (!offered || !offered.some((id) => id === selection.target))
+      return invalid(
+        'selection: target is not a bill or invoice type you can use; choose a listed one.',
+      );
+    const request = CHANGE_SET_SELECTIONS.creditNote
+      .input(offered)
+      .safeParse(selection);
+    if (!request.success)
+      return invalid(
+        'selection: use exactly kind, target, label, prefix, applicationLabel and creditRole with the number prefix in capitals.',
+      );
+    // The Customize credit form's own builder, so approval replays it.
+    const change = draftSettlement(
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
+      request.data.label,
+      request.data,
+    );
+    if (!change)
+      return invalid(
+        'selection: use two different names of at most 80 characters and expense or other_expense for a payable document, revenue or discounts_given for a receivable one.',
+      );
+    const parsed = parseCustomizationPatch(change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'creditNote' }
+      : invalid('selection: the credit note does not parse.');
   },
 };
 

@@ -407,6 +407,35 @@ export type RecordTypeMember = z.infer<typeof addRecordType>;
 export type FieldMember = z.infer<typeof addField>;
 export type LinkMember = z.infer<typeof addLink>;
 
+/**
+ * OWNER-PURCHASE-2: the accounts a credit note may go against, one named
+ * choice per design. A payable credit lowers a cost, a receivable credit
+ * lowers income; cash and stock accounts are never among them.
+ */
+export const STAFF_CREDIT_ROLES = {
+  payable: [
+    { role: 'northstar.ledger:role.expense', label: 'Expense' },
+    { role: 'northstar.ledger:role.other_expense', label: 'Other expense' },
+  ],
+  receivable: [
+    { role: 'northstar.ledger:role.revenue', label: 'Revenue' },
+    {
+      role: 'northstar.ledger:role.discounts_given',
+      label: 'Discounts given',
+    },
+  ],
+} as const;
+
+/** The account's words when `role` may be used in that direction. */
+export function staffCreditRoleLabel(
+  direction: 'receivable' | 'payable' | undefined,
+  role: string | undefined,
+): string | undefined {
+  return STAFF_CREDIT_ROLES[direction ?? 'receivable'].find(
+    (choice) => choice.role === role,
+  )?.label;
+}
+
 // A side-by-side read of saved values on one selected line. Neither
 // stock availability nor a match decision can be inferred from these.
 export interface ChargeSourceValues {

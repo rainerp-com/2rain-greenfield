@@ -519,6 +519,8 @@ export function staffFieldPreview(
         readonly target: string;
         readonly prefix: string;
         readonly applicationLabel: string;
+        /** OWNER-PURCHASE-2: a credit note against this account. */
+        readonly creditRole?: string;
       };
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];

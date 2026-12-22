@@ -238,6 +238,16 @@ export interface CustomizationTargets {
     readonly target: string;
     readonly label: string;
   }[];
+  /**
+   * OWNER-PURCHASE-2: bill and invoice types a credit note may be applied to,
+   * recomputed by the drafter from the same readable list as the receipts;
+   * never taken from the caller.
+   */
+  readonly creditNotes?: readonly {
+    readonly target: string;
+    readonly label: string;
+    readonly direction: 'receivable' | 'payable';
+  }[];
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.1): record types a new signature slot can be signed on. */
   readonly signatureTargets?: readonly SignatureTarget[];
   /** S3 (§5.2, §5.5): active signature slots, for Change consent wording. */

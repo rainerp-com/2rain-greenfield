@@ -648,6 +648,7 @@ async function handleRequest(
           (form.chargeComparison === undefined ? 0 : 1) +
           (chain ? 2 : 0) +
           (receipt ? 3 : 0) +
+          (form.previewCreditRole === undefined ? 0 : 1) +
           (refund ? 3 : 0) +
           (role ? 1 : 0) +
           (payable ? payableControls.length : 0) +
@@ -1554,6 +1555,7 @@ const lineControlNames = [
   'previewReceiptTarget',
   'previewReceiptPrefix',
   'previewApplication',
+  'previewCreditRole',
   'previewRefundCredit',
   'previewRefundPrefix',
   'previewRefundApplication',
@@ -1685,10 +1687,13 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
   const target = form.previewReceiptTarget;
   const applicationLabel = form.previewApplication;
   const prefix = form.previewReceiptPrefix;
+  // OWNER-PURCHASE-2: present only on a credit note.
+  const creditRole = form.previewCreditRole;
   if (
     target === undefined &&
     applicationLabel === undefined &&
-    prefix === undefined
+    prefix === undefined &&
+    creditRole === undefined
   )
     return undefined;
   if (
@@ -1698,10 +1703,17 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
     !applicationLabel?.trim() ||
     applicationLabel.length > 80 ||
     !prefix ||
-    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix)
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
+    (creditRole !== undefined &&
+      !CanonicalIdSchema.safeParse(creditRole).success)
   )
     return null;
-  return { target, applicationLabel: applicationLabel.trim(), prefix };
+  return {
+    target,
+    applicationLabel: applicationLabel.trim(),
+    prefix,
+    ...(creditRole !== undefined && { creditRole }),
+  };
 }
 
 // BUILDER-REFUND-SCREEN-1: the customer credit and two refund controls.

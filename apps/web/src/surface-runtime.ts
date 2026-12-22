@@ -2237,6 +2237,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.receipt?.target !== receipt?.target ||
               result.receipt?.prefix !== receipt?.prefix ||
               result.receipt?.applicationLabel !== receipt?.applicationLabel ||
+              result.receipt?.creditRole !== receipt?.creditRole ||
               (receipt !== undefined &&
                 (result.receiptAvailable !== true ||
                   fieldType !== 'text' ||
