@@ -25,6 +25,7 @@ import {
   pricePlan,
   type CustomizationPatch,
   type PriceRuleChoice,
+  type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -38,22 +39,54 @@ const NS = 'northstar.app:';
 const ZONE = 'America/Edmonton';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-/** Billed once at the end, and every seven days; both on the time out. */
+const RATES = ['25', '100', '400', '1000'];
+const FOUR = {
+  units: ['hour', 'day', 'week', 'month'],
+  prices: RATES,
+} as const;
+/** Billed once at the end, and every seven days; both on the time out. Then
+ * two sets without a month price: at the end, and every 28 days. */
 const TYPES = [
-  { local: 'custom_hires', label: 'Hires', tools: 'Tools', schedule: 'end' },
+  {
+    local: 'custom_hires',
+    label: 'Hires',
+    tools: 'Tools',
+    schedule: 'end',
+    rule: 'Time rates',
+    ...FOUR,
+  },
   {
     local: 'custom_long_hires',
     label: 'Long hires',
     tools: 'Machines',
     schedule: 'days7',
+    rule: 'Weekly billing',
+    ...FOUR,
+  },
+  {
+    local: 'custom_week_hires',
+    label: 'Week hires',
+    tools: 'Lifts',
+    schedule: 'end',
+    rule: 'Day and week',
+    units: ['day', 'week'],
+    prices: ['100', '400'],
+  },
+  {
+    local: 'custom_period_hires',
+    label: 'Period hires',
+    tools: 'Pumps',
+    schedule: 'days28',
+    rule: 'Four weeks',
+    units: ['day', 'week', 'fourWeek'],
+    prices: ['100', '400', '900'],
   },
 ] as const;
 /** Billed for its agreed time, times the units it states. */
 const UNITS = { local: 'custom_unit_orders', tools: '' } as const;
 type HireType = (typeof TYPES)[number] | typeof UNITS;
-const [AT_END, WEEKLY] = TYPES;
+const [AT_END, WEEKLY, WEEKS, PERIODS] = TYPES;
 const slotOf = (type: HireType) => type.tools.toLowerCase();
-const RATES = ['25', '100', '400', '1000'];
 
 const words = (html: string) =>
   html
@@ -142,9 +175,9 @@ test(
             );
             const rule: PriceRuleChoice = {
               record: `${NS}entity.${type.local}`,
-              name: 'Time rates',
-              unit: 'hour',
-              also: ['day', 'week', 'month'],
+              name: type.rule,
+              unit: type.units[0],
+              also: type.units.slice(1) as TimePriceUnit[],
               schedule: type.schedule,
               currency: 'CAD',
               customer: `${NS}relation.${type.local}_customer`,
@@ -159,12 +192,7 @@ test(
                   ? { newLabel: 'Hire invoice', prefix: 'HI' }
                   : { target: NS + 'entity.custom_hire_invoice' },
             };
-            add(
-              draftPriceRule(authored, {
-                ...rule,
-                ...(type === WEEKLY && { name: 'Weekly billing' }),
-              }),
-            );
+            add(draftPriceRule(authored, rule));
           }
           const units = (kind: string, local: string) =>
             `${NS}${kind}.${UNITS.local}_${local}`;
@@ -350,8 +378,13 @@ test(
                 revision: number;
               };
             };
-            /** One tool out for exactly `length`, and back unless open. */
-            const out = async (length: number | null, booked = agreedDays) => {
+            /** One tool out for exactly `length`, and back unless open;
+             * handed over `late` after the agreed start. */
+            const out = async (
+              length: number | null,
+              booked = agreedDays,
+              late = 0,
+            ) => {
               const unit = await create(`custom_${slotOf(type)}_create`, {
                 legalEntityId: COMPANY,
                 relations: {},
@@ -372,13 +405,13 @@ test(
                 bookingRevision: b.revision,
               });
               const confirmed = await step('confirm', ref(held));
-              await clock(instant(starts));
+              await clock(instant(starts) + late);
               const started = await step('start', {
                 ...ref(confirmed),
                 reason: null,
               });
               if (length === null) return;
-              await clock(instant(after(starts, length)));
+              await clock(instant(after(starts, late + length)));
               await step('return', { ...ref(started), reason: null });
             };
             const launch = {
@@ -483,6 +516,8 @@ test(
 
           const first = await hire(AT_END, '2026-04-01T09:00', 2);
           const firstLong = await hire(WEEKLY, '2026-04-01T09:00', 2);
+          const firstWeeks = await hire(WEEKS, '2026-04-01T09:00', 2);
+          const firstPeriods = await hire(PERIODS, '2026-04-01T09:00', 2);
 
           await t.test(
             'all prices are entered, shown and published together; a missing one is refused, a useless one is a warning',
@@ -527,6 +562,22 @@ test(
                 words(await first.get(true)),
                 /2026-01-01 CAD 25\.00 per hour, CAD 100\.00 per day, CAD 400\.00 per week, CAD 1000\.00 per month/u,
               );
+            },
+          );
+
+          await t.test(
+            'the sets without a month price are published',
+            async () => {
+              for (const [on, type] of [
+                [firstWeeks, WEEKS],
+                [firstPeriods, PERIODS],
+              ] as const) {
+                const shown = await review(on, type.prices);
+                const done = await on.post(
+                  controls(shown.html, 'confirmationGrant'),
+                );
+                assert.equal(done.status, 303, words(done.html));
+              }
             },
           );
 
@@ -597,13 +648,35 @@ test(
                 '2 weeks: 2 x weekly rate 400.00, cheaper than 14 x 100.00. 400.00 of it is billed already.',
                 '3 weeks: monthly rate 1,000.00, cheaper than 3 x 400.00. The monthly rate took over: 800.00 is billed already, so this bill is 200.00 instead of 400.00.',
               ];
+              // Before any bill the page speaks of bills to come, never of
+              // money that is billed; after the first one, of both.
+              const page = async () => words(await on.get());
+              const before = await page();
               assert.ok(
-                words(await on.get()).includes(told.join(' ')),
-                words(await on.get()).slice(-2500),
+                before.includes(
+                  [
+                    told[0],
+                    '2 weeks: 2 x weekly rate 400.00, cheaper than 14 x 100.00. 400.00 of it will be on the bills before this one.',
+                    '3 weeks: monthly rate 1,000.00, cheaper than 3 x 400.00. The monthly rate takes over: 800.00 will be on the bills before this one, so this bill will be 200.00 instead of 400.00.',
+                  ].join(' '),
+                ),
+                before.slice(-2500),
               );
-              for (const reason of told) {
+              assert.doesNotMatch(
+                before,
+                /billed already/u,
+                'the page calls money billed that no invoice holds',
+              );
+              for (const [k, reason] of told.entries()) {
                 const shown = await on.generate();
                 assert.ok(shown.includes(reason), shown.slice(-900));
+                if (k === 0)
+                  assert.ok(
+                    (await page()).includes(
+                      '400.00 is billed already and 400.00 will be on the bills before this one, so this bill will be 200.00 instead of 400.00.',
+                    ),
+                    (await page()).slice(-2500),
+                  );
               }
               assert.deepEqual(
                 (await on.lines()).map((l) => l.cents),
@@ -613,6 +686,89 @@ test(
               assert.deepEqual(await on.reasons(), told);
               assert.match(await on.generate(), /Nothing new to charge\./u);
               assert.equal((await on.lines()).length, 3);
+            },
+          );
+
+          for (const [days, second] of [
+            [
+              9,
+              [
+                '20000',
+                '9 days: weekly rate 400.00 + 2 x daily rate 100.00, cheaper than 9 x 100.00. 400.00 of it is billed already.',
+              ],
+            ],
+            [
+              10,
+              [
+                '30000',
+                '10 days: weekly rate 400.00 + 3 x daily rate 100.00, cheaper than 10 x 100.00. 400.00 of it is billed already.',
+              ],
+            ],
+          ] as const)
+            await t.test(
+              `billed every seven days, back after ${String(days)} days: the week took nothing over`,
+              async () => {
+                const on = await hire(WEEKLY, '2026-04-01T09:00', 21);
+                await on.out(days * DAY);
+                await on.generate();
+                await on.generate();
+                assert.deepEqual(
+                  (await on.lines()).map((l) => l.cents),
+                  ['40000', second[0]],
+                );
+                assert.deepEqual(await on.reasons(), [
+                  '1 week: weekly rate 400.00, cheaper than 7 x 100.00.',
+                  second[1],
+                ]);
+              },
+            );
+
+          for (const [type, days, bills, last] of [
+            [
+              WEEKS,
+              35,
+              ['200000'],
+              '4 weeks: 4 x weekly rate 400.00, cheaper than 28 x 100.00; then 1 week: weekly rate 400.00, cheaper than 7 x 100.00.',
+            ],
+            [
+              PERIODS,
+              30,
+              ['90000', '20000'],
+              '4 weeks: 4-week rate 900.00, cheaper than 4 x 400.00; then 2 days: 2 x daily rate 100.00. 900.00 of it is billed already.',
+            ],
+            [
+              PERIODS,
+              56,
+              ['90000', '90000'],
+              '4 weeks: 4-week rate 900.00, cheaper than 4 x 400.00; then 4 weeks: 4-week rate 900.00, cheaper than 4 x 400.00. 900.00 of it is billed already.',
+            ],
+          ] as const)
+            await t.test(
+              `${type.rule}, out ${String(days)} days: no week is cut at the end of a month`,
+              async () => {
+                const on = await hire(type, '2026-05-04T09:00', days);
+                await on.out(days * DAY);
+                for (let k = 0; k < bills.length; k++) await on.generate();
+                assert.deepEqual(
+                  (await on.lines()).map((l) => l.cents),
+                  bills,
+                  'a cheaper combination of the prices exists',
+                );
+                assert.equal((await on.reasons()).at(-1), last);
+                assert.match(await on.generate(), /Nothing new to charge\./u);
+              },
+            );
+
+          await t.test(
+            'handed over 19 days after the agreed start: the month still ends as agreed, and the bill shows both parts',
+            async () => {
+              const on = await hire(AT_END, '2026-04-01T09:00', 60);
+              await on.out(21 * DAY, 60, 19 * DAY);
+              await billed(
+                on,
+                '150000',
+                '11 days: 2 x weekly rate 400.00, cheaper than 11 x 100.00; then 10 days: weekly rate 400.00 + 3 x daily rate 100.00, cheaper than 10 x 100.00.',
+              );
             },
           );
 

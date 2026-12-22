@@ -10,6 +10,17 @@ Branch `packet/RATE-CARD-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older
 - Built: (1) "Price rule for ..." takes more time prices beside the first, by ticks; (2) the price form takes them all, publishes one revision and lists each; (3) the review, the invoice line and the record name the rates used and why; (4) exact figures on PostgreSQL and a clicked journey.
 - Left, listed below: other combinations in the form, prices by item or class, a quantity in the form.
 
+## Review round 1 (REVISE d4175e954): what changed
+- **B1.** Several prices without a month price now write `pricingWindow: 'fourWeek'` (ADR-0083; no engine change; one-price rules keep their bytes). My own search over 1 to 120 days finds nothing cheaper for day/week, day/week/4 weeks and hour/day/week/4 weeks. With a month price the form, the preview, the drafter text and the approver say the same sentence: each month is priced on its own. The owner's four prices: largest difference 0.00, from 4 May, 1 April and 10 November. All five prices: at most 300.00 more; 56 days cost 1,900.00.
+- **One word differs from the ruling, proven by a test:** months count from the **agreed start**, not the hand-over (the engine's anchor). All sentences say "agreed start". See "For the owner", 1.
+- **B2.** "Took over" is said only when the earlier bills are the engine's own price of the time before, without that rate. 9, 10 and 30 days no longer say it; 21 days does.
+- **B3.** The record page says "will be on the bills before this one" for bills that are only worked out; "billed already" is only for stored lines.
+- Small: day and month defined on form and preview; the preview names the text field that takes the reason; "at new prices" when the rate changed in mid-hire; "1 earlier month"; the customer form says the whole set must be typed. Not done: a note when all prices are 0.00.
+
+## For the owner (nothing changed)
+1. **Handed over later than agreed, the cheapest combination can be missed.** Agreed from 1 April, handed over on the 20th, out exactly three weeks: 1,500.00, not 1,000.00, because the month ends on 1 May as agreed (11 days 800.00, 10 days 700.00). The same can happen with 4-week windows. Way out today: correct the agreed start before billing. Counting from the hand-over is an engine ruling on time.
+2. A rule with ONE week price has the month edge too: five weeks at 400.00 cost 2,400.00. It must replay, so it stays until the owner decides.
+
 ## Claims
 1. A rule with several time prices is one plan with one slot for each. It states no combination, which is the engine's cheapest. A rule with one price keeps the bytes it had. The staff worker rebuilds the rule whole; the AI drafter drafts the same bytes.
 2. Every price is typed, checked, stored and shown together. A missing one is refused by name ("Enter the price per week"). A price that can never be the one charged (a week above seven days, a day above a week) is a warning on the review, worked out by the engine, never a refusal.
@@ -29,15 +40,19 @@ Branch `packet/RATE-CARD-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older
 | Agreed 3 weeks, back after 2 days | 200.00 |
 | Agreed 2 days, back after 9 | 600.00 |
 | 3 weeks, 2 units on one record (agreed time) | 2,000.00 |
+| Back after 9 / 10 days, billed every 7 days | 400.00, then 200.00 / 300.00 |
+| Day 100, week 400: 35 days at the end | 2,000.00 (was 2,300.00) |
+| Day, week, 4 weeks 900: 30 / 56 days, every 28 days | 900.00 + 200.00 / 900.00 + 900.00 (56 days was 2,100.00) |
+| 3 weeks, handed over 19 days after the agreed start | 1,500.00 |
 
-**38 days is 1,400.00 only when the first month has 31 days.** From 1 April it is 1,500.00: 30 days, then 8 (a week and a day). A pricing month runs from the hand-over to the same date of the next month.
+**38 days is 1,400.00 only when the first month has 31 days.** From 1 April it is 1,500.00: 30 days, then 8 (a week and a day). A pricing month runs from the agreed start to the same date of the next month.
 
 ## Defect found on the way
 A live release keeps a rule's slots sorted by ID, so the price form listed day, hour, month, week. Forms and words now go hour, day, week, 4 weeks, month.
 
 ## What an owner might expect, and what is there
 - Exists in the engine, not in this form: other combinations (`combination`: ladder, prorate), a minimum charge or time, a cap, a discount, meter hours with an allowance (`meter`), a quantity (`roles.quantity`). A plan with those terms is not explained by these words.
-- Missing in the engine: an 8-hour or half-day "day" (a day is 24 hours from the hand-over), weekend or season rates, days that do not count, a grace period on a late return, a month that starts on the 1st for pricing.
+- Missing in the engine: an 8-hour or half-day "day" (a day ends at the same clock time on the next day, so 23 or 25 hours when the clocks change), weekend or season rates, days that do not count, a grace period on a late return, a month that starts on the 1st for pricing.
 - Missing: a price by item or class. A price table is for everyone, one customer or one list (`BillingRateTableSchema`), nothing else; a new selector is a money ruling and a migration.
 - Two booked units on one record: the booking engine allows one hand-over per record (`booking.possessionAlreadyRecorded`), so several units need the agreed time and a quantity, bound in Customize by the existing `bindRatePlan`, not by this form.
 - Once everything is billed the record page shows no reason; the invoice line does. A rule bound earlier, or with one price, writes no reason.

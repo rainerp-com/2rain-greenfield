@@ -667,7 +667,10 @@ test('the approver and the assistant read the same words about the pricing windo
       from: normalizeApplicationPackage(first.authored),
       to: normalizeApplicationPackage(change.authored),
     } as never);
-    assert.ok(text.includes(PRICING_WINDOW_WORDS[window]), text);
+    assert.ok(
+      text.includes(PRICING_WINDOW_WORDS[window]),
+      `the approver does not read the pricing window: ${text}`,
+    );
   }
   assert.ok(
     DRAFTER_KINDS.addRatePlanVersion.guidance.includes(
