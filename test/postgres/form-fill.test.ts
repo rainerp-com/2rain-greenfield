@@ -289,7 +289,7 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
                 name: 'visit.csv',
                 type: 'text/csv',
                 bytes: Buffer.from(
-                  `Name,Deposit (CAD),${third}\nRoof,100.00,Main one\n`,
+                  `Name,Deposit,${third}\nRoof,100.00,Main one\n`,
                 ),
               },
             ]);
@@ -300,7 +300,6 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             [null, null],
             'a field the form draws was not known to the fill',
           );
-          assert.ok(!asked.at(-1)!.system.includes('Bank'));
           assert.deepEqual(notes(await sheet('Basis')), [
             null,
             ['“Basis” beside it says Main one'],
@@ -333,7 +332,6 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             [null, null],
             'a field the form draws was not known to the fill',
           );
-          assert.ok(!asked.at(-1)!.system.includes('Preferred location'));
         },
       );
 

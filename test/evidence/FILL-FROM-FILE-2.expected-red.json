@@ -62,8 +62,8 @@
       "name": "fill-route-uses-the-form-set",
       "claim": "The route admits exactly the fields the form marks, never every field of the record.",
       "file": "apps/web/src/surface-composition.ts",
-      "original": "        : fillableFieldIds(view, surface, operation!, formMode, labelOf),",
-      "replacement": "        : formFieldIds(surface),",
+      "original": "      : fillableFieldIds(view, surface, operation!, formMode, labelOf),",
+      "replacement": "      : formFieldIds(surface),",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
@@ -727,8 +727,8 @@
       "name": "fill-form-currency-told",
       "claim": "The fill knows the currency the form draws beside the box.",
       "file": "apps/web/src/surface-composition.ts",
-      "original": "            ? logical.currency.currencyCode\n",
-      "replacement": "            ? null\n",
+      "original": "        ? logical.currency.currencyCode\n",
+      "replacement": "        ? null\n",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
