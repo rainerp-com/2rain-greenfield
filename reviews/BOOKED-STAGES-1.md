@@ -12,7 +12,7 @@ In short: the lock itself is sound on every route I could follow, the old approv
 - Before this packet the edit was the way out, and `billing-binding-possession.test.ts:472` proves it ("moving Starts at to it bills the days out"). Correcting the hand-over time is no way out: the design adds that permission, but no action uses it.
 - The clicked journey does not meet this, because it types a start ten minutes in the past and the rule that bills to the return.
 - Nobody is told. The form and the approver read "To change an approved one, press Revise", nothing about a contracted one. The record does not list it.
-- Fix expected: a way back of its own name from Contracted to Quote (for example "Change contract"). The booking limit already refuses it while a unit is held, confirmed or out. The approval and the signature must then be asked again, which is right, because the customer signed other dates. I applied such an action to this design with today's `extendLifecycle`: it is accepted and the compiler's lock check stays satisfied. Say in the preview, in one sentence, how a contracted record is changed, and when it cannot be. Another way that keeps the dates of booking and record equal is as good.
+- Fix expected: a way back of its own name from Contracted to Quote (for example "Change contract"). The booking limit already refuses it while a unit is held, confirmed or out. The approval and the signature must then be asked again, which is right, because the customer signed other dates. I applied such an action to this design, with a document to sign, by today's `extendLifecycle`: it is accepted, the lock check stays satisfied and the document is still made only while Approved. Say in the preview, in one sentence, how a contracted record is changed, and when it cannot be. Another way that keeps the dates of booking and record equal is as good.
 - Test: in `booked-stages.test.ts`, contracted, Change hours to one hour earlier, Hand over, Return, Generate refused; then the way back, the start edited, approved and contracted again, Generate drafts the time once. Also: the way back is refused while the unit is out.
 
 ## The lock: routes followed, all refused by the server
@@ -51,7 +51,7 @@ So it is not a fault in the amount and no choice is needed for one price. Correc
 
 ## The clicked journey (read, not run)
 - The owner clicks every business step, alone; the customer signs in a second browser that reaches only the customer pages. The real worker process makes the eight designs live. SQL only reads. Named as fixtures: the hosting company's two steps, virtual passkeys, the scanner stand-in, a second computer.
-- By my own sums: time 45.00 + fee 25.00 = 70.00. Deposit 300.00 - 70.00 = 230.00 back. Receivables -300 + 300 - 300 + 70 + 230 = 0. Trial balance: 300.00 undeposited + 4.00 stock = 304.00; 230.00 bank + 4.00 accrued + 70.00 revenue = 304.00. Five stock movements: one in, two out, two back. All as asserted.
+- By my own sums: time 45.00 + fee 25.00 = 70.00. Deposit 300.00 - 70.00 = 230.00 back. Receivables -300 + 300 - 300 + 70 + 230 = 0. Trial balance: 300.00 undeposited + 4.00 stock = 304.00; 230.00 bank + 4.00 accrued + 70.00 revenue = 304.00. Five stock movements: the arrival, and two for each of the two transfers. All as asserted.
 - The receipt stays in Undeposited funds, so Bank shows 230.00 credit. Right, but say it under "Found".
 
 ## Tests and controls
@@ -63,6 +63,7 @@ So it is not a fault in the amount and no choice is needed for one price. Correc
 CONTROLS_HERE and GATES_HERE. No result for the journey nor for its two controls (`bs1-time-billed-twice`, `bs1-deposit-left-on-books`), nor for the lock test and its controls. The second of the two could go red earlier than on its own sentence: look at the message.
 
 ## Not blocking
+- **Prices follow the lock.** A price rule copies the record's edit condition, so Publish, Override and Assign price work only on a record that is still a Quote (seen in the drafted design). Good: an approved or contracted hire cannot be given another price of its own. But the price form says "publish the price on one of the records": add "that is still a Quote", because a business with only contracted records finds no place to set next month's price. A new general price dated back still reaches time not yet billed on a contracted hire; the author reads that signed amounts are not compared with prices, the approver does not.
 - `NAMED_APPROVER_WAITS` was put between `approvalSentences` and its own comment in `render.ts`; move it up.
 - Status line and shard numbers in the record are behind the branch.
 
