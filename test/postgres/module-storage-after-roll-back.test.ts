@@ -321,7 +321,7 @@ test('a required column a rolled back design left is refused and named', async (
     // The other company brings the same record type without that field: every
     // save of it would be refused by the column.
     assert.match(
-      await change(other, design([note]), emptyB),
+      await change(other, design([]), emptyB),
       /^INERT_STORAGE_CONFLICT: a design that was live before .*another label/u,
       'a required column every live save leaves empty was accepted',
     );
