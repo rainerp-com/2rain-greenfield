@@ -1,8 +1,44 @@
 import type { Pool } from 'pg';
 import { ACCOUNT_LINK_READ_OUTPUT } from '@north-star/canonical-model';
-import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryReadModelExecutor } from '../../runtime/src/semantic-query-gateway.js';
 import { withTrustedRequestRead } from './request-context.js';
+
+/** What the "Linked to" fact says of each record; null when undeclared. */
+export async function accountLinkStates(
+  pool: Pool,
+  view: RequestRuntimeView,
+  entityId: string,
+  recordIds: readonly string[],
+): Promise<readonly (string | null)[]> {
+  return withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) => {
+      const states: (string | null)[] = [];
+      for (const recordId of recordIds) {
+        const { rows } = await client.query<{
+          eligible: boolean;
+          holder: string | null;
+        }>('SELECT * FROM platform.staff_record_link_state($1,$2)', [
+          entityId,
+          recordId,
+        ]);
+        const state = rows[0];
+        states.push(
+          !state
+            ? null
+            : (state.holder ??
+                (state.eligible ? 'Not linked' : 'Not eligible')),
+        );
+      }
+      return states;
+    },
+  );
+}
 
 /**
  * States, for a record of the declared account-link target, who its link
@@ -20,34 +56,16 @@ export function withAccountLinkState(
     const { definition, view } = request;
     const field = definition.readModel?.resultFields[ACCOUNT_LINK_READ_OUTPUT];
     if (!field || result.outcome !== 'exact') return result;
-    const records = await withTrustedRequestRead(
+    const states = await accountLinkStates(
       pool,
-      trustedContextForRequestRuntimeView(view),
-      async (client) => {
-        const stated = [];
-        for (const row of result.records) {
-          const { rows } = await client.query<{
-            eligible: boolean;
-            holder: string | null;
-          }>('SELECT * FROM platform.staff_record_link_state($1,$2)', [
-            definition.sourceEntityId,
-            row.recordId,
-          ]);
-          const state = rows[0];
-          stated.push({
-            ...row,
-            values: {
-              ...row.values,
-              [field]: !state
-                ? null
-                : (state.holder ??
-                  (state.eligible ? 'Not linked' : 'Not eligible')),
-            },
-          });
-        }
-        return stated;
-      },
+      view,
+      definition.sourceEntityId,
+      result.records.map((row) => row.recordId),
     );
+    const records = result.records.map((row, index) => ({
+      ...row,
+      values: { ...row.values, [field]: states[index] ?? null },
+    }));
     return { ...result, records };
   };
 }

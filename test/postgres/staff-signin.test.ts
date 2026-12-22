@@ -594,7 +594,10 @@ test('staff sign-in integrity under the pilot database roles', async (suite) => 
               );
               for (let i = 3; i < 30; i++)
                 assert.equal((await start()).status, 303);
-              assert.equal((await start()).status, 403);
+              const refused = await start();
+              assert.equal(refused.status, 403);
+              // STAFF-PICKERS-1: the refusal says to wait, and for how long.
+              assert.match(refused.html, /Wait up to 15 minutes/u);
               assert.equal((await start('192.0.2.11')).status, 303);
               assert.equal(await count(), 29);
             } finally {

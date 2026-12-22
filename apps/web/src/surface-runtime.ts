@@ -283,7 +283,13 @@ import type {
   StaffDesignChoice,
   StaffDesignResult,
 } from './staff-design-screen.js';
+import { ACCOUNT_LINK_READ_OUTPUT } from '../../../packages/canonical-model/src/constants.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
+import type {
+  StaffNameKind,
+  StaffNameList,
+  StaffNameRow,
+} from './staff-names-screen.js';
 
 /** Session transport for the forms emitted by the existing ERP renderer. */
 export function withStaffSession(
@@ -726,6 +732,12 @@ export interface SurfaceRuntimeGateways {
   readonly addresses?: AddressGateway;
   readonly documents?: DocumentGateway;
   readonly contactStaffOrigin?: string;
+  /** STAFF-PICKERS-1: the "Linked to" fact of records this view has read. */
+  readonly accountLinkStates?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    entityId: string,
+    recordIds: readonly string[],
+  ) => Promise<readonly (string | null)[]>;
   /** X14: the pinned receipt root key ids (deployment configuration). */
   readonly receiptRootKids?: readonly string[];
   /**
@@ -5802,6 +5814,128 @@ function pickerListSurfaceFor(
     owners.has(candidate.surface.surfaceId),
   );
   return owned.length === 1 ? owned[0]! : null;
+}
+
+/**
+ * STAFF-PICKERS-1: the List a relation picker reads for one entity, and the
+ * field it shows as the name, for a page that offers its records by name.
+ */
+function namedListFor(
+  view: RuntimeViewContract.RequestRuntimeView,
+  entityId: string,
+) {
+  const target = pickerListSurfaceFor(
+    view,
+    readCompiledSurfaceManifest(view).surfaces.filter(
+      (surface) => surface.lifecycle === 'active',
+    ),
+    entityId,
+  );
+  const nameField = target?.binding.displayFieldId;
+  if (!target || !nameField || target.binding.query.queryType === 'aggregate')
+    return null;
+  return {
+    nameField,
+    query: pickerEnumerationQuery(view, target.surface, target.binding.query),
+  };
+}
+
+/** STAFF-PICKERS-1: names on one page of staff-names-screen.ts. */
+const STAFF_NAMES_PAGE = 25;
+
+/** The entity a sign-in may be linked to, or the companies' own. */
+function staffNamesEntity(
+  view: RuntimeViewContract.RequestRuntimeView,
+  kind: StaffNameKind,
+) {
+  const payload = view.projections.query.payload as unknown as {
+    queries: { queryId: string }[];
+  };
+  for (const { queryId } of payload.queries) {
+    const query = registeredSemanticQueryFromPinnedView(view, queryId);
+    if (
+      query &&
+      query.queryType !== 'aggregate' &&
+      (kind === 'contact'
+        ? query.readModel?.resultFields[ACCOUNT_LINK_READ_OUTPUT]
+        : queryId.endsWith(':query.legal_entity_list'))
+    )
+      return query.sourceEntityId;
+  }
+  throw new Error('No list of names in this release.');
+}
+
+export async function loadStaffNames(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway' | 'accountLinkStates'>,
+  kind: StaffNameKind,
+  search: string,
+): Promise<StaffNameList> {
+  const entityId = staffNamesEntity(view, kind);
+  const list = namedListFor(view, entityId);
+  if (!list) throw new Error('No list of names in this release.');
+  const { nameField, query } = list;
+  const text = search.trim().slice(0, 64);
+  const { records, listCoverage } = requireSharedListResult(
+    await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        includeArchived: false,
+        list: {
+          schemaVersion: SHARED_LIST_QUERY_VERSION,
+          cursor: null,
+          pageSize: Math.min(STAFF_NAMES_PAGE, query.maximumResultCount),
+          search: text,
+          matchMode: 'substring',
+          sort: [{ fieldId: nameField, direction: 'ascending' }],
+          relationLabels: [],
+        },
+      },
+    }),
+  );
+  const usable = records.filter(
+    (record) =>
+      !record.archived &&
+      // As the address settings page: a company that is no longer active.
+      !Object.entries(record.values).some(
+        ([field, value]) =>
+          field.endsWith('legal_entity_status') &&
+          typeof value === 'string' &&
+          !value.endsWith('_active'),
+      ),
+  );
+  const states =
+    kind === 'contact' && gateways.accountLinkStates
+      ? await gateways.accountLinkStates(
+          view,
+          entityId,
+          usable.map((record) => record.recordId),
+        )
+      : [];
+  const rows = usable.map((record, index): StaffNameRow => {
+    const shown = (field: string) => {
+      const value = record.displayValues?.[field] ?? record.values[field];
+      return typeof value === 'string' &&
+        value.trim() &&
+        !record.withheldFieldIds?.includes(field)
+        ? value.trim()
+        : null;
+    };
+    return {
+      id: record.recordId,
+      name: shown(nameField) ?? 'Name not shown',
+      // Two of the same name: the number or code, then any other short text.
+      detail: query.selections
+        .map(({ fieldId }) => fieldId)
+        .filter((field) => /_(?:number|code|contact_summary)$/u.test(field))
+        .flatMap((field) => shown(field) ?? [])
+        .join(' · ')
+        .slice(0, 120),
+      state: states[index] ?? null,
+    };
+  });
+  return { kind, search: text, rows, more: listCoverage.hasMore };
 }
 
 async function recordPickerOptions(

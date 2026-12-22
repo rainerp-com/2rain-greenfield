@@ -1,5 +1,6 @@
 import type { StaffDrafting } from './staff-drafting.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
+import { accountLinkStates } from '../../../packages/postgres-provider/src/account-link-read-model.js';
 import {
   staffActivationSettings,
   staffFieldPreview,
@@ -189,6 +190,9 @@ export async function createPilotApplication(options: {
       {
         companyCivilDays,
         chargeSources: staffChargeSources(pool, queryGateway),
+        // STAFF-PICKERS-1: "Linked to" beside each contact offered by name.
+        accountLinkStates: (view, entityId, ids) =>
+          accountLinkStates(pool, view, entityId, ids),
         activationSettings: staffActivationSettings(pool),
         // RENTAL-FORMS-1: the price form of a record a rate plan bills.
         ratePrices: ratePrices(pool),
