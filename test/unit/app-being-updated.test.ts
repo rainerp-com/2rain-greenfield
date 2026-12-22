@@ -189,6 +189,13 @@ test('the go-live settings, Withdraw and Customize say the same, and keep their 
       },
       '/?surface=x',
     ],
+    // BATCH-253: so does "Describe a new record with lines" (AI-NEW-RECORD-1).
+    [
+      'customize',
+      '/?surface=x&task=1',
+      { previewBase: 'a'.repeat(64), previewAsk: 'Jobs with lines' },
+      '/?surface=x',
+    ],
   ] as const) {
     for (const updating of [true, false]) {
       const told: string[] = [];

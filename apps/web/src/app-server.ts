@@ -677,7 +677,7 @@ async function handleRequest(
       readSnapshot(
         (finishReads) =>
           entry.run({ headers: request.headers }, (view) =>
-            renderSurfaceRuntimeWithData(view, url.href, gateways, null, {
+            renderSurfaceRuntimeWithData(seen(view), url.href, gateways, null, {
               finishReads,
               ...reads,
             }),
@@ -706,10 +706,12 @@ async function handleRequest(
             )
           : answered,
       )
-      .catch(() =>
-        renderApplicationDiagnostic(403, {
-          code: 'OPERATION_PERMISSION_DENIED',
-        }),
+      .catch((error: unknown) =>
+        failedPage(error, 'customize', () =>
+          renderApplicationDiagnostic(403, {
+            code: 'OPERATION_PERMISSION_DENIED',
+          }),
+        ),
       );
     writeHtml(response, result);
     return;

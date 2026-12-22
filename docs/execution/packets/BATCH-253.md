@@ -25,6 +25,7 @@ Branch `packet/BATCH-253` from `packet/BATCH-252` `0cf8313d3`. No new feature, m
 - `app-server.ts`: a starter request may carry neither a booking nor additions. The three new-record boxes were refused already, because they need a document.
 - `surface-runtime.ts`: `const draft` keeps `!proposed`, `const own` keeps `design`. Every Builder choice, `booking`, `additions` and the three boxes included, is read through `asked`.
 - `staff-field-preview.ts`: the starter needs the request lines, batch 252 can answer that they could not be read. Both hold: the page says so, and the starter then asks for each request by itself.
+- `app-server.ts`, a gap no marker showed: "Describe a new record with lines" was written before GO-LIVE-WAIT-1 and called a running go-live "permission denied". It now uses the same probe as the other Builder forms; `app-being-updated` covers it.
 - `component-registry.ts`: "Time is not posted" now stands in `timeEntryTerms`, so on existing types too. A booking has its own branch in the summary, the refusal and the form.
 - `ai-draft*.ts`, `targets.ts`: `recordAdditions` and `linkedDocument` are both guided choices; planted lists of both are thrown away.
 - `ai-builder-parity.test.ts`: the `staff booking` row stays, its old comment is gone, 4 gaps are left. `learn-tour.test.ts`: 26 submit buttons, each piece's own listed.
@@ -43,6 +44,7 @@ Branch `packet/BATCH-253` from `packet/BATCH-252` `0cf8313d3`. No new feature, m
 ## Join notes not settled by the join
 - STAFF-PICKERS-1 1 to 4: the names allowance, two untrue sentences, a role that replaces another without saying so.
 - BUILDER-EXISTING-1 N1, N2: the approver is not told that existing lines can be billed too, nor the author that the approval does not hold back billing. N4: another way of billing is not seen. N5: return slips are listed.
+- New, loud: when the request list cannot be read, a starter with a sent step asks for that request itself; if that read fails too, the whole Builder page fails instead of saying so.
 - STARTER-INSTALL-1 1 to 7; AI-NEW-RECORD-1 1 to 8; the open notes of AGEING-STATEMENTS-1. All loud or about wording, by their reviews.
 
 ## Gates (interim: still running)
