@@ -1,71 +1,64 @@
 Verdict: REVISE
-7cd37563ddd36e3b1a0ae84f65bdb45f83d129ce
+3490a5ea0e2a186df424bb03e85c4b06c80d4d49
 
-Read: the packet's own commits cacd284d7..7cd37563d (the last one only adds a line to the record; the code is that of 1d939d761). By reading only. The one thing executed is a timing of a single regular expression copied by hand (defect 2). `plan.ts` is `packages/runtime/src/import-profile/plan.ts`; `provider` is `packages/postgres-provider/src/record-file-import.ts`.
+Round 2. Read: the first review (REVISE at 7cd37563d) and the six commits after the merge, baa690e07..3490a5ea0. The merge baa690e07 has exactly the tree git makes by itself; nothing was changed by hand in it. By reading only; three small expressions were copied by hand, run for their answers and timed. `plan.ts` is `packages/runtime/src/import-profile/plan.ts`; `provider` is `packages/postgres-provider/src/record-file-import.ts`.
+
+## The two blocking defects of round 1
+
+- **B2, the pattern that held the server: closed at the cause.** The slow pattern is gone, a number is at most 64 characters, a cell 8 KB, and parsing, profiling and planning run in a worker ended after 5 s. See "The worker".
+- **B1, US dollars stored as Canadian dollars: closed for a column headed Currency, not closed for the harm.** The two files of round 1 are refused now. Three other ordinary spellings still get through without a word. Below.
 
 ## Blocking
 
-1. **An amount the file says is in another currency is stored as the field's own currency, with no word** (`plan.ts:333-339` and `:379-391`). Record claim 4 says another currency refuses the row. Two ordinary files get past it, and in both the totals "agree".
-   - a. **The currency column is matched to a field.** Line 383 skips the comparison as soon as `choices[other]` is set, even when the money field is fixed to one currency. The page itself leads there: a `Currency` column with no field is proposed as a new text field.
-     Scenario: Depot, Monthly fee fixed CAD, file `Code,Site name,Monthly fee,Currency` with `D-1,A,100.00,USD` and `D-2,B,200.00,CAD`. With Currency left out, row 2 is refused, correctly. Press "Preview new field Currency", approve it, import the same file: Currency now finds its field, no row is refused, the page says `300.00 CAD | 300.00 CAD`, and D-1 is stored as 100.00 CAD.
-   - b. **One unreadable cell switches the check off for every row.** A column counts as a currency column only when every filled cell is an ISO code (line 336). Same file, Currency left out, plus `D-3,C,50.00,n/a`: the check no longer applies, D-1's 100 USD is offered as CAD, and the total reads `350.00 CAD | 350.00 CAD`. The profiler already reports this (`currencyUnreadable`, `currencyConflict` in `badRows`), but `readRows` uses only `possibleTotalRow` (line 328).
-   - Fix: for a money field with a fixed currency, compare every row with the file's currency column whether or not that column is matched. Skip only when the money field takes its currency from the record AND the column is matched to that currency field. Recognise the column by its heading as well as by its values, and refuse the rows whose code cannot be read.
-   - Test: the two files above in `test/unit/file-import-plan.test.ts` (row 2 refused in both; row 4 refused in b), and an expected-red control that puts the `choices[other]` skip back. Today only the left-out, all-valid column is tested, and no control covers currency.
-
-2. **A small hostile file stops the staff server for everybody** (`packages/runtime/src/import-profile/exact-decimal.ts:110`, first reachable by a signed-in upload through this packet). `/\s*([A-Z]{3})$/u` takes quadratic time on a long run of spaces inside a cell. A cell may be 16 KB; `1`, 16,000 spaces, `x` took about 180 ms per call on this laptop (Node 22.22.2).
-   - Scenario: one column, 15 such rows, 240 KB, inside every limit. By reading, each cell is parsed about six times while the file is profiled (two in `numberStyleOf`, one in `allNumberColumns`, two in `addTo`, one for the column): about 90 calls, roughly 16 seconds. It is synchronous, so the process answers nobody meanwhile. It runs again on Read, Check and Confirm, and runs before `boundedImportAttempt`, so the 5-second limit never applies.
-   - Fix: refuse a cell longer than any number can be (say 64 characters) before parsing it as one, or take the trailing code off without the unanchored `\s*`. Also give this page a smaller cell limit than 16 KB.
-   - Test: `profileCsv` on that file within a small time budget.
+1. **An amount the file says is in US dollars is still stored as Canadian dollars, and the page shows matching totals in CAD.** Record claim 4 says a differing code in the column, the amount or its heading refuses the row. In every case below the field is Monthly fee, fixed CAD, and nothing is refused, asked or marked.
+   - a. **A currency column with another heading, once it is matched to a field** (`plan.ts`, `currencyColumnsOf`). Without the word currency, ccy or cur in the heading, a matched column counts only when more than half of its cells are codes in CAPITALS.
+     Scenario, the same journey as round 1: `Code,Site name,Monthly fee,Devise` with `D-1,A,100.00,usd` and `D-2,B,200.00,cad`. Unmatched, D-1 is refused, correctly. Press "Preview new field Devise", approve it, import the same file: the column finds its field, no row is refused, the page says 300.00 CAD and 300.00 CAD, and 100 USD is stored as 100 CAD. The same happens in capitals when half the cells are unreadable (`USD`, `?`), matched or not.
+   - b. **The amount's own heading** (`headingCurrency`). Only capitals count, and in an all-capitals heading only the last word. `Monthly fee (USD)` is refused, but `monthly_fee_usd`, `Fee (usd)`, `USD FEE` and `FEE (USD) PER MONTH` name nothing. `monthly_fee_usd` is how most systems write such a heading in an export. The person matches it to Monthly fee and 100 USD is added as 100.00 CAD.
+     `Fee (US$)` and `Fee (USD $)` are read as a bare "$". The person is asked, so it is not silent, but the page then says the file "does not say which dollar", which is untrue.
+   - c. **The file's own total row** (`readRows`; the profiler's `isSumOf`). `Code,Monthly fee` with `D-1,100.00`, `D-2,200.00`, `Total USD,300.00`: the row is recognised as the total, agrees, is listed as "row 4, total row", and its USD is never looked at. Nothing needs matching by hand here. `Total,$300.00` over unmarked rows also asks no "$" question. (`Total,300.00 USD` in the amount cell is refused, correctly.)
+   - Fix: one reader for "what currency does this text name", used for cells, headings and total-row labels, that ignores case and splits at `_`. Decide that a column names currencies from all codes it can read, in either case, matched or not, and also when only some cells can be read. Compare a left-out total row like any row. Where a code is also a word (ALL, TOP, TRY), ask once for the file as "$" does; do not drop it in silence.
+   - Test: the files above in `test/unit/file-import-plan.test.ts`, each refused or asked about, and one expected-red control each for a, b and c. No test or control today has a lower-case code, a matched column with another heading, an all-capitals heading or a total row that names a currency.
 
 ## The questions asked
 
-- **Can a file's text steer the assistant past the person?** No, not today. No assistant is wired anywhere. The code would send headings and types, never cells, and an answer can only pick listed fields or a fitting new field, which the person still previews, drafts and sends. See note 2 before one is wired.
-- **Lost, doubled or changed rows?** Lost: no; left-out and earlier rows are listed on the check page. Doubled: the same rows sent again are safe (re-sorted, moved columns, other matching, two presses, archived), but a line repeated inside one file becomes two records and nothing says so (note 1), and a file that gained or renamed a column is all new rows (note 6). Changed: yes, the currency, through defect 1.
-- **Fields or a company the person may not write?** No hole found. The `IMPORT` channel only refuses more than the ordinary form does; it skips no check. Fields come from the release's writable create inputs that the ordinary form shows; create, list and get are asked for this company; the write scope is that company only; the token binds company, person, release and policy.
-- **File content in logs?** The packet logs nothing, and refusals quoting a cell go only to the person's page.
-- **Size limits?** 256 KB, 100 rows and 64 columns are enforced while reading; multipart is read only after sign-in. The time limit does not cover profiling (defect 2).
-- **A live model?** None, in code or tests.
-- **Fields outside review?** No. Preview, Save and Send are separate presses, each asks for the author's live right, and Save and Send call the same two services as the Builder, behind the same grant check.
+- **Every amount path compared?** Cell code: yes. Column headed Currency, matched or not, blank or unreadable or mixed cells: yes, row by row, refused. "$" in a cell, heading or currency column: asked once, and Confirm is refused without the answer. Per-record currency: compared with the column matched to that field and summed per currency. A file that names no currency: the check page shows the currency the records were given. Not compared: the three in defect 1. A plain number field compares nothing; the record lists that for the owner.
+- **The worker.** It is ended in every case (`finally`, awaited), so its memory goes back. A crash, running out of memory (128 MB) or ending without an answer becomes an error on that one request, not a server crash. It gets the file and the field names only: no database, no environment. A slow start is a refusal, never a wrong result.
+- **The same file twice?** Nothing is added twice. Rows alike inside one file are asked about and nothing can be confirmed before the answer. The answer is part of the confirmed terms. Sending the file again asks again only for rows not yet added.
+- **The company?** Named on each step, on Confirm and on the result, and tied to the confirmation (gap in note 1).
+- **A new way to store something not confirmed?** None found. The "$" columns, the repeat answer, the rows left out as copies, IDs, totals and matching are all in the terms; a changed file, answer or company rolls back. The "Already added" answer writes nothing and needs every row to have its record.
 
 ## Not blocking
 
-1. Two identical rows in one file are added as two records with no sentence about it. The design note says every group of exact duplicates asks the person [A13]; the record says A13 was ported and does not explain this. The profiler already finds them (`duplicates.exactRows`). Naming those rows on the check page would be enough.
-2. `component-registry.ts:7047` says "Same name" for every matched column, and `ColumnProposal` does not say who proposed it. With an assistant wired, a match it chose (perhaps because of a heading's own words) would be shown as "Same name". Mark the origin before any provider is wired.
-3. The import page, its Confirm and its result never name the company, and the sidebar's company is missing too (`renderFileImport` passes no workspace context). Someone with two companies in two tabs approves "Add 3 records" without being told where. Please add it.
-4. An ordinary file with a number column 1, 2, 3 is refused: row 4 "looks like a total" because 3 = 1 + 2. The advice "change its label if it is a record" is false here, since that rule reads no label, and leaving the column out does not help either.
-5. A second press of Confirm (an ordinary double click) can answer "so nothing was added" or "could not be checked... Nothing was added" although the first press added the rows. The test accepts either answer. Say "already added" when every row now has its record.
-6. A heading added or renamed between two sends makes every row new, with no hint. The record lists edited rows, not this.
-7. If the read-back after the commit fails, `app-server.ts:516-526` turns any error into a 403 "permission denied" page although the rows are in. The same catch hides every internal fault on this page.
-8. A 5-second expiry during COMMIT says "Nothing was added", which may be untrue. Sending the file again is safe.
-9. `addedBefore` counts any answer except `not-found` as "added before", including `unsupported`. Accept only `exact`; anything else should stop the check.
-10. A real record whose first cell starts or ends with "Total" and whose numbers equal the sum above is left out as "total row". The check page says so; the "Added N" page does not.
-11. When a row fails with a gateway refusal the run stops there, so "Rows ready" and "Rows refused" leave the later rows uncounted.
-12. A row whose only filled cells are in left-out columns becomes an empty record if nothing is required.
-13. The import engine refuses a negative number unless the release declares the field signed. This packet sets `signed: true` on every number field (provider:187), so `(100)` and `100-` are stored as -100. The ordinary create decides and the total shows it, but the record should say so.
-14. A draft refused with `CUSTOMIZE_LABEL_KEY_TWO_STEPS` shows the Builder's sentence there and a "permission denied" page here (`staff-import-field.ts`).
-15. Each proposed field's form carries the whole file again: 64 proposals of a 256 KB file make a page of about 22 MB.
+1. If the company's name cannot be read, or the release has no company record type, the page and the button simply leave the company out (`companyOf`). Refuse Confirm, or say so. For a record type all companies share, "Into X" and "Add 3 records to X" is not true: the records are everybody's.
+2. There is no cap on how many files are read at once. One signed-in person sending 40 together starts 40 workers, each allowed 128 MB. The other three workers in this package have no cap either, so it is not new in kind, but this one is reached by an ordinary upload. Two or four at a time would do.
+3. `proposeColumns` still runs on the server's own thread and compares every heading with every heading. 64 headings of 3,900 characters (under 256 KB) took 0.3 to 0.7 s here. Run it in the worker, or cap a heading's length.
+4. `numberedRows`: a last row without a label that continues 1, 2 is now a record. `Name,Bays` with `A,1`, `B,2`, `,3` adds a third record with 3 bays when Name is optional. The ruling asked for 1, 2, 3 to pass; a row whose other cells are all empty could still be refused.
+5. For an amount whose currency is on each record, the "$" question says the field is "a number without one currency of its own" and "the currency shown here", and shows none beside it.
+6. The worker's `exit` refuses at once. `logic-block-runtime.ts` notes that a clean exit can be seen before the answer. If it happens the person reads "permission denied"; nothing is stored.
+7. The route still turns any error into a 403 "permission denied" page (`app-server.ts`). The commit itself is no longer affected (`uncounted`), but the sidebar's company is now read after it: if that read fails, the page says "permission denied" although the rows are in.
+8. Notes 6, 11, 12, 13, 14 and 15 of round 1 stand and are listed in the record.
 
-**For the owner:** "$" names no currency, so the lane lets "$100" into a CAD or a USD field, and into a plain number field where "EUR 100" is refused. Currency rules are reserved for the owner and the record does not list this choice. No tax or variance ruling was taken.
-
-**Generic?** Yes: it works on any record type with one plain create, and the added runtime code has no industry word. The field change is an ordinary `addField`, which the drafter can already write.
+No permission, grant, migration, AI exception, dependency or model call was added. No industry word is in the added runtime code. No currency rule was decided for the owner beyond the "$" question the ruling asked for.
 
 ## Controls
 
-- All seven `original` texts occur exactly once (counted), and each control removes or breaks what it names. None covers currency (defect 1).
-- `file-import-unchecked-file` reverses the comparison instead of removing it. It is still red for the stated reason.
-- `file-import-field-outside-review` proves only that the token binds the previewed field. That a draft changes nothing live is asserted in the test, not by a control.
-- `file-import-total-disagrees` covers one of the two paths to that refusal; `totalMismatch` has no control.
-- The file's sum and the stored value come from the same number reader, so the totals catch a wrong write, never a wrong reading. That is why defect 1 "agrees". The page does not say when a total was not checked against one of the file's own.
+- All 15 `original` texts occur exactly once, and each control removes or breaks what it names. `file-import-currency-matched` and `file-import-currency-unreadable` are genuine for a column headed Currency; nothing covers defect 1.
+- `file-import-read-unbounded` ends the worker while it starts (1 ms limit). It proves the timer, not that a pattern already running is stopped; Node's own `terminate` is relied on for that.
 
-## Join notes
+## Join notes for packet/BATCH-253 (tried without a checkout against 64b706de5)
 
-- `BATCH-251L` has moved on to b242149d0, so the record's "unchanged since" is out of date; the brief asks for one merge before the final gates. The record claim names head b7efcba42, two documents-only commits behind the tip.
-- `app-server.ts`, `component-registry.ts`, `surface-runtime.ts`, `pilot-composition-root.ts`, `package.json`, `repository-hygiene.test.ts` and `reachability-producers.ts` are also changed by BATCH-252, FILL-FROM-FILE-2, STAFF-PUBLISH-SET-1 and AI-NEW-RECORD-1. Regenerate the test lists; do not merge them by hand.
-- Both PostgreSQL files name their suite provisionally (about 120 s and 180 s in the lane).
+- Four files conflict: `pilot-composition-root.ts` and `component-registry.ts` (import lines only: keep both sides), `package.json` and `reachability-producers.ts` (regenerate with `node scripts/regen-shared.mjs`; the unit file follows the producer order).
+- **Two places join without a conflict and would be wrong:**
+  - `app-server.ts`: batch 253 sends every page failure through `failedPage` and `seen(view)` so a person reads "being updated" during a go-live. The import route arrives with its old plain 403. Wrap it the same way.
+  - `staff-import-field.ts` catches only `CUSTOMIZE_ACTIVATION_UNVERIFIED`. Batch 253 also refuses a save with `CUSTOMIZE_RELEASE_BUSY` after a wait. Use its `staffSaveWaits(error)`, or that save shows a permission page.
+- On the joined tree I counted the target text of the 161 controls that point at files this packet touches: each occurs once, except three on `package.json`, doubled only by the conflict markers. AIM-1b's controls on `exact-decimal.ts` and `profile.ts` are unharmed; run them again because the number reader changed.
+- The worker file is found beside its parent. Anything that packs the server into one file must carry `record-file-read-worker.js`.
+- The 5 s include the worker's start, and from source it loads tsx first. On a loaded runner `staff-file-import` (also its own "under 5 s" check) can fail for time alone; look at the load before the code.
+- Both PostgreSQL files still name their suite provisionally (about 145 s and 160 s).
 
 ## Not verified
 
-- No test, control, type check or browser run was repeated; the lane's counts are its own.
-- The 16-second figure is one timed expression multiplied by a count made by reading; the whole profiler was not run.
-- Defect 1 was traced through the code, not executed.
-- Row-level read limits (a creator who cannot see a colleague's record) were not followed to the end; the primary key should refuse there.
+- No test, control, type check, build or browser run was repeated; the lane's counts are its own.
+- Defect 1 was traced through the code. For b and the label in c, the heading and total-label expressions were copied by hand and run; the import itself was not.
+- The worker's behaviour under many uploads at once, and its real memory use, were not measured.
+- The joined tree was compared as text only; it was not type-checked.
