@@ -578,7 +578,7 @@ export interface SemanticOperationExecutor {
     request: SemanticOperationExecutionRequest,
     authorize: AuthorizeRecordCompany,
   ): Promise<SemanticOperationResultEnvelope>;
-  /** CREDIT-PART-1: runs the work in one transaction, all or nothing. */
+  /** CREDIT-PART-1: runs the work as one commit, all or nothing. */
   runTogether?<T>(
     context: TrustedRequestContext,
     attemptId: string,
@@ -816,7 +816,7 @@ export interface RegisteredCapabilityOperationExecutor {
    * join the importing host's writer context. */
   readonly joinsRecordWriterContext?: true;
   /** CREDIT-PART-1: it can be one of several steps a person confirmed at
-   * once (`invokeTogether`), its approval bound to their one transaction. */
+   * once (`invokeTogether`), its approval bound to their one commit. */
   readonly joinsConfirmedSteps?: true;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
   /** UNIT-STOCK-2: read-only; null when this press moves no stock. */
@@ -2257,11 +2257,11 @@ export class SemanticOperationGateway {
 
   /**
    * CREDIT-PART-1: several operations one person confirmed together, run in
-   * order in ONE transaction: every step is the ordinary operation with its
+   * order as ONE commit: every step is the ordinary operation with its
    * own confirmation, permission decision, approval and trust receipt, and a
    * refusal of any step undoes them all. A retry of the same confirmations
    * returns the stored results. Only capabilities that join (their approval
-   * is then usable in this transaction alone) are admitted.
+   * is then usable in this commit alone) are admitted.
    */
   async invokeTogether(
     view: IssuedRequestRuntimeView,
@@ -2334,7 +2334,7 @@ export class SemanticOperationGateway {
         },
       );
     } catch (error) {
-      // What the step recorded went back with the transaction: say it again.
+      // What the step recorded went back with the rest: say it again.
       const denied = error instanceof SemanticOperationPolicyDeniedError;
       await this.#recordNonAccepted(
         view,

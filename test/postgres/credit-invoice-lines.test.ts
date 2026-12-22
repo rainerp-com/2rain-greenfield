@@ -56,13 +56,17 @@ test('part of an issued invoice is credited once, on its own accounts, never abo
         parent: string,
         amount: string,
         relations: Record<string, string> = {},
+        number = 1,
       ) => {
         const recordId = randomUUID();
         await b.invoke(
           await b.request(type + '_lines_create', {
             recordId,
             legalEntityId: f.company,
-            values: { [ns + 'field.' + type + '_lines_amount']: amount },
+            values: {
+              [ns + 'field.' + type + '_lines_amount']: amount,
+              [ns + 'field.' + type + '_lines_line_number']: number,
+            },
             relations: {
               [ns + 'relation.' + type + '_lines_parent']: parent,
               ...relations,
@@ -78,7 +82,8 @@ test('part of an issued invoice is credited once, on its own accounts, never abo
           { customer: party },
         );
         const lines: string[] = [];
-        for (const amount of amounts) lines.push(await line(BILL, id, amount));
+        for (const [at, amount] of amounts.entries())
+          lines.push(await line(BILL, id, amount, {}, at + 1));
         await b.issue(BILL, id);
         return { id, lines };
       };
@@ -96,10 +101,14 @@ test('part of an issued invoice is credited once, on its own accounts, never abo
           },
           { customer: extra.party ?? customer, invoice: invoice.id },
         );
-        for (const [billed, amount] of taken)
-          await line(CREDIT, id, amount, {
-            [ns + 'relation.' + CREDIT + '_lines_invoice_line']: billed,
-          });
+        for (const [at, [billed, amount]] of taken.entries())
+          await line(
+            CREDIT,
+            id,
+            amount,
+            { [ns + 'relation.' + CREDIT + '_lines_invoice_line']: billed },
+            at + 1,
+          );
         return id;
       };
       const review = (id: string) =>

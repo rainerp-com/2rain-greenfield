@@ -25,7 +25,7 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 | D3 Invoice one shipment | workaround | types the invoice by hand; "Bill lines" bills the whole order | bill what a slip took: BILL-TAKEN-1, PRICED-SUPPLY-1 (place marked in the test) |
 | D4 Take a whole shipment back | works | back at what it left at | |
 | D5 Take part of a shipment back | blocked | only the whole slip | RETURN-PART-1 (0235) |
-| D6 Money for a return | workaround | release, void, refund, issue: four steps | a credit note for part of an invoice |
+| D6 Money for a return | works | credits the invoice line (never above what was billed), then pays the credit back; the amount is typed (CREDIT-PART-1) | a return offers its credit filled in: RETURN-PART-1 slice 3 |
 | R1 Parts to the job at cost | works, owner helps | technician sees item and customer "not shown to you" and cannot prepare the slip; the owner does, the technician confirms. The slip page also says "Section unavailable" | a company role reading shared items and contacts: a permission ruling, yours |
 | R2 Clocked time at a pay rate | works | labour cost and margin on the job, owner only; not posted | |
 | R3 Bill the time | workaround | the charge is typed; hours are not turned into an invoice line | price clocked hours at a billing rate onto a line |
@@ -36,7 +36,7 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 | N3 Book the unit | workaround | start and end are typed again; nothing compares them with the order's | take the hours from the order's own dates |
 | N4 Unit is stock; out, back | works | the review names the item and both places | |
 | N5 Bill the time out and a fee | works | right amount, but the line's "From" is the agreed start, not the hand-over (seen: "20 Dec to 22 Dec", one day charged) | show the hand-over time; BOOKED-STAGES-1 for stages |
-| N6 Deposit held, used, given back | works | release, void, apply, refund: several steps | one step that releases and voids |
+| N6 Deposit held, used, given back | works | one press releases, voids and applies; the rest is one refund (CREDIT-PART-1) | |
 | N7 Repair between rentals | works | a unit in repair is still in the pick list and refused at Confirm | leave blocked units out of the list |
 | N8 Forgetting "Take unit in" | gap | plain Open and Close on a job leave its unit bookable; "Send to repair" does not say a customer is waiting | a move refused or warned by a linked record's state |
 | N9 The fleet's wear | blocked | a loader stays at CAD 5,000 in Inventory | depreciation (groundwork only); accounting choice, yours |
