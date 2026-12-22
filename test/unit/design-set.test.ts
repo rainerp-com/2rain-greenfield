@@ -3,6 +3,7 @@
  * rebuilt from its own choices on what the ones before it leave.
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import {
   applyCustomizationPatches,
@@ -23,9 +24,15 @@ import {
 } from '../../packages/customization/src/index.js';
 import {
   canonicalAuthoredProjection,
+  canonicalize,
   parseNormalizedApplicationPackageJson,
 } from '../../packages/canonical-model/src/index.js';
 import { customizeChangeTitle } from '../../packages/postgres-provider/src/change-title.js';
+import {
+  designSetReadable,
+  designSetRefusal,
+} from '../../packages/postgres-provider/src/staff-design-set.js';
+import { decisionDesigns } from '../../apps/api/src/staff-identity.js';
 import { designSetForm } from '../../apps/web/src/staff-design-set-screen.js';
 import { tip } from '../helpers/combined-business.js';
 
@@ -94,9 +101,19 @@ test('a design built on another is admitted after it, never without or before it
     0,
     'before the first',
   );
-  assert.equal(
-    applyCustomizationPatches(LIVE, [set], undefined, true).status,
-    'applied',
+  const applied = applyCustomizationPatches(LIVE, [set], undefined, true);
+  assert.ok(applied.status === 'applied');
+  const types = new Set(
+    (applied.authored as { entities: { entityId: string }[] }).entities.map(
+      ({ entityId }) => entityId,
+    ),
+  );
+  assert.deepEqual(
+    ['custom_requests', 'custom_deliveries'].map((type) =>
+      types.has(ns + 'entity.' + type),
+    ),
+    [true, true],
+    'only part of the set is in the release it makes',
   );
 });
 
@@ -217,4 +234,128 @@ test('the posted form holds saved designs, a way back on this site, and nothing 
     { ...form, designSetToken: 'x' },
   ])
     assert.equal(designSetForm(bad), null, JSON.stringify(bad));
+});
+
+const me = '00000000-0000-4000-8000-0000000000aa';
+const parent = '00000000-0000-4000-8000-0000000000bb';
+type Row = {
+  id: string;
+  change: CustomizationPatch;
+  author?: string;
+  channel?: string;
+  parent?: string;
+};
+/** The saved changes as the database returns them, oldest first. */
+const refusal = (set: CustomizationPatch, rows: readonly Row[], own?: string) =>
+  designSetRefusal(
+    {
+      query: async () => ({
+        rows: rows.map((row) => {
+          const payload = Buffer.from(canonicalize(row.change));
+          return {
+            patch_id: row.id,
+            payload,
+            payload_digest: createHash('sha256').update(payload).digest('hex'),
+            channel: row.channel ?? 'visualBuilder',
+            authored_by: row.author ?? me,
+            parent_revision_id: row.parent ?? parent,
+          };
+        }),
+      }),
+    } as never,
+    { tenantId: me, environmentId: me, principalId: me } as never,
+    { revisionId: parent, authored: LIVE },
+    set as never,
+    own,
+  ).then((found) => found && found.kind + ': ' + found.message);
+
+test('a set holds only its author’s own, unchanged, newest designs on the live application', async () => {
+  const note = field('Gate code');
+  const set = composeDesignSet([
+    { patchId: ids[0]!, change: first },
+    { patchId: ids[1]!, change: note },
+  ])!;
+  const saved: Row[] = [
+    { id: ids[0]!, change: first },
+    { id: ids[1]!, change: note },
+  ];
+  const [requests, gate] = saved as [Row, Row];
+  assert.equal(await refusal(set, saved), null);
+  assert.match(
+    (await refusal(set, [{ ...requests, author: ids[2]! }, gate])) ??
+      'a set took somebody else’s saved design',
+    /^stale: .*is not one of your own saved designs/u,
+  );
+  assert.match(
+    (await refusal(set, [gate])) ?? 'admitted',
+    /^stale: .*is not one of your own saved designs/u,
+  );
+  assert.match(
+    (await refusal(set, [{ ...requests, change: second }, gate])) ?? 'admitted',
+    /^stale: .*is not the design you saved/u,
+  );
+  assert.match(
+    (await refusal(set, [{ ...requests, parent: ids[2]! }, gate])) ??
+      'admitted',
+    /^stale: The application changed after you saved/u,
+  );
+  assert.match(
+    (await refusal(set, [
+      { ...requests, channel: 'conversationalAi' },
+      gate,
+    ])) ?? 'admitted',
+    /^notAdmitted: .*was drafted by the assistant/u,
+  );
+  const changed = record(LIVE, 'Requests', ns + 'entity.item');
+  assert.match(
+    (await refusal(set, [...saved, { id: ids[2]!, change: changed }])) ??
+      'an earlier version of a design travels in a set',
+    /^stale: You saved .* again after this/u,
+  );
+  // Saved again unchanged, or put in another set, it is still the same one.
+  assert.equal(
+    await refusal(set, [...saved, { id: ids[2]!, change: set }]),
+    null,
+  );
+});
+
+test('an author who may no longer read what a design links to cannot send it', async () => {
+  const asked: string[] = [];
+  const readable = (verdict: (id: string) => string) =>
+    designSetReadable(
+      {
+        previewEligibility: async (_view: unknown, id: string) => {
+          asked.push(id);
+          return verdict(id);
+        },
+      } as never,
+      {} as never,
+      LIVE as never,
+      [{ change: first }, { change: second }],
+    );
+  assert.equal(await readable(() => 'eligible'), true);
+  assert.ok(asked.length > 0);
+  assert.ok(
+    asked.every((id) => !id.includes('custom_requests')),
+    'a design’s own new record type was asked of the live application',
+  );
+  const lost = asked[0]!;
+  assert.equal(
+    await readable((id) => (id === lost ? 'ineligible' : 'eligible')),
+    false,
+    'a design was sent by an author who cannot read what it links to',
+  );
+});
+
+test('Decisions lists the designs of a set from the terms the reviewer signs', () => {
+  const set = composeDesignSet([{ patchId: ids[0]!, change: first }], second)!;
+  assert.deepEqual(
+    decisionDesigns({
+      targets: [
+        { patches: [{ change: set }] },
+        { patches: [{ change: first }] },
+      ],
+    }),
+    [[customizeChangeTitle(first), customizeChangeTitle(second)], null],
+  );
 });

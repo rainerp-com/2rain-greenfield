@@ -125,6 +125,7 @@ const suiteDefinitions = [
       'test/unit/declare-permission-by-name-customize.test.ts',
       'test/unit/derived-chains.test.ts',
       'test/unit/derived-value-member.test.ts',
+      'test/unit/design-set.test.ts',
       'test/unit/dev-environment.test.ts',
       'test/unit/dispatch-exact-set.test.ts',
       'test/unit/dispatch-timeline.test.ts',

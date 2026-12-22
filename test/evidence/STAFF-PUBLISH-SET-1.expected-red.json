@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "STAFF-PUBLISH-SET-1",
+  "entries": [
+    {
+      "name": "design-set-member-not-sendable-alone",
+      "claim": "A set is admitted only if every design in it would be admitted alone, rebuilt from its own choices by the same matcher (release activated that should be refused).",
+      "file": "packages/customization/src/design-set.ts",
+      "original": "    if (!matchesStaffDesign(base, change)) return index;",
+      "replacement": "    if (index === 0 && !matchesStaffDesign(base, change)) return index;",
+      "test": {
+        "files": ["test/unit/design-set.test.ts"],
+        "namePattern": "a design that may not be sent alone is named, whatever is around it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/design-set.test.ts",
+          "name": "a design that may not be sent alone is named, whatever is around it",
+          "expected": "a design that may not be sent alone travels in a set"
+        }
+      ]
+    },
+    {
+      "name": "design-set-half-in-the-release",
+      "claim": "The release a set makes holds every design of it, never a part (half a set live).",
+      "file": "packages/customization/src/apply.ts",
+      "original": "    for (const [memberIndex, patch] of members.entries()) {\n      let layoutReplay",
+      "replacement": "    for (const [memberIndex, patch] of members\n      .slice(\n        0,\n        change.kind === 'changeSet' ? change.designs?.[0]?.changes : undefined,\n      )\n      .entries()) {\n      let layoutReplay",
+      "test": {
+        "files": ["test/unit/design-set.test.ts"],
+        "namePattern": "a design built on another is admitted after it, never without or before it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/design-set.test.ts",
+          "name": "a design built on another is admitted after it, never without or before it",
+          "expected": "only part of the set is in the release it makes"
+        }
+      ]
+    },
+    {
+      "name": "design-set-somebody-elses-design",
+      "claim": "A set never holds a design somebody else saved (another person’s draft released under this author).",
+      "file": "packages/postgres-provider/src/staff-design-set.ts",
+      "original": "      if (!row || row.author !== context.principalId)",
+      "replacement": "      if (!row)",
+      "test": {
+        "files": ["test/unit/design-set.test.ts"],
+        "namePattern": "a set holds only its author’s own, unchanged, newest designs on the live application"
+      },
+      "kills": [
+        {
+          "file": "test/unit/design-set.test.ts",
+          "name": "a set holds only its author’s own, unchanged, newest designs on the live application",
+          "expected": "a set took somebody else’s saved design"
+        }
+      ]
+    },
+    {
+      "name": "design-set-earlier-version",
+      "claim": "A set holding an earlier version of a design its author saved again is refused.",
+      "file": "packages/postgres-provider/src/staff-design-set.ts",
+      "original": "    if (row && savedAgain(rows, part.change, row.at, context.principalId))",
+      "replacement": "    if (row && !row && savedAgain(rows, part.change, row.at, context.principalId))",
+      "test": {
+        "files": ["test/unit/design-set.test.ts"],
+        "namePattern": "a set holds only its author’s own, unchanged, newest designs on the live application"
+      },
+      "kills": [
+        {
+          "file": "test/unit/design-set.test.ts",
+          "name": "a set holds only its author’s own, unchanged, newest designs on the live application",
+          "expected": "an earlier version of a design travels in a set"
+        }
+      ]
+    },
+    {
+      "name": "design-set-reads-not-asked-again",
+      "claim": "The author’s reads of what every design links to are asked again before a set is saved or sent (wider grant).",
+      "file": "packages/postgres-provider/src/staff-design-set.ts",
+      "original": "      (await queries.previewEligibility(view, id, null)) !== 'eligible'\n    )\n      return false;",
+      "replacement": "      (await queries.previewEligibility(view, id, null)) === undefined\n    )\n      return false;",
+      "test": {
+        "files": ["test/unit/design-set.test.ts"],
+        "namePattern": "an author who may no longer read what a design links to cannot send it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/design-set.test.ts",
+          "name": "an author who may no longer read what a design links to cannot send it",
+          "expected": "a design was sent by an author who cannot read what it links to"
+        }
+      ]
+    },
+    {
+      "name": "design-set-changed-design-still-approvable",
+      "claim": "Saving a design again withdraws the author’s undecided review of every set holding its earlier version, in the same transaction, so nobody can approve it.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "            await withdrawStaleSets(client, context, active.revisionId, patch);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-design-set.test.ts"],
+        "namePattern": "saved designs travel in one review only when each is one’s own, unchanged and could be sent alone"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-design-set.test.ts",
+          "name": "saved designs travel in one review only when each is one’s own, unchanged and could be sent alone",
+          "expected": "a set with a changed design is still open for approval"
+        }
+      ]
+    },
+    {
+      "name": "design-set-worker-does-not-ask",
+      "claim": "The staff worker judges every design of a set itself before it prepares the review, whatever request reached the table.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        if (refused)\n          return refused.kind === 'stale' ? 'STALE' : 'KIND_NOT_ADMITTED';",
+      "replacement": "        void refused;",
+      "test": {
+        "files": ["test/postgres/staff-design-set.test.ts"],
+        "namePattern": "saved designs travel in one review only when each is one’s own, unchanged and could be sent alone"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-design-set.test.ts",
+          "name": "saved designs travel in one review only when each is one’s own, unchanged and could be sent alone",
+          "expected": "the staff worker prepared a set with a changed design"
+        }
+      ]
+    }
+  ]
+}
