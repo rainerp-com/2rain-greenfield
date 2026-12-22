@@ -40,7 +40,7 @@ import {
   signIn,
 } from './staff-browser-sign-in.js';
 import { startStaffWorkerProcess } from './staff-worker-process.js';
-import { threeInOneInitial } from './three-in-one-setup.js';
+import { threeInOneInitial, type Step } from './three-in-one-setup.js';
 
 export { ownList };
 
@@ -64,7 +64,7 @@ export interface Shop {
 export async function withThreeInOne(
   t: TestContext,
   run: (shop: Shop) => Promise<void>,
-  options: { readonly worker?: true } = {},
+  options: { readonly worker?: true; readonly extra?: readonly Step[] } = {},
 ) {
   const clock = phaseClock();
   const debts = new DebtLedger();
@@ -72,7 +72,7 @@ export async function withThreeInOne(
   const people: OwnerClicks[] = [];
   let recording = false;
   let output = () => '';
-  const initial = threeInOneInitial();
+  const initial = threeInOneInitial(options.extra);
   clock.mark('configuration compiled');
   // The deployment's own setting: the installed application is this
   // company's, so the worker does not stage the shipped one over it.
@@ -177,6 +177,8 @@ const TAKES = {
 export async function setUpCompany(
   { o }: Shop,
   takes: readonly (keyof typeof TAKES)[],
+  /** MONEY-TO-BANK-1: keep both cash accounts of the chart in use. */
+  bothCashAccounts = false,
 ) {
   await clickFirstLocation(o);
   await o.sidebar('Companies');
@@ -194,7 +196,7 @@ export async function setUpCompany(
     'Current name (empty for a new code)': 'Cash on hand',
     'Currently active (yes or no; empty for a new code)': 'yes',
   };
-  await companyTask(o, 'Put account', unused, unused);
+  if (!bothCashAccounts) await companyTask(o, 'Put account', unused, unused);
   for (const [values, chosen] of [
     stockAccounting(RECEIVE),
     ...takes.map((take) => stockAccounting(TAKES[take], '5000')),

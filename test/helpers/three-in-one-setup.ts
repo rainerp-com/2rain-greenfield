@@ -107,7 +107,7 @@ export const APPROVER_ROLE = {
   ],
 } as const;
 
-interface Step {
+export interface Step {
   readonly name: string;
   readonly draft: (authored: Row) => unknown;
 }
@@ -574,15 +574,16 @@ export interface ThreeInOne {
 }
 
 let composed: ThreeInOne | undefined;
-export function composeThreeInOne(): ThreeInOne {
-  if (composed) return composed;
+/** `extra`: a journey's own changes after the company's (MONEY-TO-BANK-1). */
+export function composeThreeInOne(extra: readonly Step[] = []): ThreeInOne {
+  if (composed && !extra.length) return composed;
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Row;
   const applier = createChainApplier();
   let authored = base;
   const changes: { name: string; patch: CustomizationPatch }[] = [];
-  for (const step of STEPS) {
+  for (const step of [...STEPS, ...extra]) {
     const next = applyStep(
       base,
       authored,
@@ -594,12 +595,14 @@ export function composeThreeInOne(): ThreeInOne {
     changes.push({ name: step.name, patch: next.patch });
   }
   authored.package = base.package;
-  return (composed = { base, authored, changes });
+  const made = { base, authored, changes };
+  if (!extra.length) composed = made;
+  return made;
 }
 
 /** The compiled application, for `withStaffBrowser({ initial })`. */
-export function threeInOneInitial() {
-  const { authored, changes } = composeThreeInOne();
+export function threeInOneInitial(extra: readonly Step[] = []) {
+  const { authored, changes } = composeThreeInOne(extra);
   return {
     authored,
     compiled: installableRelease(changes.map((change) => change.patch)),

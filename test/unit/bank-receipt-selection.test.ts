@@ -202,3 +202,34 @@ test('the drafter refuses an unlisted target or altered terms', async () => {
   const extra = await aiDraft(selection({ account: 'B1000' }), readable);
   assert.ok('status' in extra.result && extra.result.status === 'invalid');
 });
+
+test('MONEY-TO-BANK-1: a payment type may go straight to the bank; nothing else changes, and the drafter saves the same', async () => {
+  type Member = { kind: string; allowedRoleIds?: string[] };
+  const patchesOf = (change: unknown) =>
+    (change as { patches: Member[] }).patches;
+  const plain = draftCustomerReceipt(base, intent.label, intent);
+  const direct = draftCustomerReceipt(base, intent.label, {
+    ...intent,
+    goesTo: 'bank',
+  });
+  const role = (change: unknown) =>
+    patchesOf(change).find((m) => m.kind === 'declareOpenItemPosting');
+  assert.deepEqual(role(plain)!.allowedRoleIds, [
+    'northstar.ledger:role.undeposited_funds',
+  ]);
+  assert.deepEqual(role(direct)!.allowedRoleIds, [
+    'northstar.ledger:role.cash',
+  ]);
+  const rest = (change: unknown) =>
+    patchesOf(change).filter((m) => m.kind !== 'declareOpenItemPosting');
+  assert.deepEqual(rest(direct), rest(plain));
+  // The drafter saves the form's own change.
+  const { result } = await aiDraft(selection({ goesTo: 'bank' }), readable);
+  assert.ok('status' in result && result.status === 'parsed');
+  assert.ok(
+    JSON.stringify(result).includes('northstar.ledger:role.cash'),
+    'the drafted receipt does not go to the bank',
+  );
+  const refused = await aiDraft(selection({ goesTo: 'till' }), readable);
+  assert.ok('status' in refused.result && refused.result.status === 'invalid');
+});

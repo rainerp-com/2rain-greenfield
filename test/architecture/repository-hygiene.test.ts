@@ -55,6 +55,7 @@ const suiteDefinitions = [
       'test/unit/approval-composes.test.ts',
       'test/unit/approval-read-state.test.ts',
       'test/unit/bank-completion-review.test.ts',
+      'test/unit/bank-deposit-review.test.ts',
       'test/unit/bank-receipt-selection.test.ts',
       'test/unit/bank-statement-csv.test.ts',
       'test/unit/billable-sources-customize.test.ts',

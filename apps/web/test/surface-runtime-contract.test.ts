@@ -7432,6 +7432,8 @@ test('signed-in Builder admits receipts and payables only as separate complete p
       { previewReceiptTarget: receipt.previewReceiptTarget },
       { previewApplication: 'Apply' },
       { previewReceiptPrefix: 'RC' },
+      { previewReceiptGoesTo: 'bank' },
+      { ...receipt, previewReceiptGoesTo: 'till' },
       { ...receipt, previewReceiptTarget: 'northstar.app:field.custom_bill' },
       { ...receipt, previewLabel: ' ' },
       { ...receipt, previewApplication: ' ' },

@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "MONEY-TO-BANK-1",
+  "entries": [
+    {
+      "name": "mtb-banked-payment-offered-again",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "claim": "A payment is banked once: were a payment in a live deposit still offered, the page would show the same CAD 10.00 waiting and invite a second deposit (the ledger's own once-only store is the control bank-deposit-once).",
+      "original": "            = (t, e, company, l.entry_id, l.line_number) AND i.live)",
+      "replacement": "            = (t, e, company, l.entry_id, l.line_number) AND i.live AND false)",
+      "test": {
+        "files": ["test/postgres/money-to-bank.test.ts"],
+        "namePattern": "waiting payments are offered once and by company, and cash moves only through the picked account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-to-bank.test.ts",
+          "name": "waiting payments are offered once and by company, and cash moves only through the picked account",
+          "expected": "a banked payment is still offered"
+        }
+      ]
+    },
+    {
+      "name": "mtb-deposit-without-its-payments",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "claim": "A deposit is posted with the payments it holds: were its entry written without them, the bank would go up while the same payments still wait and could be banked again.",
+      "original": "      FROM jsonb_array_elements(picked) p;\n  RETURN north_star_internal.bank_textual",
+      "replacement": "      FROM jsonb_array_elements(picked) p WHERE false;\n  RETURN north_star_internal.bank_textual",
+      "test": {
+        "files": ["test/postgres/money-to-bank.test.ts"],
+        "namePattern": "waiting payments are offered once and by company, and cash moves only through the picked account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-to-bank.test.ts",
+          "name": "waiting payments are offered once and by company, and cash moves only through the picked account",
+          "expected": "a banked payment is still offered"
+        }
+      ]
+    },
+    {
+      "name": "mtb-other-company-payment-offered",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "claim": "Crossed company boundary: the deposit page of one company offers only its own payments; without the company in the read, another company's CAD 77.00 would be offered.",
+      "original": "      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.side = 'D' AND x.entry_kind = 'posting'",
+      "replacement": "      WHERE (l.tenant_id, l.environment_id) = (t, e) AND l.side = 'D' AND x.entry_kind = 'posting'",
+      "test": {
+        "files": ["test/postgres/money-to-bank.test.ts"],
+        "namePattern": "waiting payments are offered once and by company, and cash moves only through the picked account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-to-bank.test.ts",
+          "name": "waiting payments are offered once and by company, and cash moves only through the picked account",
+          "expected": "another company's payment is offered"
+        }
+      ]
+    },
+    {
+      "name": "mtb-cash-account-chosen-in-silence",
+      "file": "db/migrations/0231_money_to_bank.sql",
+      "claim": "With two cash accounts a person says which one the money goes through: were the plan to take the first, a refund or payment would leave an account nobody picked.",
+      "original": "        IF cardinality(candidates)>1 THEN RAISE EXCEPTION 'ledger.ambiguousRole: %',leg.role_id; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/money-to-bank.test.ts"],
+        "namePattern": "waiting payments are offered once and by company, and cash moves only through the picked account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-to-bank.test.ts",
+          "name": "waiting payments are offered once and by company, and cash moves only through the picked account",
+          "expected": "a cash account was chosen in silence"
+        }
+      ]
+    },
+    {
+      "name": "mtb-picked-account-not-cash",
+      "file": "db/migrations/0231_money_to_bank.sql",
+      "claim": "Wrong account: only an active account of the cash kind can be picked; without the kind in the plan's check the money would be booked to a revenue account.",
+      "original": "(a.tenant_id,a.environment_id,a.company_id,a.account_id,a.kind_role_id)=\n          (t,e,company,account,leg.role_id) AND a.active)",
+      "replacement": "(a.tenant_id,a.environment_id,a.company_id,a.account_id)=\n          (t,e,company,account) AND a.active)",
+      "test": {
+        "files": ["test/postgres/money-to-bank.test.ts"],
+        "namePattern": "waiting payments are offered once and by company, and cash moves only through the picked account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-to-bank.test.ts",
+          "name": "waiting payments are offered once and by company, and cash moves only through the picked account",
+          "expected": "an account that holds no cash was accepted"
+        }
+      ]
+    },
+    {
+      "name": "mtb-reviewed-account-swapped",
+      "file": "db/migrations/0102_ledger_cost_objects.sql",
+      "claim": "What was reviewed for one account posts to that account only: without the confirmed digest a confirmation reviewed for 1010 would post CAD 12.00 to 1000.",
+      "original": "  IF g.input#>>'{arguments,postingDigest}' IS DISTINCT FROM plan->>'postingDigest' THEN RAISE EXCEPTION 'openItemPost.previewChanged'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/money-to-bank.test.ts"],
+        "namePattern": "waiting payments are offered once and by company, and cash moves only through the picked account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-to-bank.test.ts",
+          "name": "waiting payments are offered once and by company, and cash moves only through the picked account",
+          "expected": "the money went through an account nobody reviewed"
+        }
+      ]
+    },
+    {
+      "name": "mtb-difference-from-books-hidden",
+      "file": "packages/postgres-provider/src/bank-deposit-review.ts",
+      "claim": "When the waiting payments do not add up to undeposited funds the page says so: were they always called the same, money posted there by hand would stay unseen.",
+      "original": "      if (BigInt(b.waiting) === BigInt(b.balance))",
+      "replacement": "      if (BigInt(b.waiting) <= BigInt(b.waiting))",
+      "test": {
+        "files": ["test/unit/bank-deposit-review.test.ts"],
+        "namePattern": "the page says whether what waits is what undeposited funds holds"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bank-deposit-review.test.ts",
+          "name": "the page says whether what waits is what undeposited funds holds",
+          "expected": "is CAD 70"
+        }
+      ]
+    }
+  ]
+}
