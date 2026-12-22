@@ -5276,7 +5276,9 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         undefined,
         false,
-        operation.transition ? await heldWarning(operation.operationId) : undefined,
+        operation.transition
+          ? await heldWarning(operation.operationId)
+          : undefined,
       );
     } catch {
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a

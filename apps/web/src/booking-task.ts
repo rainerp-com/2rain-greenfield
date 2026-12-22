@@ -580,9 +580,7 @@ export function recordPeriod(
       // A date-and-time value is one saved object; its instant is what counts.
       const stored = value(fieldId) as { instant?: unknown } | string | null;
       const at = Date.parse(
-        String(
-          stored && typeof stored === 'object' ? stored.instant : stored,
-        ),
+        String(stored && typeof stored === 'object' ? stored.instant : stored),
       );
       return Number.isNaN(at) ? null : at - (at % 60_000);
     } catch {

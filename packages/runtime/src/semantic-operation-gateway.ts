@@ -1608,8 +1608,8 @@ export class SemanticOperationGateway {
       definition.effect.linkedSteps ?? [],
     );
     if (
-      ![definition, ...linkedMoveTargets.map((t) => t.definition)].some((d) =>
-        (d.effect as { conditions?: unknown }).conditions,
+      ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
+        (d) => (d.effect as { conditions?: unknown }).conditions,
       ) ||
       (await this.previewTaskEligibility(view, [operationId], company)) !==
         'eligible'

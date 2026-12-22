@@ -502,7 +502,9 @@ function addMoveCondition(
               (condition as { relationId?: string }).relationId),
       )
     )
-      return invalid(`"${String(move.label)}" on ${typeLabel} already looks at this.`);
+      return invalid(
+        `"${String(move.label)}" on ${typeLabel} already looks at this.`,
+      );
     if (had.length >= MAX_MOVE_CONDITIONS)
       return invalid(
         `"${String(move.label)}" on ${typeLabel} already looks at ${String(MAX_MOVE_CONDITIONS)} things.`,
@@ -579,7 +581,11 @@ export function moveConditionLines(from: Source, to: Source): string[] {
   const listed = (source: Source) => {
     const found = new Map<
       string,
-      { entityId: string; actions: string[]; condition: MoveConditionDefinition }
+      {
+        entityId: string;
+        actions: string[];
+        condition: MoveConditionDefinition;
+      }
     >();
     for (const machine of source.stateMachines ?? [])
       if (machine.lifecycle !== 'retired')
@@ -587,7 +593,11 @@ export function moveConditionLines(from: Source, to: Source): string[] {
           for (const condition of (move.conditions ??
             []) as MoveConditionDefinition[]) {
             const entityId = ref(machine.entity);
-            const key = JSON.stringify([entityId, ref(move.toState), condition]);
+            const key = JSON.stringify([
+              entityId,
+              ref(move.toState),
+              condition,
+            ]);
             const one = found.get(key) ?? { entityId, actions: [], condition };
             one.actions.push(String(move.label));
             found.set(key, one);

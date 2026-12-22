@@ -804,7 +804,8 @@ function applyRefusal(
         ),
     );
     return {
-      code: retired || (link && !relation) ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
+      code:
+        retired || (link && !relation) ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
       subject: retired ?? link ?? patch.entity,
       expected: { action: patch.action, requires: patch.requires },
       observed: outcome.message,

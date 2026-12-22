@@ -262,9 +262,7 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
     const more = bookings.length - seen.length;
     return `${subject} is booked: ${seen
       .slice(0, 3)
-      .map(
-        (b) => `${b.by!}, ${BOOKING_WORDS[b.state]}, ${b.start} to ${b.end}`,
-      )
+      .map((b) => `${b.by!}, ${BOOKING_WORDS[b.state]}, ${b.start} to ${b.end}`)
       .join('; ')}${more || seen.length > 3 ? '; and more' : ''}.`;
   },
   refused: (move: string, fact: string) =>
