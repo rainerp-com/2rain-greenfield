@@ -1,5 +1,12 @@
 import { currentPolicyVersionOf } from './current-policy.js';
-import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
+import {
+  parseNormalizedApplicationPackageJson,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
+import {
+  requireSharedListResult,
+  SHARED_LIST_QUERY_VERSION,
+} from '../../runtime/src/list-behavior/index.js';
 import { chargeSourceView } from '@north-star/customization';
 import type { ChargeSourceValues } from '../../canonical-model/src/record-members.js';
 import {
@@ -48,12 +55,110 @@ export function visibleChargeAmount(
     : {};
 }
 
+const queryOf = (entityId: string, kind: 'get' | 'list') =>
+  entityId.replace(':entity.', ':query.') + '_' + kind;
+
+interface ReceiptBillType {
+  readonly entityId: string;
+  readonly label: string;
+  readonly lineEntityId: string;
+  readonly parentRelationId: string;
+  readonly receiptRelationId: string;
+  readonly stateFieldId: string;
+  readonly issuedStates: readonly string[];
+  readonly numberFieldId: string;
+  /** Absent when the design does not say which fields bill the receipt. */
+  readonly quantity?: { readonly fieldId: string; readonly unitId: string };
+}
+
+/**
+ * OWNER-PURCHASE-2: every type of bill whose lines link to the receipt line
+ * `entityId` bills, itself included; a retired link still holds old bills.
+ * Null for a charge that is not a bill.
+ */
+export function billTypesOfReceiptLine(
+  model: VersionedNormalizedApplicationPackage,
+  entityId: string,
+  { deliveryLineEntityId }: { readonly deliveryLineEntityId: string },
+): ReceiptBillType[] | null {
+  const items = model.languageVersion === 'v6' ? (model.openItems ?? []) : [];
+  const own = items.find((item) => item.entityId === entityId);
+  if (!own) return null;
+  return items.flatMap((item) => {
+    if (item.direction !== own.direction || item.side !== own.side) return [];
+    const lineEntityId = model.relations.find(
+      (r) => r.relationId === item.lines?.relationId,
+    )?.sourceEntity.targetId;
+    const stateFieldId = model.stateMachines.find(
+      (m) => m.machineId === item.states.machineId,
+    )?.stateField.fieldId;
+    if (!item.lines || !lineEntityId || !stateFieldId) return [];
+    const link = chargeSourceView(model, item.entityId)?.terms.link;
+    return model.relations
+      .filter(
+        (r) =>
+          r.sourceEntity.targetId === lineEntityId &&
+          r.targetEntity.targetId === deliveryLineEntityId,
+      )
+      .map((r) => ({
+        entityId: item.entityId,
+        label:
+          model.entities.find((e) => e.entityId === item.entityId)?.label ??
+          'another type of bill',
+        lineEntityId,
+        parentRelationId: item.lines!.relationId,
+        receiptRelationId: r.relationId,
+        stateFieldId,
+        issuedStates: [
+          item.states.open,
+          item.states.partiallySettled,
+          item.states.settled,
+        ],
+        numberFieldId: item.numberFieldId,
+        ...(link?.sourceRelation === r.relationId && {
+          quantity: { fieldId: link.quantityField, unitId: link.unitField },
+        }),
+      }));
+  });
+}
+
+/** The issued bills among `rows`, or null when one cannot be counted. */
+export async function issuedOfType(
+  type: ReceiptBillType,
+  rows: readonly Pick<SemanticRecordDto, 'recordId'>[],
+  unit: string,
+  thisBill: string,
+  get: (
+    entityId: string,
+    recordId: string,
+    relations?: string[],
+  ) => Promise<SemanticRecordDto>,
+) {
+  const issued: { number: string; quantity: string }[] = [];
+  for (const row of rows) {
+    const line = await get(type.lineEntityId, row.recordId, [
+      type.parentRelationId,
+    ]);
+    const parent = reference(line, type.parentRelationId);
+    if (parent === thisBill) continue;
+    const bill = await get(type.entityId, parent);
+    if (!type.issuedStates.includes(value(bill, type.stateFieldId))) continue;
+    if (!type.quantity || value(line, type.quantity.unitId) !== unit)
+      return null;
+    issued.push({
+      number: value(bill, type.numberFieldId),
+      quantity: value(line, type.quantity.fieldId),
+    });
+  }
+  return issued;
+}
+
 // The page snapshot pins the definition and every governed record read.
 // No user cells come from the catalog query. Never call the privileged
 // stored evaluation or write its history while rendering a page.
 export function staffChargeSources(
   pool: Pool,
-  queries: Pick<SemanticQueryGateway, 'invoke'>,
+  queries: Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>,
 ) {
   return async (
     view: RequestRuntimeView,
@@ -108,10 +213,8 @@ export function staffChargeSources(
       },
     );
     if (!definition) return null;
-    const binding = chargeSourceView(
-      parseNormalizedApplicationPackageJson(definition),
-      header.entityId,
-    );
+    const model = parseNormalizedApplicationPackageJson(definition);
+    const binding = chargeSourceView(model, header.entityId);
     if (!binding) return null;
     const { terms, requestRelationId } = binding;
     const { link, source, rule, account } = terms;
@@ -235,11 +338,98 @@ export function staffChargeSources(
       seen.add(sibling.recordId);
       otherQuantities.push(quantity);
     }
+    // OWNER-PURCHASE-2: what other issued bills already bill of this receipt
+    // line, by the person's own list and get, over every type of bill.
+    const others = billTypesOfReceiptLine(model, rule.entityId, source);
+    const mayRead = async (queryId: string) =>
+      (await queries.previewEligibility(view, queryId, company)) === 'eligible';
+    // One bound for all types together.
+    let budget = 100;
+    const list = async (type: ReceiptBillType) => {
+      const queryId = queryOf(type.lineEntityId, 'list');
+      const q = registeredSemanticQueryFromPinnedView(view, queryId);
+      if (
+        !q ||
+        q.queryType !== 'list' ||
+        q.sourceEntityId !== type.lineEntityId ||
+        q.legalEntityScope?.cardinality !== 'exactlyOne'
+      )
+        return null;
+      const scope = {
+        recordId: receipt.recordId,
+        relationId: type.receiptRelationId,
+      };
+      const listed = requireSharedListResult<SemanticRecordDto>(
+        await queries.invoke(view, {
+          queryId,
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          arguments: {
+            [q.legalEntityScope.operand.parameterId]: company,
+            includeArchived: false,
+            list: {
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              cursor: null,
+              matchMode: 'substring',
+              pageSize: q.maximumResultCount,
+              search: '',
+              sort: [],
+              relationLabels: [],
+              referenceScope: scope,
+            },
+          },
+        }),
+      );
+      const applied = listed.listCoverage.referenceScope;
+      budget -= listed.records.length;
+      return listed.listCoverage.hasMore ||
+        budget < 0 ||
+        applied?.recordId !== scope.recordId ||
+        applied.relationId !== scope.relationId
+        ? null
+        : listed.records;
+    };
+    const elsewhere = others && {
+      issuedElsewhere: [] as { number: string; quantity: string }[],
+      uncountedBills: [] as (string | null)[],
+    };
+    for (const type of others ?? []) {
+      let label: string | null = null;
+      try {
+        // Asked first, so a person without it leaves no denied read behind.
+        if (
+          (await mayRead(queryOf(type.lineEntityId, 'list'))) &&
+          (await mayRead(queryOf(type.lineEntityId, 'get'))) &&
+          (await mayRead(queryOf(type.entityId, 'get')))
+        ) {
+          label = type.label;
+          const rows = await list(type);
+          const issued =
+            rows &&
+            (await issuedOfType(
+              type,
+              rows,
+              value(line, link.unitField),
+              header.recordId,
+              get,
+            ));
+          if (issued) {
+            elsewhere!.issuedElsewhere.push(...issued);
+            continue;
+          }
+        }
+      } catch {
+        // Named below: what was not read is never taken for nothing billed.
+      }
+      elsewhere!.uncountedBills.push(label);
+    }
     return {
       otherQuantities,
+      ...elsewhere,
       order: {
         quantity: value(request, source.orderQuantityFieldId),
         unit: value(request, source.orderUnitFieldId),
+        price: value(request, rule.order.unitPriceFieldId),
+        currency: value(order, rule.order.currencyFieldId),
       },
       receipt: {
         quantity: value(receipt, source.deliveryQuantityFieldId),

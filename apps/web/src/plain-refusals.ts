@@ -48,12 +48,19 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'INVENTORY_DOCUMENT_RETURN_QUANTITY',
 ]);
 
+export const PROGRESS_EXCEEDED =
+  'A line has a larger quantity than its source line still has left. Nothing was changed. Lower the quantity to what is left, or raise it on a new source record.';
+
 const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;
 const MAXIMUM_SENTENCE = 600;
 
 export function plainRefusalSentence(error: unknown): string | null {
   const ledger = ledgerRefusalSentence(error);
   if (ledger) return ledger;
+  // OWNER-PURCHASE-2: the database's own guard on quantities counted against
+  // a source line (an arrival against its order). It names no record.
+  if (error instanceof Error && error.message === 'PROGRESS_QUANTITY_EXCEEDED')
+    return PROGRESS_EXCEEDED;
   if (
     !(error instanceof Error) ||
     !('code' in error) ||

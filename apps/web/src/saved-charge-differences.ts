@@ -10,7 +10,10 @@ import {
 export function savedChargeDifferences({
   charge,
   receipt,
+  order,
   otherQuantities = [],
+  issuedElsewhere,
+  uncountedBills = [],
 }: ChargeSourceValues): string[] {
   const messages: string[] = [];
   const read = (value: string, scale: number) =>
@@ -65,6 +68,27 @@ export function savedChargeDifferences({
       );
     }
   }
+  // OWNER-PURCHASE-2: goods received at another price than was ordered.
+  if (
+    order.price !== undefined &&
+    order.currency === receipt.currency &&
+    order.unit === receipt.unit
+  ) {
+    const ordered = read(order.price, 18);
+    const cost = read(receipt.price, 18);
+    if (ordered !== null && cost !== null && ordered !== cost)
+      messages.push(
+        'The receipt is ' +
+          receipt.currency +
+          ' ' +
+          decimalDisplayText(
+            cost > ordered ? cost - ordered : ordered - cost,
+            18,
+          ) +
+          (cost > ordered ? ' higher' : ' lower') +
+          ' per unit than the original request.',
+      );
+  }
   const received = read(receipt.quantity, 9);
   if (received === null || received < 0n) return messages;
   let total = 0n;
@@ -86,5 +110,52 @@ export function savedChargeDifferences({
         ' above its saved quantity.',
     );
   }
+  // OWNER-PURCHASE-2: the same arrival billed twice.
+  let issued = 0n;
+  for (const other of issuedElsewhere ?? []) {
+    const quantity = read(other.quantity, 9);
+    if (quantity === null || quantity < 0n) return messages;
+    issued += quantity;
+  }
+  if (issued > 0n) {
+    const left = received > issued ? received - issued : 0n;
+    messages.push(
+      'Already billed on ' +
+        [...new Set(issuedElsewhere!.map((other) => other.number))].join(', ') +
+        ': ' +
+        decimalDisplayText(issued, 9) +
+        ' ' +
+        charge.unit +
+        ' of this receipt line.' +
+        // What is left is known only when every type of bill was counted.
+        (uncountedBills.length
+          ? ''
+          : ' ' +
+            decimalDisplayText(left, 9) +
+            ' ' +
+            charge.unit +
+            ' left to bill.'),
+    );
+  }
+  const named = uncountedBills.filter((label) => label !== null);
+  if (named.length)
+    messages.push(
+      'Not counted here: ' +
+        named.join(', ') +
+        '. More of this receipt line may already be billed there.',
+    );
+  if (uncountedBills.includes(null))
+    messages.push(
+      'Bills you cannot read are not counted here. More of this receipt line may already be billed.',
+    );
+  // Said only when every other issued bill of this line could be read.
+  if (issuedElsewhere && !uncountedBills.length && total + issued < received)
+    messages.push(
+      'This charge leaves ' +
+        decimalDisplayText(received - issued - total, 9) +
+        ' ' +
+        charge.unit +
+        ' of this receipt line unbilled.',
+    );
   return messages;
 }
