@@ -303,7 +303,7 @@ export function composeServingGateways(
       runtimePool,
       commercialReadModelWithInventoryCost,
     ),
-    [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel,
+    [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel(runtimePool),
     // A receipt's lines with what each can still reverse (ORDER-PARITY).
     [RECEIVING_CAPABILITY_ID]: receivingReadModel,
     [INVENTORY_POSTING_CAPABILITY_ID]: inventoryCountReadModel,

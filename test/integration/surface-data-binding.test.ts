@@ -12815,7 +12815,9 @@ test('inventory valuation executes declared scoped dependencies, pages history a
     undefined,
     undefined,
     undefined,
-    { 'northstar.inventory:capability.valuation': inventoryValuationReadModel },
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
+    },
   );
   const query = registeredSemanticQueryFromPinnedView(
     f.view,
@@ -15939,7 +15941,7 @@ test('VALUATION: shipment and invoice costs follow declared line references; pol
     undefined,
     undefined,
     {
-      'northstar.inventory:capability.valuation': inventoryValuationReadModel,
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
       'northstar.sales:capability.commercial':
         commercialReadModelWithInventoryCost,
     },
@@ -16102,7 +16104,9 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     undefined,
     undefined,
     undefined,
-    { 'northstar.inventory:capability.valuation': inventoryValuationReadModel },
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
+    },
   );
   const read = async (local: string, recordId: string) => {
     const query = registeredSemanticQueryFromPinnedView(

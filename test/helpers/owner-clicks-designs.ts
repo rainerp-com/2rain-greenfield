@@ -88,7 +88,7 @@ const PREPARE_WAIT = 180_000;
  * creates and the count of its other changes); it is returned, so Decisions
  * is searched by the same words.
  */
-async function saveAndSend(
+export async function saveAndSend(
   o: OwnerClicks,
   name: string,
   title: string,
