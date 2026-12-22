@@ -90,6 +90,7 @@ $$;
 
 -- Every column where the platform records a person, a decider, a signer, the owner of
 -- a yes or somebody who holds rights: a robot is refused there, whatever wrote the row.
+-- Rows that reference a staff account (sessions, proofs, inbox, time) need no more.
 CREATE FUNCTION north_star_internal.standing_never_a_person() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE written jsonb := to_jsonb(NEW); named text; BEGIN
@@ -106,13 +107,15 @@ DO $$ DECLARE x record; BEGIN
     ('release_executor_authority_events', '{principal_id,changed_by}'),
     -- deciders, approvers, signers, holders
     ('release_approvals', '{approving_human_id,initiating_human_id,issuing_actor_id}'),
-    ('staff_decision_proofs', '{principal_id}'), ('ai_employee_issuances', '{human_id}'),
+    ('ai_employee_issuances', '{human_id}'),
     ('ai_employee_decisions', '{decided_by}'), ('ai_settings', '{set_by}'),
     ('record_move_approvals', '{decided_by}'), ('record_move_approval_decisions', '{decided_by,requested_by}'),
     ('workflow_pending_approvals', '{decided_by}'), ('workflow_retry_decisions', '{decided_by}'),
     ('record_import_decisions', '{principal_id}'), ('record_template_reviews', '{principal_id}'),
     ('tax_catalog_reviews', '{principal_id}'), ('connection_mapping_confirmations', '{confirmed_by}'),
-    ('signature_outcomes', '{signer_principal_id}'), ('schedules', '{owner_principal_id}'),
+    ('fixed_asset_account_settings', '{set_by}'), ('staff_activation_settings', '{set_by}'),
+    ('release_activation_history', '{approving_human_id,initiating_human_id}'),
+    ('workflow_activation_watermarks', '{approver_id}'), ('signature_outcomes', '{signer_principal_id}'), ('schedules', '{owner_principal_id}'),
     -- a person's yes, spent by the writer it was given to (amendment 7, invariant S10)
     ('confirmation_grants', '{principal_id}'), ('ledger_approval_grants', '{principal_id,human_id}'),
     ('open_item_approval_grants', '{principal_id,human_id}'), ('booking_approval_grants', '{principal_id,human_id}'),

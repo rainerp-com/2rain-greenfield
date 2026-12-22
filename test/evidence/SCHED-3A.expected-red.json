@@ -1,0 +1,466 @@
+{
+  "version": 1,
+  "packet": "SCHED-3A",
+  "entries": [
+    {
+      "name": "sched-3a-never-human",
+      "claim": "A robot is recorded as AUTOMATION; a row that calls it HUMAN is refused in the write.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "    OR NEW.execution_principal_kind <> (CASE WHEN robot THEN 'AUTOMATION' ELSE 'AGENT' END)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:a robot is recorded as AUTOMATION for its holder, and never as a person)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a robot is recorded as AUTOMATION for its holder, and never as a person",
+          "expected": "as HUMAN"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-acts-for-the-holder",
+      "claim": "The initiating and delegating person of a run is its authority’s holder, never another person.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "    OR NEW.delegating_principal_kind IS DISTINCT FROM 'HUMAN' OR NEW.delegating_principal_id IS DISTINCT FROM a.holder_principal_id\n    OR NEW.initiating_human_id IS DISTINCT FROM a.holder_principal_id\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:a robot is recorded as AUTOMATION for its holder, and never as a person|an AI routine writes only under an authority issued to that same AI employee)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a robot is recorded as AUTOMATION for its holder, and never as a person",
+          "expected": "for nobody"
+        },
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "an AI routine writes only under an authority issued to that same AI employee",
+          "expected": "another holder’s authority is refused"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-no-approving-person",
+      "claim": "A run never names an approving person, its holder included (S10).",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "  IF NEW.approving_human_id IS NOT NULL THEN RAISE EXCEPTION 'standing.needsAPerson'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:a robot is recorded as AUTOMATION for its holder, and never as a person)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a robot is recorded as AUTOMATION for its holder, and never as a person",
+          "expected": "a named approving person is refused"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-never-a-person-column",
+      "claim": "No column that records a person, a decider or a right takes a robot.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "    IF platform.is_standing_robot(NEW.tenant_id, (written->>named)::uuid) THEN",
+      "replacement": "    IF false THEN",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:a robot is refused in every column that records a person or their yes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a robot is refused in every column that records a person or their yes",
+          "expected": "standing.notAPerson"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-no-booking-yes",
+      "claim": "A robot is never given a person’s one-time yes for a booking step (S10).",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "('booking_approval_grants', '{principal_id,human_id}'),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:no run is ever given a person’s yes: ledger, open item, stock, custody and booking \\(S10\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "no run is ever given a person’s yes: ledger, open item, stock, custody and booking (S10)",
+          "expected": "booking: a robot was given the holder's yes"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-one-person-predicate",
+      "claim": "The shared predicate counts a robot as not a person, so it is no approver (amendment 10).",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "platform.is_ai_employee(t, e, p) OR platform.is_standing_robot(t, p)",
+      "replacement": "platform.is_ai_employee(t, e, p)",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:every place that asks whether somebody is a person answers no for a robot)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "every place that asks whether somebody is a person answers no for a robot",
+          "expected": "took a robot for a person"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-no-minted-yes",
+      "claim": "The process never signs a confirmation for work with nobody present.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    if (standingAuthorityOf(trustedContextForRequestRuntimeView(view)))\n      throw new SemanticOperationConfirmationRequiredError(operationId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/standing-authority-run.test.ts"],
+        "namePattern": "^(?:a leased occurrence acts through the gateways for its holder, within its list, and never past a step that needs a person)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority-run.test.ts",
+          "name": "a leased occurrence acts through the gateways for its holder, within its list, and never past a step that needs a person",
+          "expected": "subtest"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-actor-automation",
+      "claim": "The host records a run as AUTOMATION; recorded as HUMAN the database refuses the write.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "standing.executor === 'robot' ? 'AUTOMATION' : 'AGENT'",
+      "replacement": "standing.executor === 'robot' ? 'HUMAN' : 'AGENT'",
+      "test": {
+        "files": ["test/postgres/standing-authority-run.test.ts"],
+        "namePattern": "^(?:a leased occurrence acts through the gateways for its holder, within its list, and never past a step that needs a person)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority-run.test.ts",
+          "name": "a leased occurrence acts through the gateways for its holder, within its list, and never past a step that needs a person",
+          "expected": "subtest"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-proof-required",
+      "claim": "An authority goes live only on its holder’s own consumed proof for that authority.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "  IF NEW.state = 'live' AND NOT EXISTS (",
+      "replacement": "  IF false AND NOT EXISTS (",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:only the holder’s own signed decision makes an authority live)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "only the holder’s own signed decision makes an authority live",
+          "expected": "another authority’s proof is refused"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-live-rights",
+      "claim": "The holder’s rights are read now: a revoked membership gives nothing.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "     AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n",
+      "replacement": "     AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:the live check cuts the holder’s rights to the list and the company)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "the live check cuts the holder’s rights to the list and the company",
+          "expected": "a right the holder lost a moment ago is refused"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-list-ceiling",
+      "claim": "A right the holder has but did not list is not the run’s.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "      WHERE (x->>'permission', x->>'resource') = (permission, resource)\n",
+      "replacement": "      WHERE true\n",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:the live check cuts the holder’s rights to the list and the company)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "the live check cuts the holder’s rights to the list and the company",
+          "expected": "a right the holder has but did not list is refused"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-list-by-operation",
+      "claim": "A listed permission answers only for the operation it was listed with.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "(x->>'operation' IS NULL OR x->>'operation' = operation)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:the live check cuts the holder’s rights to the list and the company)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "the live check cuts the holder’s rights to the list and the company",
+          "expected": "a listed permission answers for its own operation only"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-live-company",
+      "claim": "The live check answers for the authority’s own company only.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "(a.holder_principal_id, a.company_id) IS DISTINCT FROM (holder, company)",
+      "replacement": "a.holder_principal_id IS DISTINCT FROM holder",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:the live check cuts the holder’s rights to the list and the company)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "the live check cuts the holder’s rights to the list and the company",
+          "expected": "another company is refused"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-never-a-shared-read",
+      "claim": "A run’s decision is never answered from an invocation’s shared read.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "agent || standing || lockedClient || this.grantCeiling",
+      "replacement": "agent || lockedClient || this.grantCeiling",
+      "test": {
+        "files": ["test/postgres/standing-authority-run.test.ts"],
+        "namePattern": "^(?:a leased occurrence acts through the gateways for its holder, within its list, and never past a step that needs a person)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority-run.test.ts",
+          "name": "a leased occurrence acts through the gateways for its holder, within its list, and never past a step that needs a person",
+          "expected": "subtest"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-loss-is-remembered",
+      "claim": "A lost right suspends the authority for good; rights that come back restart nothing.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "    IF reason IS NOT NULL THEN\n",
+      "replacement": "    IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:losing a right, the company, the seat or the account stops it for good)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "losing a right, the company, the seat or the account stops it for good",
+          "expected": "suspended: right"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-ended-refused",
+      "claim": "An ended authority writes nothing.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "  IF a.state IS DISTINCT FROM 'live' OR executor IS NULL\n",
+      "replacement": "  IF executor IS NULL\n",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:any owner ends it at once; another takes over by their own new authority)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "any owner ends it at once; another takes over by their own new authority",
+          "expected": "standing.notOpen"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-guard-list",
+      "claim": "The audit guard refuses an operation that is not on the list.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "    THEN RAISE EXCEPTION 'standing.notListed'; END IF;",
+      "replacement": "    THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:the audit guard refuses another operation, another company and a write that names none)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "the audit guard refuses another operation, another company and a write that names none",
+          "expected": "standing.notListed"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-guard-other-company",
+      "claim": "The audit guard refuses a write in another company.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "  IF written IS DISTINCT FROM a.company_id::text THEN",
+      "replacement": "  IF written IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:the audit guard refuses another operation, another company and a write that names none)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "the audit guard refuses another operation, another company and a write that names none",
+          "expected": "standing.otherCompany"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-guard-no-company",
+      "claim": "The audit guard refuses a write that names no company.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "  IF written IS DISTINCT FROM a.company_id::text THEN",
+      "replacement": "  IF written IS NOT NULL AND written IS DISTINCT FROM a.company_id::text THEN",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:the audit guard refuses another operation, another company and a write that names none)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "the audit guard refuses another operation, another company and a write that names none",
+          "expected": "a write that names no company is refused"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-stale-lease",
+      "claim": "Only the current lease token carries a write; a stale claimer’s is refused.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "o.state = 'claimed' AND o.lease_token = token AND",
+      "replacement": "o.state = 'claimed' AND",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:a lease that is stale, finished, paused or of an edited schedule carries nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a lease that is stale, finished, paused or of an edited schedule carries nothing",
+          "expected": "a stale claimer"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-expired-lease",
+      "claim": "A lease that ran out carries nothing.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "      AND o.lease_until > greatest(s.due_floor, clock_timestamp())\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:a lease that is stale, finished, paused or of an edited schedule carries nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a lease that is stale, finished, paused or of an edited schedule carries nothing",
+          "expected": "the lease ran out"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-pause-outlives-resume",
+      "claim": "A pause stops the running lease even after a quick resume.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": " AND o.stop_on_expiry IS NULL\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:a lease that is stale, finished, paused or of an edited schedule carries nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a lease that is stale, finished, paused or of an edited schedule carries nothing",
+          "expected": "a pause outlives a quick resume"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-signed-revision",
+      "claim": "What was signed is what runs: an edited schedule needs a new yes.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "      AND o.schedule_revision = a.schedule_revision\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:a lease that is stale, finished, paused or of an edited schedule carries nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a lease that is stale, finished, paused or of an edited schedule carries nothing",
+          "expected": "an edited schedule needs a new yes"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-guard-under-lock",
+      "claim": "A write waits for a stop or a loss that is under way, and is then refused.",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "  a := north_star_internal.standing_open_here(true);\n  IF a.authority_id IS NULL OR a.authority_id IS",
+      "replacement": "  a := north_star_internal.standing_open_here(false);\n  IF a.authority_id IS NULL OR a.authority_id IS",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:two connections: a right lost between two writes stops the second|two connections: ended while a write waits is refused; a write under way finishes first)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "two connections: a right lost between two writes stops the second",
+          "expected": "never waited"
+        },
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "two connections: ended while a write waits is refused; a write under way finishes first",
+          "expected": "never waited"
+        }
+      ]
+    },
+    {
+      "name": "sched-3a-requester-is-the-holder",
+      "claim": "What a run submits is requested by its holder, who then cannot approve it (amendment 12).",
+      "file": "db/migrations/0237_standing_authority.sql",
+      "original": "    NEW.requested_by := a.holder_principal_id; END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:what a run submits for approval is requested by its holder, in its company, for a listed operation)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "what a run submits for approval is requested by its holder, in its company, for a listed operation",
+          "expected": "the holder is the requester"
+        }
+      ]
+    }
+  ]
+}
