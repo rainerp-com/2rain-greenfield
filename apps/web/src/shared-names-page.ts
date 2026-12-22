@@ -20,7 +20,7 @@ import {
  * ordinary page reads is still named here, with "not shown to you". This file
  * reads; the component registry writes the page (`renderSharedNames`).
  */
-const PAGE_SIZE = 50;
+export const SHARED_NAMES_PAGE_SIZE = 50;
 const LAST_PAGE = 20;
 
 export interface SharedNamesPage {
@@ -156,7 +156,7 @@ export async function sharedNamesPage(
           schemaVersion: SHARED_LIST_QUERY_VERSION,
           cursor,
           matchMode: 'substring',
-          pageSize: Math.min(PAGE_SIZE, query.maximumResultCount),
+          pageSize: Math.min(SHARED_NAMES_PAGE_SIZE, query.maximumResultCount),
           relationLabels: [],
           search,
           sort: [{ fieldId: nameField, direction: 'ascending' }],

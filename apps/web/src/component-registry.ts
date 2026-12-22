@@ -193,7 +193,10 @@ import type {
 import type { StaffRefundScreen } from './staff-refund-screen.js';
 import type { StarterNames } from '@north-star/customization';
 import type { StarterRequest, StarterScreen } from './starter-screen.js';
-import type { SharedNamesPage } from './shared-names-page.js';
+import {
+  SHARED_NAMES_PAGE_SIZE,
+  type SharedNamesPage,
+} from './shared-names-page.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
   OWNER_BUILT_HIDDEN,
@@ -2386,6 +2389,9 @@ export function renderSharedNames(
           .join('')}</tr>`;
       })
       .join('')}</tbody></table></div>` +
+    (!data.more && data.total > data.page * SHARED_NAMES_PAGE_SIZE
+      ? '<p role="note">This list stops here. Search to find the other records.</p>'
+      : '') +
     `<nav aria-label="Pages">${data.page > 1 ? `<a href="${page(data.page - 1)}">Previous</a> ` : ''}${data.more ? `<a href="${page(data.page + 1)}">Next</a>` : ''}</nav>`
   );
 }

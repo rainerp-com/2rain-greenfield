@@ -19,6 +19,7 @@ import {
   sharedNameTypes,
 } from '../../packages/canonical-model/src/index.js';
 import { OPERATION_READER_MAXIMUM } from '../../packages/canonical-model/src/reader-rungs.js';
+import { renderSharedNames } from '../../apps/web/src/component-registry.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
 import { DRAFTER_KINDS } from '../../packages/customization/src/ai-draft-kinds.js';
 import { CustomizationPatchSchema } from '../../packages/customization/src/patch.js';
@@ -254,4 +255,27 @@ test('all permissions with the box is refused, and the drafter can draft the box
   );
   assert.equal(SHARED_NAMES_PERMISSION_ID.split(':')[0], 'northstar.runtime');
   assert.equal(SHARED_NAMES_RESOURCE_ID.split(':')[0], 'northstar.runtime');
+});
+
+test('the names page says when more records exist than it lists', () => {
+  const html = (page: number, more: boolean, total: number) =>
+    renderSharedNames(
+      'Contacts',
+      {
+        kind: 'list',
+        fields: [{ fieldId: 'name', shown: true }],
+        rows: [{ recordId: 'a', values: ['Customer A'] }],
+        search: '',
+        page,
+        more,
+        total,
+      },
+      new URL('http://localhost/?surface=x'),
+      () => 'Name',
+      () => null,
+    );
+  const stops = /This list stops here\. Search to find the other records\./u;
+  assert.match(html(20, false, 1001), stops);
+  assert.doesNotMatch(html(20, false, 1000), stops);
+  assert.doesNotMatch(html(1, true, 1001), stops);
 });

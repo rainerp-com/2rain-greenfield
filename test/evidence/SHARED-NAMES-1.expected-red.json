@@ -165,8 +165,8 @@
       "name": "shared-names-hidden-field-searched",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
       "claim": "A search looks only in what is shown: were the whole definition searched, which records answer would tell the hidden text.",
-      "original": "if (namesOnly) definition = namesOnlyDefinition(view, definition);",
-      "replacement": "if (namesOnly) void namesOnlyDefinition(view, definition);",
+      "original": "if (namesOnly) definition = namesOnlyDefinition(definition);",
+      "replacement": "if (namesOnly) void namesOnlyDefinition(definition);",
       "test": {
         "files": ["test/postgres/shared-names.test.ts"],
         "namePattern": "a one-company role that sees shared names"
