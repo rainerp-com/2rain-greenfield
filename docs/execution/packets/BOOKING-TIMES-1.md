@@ -25,10 +25,10 @@ Branch `packet/BOOKING-TIMES-1` from `origin/packet/UNIT-STOCK-2` 2d908bb89, joi
 
 ## Gates (lane, Node 22.22.2, sandbox PostgreSQL, fake docker)
 - Typecheck, eslint and prettier on touched files, `regen-shared --check`, manifest validation (4884 entries): green.
-- Unit and architecture, 28 or so files touching these areas: 247 passed, 1 red: hygiene's matrix-lock test, which needs a real `docker ps` (also red in UNIT-STOCK-1 and 2).
+- Unit and architecture, 17 files touching these areas: 247 passed, 1 red: hygiene's matrix-lock test, which needs a real `docker ps` (also red in UNIT-STOCK-1 and 2).
 - PostgreSQL, 0 failed: `booking-times` 4/4 (new), `owner-clicks-unit-stock` 1/1 (extended), `billing-binding-possession` 16 (one case added), `unit-stock-books` 7 (one check added).
 - Neighbours, 0 failed: `booking-slot-ui` 3, `-ui-states` 6, `-ui-tasks` 4, `-ui-states-set` 1, `booking-slot-tracked` 2, `booking-start-guard` 4, `booking-commitments` 41, `unit-stock-custody` 17, `unit-stock-publish` 1, `staff-field-preview` 5.
-- LASTCHANGE
+- After the last code change (words for a time before the books start): types, lint, `booking-slot-ui` (unit), `unit-stock-books`, `booking-times` and `unit-stock-custody` were run again. The clicked journey, the other neighbours and the six controls ran on the commit before it.
 
 ## Not verified
 Full CI. A pool booking's stated time through the page (the engine path and the field are the same; only a unit was driven). A class: see gaps.
