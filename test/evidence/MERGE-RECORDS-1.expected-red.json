@@ -58,6 +58,16 @@
           "file": "test/postgres/merge-stock.test.ts",
           "name": "what a merge moved is valued only for a person who may read every cost behind it",
           "expected": "'refused'"
+        },
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "goods received and not billed yet keep the part where it is",
+          "expected": "'refused'"
+        },
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "stock never comes back under a part that was merged away",
+          "expected": "'refused'"
         }
       ]
     },
@@ -114,6 +124,21 @@
           "file": "test/postgres/merge-records.test.ts",
           "name": "an order opened after the preview refuses the confirmation",
           "expected": "an open order was left pointing at the merged record"
+        },
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "a purchase order written at the same moment as the merge is seen by it",
+          "expected": "the merge went through beside a document that names the record"
+        },
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "an order without a customer price rule written at the same moment as the merge is seen by it",
+          "expected": "the merge went through beside a document that names the record"
+        },
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "a line of a purchase order written at the same moment as the merge is seen by it",
+          "expected": "the merge went through beside a document that names the record"
         }
       ]
     },
