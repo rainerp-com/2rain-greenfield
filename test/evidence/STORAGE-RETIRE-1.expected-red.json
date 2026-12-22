@@ -22,19 +22,19 @@
     },
     {
       "name": "retired-never-was-live",
-      "claim": "Nothing that may have been live is reinterpreted as inert: a target that any generation took into an attempt is never accounted from its retired siblings. The mutant drops the sibling clause; the retired sibling accounts the column and the check passes.",
+      "claim": "Nothing that was ever live is reinterpreted as inert. Restated by STORAGE-ON-1: a go-live that never switched is explained by its own plan, so the guard is the activation history: a past go-live, whose generation stays READY_TO_SWAP for good, is skipped. The mutant drops that skip; a column only a formerly live release declares is silently accepted.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
-      "original": "             AND NOT (sibling.state = ANY($1::text[]))\n",
-      "replacement": "             AND NOT (sibling.state = ANY($1::text[])) AND false\n",
+      "original": "      if (settledAway.has(row.target_release_id)) continue;\n",
+      "replacement": "",
       "test": {
-        "files": ["test/postgres/module-storage-retired-generation.test.ts"],
-        "namePattern": "a field staged for a change that never went live"
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"],
+        "namePattern": "a release the history shows was swapped away from is never read as a refused change"
       },
       "kills": [
         {
-          "file": "test/postgres/module-storage-retired-generation.test.ts",
-          "name": "a field staged for a change that never went live blocks no other storage change",
-          "expected": "rule 2: a target a sibling took into an attempt stays unaccounted"
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a release the history shows was swapped away from is never read as a refused change",
+          "expected": "a past go-live is never read as one that failed"
         }
       ]
     },

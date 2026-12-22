@@ -43,11 +43,10 @@ import {
 } from '../helpers/staff-record-pages.js';
 import { PURCHASE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 
-// OWNER-JOURNEYS-5, the purchase clicked by the owner alone. Three hosting
+// OWNER-JOURNEYS-5, the purchase clicked by the owner alone. Two hosting
 // steps come first (BATCH-250B, review R1): the hosting company installed
-// the company, invited the owner and switched on drafting of storage changes
-// (STAFF_ERP_DRAFTING=on; the operations page says to keep no-storage until
-// its switch-on list is closed). The staff ERP and the identity service run as a
+// the company and invited the owner. Changes that add storage are sent for
+// review by default (STORAGE-ON-1; STAFF_ERP_DRAFTING is unset). The staff ERP and the identity service run as a
 // deployment runs them, each its own `staff-main.ts` process with its own
 // database login, beside the staff worker process; the test's listeners
 // only forward requests. In one Chromium page the owner enrols, signs in,

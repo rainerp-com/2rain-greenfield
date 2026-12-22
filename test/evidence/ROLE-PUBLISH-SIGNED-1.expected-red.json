@@ -113,7 +113,7 @@
     {
       "name": "role-submitted-after-author-lost-permission",
       "claim": "Review fix C1(a): a saved role is not sent for review once its author no longer holds one of its permissions; nothing is prepared.",
-      "file": "db/migrations/0207_staff_review_requests.sql",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
       "original": "    ELSIF k.patch_kind='saveStaffRole' AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION\n",
       "replacement": "    ELSIF false AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION\n",
       "test": {
