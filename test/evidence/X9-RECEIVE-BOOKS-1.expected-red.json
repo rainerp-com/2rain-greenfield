@@ -131,7 +131,7 @@
     {
       "name": "receipt-books-hold",
       "claim": "Separate closed ledger days from open days.",
-      "file": "db/migrations/0169_document_receipt_books.sql",
+      "file": "db/migrations/0224_unit_stock_books.sql",
       "original": "THEN held:='ledgerClosed';",
       "replacement": "THEN held:='missingMap';",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "receipt-books-asset",
       "claim": "Post a receipt journal for nonzero lines only.",
-      "file": "db/migrations/0169_document_receipt_books.sql",
+      "file": "db/migrations/0224_unit_stock_books.sql",
       "original": "IF total=0 THEN",
       "replacement": "IF total>=0 THEN",
       "test": {

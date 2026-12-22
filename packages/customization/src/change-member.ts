@@ -248,10 +248,21 @@ function lifecyclePhrase(member: { readonly kind: string }): string | null {
   return m.stock === undefined ? null : 'Changes what actions do to held stock';
 }
 
+/** UNIT-STOCK-2: a booking role's stock setting, or null for its Tasks. */
+function slotStockPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('stock' in choices)) return null;
+  return choices.stock === null
+    ? 'Stops moving stock with a booking role'
+    : 'Moves stock with a booking role';
+}
+
 /** "Adds the field “Due date”", or the kind's phrase alone. */
 export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
     lifecyclePhrase(member) ??
+    slotStockPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)
       ? MEMBER_KINDS[member.kind as ChangeSetMember['kind']]
       : undefined) ??
@@ -276,12 +287,14 @@ export function changeKindEffects(
 /**
  * The effects a member always has: its kind's ([] when its kind has no
  * entry), plus `stock` for an `extendLifecycle` that carries the owner's
- * stock answer (BATCH-249A, HOLD-EDIT-1 review I9).
+ * stock answer (BATCH-249A, HOLD-EDIT-1 review I9), and `stock` and
+ * `permission` for a booking role's stock setting (UNIT-STOCK-2).
  */
 export function changeMemberKindEffects(member: {
   readonly kind: string;
 }): readonly ChangeSetEffect[] {
   const byKind = changeKindEffects(member.kind) ?? [];
+  if (slotStockPhrase(member) !== null) return ['permission', 'stock'];
   const carriesStock =
     member.kind === 'extendLifecycle' &&
     (member as { readonly stock?: unknown }).stock !== undefined;

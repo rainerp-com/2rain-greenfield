@@ -6,6 +6,7 @@ export {
   type EditableChargeChoice,
 } from './editable-charge.js';
 export * from './linked-document-draft.js';
+export * from './stocked-booking-draft.js';
 export {
   customerCreditRefundPreview,
   refundReferenceTargets,
@@ -81,6 +82,15 @@ export {
   draftResourceEligibility,
 } from './booking-rules.js';
 export { draftBookingClass } from './booking-class.js';
+export {
+  SLOT_STOCK_SENTENCES,
+  draftSlotStock,
+  slotStockIds,
+  slotStockRevision,
+  slotStockSentence,
+  slotStockTargets,
+  type SlotStockTarget,
+} from './booking-slot-stock.js';
 export {
   BOOKING_SLOT_REFUSALS,
   availabilityIds,

@@ -59,7 +59,7 @@
     {
       "name": "document-books-retire",
       "claim": "Wait for a retiring account before deciding that a return may post.",
-      "file": "db/migrations/0169_document_receipt_books.sql",
+      "file": "db/migrations/0224_unit_stock_books.sql",
       "original": "AND account_id IN (b.asset_account,counter_account) ORDER BY account_id FOR SHARE;",
       "replacement": "AND account_id IN (b.asset_account,counter_account) ORDER BY account_id;",
       "test": {
