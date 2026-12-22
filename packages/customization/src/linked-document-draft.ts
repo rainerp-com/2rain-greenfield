@@ -26,7 +26,9 @@ import {
   catalogDefinition,
   draftLineBilling,
   lineBillingKey,
+  lineBillingMember,
   lineBillingTargets,
+  takenBillingTargets,
 } from './document-generation-draft.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
 import {
@@ -347,6 +349,10 @@ export function draftLinkedDocument(
     readonly invoice?: {
       readonly label: string;
       readonly amountLabel: string;
+      /** BILL-TAKEN-1: the price of one unit. Named, the order bills what
+       * it took at this price and compares it with `amountLabel`; absent, it
+       * bills each line's whole amount once (earlier proposals). */
+      readonly priceLabel?: string;
       readonly prefix: string;
     };
   },
@@ -401,7 +407,8 @@ export function draftLinkedDocument(
       (document.stock !== 'demandAndTake' &&
         document.stock !== 'demandAndTakeWithCost') ||
       Object.keys(invoice).some(
-        (key) => !['label', 'amountLabel', 'prefix'].includes(key),
+        (key) =>
+          !['label', 'amountLabel', 'priceLabel', 'prefix'].includes(key),
       ) ||
       typeof invoice.label !== 'string' ||
       !invoice.label.trim() ||
@@ -412,7 +419,15 @@ export function draftLinkedDocument(
       columns.filter(
         (c) =>
           c.format === 'money' && c.label.trim() === invoice.amountLabel.trim(),
-      ).length !== 1)
+      ).length !== 1 ||
+      (invoice.priceLabel !== undefined &&
+        (typeof invoice.priceLabel !== 'string' ||
+          invoice.priceLabel.trim() === invoice.amountLabel.trim() ||
+          columns.filter(
+            (c) =>
+              c.format === 'money' &&
+              c.label.trim() === invoice.priceLabel!.trim(),
+          ).length !== 1)))
   )
     return null;
   if (
@@ -820,19 +835,27 @@ export function draftLinkedDocument(
         entity.replace(':entity.', ':relation.') +
         '_' +
         slug(headerReference.label.trim());
-      const choices = lineBillingTargets(model).filter(
+      const price =
+        invoice.priceLabel === undefined
+          ? undefined
+          : lineAmountId(entity, invoice.priceLabel);
+      const choices = (
+        price === undefined
+          ? lineBillingTargets(model)
+          : takenBillingTargets(model)
+      ).filter(
         (t) =>
           t.source === entity &&
           t.document === bill &&
           t.customer === customer &&
-          t.amount === amount,
+          t.amount === (price ?? amount),
       );
       if (choices.length !== 1) return null;
-      const { member } = draftLineBilling(
-        choices,
-        lineBillingKey(choices[0]!),
-        'Bill lines',
-      );
+      const member =
+        price === undefined
+          ? draftLineBilling(choices, lineBillingKey(choices[0]!), 'Bill lines')
+              .member
+          : lineBillingMember(choices[0]!, 'Bill what was taken', amount);
       return { ...order, patches: [...enlarged.patches, member] };
     }
     const patches = [...change.patches, lifecycle, flow];
@@ -2111,19 +2134,25 @@ export function matchesLinkedDocument(
       bill?.kind !== 'addRecordType' ||
       item?.kind !== 'declareOpenItem' ||
       generation?.kind !== 'declareDocumentGeneration' ||
-      generation.target.kind !== 'bill' ||
-      generation.target.lines.kind !== 'relation'
+      generation.target.kind !== 'bill'
     )
       return false;
-    const amount = generation.target.lines.amount;
-    const column = columns.find(
-      (c) =>
-        c.format === 'money' && lineAmountId(link.entity, c.label) === amount,
+    const billed = generation.target.lines;
+    const money = (fieldId: string | undefined) =>
+      columns.find(
+        (c) =>
+          c.format === 'money' &&
+          lineAmountId(link.entity, c.label) === fieldId,
+      );
+    const column = money(
+      billed.kind === 'taken' ? billed.total : billed.amount,
     );
-    if (!column) return false;
+    const price = billed.kind === 'taken' ? money(billed.price) : undefined;
+    if (!column || (billed.kind === 'taken' && !price)) return false;
     invoice = {
       label: bill.label,
       amountLabel: column.label,
+      ...(price && { priceLabel: price.label }),
       prefix: item.numbering.prefix,
     };
   }

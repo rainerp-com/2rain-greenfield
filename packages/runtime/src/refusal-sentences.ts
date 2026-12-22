@@ -331,6 +331,8 @@ export function personFacingRefusal(
   const code = refusalCode(error);
   if (!code) return null;
   const details = refusalDetails(error);
+  const supply = supplyRefusalSentence(error);
+  if (supply) return { code, sentence: supply, details };
   if (code.startsWith('booking.')) {
     const operation = context.operation ?? '';
     const found = bookingRefusal(
@@ -363,4 +365,24 @@ export function bookingVerb(operation: string): string {
       } as Record<string, string>
     )[operation] ?? operation
   );
+}
+
+/**
+ * BILL-TAKEN-1: the database's refusals of a billed stock quantity (0223), in
+ * plain words. They name no record: the press names the line and the bill
+ * itself when it can see the reason before it writes.
+ */
+export const SUPPLY_REFUSALS: Readonly<Record<string, string>> = Object.freeze({
+  'openItem.supplyOverTaken':
+    'Some of what this bill charges for has come back to stock. Press the billing button on the record it came from again, then issue the bill.',
+  'openItem.supplyReturnedUnsettled':
+    'Goods already billed on this line came back. Void that bill before billing more of the line.',
+  'openItem.supplyBilledOtherWay':
+    'This line is already billed another way, in full or by what was taken. Void that bill first.',
+});
+
+export function supplyRefusalSentence(error: unknown): string | null {
+  return error instanceof Error && Object.hasOwn(SUPPLY_REFUSALS, error.message)
+    ? SUPPLY_REFUSALS[error.message]!
+    : null;
 }

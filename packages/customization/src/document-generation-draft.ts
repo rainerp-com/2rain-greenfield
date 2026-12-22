@@ -11,6 +11,7 @@ import {
   normalizeApplicationPackage,
   VersionedNormalizedApplicationPackageSchema,
   type VersionedNormalizedApplicationPackage,
+  lineStockBindings,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 
@@ -765,9 +766,17 @@ export interface LineBillingTarget {
   readonly amount: string;
   readonly currency: { fieldId: string } | { code: string };
   readonly description: string;
+  /** BILL-TAKEN-1: `amount` is the price of one unit, billed for what the
+   * lines took from stock; `describe` is the bill line's text field. */
+  readonly taken?: { readonly describe?: string };
 }
 
-function lineBillingMember(t: LineBillingTarget, label: string) {
+/** `total`: the line's typed total a taken bill is compared with. */
+export function lineBillingMember(
+  t: LineBillingTarget,
+  label: string,
+  total?: string,
+) {
   return DeclareDocumentGenerationSchema.parse({
     kind: 'declareDocumentGeneration',
     schemaVersion: 'v6',
@@ -778,13 +787,35 @@ function lineBillingMember(t: LineBillingTarget, label: string) {
       document: t.document,
       counterparty: t.customer,
       currency: t.currency,
-      lines: { kind: 'relation', relation: t.lines, amount: t.amount },
-      earned: { kind: 'pressDay' },
+      lines: t.taken
+        ? {
+            kind: 'taken',
+            relation: t.lines,
+            price: t.amount,
+            ...(total !== undefined && { total }),
+            ...(t.taken.describe !== undefined && {
+              describe: t.taken.describe,
+            }),
+          }
+        : { kind: 'relation', relation: t.lines, amount: t.amount },
+      earned: { kind: t.taken ? 'taken' : 'pressDay' },
     },
   });
 }
 
 export function lineBillingTargets(source: unknown): LineBillingTarget[] {
+  return billingTargets(source, false);
+}
+
+/**
+ * BILL-TAKEN-1: the same choices for lines that take from stock: what was
+ * taken, times a listed amount of the line as the price of one unit.
+ */
+export function takenBillingTargets(source: unknown): LineBillingTarget[] {
+  return billingTargets(source, true);
+}
+
+function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
   const entities = rows(source, 'entities').filter(active);
   const tables = entities.filter((e) => rows(e.reportSource, 'amounts').length);
   if (!tables.length) return [];
@@ -795,6 +826,12 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
   const links = rows(source, 'relations').filter(active);
   const fields = rows(source, 'fields').filter(active);
   const linkLabel = relationLabels(source);
+  const taking = new Set<string>(
+    taken
+      ? lineStockBindings(source).map(({ binding }) => binding.host.lines)
+      : [],
+  );
+  if (taken && !taking.size) return [];
   const result: LineBillingTarget[] = [];
   for (const operation of bound.binding.operations.values()) {
     if (!isOpenItemIssue(operation)) continue;
@@ -814,13 +851,22 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
         ?.targetEntity,
     );
     if (!doc || !party || !isTenantId(invoice.entityId)) continue;
+    // The bill line's first text field, in page order, says what was taken.
+    const describe = fields
+      .filter(
+        (f) =>
+          targetOf(f.entity) === invoice.lines!.entityId &&
+          (f.fieldType as Row | undefined)?.kind === 'textFieldType',
+      )
+      .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId;
     for (const table of tables) {
       const parent = links.find(
         (r) =>
           r.ownership === 'parentScopedChild' &&
           targetOf(r.sourceEntity) === table.entityId,
       );
-      if (!parent) continue;
+      if (!parent || (taken && !taking.has(String(parent.relationId))))
+        continue;
       const header = entities.find(
         (e) => e.entityId === targetOf(parent.targetEntity),
       );
@@ -859,7 +905,12 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
             lines: String(parent.relationId),
             amount: String(amount.fieldId),
             currency: { fieldId: String(code.fieldId) },
-            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${String(amount.label)} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}`,
+            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}`,
+            ...(taken && {
+              taken: {
+                ...(typeof describe === 'string' && { describe }),
+              },
+            }),
           };
           if (
             generationChoiceProblem(
@@ -896,6 +947,8 @@ export const lineBillingKey = (t: LineBillingTarget) =>
     t.lines,
     t.amount,
     t.currency,
+    // Only a taken choice adds to the key: every other key keeps its text.
+    ...(t.taken ? ['taken', t.taken.describe ?? ''] : []),
   ]);
 export function draftLineBilling(
   targets: readonly LineBillingTarget[],

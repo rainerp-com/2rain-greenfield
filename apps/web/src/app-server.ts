@@ -1550,6 +1550,7 @@ const lineControlNames = [
   'previewStockLimit',
   'previewInvoice',
   'previewInvoiceAmount',
+  'previewInvoicePrice',
   'previewInvoicePrefix',
   'previewReceiptTarget',
   'previewReceiptPrefix',
@@ -1794,13 +1795,27 @@ function previewColumns(
   const label = form.previewInvoice?.trim();
   const amountLabel = form.previewInvoiceAmount;
   const prefix = form.previewInvoicePrefix;
+  // BILL-TAKEN-1: a fourth, optional control; blank bills whole lines.
+  const price = form.previewInvoicePrice;
+  const invoiceFields = price === undefined ? 3 : 4;
   const fields = { columns, pairs, ...links, invoice: undefined };
-  if (label === undefined && amountLabel === undefined && prefix === undefined)
+  if (
+    label === undefined &&
+    amountLabel === undefined &&
+    prefix === undefined &&
+    price === undefined
+  )
     return { ...fields, invoiceFields: 0 };
   // A browser posts the three unused controls even when changing the plan.
   // A signed decision must omit the entire group or name the exact choice.
-  if (previewOnly && label === '' && amountLabel === '' && prefix === '')
-    return { ...fields, invoiceFields: 3 };
+  if (
+    previewOnly &&
+    label === '' &&
+    amountLabel === '' &&
+    prefix === '' &&
+    !price
+  )
+    return { ...fields, invoiceFields };
   const matches = columns.filter((column) => column.label === amountLabel);
   if (
     !label ||
@@ -1812,13 +1827,23 @@ function previewColumns(
       form.previewStock !== 'demandAndTakeWithCost') ||
     !amountLabel ||
     matches.length !== 1 ||
-    matches[0]?.format !== 'money'
+    matches[0]?.format !== 'money' ||
+    (!previewOnly && price === '') ||
+    (price &&
+      (price === amountLabel ||
+        columns.filter((c) => c.label === price && c.format === 'money')
+          .length !== 1))
   )
     return null;
   return {
     ...fields,
-    invoiceFields: 3,
-    invoice: { label, amountLabel, prefix },
+    invoiceFields,
+    invoice: {
+      label,
+      amountLabel,
+      ...(price && { priceLabel: price }),
+      prefix,
+    },
   };
 }
 

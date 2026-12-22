@@ -17,6 +17,7 @@ import {
   docgenLineUnit,
   docgenLineNumberFieldId,
   documentGenerationProblem,
+  lineStockBindings,
   normalizeApplicationPackage,
   type DocumentGenerationDeclaration,
   type VersionedNormalizedApplicationPackage,
@@ -306,7 +307,9 @@ function buildGeneration(
       target.kind === 'create'
         ? `Create a ${String(created.label)} from this ${sourceLabel}.`
         : target.kind === 'bill'
-          ? `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
+          ? target.lines.kind === 'taken'
+            ? `Bill what this ${sourceLabel} took from stock and has not billed yet, onto a draft ${String(created.label)}.`
+            : `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
           : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
@@ -404,6 +407,40 @@ function billDeclaration(
     compiledRole = { fieldId: role.fieldId, map };
   } else if (role) compiledRole = { roleId: role.roleId };
   const holdStates = bill.holdStates ?? patch.gate?.states;
+  const shared = {
+    ...(compiledRole && { role: compiledRole }),
+    ...(bill.lines.taxCode && { taxCode: bill.lines.taxCode }),
+    ...(bill.lines.copy?.length && { copy: bill.lines.copy }),
+  };
+  let compiledLines: Extract<
+    DocumentGenerationDeclaration['target'],
+    { kind: 'bill' }
+  >['lines'];
+  if (bill.lines.kind === 'taken') {
+    // The one live Take of this line table; the binder checks it again.
+    const relation = bill.lines.relation;
+    const take = lineStockBindings(work).find(
+      ({ binding }) => binding.host.lines === relation,
+    );
+    if (!take)
+      return 'These lines do not take from stock; choose lines that do.';
+    compiledLines = {
+      kind: 'taken',
+      takeOperationId: take.operationId,
+      relationId: relation,
+      priceFieldId: bill.lines.price,
+      ...(bill.lines.total && { totalFieldId: bill.lines.total }),
+      ...(bill.lines.describe && { describeFieldId: bill.lines.describe }),
+      ...shared,
+    };
+  } else
+    compiledLines = {
+      kind: 'relation',
+      relationId: bill.lines.relation,
+      amountFieldId: bill.lines.amount,
+      ...shared,
+      ...(bill.lines.lock && { lock: bill.lines.lock }),
+    };
   return {
     lineEntityId,
     target: {
@@ -411,15 +448,7 @@ function billDeclaration(
       documentEntityId: bill.document,
       counterpartyRelationId: bill.counterparty,
       currency: bill.currency,
-      lines: {
-        kind: 'relation',
-        relationId: bill.lines.relation,
-        amountFieldId: bill.lines.amount,
-        ...(compiledRole && { role: compiledRole }),
-        ...(bill.lines.taxCode && { taxCode: bill.lines.taxCode }),
-        ...(bill.lines.copy?.length && { copy: bill.lines.copy }),
-        ...(bill.lines.lock && { lock: bill.lines.lock }),
-      },
+      lines: compiledLines,
       earned: bill.earned,
       ...(bill.fence?.length && { fenceFieldIds: bill.fence }),
       ...(holdStates?.length && { holdStateIds: holdStates }),

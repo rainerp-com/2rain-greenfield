@@ -65,7 +65,12 @@ function locksOf(
   let lock: 'notOnInvoice' | 'notIssued' | undefined;
   const documents = new Set<string>();
   for (const g of generations) {
-    if (g.target.kind !== 'bill' || !g.target.lines.lock) continue;
+    if (
+      g.target.kind !== 'bill' ||
+      g.target.lines.kind !== 'relation' ||
+      !g.target.lines.lock
+    )
+      continue;
     const relationId = g.target.lines.relationId;
     const relation = storage.relations.find((r) => r.relationId === relationId);
     if (relation?.sourceEntityId !== entityId) continue;

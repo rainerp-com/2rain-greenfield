@@ -2092,11 +2092,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       header.row,
       header.lineRows,
     );
-    await client.query('SELECT platform.open_item_mark_supplied($1,$2,$3)', [
-      grant,
-      prepared.recordId,
-      supplied,
-    ]);
+    await client
+      .query('SELECT platform.open_item_mark_supplied($1,$2,$3)', [
+        grant,
+        prepared.recordId,
+        supplied,
+      ])
+      .catch((error: unknown) => {
+        // BILL-TAKEN-1: what the bill charges for came back to stock.
+        if (
+          error instanceof Error &&
+          error.message === 'openItem.supplyOverTaken'
+        )
+          return refused(error.message);
+        throw error;
+      });
     // Counter last: the number, drawn for this confirmed issue only.
     const numbered = await client.query<{ number: string }>(
       'SELECT platform.open_item_allocate_number($1,$2,$3,$4,$5,$6,$7) AS number',
@@ -3069,6 +3079,13 @@ export async function recordSuppliedLines(
       }[];
       /** X5-DOCGEN slice 2 (0159): consumed among draft and issued rows. */
       readonly consumeOnce?: boolean;
+      /** BILL-TAKEN-1 (0223): the stock quantity this line bills, once. */
+      readonly claim?: {
+        readonly quantityLineId: string;
+        readonly originLineId: string;
+        readonly quantity: string;
+        readonly amountMinor: string;
+      };
       readonly headerFence?: readonly SuppliedHeaderCell[];
       readonly hold?: SuppliedHold;
       readonly declarationDigest?: string;
@@ -3082,7 +3099,9 @@ export async function recordSuppliedLines(
       supply.supplier,
       supply.operationId,
       supply.requestKey,
-      JSON.stringify(supply.rows),
+      JSON.stringify(
+        supply.rows.map(({ claim, ...row }) => ({ ...row, ...claim })),
+      ),
       [...supply.withdrawn],
     ],
   );
