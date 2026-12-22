@@ -335,12 +335,27 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         OR (o.cost_object_entity_id,o.cost_object_record_id)=(entity,record) OR h.record_id=ANY(bills));
   RETURN result; END $$;
 
--- 0101 whole, plus the question above.
+-- How much of one arrival's line went back after its supplier had billed it: the
+-- bill's page leaves those goods on the bill (a credit clears them). Nothing for
+-- a person who may not read what the return reads.
+CREATE FUNCTION north_star_internal.supplier_billed_returns(c uuid,r uuid,line uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT to_jsonb((SELECT trim_scale(coalesce(sum(d.quantity),0))::text FROM platform.stock_return_credits_due d
+      JOIN platform.inventory_movement_facts o ON (o.tenant_id,o.environment_id,o.company_id,o.movement_id)=
+        (d.tenant_id,d.environment_id,d.company_id,d.receipt_movement_id)
+      WHERE (d.tenant_id,d.environment_id,d.company_id,o.source_line_id)=
+        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,line)))
+    WHERE EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.inventory_stock_plan(
+        north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),r)#>'{documentStock,operations}') v
+      WHERE v#>>'{block,effect}'='sendBack' AND north_star_internal.inventory_valued_route(v->>'operationId',c,r) IS NOT NULL) $$;
+
+-- 0101 whole, plus the two questions above.
 CREATE OR REPLACE FUNCTION north_star_internal.inventory_document_cost_read(entity text,c uuid,r uuid,q text,record uuid,revision bigint) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   a platform.inventory_document_grants; route jsonb; result jsonb; BEGIN
   IF q='northstar.stock:question.credits_waiting' THEN RETURN north_star_internal.supplier_credits_waiting(entity,c,r,record); END IF;
+  IF q='northstar.stock:question.billed_returns' THEN RETURN north_star_internal.supplier_billed_returns(c,r,record); END IF;
   SELECT * INTO a FROM platform.inventory_document_grants g WHERE
     (g.tenant_id,g.environment_id,g.company_id,g.source_entity_id,g.source_record_id)=(t,e,c,entity,record)
     AND g.consumed_at IS NOT NULL AND g.source_revision<$6;
@@ -354,7 +369,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   RETURN result; END $$;
 
 DO $access$ DECLARE routine text; BEGIN
-  FOREACH routine IN ARRAY ARRAY['ledger_price_difference_origin()','supplier_open_credits(jsonb,jsonb,uuid,text,uuid)','supplier_credits_waiting(text,uuid,uuid,uuid)',
+  FOREACH routine IN ARRAY ARRAY['ledger_price_difference_origin()','supplier_open_credits(jsonb,jsonb,uuid,text,uuid)','supplier_credits_waiting(text,uuid,uuid,uuid)','supplier_billed_returns(uuid,uuid,uuid)',
       'open_item_post_facts(jsonb,jsonb,uuid,uuid)','open_item_post_plan(jsonb,uuid,uuid,jsonb,jsonb)','open_item_post_scheduled(uuid,uuid,text,uuid)',
       'supplier_credit_void(uuid,uuid,text,uuid,jsonb)','supplier_credit_complete()'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION north_star_internal.%s FROM PUBLIC,north_star_runtime,north_star_module_runtime',routine); END LOOP; END $access$;

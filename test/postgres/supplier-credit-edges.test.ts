@@ -97,6 +97,16 @@ test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', as
             line('4', 'CAD 20.00'),
             entity,
           );
+        // Goods billed before they went back stay on the bill; others do not.
+        assert.equal(await w.offTheBill(lot.lines[0]!), '0');
+        const open = await w.buy(supplier, await w.item('NOT-BILLED'), [
+          { quantity: '3', cost: '5' },
+        ]);
+        await w.confirm(
+          (await w.draftReturn(open, [{ quantity: '1' }])).id,
+          op.sendBack,
+        );
+        assert.equal(await w.offTheBill(open.lines[0]!), '1');
         const part = await w.draftCredit(supplier, sent, [
           { line: sent.lines[0]!, quantity: '3', amount: '14' },
         ]);

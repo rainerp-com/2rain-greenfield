@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import type { Pool } from 'pg';
+import pg, { type Pool } from 'pg';
 
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
@@ -17,6 +17,8 @@ import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { goodsSentBack } from '../../packages/postgres-provider/src/staff-charge-sources.js';
+import { billedReturns } from '../../packages/postgres-provider/src/supplier-credits-waiting.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { actualReceiptBooks } from './actual-receipt-books.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
@@ -489,6 +491,28 @@ async function prepare(
       }),
     );
 
+  /** What a bill's page leaves out of an arrival line as "sent back". */
+  const offTheBill = async (line: string) => {
+    const login = new URL(databaseUrl);
+    login.username = 'north_star_runtime';
+    const own = new pg.Pool({ connectionString: login.href, max: 1 });
+    const read = runtime.entry.run(manager, (view) => {
+      const arrival = {
+        entityId: `${NS}entity.${T.receipt}_lines`,
+        recordId: line,
+      };
+      return goodsSentBack(
+        runtime.queryGateway,
+        view,
+        COMPANY,
+        arrival,
+        'EA',
+        () => billedReturns(own, view, COMPANY, arrival),
+      );
+    });
+    return read.finally(() => own.end());
+  };
+
   /** Every account's balance in cents, debit above zero, zero left out. */
   const balances = async () =>
     Object.fromEntries(
@@ -555,6 +579,7 @@ async function prepare(
     plainCredit,
     takeOut,
     waiting,
+    offTheBill,
     balances,
     agree,
     setup,

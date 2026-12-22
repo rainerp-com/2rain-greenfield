@@ -48,6 +48,37 @@ function sendsBack(view: RequestRuntimeView): boolean {
   return !!operations?.some((op) => op.documentPosting?.effect === 'sendBack');
 }
 
+/** Units of one arrival line that went back after the bill; null: not readable. */
+export async function billedReturns(
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+  line: { readonly entityId: string; readonly recordId: string },
+): Promise<string | null> {
+  if (!sendsBack(view)) return '0';
+  return withTrustedRequestTransaction(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    (client) =>
+      withModuleRuntimeRole(
+        client,
+        async () =>
+          (
+            await client.query<{ units: string | null }>(
+              'SELECT north_star_internal.inventory_document_cost_read($1,$2,$3,$4,$5,0) AS units',
+              [
+                line.entityId,
+                company,
+                view.release.releaseId,
+                'northstar.stock:question.billed_returns',
+                line.recordId,
+              ],
+            )
+          ).rows[0]?.units ?? null,
+      ),
+  );
+}
+
 export function supplierCreditsWaiting(
   pool: Pool,
   queries: Pick<SemanticQueryGateway, 'invoke'>,

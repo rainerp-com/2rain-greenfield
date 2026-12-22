@@ -28,6 +28,7 @@ test('goods a supplier already billed go back and the credit clears them, by cli
     mark('books');
     await newItem(o, 'KIT-1', 'Seal kit');
     await newSupplier(o, 'S-01', 'Supplier A');
+    const supplier = o.address();
     const lot = {
       name: 'Lot one',
       item: 'Seal kit',
@@ -35,11 +36,15 @@ test('goods a supplier already billed go back and the credit clears them, by cli
       cost: '5',
       amount: '50.00',
     };
-    const { receipt } = await buy(o, lot);
-    await bill(o, lot, { quantity: '10', amount: '50.00' });
+    const { order, receipt } = await buy(o, lot);
+    const billed = await bill(o, lot, { quantity: '10', amount: '50.00' });
     mark('bought and billed');
     const back = await sendBack(o, receipt, 'Return one', '4');
     t.diagnostic(back.review.summary);
+    for (const at of [back.address, receipt, order, supplier, billed]) {
+      await o.visit(at);
+      t.diagnostic((await o.text()).slice(-2500));
+    }
     t.diagnostic(JSON.stringify(await stockOf(o, 'Seal kit')));
     t.diagnostic(JSON.stringify(await trialBalance(o)));
     mark('sent back');
