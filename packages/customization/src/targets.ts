@@ -112,6 +112,7 @@ import { currentLayout, type LayoutTarget } from './layout-revision.js';
 import { displayTypeForField } from '../../canonical-model/src/calculated-display-bindings.js';
 import type { CalculatedDisplayTarget } from './calculated-display-draft.js';
 import {
+  isCustomizableRecordType,
   isNarrowableOperationId,
   type LayoutDefinition,
 } from '@north-star/canonical-model';
@@ -127,7 +128,6 @@ import type { DisplayDecimalType } from '../../canonical-model/src/calculated-di
 import { resolveValidationPath } from '../../canonical-model/src/formula-validation-path.js';
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
 import {
-  CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS,
   isTenantId,
   linkableBuiltInHeader,
   linkTarget,
@@ -536,11 +536,7 @@ export function customizationTargets(definition: {
   readonly stateMachines?: readonly Json[];
   readonly surfaces: readonly Json[];
 }): CustomizationTargets {
-  const eligible = (entityId: string) =>
-    isTenantId(entityId) ||
-    (CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
-      (entityId.split(':')[1] ?? '').split('.').slice(1).join('.'),
-    );
+  const eligible = isCustomizableRecordType;
   const entityLabel = new Map(
     definition.entities.map((entity) => [
       String(entity.entityId),

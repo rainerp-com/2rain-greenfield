@@ -156,7 +156,7 @@ export const STEPS: readonly Step[] = [
     ] }) },
   { id: 'M05 units: how many each in a case (a plain number on the item)', kind: 'addField', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => addField(ITEM, { label: 'Each per case', type: 'number' }) },
-  { id: 'M05b units: an exact decimal (a pack quantity such as 0.5 kg) on the item', kind: 'addField', drafter: true, expect: 'unsupported', text: 'Add these fields to your own record types for now.', keep: false,
+  { id: 'M05b units: an exact decimal (a pack quantity such as 0.5 kg) on the item', kind: 'addField', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => addField(ITEM, { label: 'Net weight', type: 'decimal', scale: 3 }) },
   { id: 'M06 units: sell by the case, stock in each (declare a conversion)', kind: 'none exists', drafter: false, expect: 'unsupported', text: 'This version does not support patch kind "declareUnitConversion".',
     build: () => ({ kind: 'declareUnitConversion', baseUnit: 'each', unit: 'case', factor: '24' }) },
