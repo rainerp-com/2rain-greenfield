@@ -37,6 +37,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { changeMemberKindEffects } from '../../packages/customization/src/change-member.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { personFacingRefusal } from '../../packages/runtime/src/refusal-sentences.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
@@ -372,6 +373,20 @@ test('UNIT-LINK-LATER-1: a type already in use, whose links may be empty, is lin
   );
   // Links that are never empty need no such warning.
   assert.doesNotMatch(said(apply(chain), apply(linked)), /with an empty/u);
+});
+
+test('UNIT-LINK-LATER-1: each empty link has its own words for the person', () => {
+  for (const [code, words] of [
+    ['stockItemEmpty', /does not say which item it is in stock/u],
+    ['stockLocationEmpty', /does not say where it sits when it is available/u],
+    ['stockOutLocationEmpty', /does not say where it is when it is out/u],
+  ] as const) {
+    const said = personFacingRefusal(new Error(`booking.${code}`), {
+      operation: 'start',
+    });
+    assert.match(String(said?.sentence), words);
+    assert.match(String(said?.sentence), /Nothing was changed\./u);
+  }
 });
 
 /** The screen over this application; `drafted` is what it sends on. */
