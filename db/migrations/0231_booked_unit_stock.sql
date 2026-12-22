@@ -3,86 +3,170 @@
 --
 -- A booking never writes stock: on hand, value and every figure of an item that
 -- nobody books stay as they were. What is held is READ from the bookings, by the
--- one function below, for the refusal and for the page that shows it.
+-- one function below (booking_stock_held), for the refusals and for the page.
 --
 -- The refusal sits where every movement of every door already passes at commit
--- (stock_movement_complete, 0104): sale, slip, adjustment and transfer alike.
+-- (stock_movement_complete, 0104): sale, slip, adjustment and transfer alike. A
+-- reservation is refused at commit too, by the same figures.
 -- No table, permission, table grant, role grant or EXECUTE grant.
 
--- The units of one company whose stock a booking holds now, each once however
--- many bookings it has. Out: at the place its stored hand-over moved it to.
--- Otherwise: at its own location, while a booking of it is live and not over.
-CREATE FUNCTION north_star_internal.booking_stock_held(t uuid,e uuid,r uuid,c uuid)
+-- What this check needs of the released storage plan, and nothing else. The plan is
+-- large, so it is read once for each transaction and release and kept in a setting
+-- that ends with the transaction (as north_star.ledger_entry_written does).
+CREATE FUNCTION north_star_internal.booked_stock_plan(t uuid,e uuid,r uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE known text:=current_setting('north_star.booked_stock_plan',true); plan jsonb; answer jsonb; BEGIN
+  IF starts_with(known,concat_ws(' ',t,e,r)||' ') THEN RETURN substr(known,length(concat_ws(' ',t,e,r))+2)::jsonb; END IF;
+  plan:=north_star_internal.inventory_stock_plan(t,e,r);
+  WITH ent AS MATERIALIZED (SELECT value AS v,value->>'entityId' AS id,value->>'physicalTableName' AS tab FROM jsonb_array_elements(plan->'entities')),
+    col AS MATERIALIZED (SELECT ent.id,c->>'canonicalFieldId' AS field,c->>'physicalName' AS name FROM ent,jsonb_array_elements(ent.v->'columns') c
+      WHERE ent.id LIKE '%:entity.reservation' OR ent.id LIKE '%:entity.reservation\_balance'),
+    rel AS MATERIALIZED (SELECT value->>'relationId' AS id,value#>>'{relationColumn,physicalName}' AS name FROM jsonb_array_elements(plan->'relations'))
+  SELECT jsonb_build_object(
+    'links',(SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_object('entity',ent.id,'tab',ent.tab,'item',item.name,'place',place.name)),'[]')
+      FROM jsonb_array_elements(plan#>'{documentStock,operations}') op JOIN ent ON ent.id=op#>>'{block,header,entity}'
+      JOIN rel item ON item.id=op#>>'{block,roles,item}' JOIN rel place ON place.id=op#>>'{block,roles,location}'
+      WHERE op#>>'{block,effect}'='transfer'),
+    'facts',(SELECT coalesce(jsonb_object_agg(tab,v#>'{factStorage,fieldColumns}'),'{}') FROM ent WHERE v#>'{factStorage,fieldColumns}' ? 'quantityDelta'),
+    'reservation',(SELECT jsonb_build_object('tab',held.tab,'kept',kept.tab,'of',link.name,
+        'item',(SELECT name FROM col WHERE field LIKE '%:field.reservation\_item\_id'),'place',(SELECT name FROM col WHERE field LIKE '%:field.reservation\_location\_id'),
+        'state',(SELECT name FROM col WHERE field LIKE '%:field.reservation\_state'),
+        'left',(SELECT name FROM col WHERE field LIKE '%:field.reservation\_balance\_remaining\_quantity'),
+        'live',(SELECT jsonb_agg(split_part(held.id,':',1)||':option.reservation_state_'||live) FROM unnest(ARRAY['active','partially_consumed','consumed']) live))
+      FROM ent held JOIN ent kept ON kept.id=held.id||'_balance'
+      JOIN rel link ON link.id=split_part(held.id,':',1)||':relation.reservation_balance_reservation' WHERE held.id LIKE '%:entity.reservation')) INTO answer;
+  PERFORM set_config('north_star.booked_stock_plan',concat_ws(' ',t,e,r,answer),true);
+  RETURN answer; END $$;
+
+-- The units of one company that a booking holds now, each once however many
+-- bookings it has. Out: at the place its stored hand-over moved it to. Otherwise:
+-- at its own location, while a booking of it is live and not over. A link of such a
+-- unit may be empty (UNIT-LINK-LATER-1). Asked for one item and place, or for all.
+CREATE FUNCTION north_star_internal.booking_stock_booked(t uuid,e uuid,r uuid,c uuid,at_item uuid,at_place uuid)
 RETURNS TABLE(entity_id text,record_id uuid,item_id uuid,location_id uuid,is_out boolean)
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE plan jsonb; link record; decision timestamptz:=north_star_internal.booking_now(); BEGIN
-  RETURN QUERY SELECT DISTINCT ON (d.resource_key) d.entity_id,d.record_id,(a.reviewed#>>'{lines,0,itemId}')::uuid,
-      (a.reviewed#>>'{lines,0,toLocationId}')::uuid,true
+DECLARE link jsonb; decision timestamptz:=north_star_internal.booking_now(); BEGIN
+  RETURN QUERY SELECT o.entity_id,o.record_id,o.item,o.place,true FROM (SELECT DISTINCT ON (d.resource_key) d.entity_id,d.record_id,
+      (a.reviewed#>>'{lines,0,itemId}')::uuid AS item,(a.reviewed#>>'{lines,0,toLocationId}')::uuid AS place
     FROM platform.booking_commitments f JOIN platform.booking_resources d USING (tenant_id,environment_id,resource_key)
     JOIN platform.inventory_document_grants a ON a.consumed_at IS NOT NULL AND a.reviewed ? 'custody'
       AND (a.tenant_id,a.environment_id,a.reviewed#>>'{custody,bookingId}',a.reviewed#>>'{custody,phase}')=
         (f.tenant_id,f.environment_id,f.booking_id::text,'out')
-    WHERE (f.tenant_id,f.environment_id,f.state,d.company_id)=(t,e,'inUse',c);
-  plan:=north_star_internal.inventory_stock_plan(t,e,r);
-  FOR link IN SELECT DISTINCT ent->>'entityId' AS entity,ent->>'physicalTableName' AS tab,
-      item#>>'{relationColumn,physicalName}' AS item,place#>>'{relationColumn,physicalName}' AS place
-    FROM jsonb_array_elements(plan#>'{documentStock,operations}') v
-    JOIN jsonb_array_elements(plan->'entities') ent ON ent->>'entityId'=v#>>'{block,header,entity}'
-    JOIN jsonb_array_elements(plan->'relations') item ON item->>'relationId'=v#>>'{block,roles,item}'
-    JOIN jsonb_array_elements(plan->'relations') place ON place->>'relationId'=v#>>'{block,roles,location}'
-    WHERE v#>>'{block,effect}'='transfer' LOOP
-    RETURN QUERY EXECUTE format('SELECT $5,u.record_id,u.%I,u.%I,false FROM north_star_module.%I u
+    WHERE (f.tenant_id,f.environment_id,f.state,d.company_id)=(t,e,'inUse',c)) o
+    WHERE at_item IS NULL OR (o.item,o.place)=(at_item,at_place);
+  FOR link IN SELECT value FROM jsonb_array_elements(north_star_internal.booked_stock_plan(t,e,r)->'links') LOOP
+    RETURN QUERY EXECUTE format('SELECT $5,u.record_id,u.%1$I,u.%2$I,false FROM north_star_module.%3$I u
         JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=($1,$2,$5,u.record_id)
         WHERE (u.tenant_id,u.environment_id,u.legal_entity_id)=($1,$2,$3) AND u.archived_at IS NULL
+          AND ($6 IS NULL OR (u.%1$I,u.%2$I)=($6,$7))
           AND EXISTS (SELECT FROM platform.booking_commitments f WHERE f.resource_key=d.resource_key AND (f.state=''inUse''
             OR (f.state=''confirmed'' AND upper(f.occupied_interval)>$4) OR (f.state=''hold'' AND f.deadline>$4)))
           AND NOT EXISTS (SELECT FROM platform.booking_commitments f JOIN platform.inventory_document_grants a
             ON a.consumed_at IS NOT NULL AND a.reviewed ? ''custody''
               AND (a.tenant_id,a.environment_id,a.reviewed#>>''{custody,bookingId}'',a.reviewed#>>''{custody,phase}'')=
                 (f.tenant_id,f.environment_id,f.booking_id::text,''out'')
-            WHERE f.resource_key=d.resource_key AND f.state=''inUse'')',link.item,link.place,link.tab)
-      USING t,e,c,decision,link.entity; END LOOP; END $$;
+            WHERE f.resource_key=d.resource_key AND f.state=''inUse'')',link->>'item',link->>'place',link->>'tab')
+      USING t,e,c,decision,link->>'entity',at_item,at_place; END LOOP; END $$;
 
--- At commit, for one movement that took stock away: what is left must still cover
--- the units held there. A unit's own hand-over and return are exempt (they are the
--- booking), and so is a count, which records what is really there.
-CREATE FUNCTION north_star_internal.booking_stock_keep(moved jsonb,root regclass) RETURNS void
+-- The one answer to "what stock do bookings hold", for the refusal and for the page.
+-- A unit without an item or a place holds no stock anywhere.
+CREATE FUNCTION north_star_internal.booking_stock_held(t uuid,e uuid,r uuid,c uuid,at_item uuid,at_place uuid)
+RETURNS TABLE(entity_id text,record_id uuid,item_id uuid,location_id uuid,is_out boolean)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT b.* FROM north_star_internal.booking_stock_booked(t,e,r,c,at_item,at_place) b
+    WHERE b.item_id IS NOT NULL AND b.location_id IS NOT NULL
+$$;
+
+-- What is held, on hand and reserved of one item at one place, at commit. Held 0:
+-- bookings have no say here, and the other two are not read. used: this very
+-- transaction used up a reservation here (a shipment of what an order reserved).
+CREATE FUNCTION north_star_internal.booking_stock_left(t uuid,e uuid,r uuid,c uuid,root regclass,cols jsonb,item uuid,place uuid,
+  OUT held bigint,OUT on_hand numeric,OUT reserved numeric,OUT used boolean)
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid:=(moved->>'tenant_id')::uuid; e uuid:=(moved->>'environment_id')::uuid; c uuid:=(moved->>'legal_entity_id')::uuid;
-  r uuid; plan jsonb; cols jsonb; item uuid; place uuid; link record; held bigint; left_over numeric; BEGIN
-  SELECT p.release_id INTO r FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e);
-  plan:=north_star_internal.inventory_stock_plan(t,e,r);
+DECLARE plan jsonb:=north_star_internal.booked_stock_plan(t,e,r); link jsonb; k jsonb:=plan->'reservation'; BEGIN
+  held:=0; reserved:=0; used:=false;
   -- Never "is anything booked yet" here: the first booking may be in flight.
-  IF NOT coalesce(jsonb_path_exists(plan,'$.documentStock.operations[*].block ? (@.effect == "transfer")'),false)
-    AND NOT EXISTS (SELECT FROM platform.inventory_document_grants a JOIN platform.booking_commitments f
+  IF plan->'links'='[]' AND NOT EXISTS (SELECT FROM platform.inventory_document_grants a JOIN platform.booking_commitments f
       ON (f.tenant_id,f.environment_id,f.booking_id::text)=(a.tenant_id,a.environment_id,a.reviewed#>>'{custody,bookingId}')
       WHERE a.consumed_at IS NOT NULL AND a.reviewed ? 'custody' AND (a.tenant_id,a.environment_id,a.company_id)=(t,e,c) AND f.state='inUse')
     THEN RETURN; END IF;
-  SELECT ent#>'{factStorage,fieldColumns}' INTO cols FROM jsonb_array_elements(plan->'entities') ent
-    WHERE ent ? 'factStorage' AND to_regclass(format('north_star_module.%I',ent->>'physicalTableName'))=root;
-  IF NOT (moved->>(cols->>'quantityDelta'))::numeric<0 IS TRUE OR moved->>(cols->>'sourceType')='stockCount'
-    OR EXISTS (SELECT FROM platform.inventory_document_grants a WHERE a.consumed_at IS NOT NULL AND a.reviewed ? 'custody'
-      AND (a.tenant_id,a.environment_id,a.company_id,a.transaction_id::text)=(t,e,c,moved->>(cols->>'sourceId'))) THEN RETURN; END IF;
-  item:=(moved->>(cols->>'itemId'))::uuid; place:=(moved->>(cols->>'locationId'))::uuid;
   -- A booking being made right now of a unit kept here holds the unit's row. Never
   -- wait for it: this posting already holds the item, and the two could stop each
   -- other. A hand-over or return of this item here is already kept out by the
   -- stock locks; a unit kept elsewhere is no concern of this posting.
-  FOR link IN SELECT DISTINCT ent->>'physicalTableName' AS tab,rel#>>'{relationColumn,physicalName}' AS item,at#>>'{relationColumn,physicalName}' AS place
-    FROM jsonb_array_elements(plan#>'{documentStock,operations}') v
-    JOIN jsonb_array_elements(plan->'entities') ent ON ent->>'entityId'=v#>>'{block,header,entity}'
-    JOIN jsonb_array_elements(plan->'relations') rel ON rel->>'relationId'=v#>>'{block,roles,item}'
-    JOIN jsonb_array_elements(plan->'relations') at ON at->>'relationId'=v#>>'{block,roles,location}'
-    WHERE v#>>'{block,effect}'='transfer' LOOP BEGIN
+  FOR link IN SELECT value FROM jsonb_array_elements(plan->'links') LOOP BEGIN
       EXECUTE format('SELECT FROM north_star_module.%I u WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.%I,u.%I)=($1,$2,$3,$4,$5)
-        AND u.archived_at IS NULL ORDER BY u.record_id FOR SHARE NOWAIT',link.tab,link.item,link.place) USING t,e,c,item,place;
+        AND u.archived_at IS NULL ORDER BY u.record_id FOR SHARE NOWAIT',link->>'tab',link->>'item',link->>'place') USING t,e,c,item,place;
     EXCEPTION WHEN lock_not_available THEN RAISE EXCEPTION 'stock.bookingChanging'; END; END LOOP;
-  SELECT count(*) INTO held FROM north_star_internal.booking_stock_held(t,e,r,c) h WHERE (h.item_id,h.location_id)=(item,place);
+  SELECT count(*) INTO held FROM north_star_internal.booking_stock_held(t,e,r,c,item,place) h;
   IF held=0 THEN RETURN; END IF;
   EXECUTE format('SELECT coalesce(sum(m.%I),0) FROM %s m WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%I,m.%I)=($1,$2,$3,$4,$5)
-    AND m.archived_at IS NULL',cols->>'quantityDelta',root,cols->>'itemId',cols->>'locationId') INTO left_over USING t,e,c,item,place;
-  IF left_over<held THEN RAISE EXCEPTION 'stock.heldByBooking' USING DETAIL=jsonb_build_object('itemId',item,'locationId',place,
-    'onHandAfter',trim_scale(left_over)::text,'booked',held::text,'freeAfter',trim_scale(left_over-held)::text)::text; END IF; END $$;
+    AND m.archived_at IS NULL',cols->>'quantityDelta',root,cols->>'itemId',cols->>'locationId') INTO on_hand USING t,e,c,item,place;
+  -- age(xmin)<=0: written by this transaction. Others are kept out by the stock locks.
+  IF k<>'null' THEN EXECUTE format('SELECT coalesce(sum(b.%I),0),coalesce(bool_or(age(b.xmin)<=0),false) FROM north_star_module.%I h
+      JOIN north_star_module.%I b ON (b.tenant_id,b.environment_id,b.legal_entity_id,b.%I)=(h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
+      WHERE (h.tenant_id,h.environment_id,h.legal_entity_id)=($1,$2,$3) AND (h.%I::text,h.%I::text)=($4::text,$5::text)
+        AND h.archived_at IS NULL AND h.%I=ANY($6)',k->>'left',k->>'tab',k->>'kept',k->>'of',k->>'item',k->>'place',k->>'state')
+    INTO reserved,used USING t,e,c,item,place,ARRAY(SELECT jsonb_array_elements_text(k->'live')); END IF; END $$;
+
+CREATE FUNCTION north_star_internal.booking_stock_refuse(refusal text,item uuid,place uuid,held bigint,on_hand numeric,reserved numeric) RETURNS void
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  RAISE EXCEPTION USING MESSAGE=refusal,DETAIL=jsonb_build_object('itemId',item,'locationId',place,'onHandAfter',trim_scale(on_hand)::text,
+    'booked',held::text,'reserved',trim_scale(reserved)::text,'freeAfter',trim_scale(on_hand-held-reserved)::text)::text; END $$;
+
+-- At commit, for one movement that took stock away: what is left must still cover
+-- the units held there, and what orders reserve there beside them. A unit's own
+-- hand-over and return are exempt (they are the booking), and so is a count, which
+-- records what is really there. Stock an order reserved leaves as before: it was
+-- not free, so it takes nothing free away.
+CREATE FUNCTION north_star_internal.booking_stock_keep(moved jsonb,root regclass) RETURNS void
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=(moved->>'tenant_id')::uuid; e uuid:=(moved->>'environment_id')::uuid; c uuid:=(moved->>'legal_entity_id')::uuid;
+  r uuid; cols jsonb; item uuid; place uuid; s record; BEGIN
+  SELECT p.release_id INTO r FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e);
+  SELECT value INTO cols FROM jsonb_each(north_star_internal.booked_stock_plan(t,e,r)->'facts')
+    WHERE to_regclass(format('north_star_module.%I',key))=root;
+  IF NOT (moved->>(cols->>'quantityDelta'))::numeric<0 IS TRUE OR moved->>(cols->>'sourceType')='stockCount' THEN RETURN; END IF;
+  IF pg_input_is_valid(moved->>(cols->>'sourceId'),'uuid') AND EXISTS (SELECT FROM platform.inventory_document_grants a WHERE a.consumed_at IS NOT NULL
+      AND a.reviewed ? 'custody' AND (a.tenant_id,a.environment_id,a.company_id,a.transaction_id)=(t,e,c,(moved->>(cols->>'sourceId'))::uuid)) THEN RETURN; END IF;
+  item:=(moved->>(cols->>'itemId'))::uuid; place:=(moved->>(cols->>'locationId'))::uuid;
+  s:=north_star_internal.booking_stock_left(t,e,r,c,root,cols,item,place);
+  IF s.held=0 THEN RETURN; END IF;
+  IF s.on_hand<s.held THEN PERFORM north_star_internal.booking_stock_refuse('stock.heldByBooking',item,place,s.held,s.on_hand,s.reserved); END IF;
+  IF NOT s.used AND s.on_hand<s.held+s.reserved
+    THEN PERFORM north_star_internal.booking_stock_refuse('stock.heldByBookingAndOrders',item,place,s.held,s.on_hand,s.reserved); END IF; END $$;
+
+-- A reservation made now, by a sales order or by an owner-built record, may not
+-- promise what a booking holds. The command that made it names it in one of two
+-- tables this schema owns: its change document, or the creation it recorded. Only a
+-- reservation whose coverage this transaction wrote is judged, so one made earlier
+-- stays, and can be released. What a put-back brings back is held again
+-- for its own record: that takes nothing free.
+CREATE FUNCTION north_star_internal.reservation_stock_keep() RETURNS trigger
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; r uuid; plan jsonb; k jsonb; fact record; made record; s record; back boolean; BEGIN
+  SELECT p.release_id INTO r FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e);
+  plan:=north_star_internal.booked_stock_plan(t,e,r); k:=plan->'reservation';
+  SELECT key AS tab,value AS cols INTO fact FROM jsonb_each(plan->'facts') LIMIT 1;
+  IF k='null' OR fact IS NULL THEN RETURN NULL; END IF;
+  FOR made IN EXECUTE format('SELECT h.legal_entity_id AS c,h.%I::text::uuid AS item,h.%I::text::uuid AS place FROM north_star_module.%I h
+      JOIN north_star_module.%I b ON (b.tenant_id,b.environment_id,b.legal_entity_id,b.%I)=(h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
+      WHERE (h.tenant_id,h.environment_id)=($1,$2) AND h.record_id::text=$3 AND h.archived_at IS NULL AND h.%I=$4 AND b.%I>0 AND age(b.xmin)<=0',
+      k->>'item',k->>'place',k->>'tab',k->>'kept',k->>'of',k->>'state',k->>'left') USING t,e,NEW.record_id::text,k#>>'{live,0}' LOOP
+    EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I m WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%I,m.%I)=($1,$2,$3,$4,$5)
+      AND m.%I>0 AND age(m.xmin)<=0)',fact.tab,fact.cols->>'itemId',fact.cols->>'locationId',fact.cols->>'quantityDelta')
+      INTO back USING t,e,made.c,made.item,made.place;
+    IF back THEN CONTINUE; END IF;
+    s:=north_star_internal.booking_stock_left(t,e,r,made.c,format('north_star_module.%I',fact.tab)::regclass,fact.cols,made.item,made.place);
+    IF s.held>0 AND s.on_hand-s.reserved<s.held
+      THEN PERFORM north_star_internal.booking_stock_refuse('stock.heldByBooking',made.item,made.place,s.held,s.on_hand,s.reserved); END IF; END LOOP;
+  RETURN NULL; END $$;
+CREATE CONSTRAINT TRIGGER reservation_stock_keep AFTER INSERT ON platform.trust_business_change_documents
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.record_type LIKE '%:entity.reservation')
+  EXECUTE FUNCTION north_star_internal.reservation_stock_keep();
+CREATE CONSTRAINT TRIGGER reservation_stock_keep AFTER INSERT ON platform.record_creation_occurrences
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.record_type LIKE '%:entity.reservation')
+  EXECUTE FUNCTION north_star_internal.reservation_stock_keep();
 
 -- 0224 whole, plus one line: the check above.
 CREATE OR REPLACE FUNCTION north_star_internal.stock_movement_complete() RETURNS trigger
@@ -141,22 +225,31 @@ DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; c uuid:=NEW.legal_ent
   PERFORM north_star_internal.booking_stock_keep(to_jsonb(NEW),coalesce(pg_partition_root(TG_RELID),TG_RELID));
   RETURN NULL; END $$;
 
--- For a unit whose type moves stock, the availability read (both of its own
--- permissions already checked, per unit and company) also says whether a booking
--- holds that unit's stock now, and where. The answer for any other type is
--- unchanged, byte for byte.
+-- For a type whose units are stock, the availability read (both of its own
+-- permissions already checked, for the company of each unit asked about) also gives
+-- the totals of what bookings hold of that type in the same company: by item and
+-- place, with up to ten units each, and the booked units no total can count. One
+-- read answers for every unit. The answer for any other type is unchanged, byte for
+-- byte.
 CREATE FUNCTION north_star_internal.booking_stock_shown(t uuid,e uuid,r uuid,entity text,base jsonb) RETURNS jsonb
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT CASE WHEN NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.inventory_stock_plan(t,e,r)#>'{documentStock,operations}') v
-      WHERE v#>>'{block,effect}'='transfer' AND v#>>'{block,header,entity}'=entity) THEN base
-    ELSE jsonb_set(base,'{resources}',(WITH units AS MATERIALIZED (
-        SELECT item,at FROM jsonb_array_elements(base->'resources') WITH ORDINALITY j(item,at)),
-      held AS MATERIALIZED (SELECT h.* FROM (SELECT DISTINCT d.company_id FROM units u JOIN platform.booking_resources d
-          ON (d.tenant_id,d.environment_id,d.entity_id,d.record_id::text)=(t,e,entity,u.item->>'recordId') WHERE d.company_id IS NOT NULL) c
-        CROSS JOIN LATERAL north_star_internal.booking_stock_held(t,e,r,c.company_id) h WHERE h.entity_id=entity)
-      SELECT coalesce(jsonb_agg(u.item||jsonb_build_object('stock',CASE WHEN h.record_id IS NULL THEN jsonb_build_object('held',false)
-          ELSE jsonb_build_object('held',true,'out',h.is_out,'itemId',h.item_id,'locationId',h.location_id) END) ORDER BY u.at),'[]')
-        FROM units u LEFT JOIN held h ON h.record_id::text=u.item->>'recordId')) END $$;
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE unit_table text; companies uuid[]; BEGIN
+  SELECT link->>'tab' INTO unit_table FROM jsonb_array_elements(north_star_internal.booked_stock_plan(t,e,r)->'links') link WHERE link->>'entity'=entity LIMIT 1;
+  IF unit_table IS NULL THEN RETURN base; END IF;
+  -- From the unit itself: one nobody ever booked is not known to the booking engine.
+  EXECUTE format('SELECT array_agg(DISTINCT u.legal_entity_id) FROM north_star_module.%I u WHERE (u.tenant_id,u.environment_id)=($1,$2)
+    AND u.record_id::text IN (SELECT item->>''recordId'' FROM jsonb_array_elements($3) item)',unit_table) INTO companies USING t,e,base->'resources';
+  RETURN base||(WITH company AS (SELECT unnest(companies) AS company_id),
+        held AS (SELECT h.item_id,h.location_id,count(*) AS n,(jsonb_agg(jsonb_build_object('recordId',h.record_id,'out',h.is_out) ORDER BY h.record_id)) AS units
+          FROM company CROSS JOIN LATERAL north_star_internal.booking_stock_held(t,e,r,company.company_id,NULL,NULL) h WHERE h.entity_id=entity GROUP BY 1,2),
+        loose AS (SELECT b.item_id,count(*) AS n,(jsonb_agg(b.record_id ORDER BY b.record_id)) AS units
+          FROM company CROSS JOIN LATERAL north_star_internal.booking_stock_booked(t,e,r,company.company_id,NULL,NULL) b
+          WHERE b.entity_id=entity AND (b.item_id IS NULL OR b.location_id IS NULL) GROUP BY 1)
+      SELECT jsonb_build_object('stock',jsonb_build_object(
+        'places',(SELECT coalesce(jsonb_agg(jsonb_build_object('itemId',item_id,'locationId',location_id,'count',n,'units',
+          jsonb_path_query_array(units,'$[0 to 9]')) ORDER BY item_id,location_id),'[]') FROM held),
+        'uncounted',(SELECT coalesce(jsonb_agg(jsonb_build_object('itemId',item_id,'count',n,'units',
+          jsonb_path_query_array(units,'$[0 to 9]')) ORDER BY item_id),'[]') FROM loose)))); END $$;
 
 -- 0091 whole, with that one addition where nobody asks for a particular work.
 CREATE OR REPLACE FUNCTION platform.booking_availability(r uuid,fence_number bigint,qid text,ids uuid[],
@@ -226,6 +319,11 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   RETURN jsonb_set(base,'{resources}',offers);
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.booking_stock_held(uuid,uuid,uuid,uuid),
+REVOKE ALL ON FUNCTION north_star_internal.booked_stock_plan(uuid,uuid,uuid),
+  north_star_internal.booking_stock_booked(uuid,uuid,uuid,uuid,uuid,uuid),
+  north_star_internal.booking_stock_held(uuid,uuid,uuid,uuid,uuid,uuid),
+  north_star_internal.booking_stock_left(uuid,uuid,uuid,uuid,regclass,jsonb,uuid,uuid),
+  north_star_internal.booking_stock_refuse(text,uuid,uuid,bigint,numeric,numeric),
   north_star_internal.booking_stock_keep(jsonb,regclass),
+  north_star_internal.reservation_stock_keep(),
   north_star_internal.booking_stock_shown(uuid,uuid,uuid,text,jsonb) FROM PUBLIC;

@@ -4,20 +4,19 @@
  * is also stock (`documentStock/v6`, effect `transfer`) names its item; every
  * fact is read through the signed-in person's own queries, so their grants and
  * company decide. A person who may not read the units is told that and gets no
- * figure; nothing here is guessed or shown as 0.
+ * figure; a read that fails for another reason says so in its own words; nothing
+ * here is guessed or shown as 0. What bookings hold comes as totals from the
+ * database, in one read however many units there are.
  *
  * It decides nothing: the database refuses the movement itself
  * (`booking_stock_keep`, migration 0231).
  */
-import {
-  BOOKING_AVAILABILITY_BINDING,
-  BOOKING_AVAILABILITY_MAX_AMONG,
-} from '@north-star/canonical-model';
+import { BOOKING_AVAILABILITY_BINDING } from '@north-star/canonical-model';
 import { z } from 'zod';
 import {
-  heldAtPlaces,
+  freeToTake,
   type BookedStock,
-  type HeldUnit,
+  type BookedStockRow,
 } from '../../canonical-model/src/booked-stock.js';
 import {
   requireSharedListResult,
@@ -31,39 +30,48 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { fulfillmentDecimal, fulfillmentQuantity } from './fulfillment.js';
+import { isStockAvailabilityBinding } from './fulfillment-read-model.js';
 
-/** More units than a page can read whole are not summed in part. */
-const ASKED = BOOKING_AVAILABILITY_MAX_AMONG + 1;
-const MAXIMUM_UNITS = 6 * ASKED;
+/** Places one page reads; the page says how many it leaves out. */
+const MOST_PLACES = 50;
+/** Units one page names; the others are counted beside them. */
+const MOST_NAMES = 100;
 const DAY = 86_400_000;
 
-class TooMany extends Error {}
 const unavailable = (): never => {
   throw new Error('BOOKED_STOCK_UNAVAILABLE');
 };
+/** Refused by policy, or by the booking engine's own two permission checks. */
+const isDenied = (error: unknown): boolean =>
+  error instanceof SemanticQueryPolicyDeniedError ||
+  (error instanceof Error && error.message === 'booking.endpointUnavailable');
 const queryOf = (entityId: string, verb: 'get' | 'list') =>
   `${entityId.replace(':entity.', ':query.')}_${verb}`;
 
+/** `booking_stock_shown` (0231): totals of one type in one company. */
 const Held = z.object({
-  resources: z.array(
-    z.object({
-      recordId: z.uuid(),
-      stock: z.discriminatedUnion('held', [
-        z.object({ held: z.literal(false) }),
-        z.object({
-          held: z.literal(true),
-          out: z.boolean(),
-          itemId: z.uuid(),
-          locationId: z.uuid(),
-        }),
-      ]),
-    }),
-  ),
-  omitted: z.literal(0),
+  stock: z.object({
+    places: z.array(
+      z.object({
+        itemId: z.uuid(),
+        locationId: z.uuid(),
+        count: z.int().positive(),
+        units: z.array(z.object({ recordId: z.uuid(), out: z.boolean() })),
+      }),
+    ),
+    uncounted: z.array(
+      z.object({
+        itemId: z.uuid().nullable(),
+        count: z.int().positive(),
+        units: z.array(z.uuid()),
+      }),
+    ),
+  }),
 });
 
 /** Every record type whose units are stock, with its link to the item. */
@@ -108,6 +116,28 @@ function availabilityOf(view: RequestRuntimeView, entityId: string) {
   return found && metric ? { queryId: found.queryId, metric } : unavailable();
 }
 
+/** The posted balances, and the same with what live reservations hold there,
+ * by the release's one stock read model; without reservations, none. */
+function balancesOf(view: RequestRuntimeView, ns: string) {
+  const { queries } = view.projections.query.payload as unknown as {
+    queries: readonly {
+      queryId: string;
+      lifecycle: string;
+      readModel?: { binding?: string; resultFields: Record<string, string> };
+    }[];
+  };
+  const model = queries.find(
+    (query) =>
+      query.lifecycle === 'active' &&
+      isStockAvailabilityBinding(query.readModel?.binding),
+  );
+  const fieldId = model?.readModel?.resultFields.reserved;
+  return {
+    queryId: `${ns}:query.posted_stock_balance_list`,
+    reserved: model && fieldId ? { queryId: model.queryId, fieldId } : null,
+  };
+}
+
 export function bookedStockRead(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
   clock: () => number = Date.now,
@@ -121,17 +151,18 @@ export function bookedStockRead(
     const types = unitTypes(view);
     if (!types.size) return null;
     try {
-      return { status: 'ready', rows: await rowsOf(view, company, itemId) };
+      return await stockOf(view, company, itemId, types);
     } catch (error) {
-      return { status: error instanceof TooMany ? 'tooMany' : 'withheld' };
+      return { status: isDenied(error) ? 'withheld' : 'failed' };
     }
   };
 
-  async function rowsOf(
+  async function stockOf(
     view: RequestRuntimeView,
     company: string,
     itemId: string | null,
-  ) {
+    types: ReadonlyMap<string, string>,
+  ): Promise<BookedStock> {
     const scoped = (queryId: string): Record<string, ImmutableJsonValue> => {
       const scope = registeredSemanticQueryFromPinnedView(
         view,
@@ -157,152 +188,179 @@ export function bookedStockRead(
         ? read.records[0]!
         : unavailable();
     };
-    const all = async (
+    /** The first page of a list; `whole` refuses one that has a second. */
+    const list = async (
       queryId: string,
-      narrowed: {
-        readonly reference?: { relationId: string; recordId: string };
-        readonly fields?: { fieldId: string; value: string }[];
-      },
-      most: number,
+      whole: boolean,
+      fields?: readonly { fieldId: string; value: string }[],
     ) => {
-      const rows: SemanticRecordDto[] = [];
-      let cursor: string | null = null;
-      do {
-        const read: ReturnType<
-          typeof requireSharedListResult<SemanticRecordDto>
-        > = requireSharedListResult(
-          await queries.invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId,
-            arguments: {
-              ...scoped(queryId),
-              includeArchived: false,
-              list: {
-                schemaVersion: SHARED_LIST_QUERY_VERSION,
-                cursor,
-                matchMode: 'substring',
-                pageSize: 100,
-                search: '',
-                sort: [],
-                relationLabels: [],
-                ...(narrowed.reference && {
-                  referenceScope: narrowed.reference,
-                }),
-                ...(narrowed.fields && { fieldFilters: narrowed.fields }),
-              },
+      const read = requireSharedListResult<SemanticRecordDto>(
+        await queries.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId,
+          arguments: {
+            ...scoped(queryId),
+            includeArchived: false,
+            list: {
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              cursor: null,
+              matchMode: 'substring',
+              pageSize: 100,
+              search: '',
+              sort: [],
+              relationLabels: [],
+              ...(fields && { fieldFilters: fields }),
             },
-          }),
-        );
-        // A narrowing the read did not apply would count another item's stock.
-        const { referenceScope, fieldFilters } = read.listCoverage;
-        if (
-          (narrowed.reference &&
-            (referenceScope?.relationId !== narrowed.reference.relationId ||
-              referenceScope.recordId !== narrowed.reference.recordId)) ||
-          narrowed.fields?.some(
-            (asked) =>
-              !fieldFilters?.some(
-                (applied) =>
-                  applied.fieldId === asked.fieldId &&
-                  applied.value === asked.value,
-              ),
-          )
+          },
+        }),
+      );
+      const { fieldFilters, hasMore } = read.listCoverage;
+      // A narrowing the read did not apply would count another item's stock.
+      if (
+        (whole && hasMore) ||
+        fields?.some(
+          (asked) =>
+            !fieldFilters?.some(
+              (applied) =>
+                applied.fieldId === asked.fieldId &&
+                applied.value === asked.value,
+            ),
         )
-          return unavailable();
-        rows.push(...read.records);
-        if (rows.length > most) throw new TooMany();
-        const next = read.listCoverage.nextCursor;
-        if (read.listCoverage.hasMore && (next === null || next === cursor))
-          return unavailable();
-        cursor = next;
-      } while (cursor !== null);
-      return rows;
+      )
+        return unavailable();
+      return read.records;
     };
 
-    const held: HeldUnit[] = [];
-    for (const [entityId, relationId] of unitTypes(view)) {
-      const units = await all(
-        queryOf(entityId, 'list'),
-        itemId === null ? {} : { reference: { relationId, recordId: itemId } },
-        MAXIMUM_UNITS,
-      );
-      if (!units.length) continue;
-      const names = new Map(
-        units.map((unit) => [
-          unit.recordId,
-          String(
-            unit.values[`${entityId.replace(':entity.', ':field.')}_name`] ??
-              '',
-          ),
-        ]),
-      );
+    type Unit = { entityId: string; recordId: string; out: boolean };
+    const places = new Map<
+      string,
+      { itemId: string; locationId: string; count: number; units: Unit[] }
+    >();
+    const uncounted = { count: 0, units: [] as Unit[] };
+    for (const entityId of types.keys()) {
+      // Any one unit of the company: the answer's totals cover them all.
+      const [unit] = await list(queryOf(entityId, 'list'), false);
+      if (!unit) continue;
       const { queryId, metric } = availabilityOf(view, entityId);
-      const ids = [...names.keys()];
-      const from = new Date(clock()).toISOString();
-      const until = new Date(clock() + DAY).toISOString();
-      for (let at = 0; at < ids.length; at += ASKED) {
-        const [anchor, ...among] = ids.slice(at, at + ASKED);
-        const answer = await one(queryId, anchor!, {
-          availability: { from, until, among },
-        });
-        for (const { recordId, stock } of Held.parse(answer.values[metric])
-          .resources)
-          if (stock.held)
-            held.push({
-              entityId,
-              recordId,
-              name: names.get(recordId) ?? '',
-              out: stock.out,
-              itemId: stock.itemId,
-              locationId: stock.locationId,
-            });
+      const answer = await one(queryId, unit.recordId, {
+        availability: {
+          from: new Date(clock()).toISOString(),
+          until: new Date(clock() + DAY).toISOString(),
+        },
+      });
+      const { stock } = Held.parse(answer.values[metric]);
+      for (const held of stock.places) {
+        if (itemId !== null && held.itemId !== itemId) continue;
+        const key = `${held.itemId}/${held.locationId}`;
+        const place = places.get(key) ?? { ...held, count: 0, units: [] };
+        place.count += held.count;
+        place.units.push(...held.units.map((u) => ({ entityId, ...u })));
+        places.set(key, place);
+      }
+      for (const loose of stock.uncounted) {
+        if (itemId !== null && loose.itemId !== itemId) continue;
+        uncounted.count += loose.count;
+        uncounted.units.push(
+          ...loose.units.map((recordId) => ({
+            entityId,
+            recordId,
+            out: false,
+          })),
+        );
       }
     }
-    const [ns] = [...unitTypes(view).keys()][0]!.split(':');
+
+    let names = MOST_NAMES;
+    /** Null: over the limit, or a unit this person may not read. */
+    const nameOf = async ({ entityId, recordId }: Unit) => {
+      if (names-- <= 0) return null;
+      const read = await one(queryOf(entityId, 'get'), recordId).catch(
+        () => null,
+      );
+      const name =
+        read?.values[`${entityId.replace(':entity.', ':field.')}_name`];
+      return read ? String(name ?? '') || 'Unit' : null;
+    };
+    const [ns] = [...types.keys()][0]!.split(':');
     const field = (name: string) => `${ns!}:field.${name}`;
-    const rows = [];
-    for (const units of heldAtPlaces(held).values()) {
-      const { itemId: item, locationId } = units[0]!;
+    const balances = balancesOf(view, ns!);
+    const rows: BookedStockRow[] = [];
+    for (const place of [...places.values()].slice(0, MOST_PLACES)) {
       const filters = [
-        { fieldId: field('posted_stock_balance_item_id'), value: item },
+        { fieldId: field('posted_stock_balance_item_id'), value: place.itemId },
         {
           fieldId: field('posted_stock_balance_location_id'),
-          value: locationId,
+          value: place.locationId,
         },
       ];
-      const balances = await all(
-        `${ns!}:query.posted_stock_balance_list`,
-        { fields: filters },
-        100,
+      const sum = (found: readonly SemanticRecordDto[], fieldId: string) =>
+        found.reduce(
+          (total, row) =>
+            total + fulfillmentQuantity(String(row.values[fieldId])),
+          0n,
+        );
+      // Reservations are a right of their own: without it the booked figures
+      // stand, and what is free is not said.
+      const reservedRows = balances.reserved
+        ? await list(balances.reserved.queryId, true, filters).catch(
+            (error: unknown) => {
+              if (isDenied(error)) return null;
+              throw error;
+            },
+          )
+        : [];
+      const stockRows =
+        balances.reserved && reservedRows
+          ? reservedRows
+          : await list(balances.queryId, true, filters);
+      const onHand = sum(
+        stockRows,
+        field('posted_stock_balance_posted_quantity'),
       );
-      const onHand = balances.reduce(
-        (sum, row) =>
-          sum +
-          fulfillmentQuantity(
-            String(row.values[field('posted_stock_balance_posted_quantity')]),
-          ),
-        0n,
-      );
-      const booked = fulfillmentQuantity(String(units.length));
+      const booked = fulfillmentQuantity(String(place.count));
+      const reserved = !reservedRows
+        ? null
+        : balances.reserved
+          ? sum(reservedRows, balances.reserved.fieldId)
+          : 0n;
       const named = async (kind: 'item' | 'location', id: string) =>
         String(
           (await one(queryOf(`${ns!}:entity.${kind}`, 'get'), id)).values[
             field(`${kind}_name`)
           ] ?? '',
         );
+      const units: { name: string; out: boolean }[] = [];
+      for (const unit of place.units) {
+        const name = await nameOf(unit);
+        if (name !== null) units.push({ name, out: unit.out });
+      }
       rows.push({
-        item: await named('item', item),
-        place: await named('location', locationId),
+        item: await named('item', place.itemId),
+        place: await named('location', place.locationId),
         onHand: fulfillmentDecimal(onHand),
         booked: fulfillmentDecimal(booked),
-        free: fulfillmentDecimal(onHand > booked ? onHand - booked : 0n),
-        units: units
-          .map(({ name, out }) => ({ name, out }))
-          .toSorted((a, b) => a.name.localeCompare(b.name)),
+        reserved: reserved === null ? null : fulfillmentDecimal(reserved),
+        free:
+          reserved === null
+            ? null
+            : fulfillmentDecimal(freeToTake(onHand, booked, reserved)),
+        units: units.toSorted((a, b) => a.name.localeCompare(b.name)),
+        moreUnits: place.count - units.length,
       });
     }
-    return rows.toSorted(
-      (a, b) => a.item.localeCompare(b.item) || a.place.localeCompare(b.place),
-    );
+    const loose: string[] = [];
+    for (const unit of uncounted.units) {
+      const name = await nameOf(unit);
+      if (name !== null) loose.push(name);
+    }
+    return {
+      status: 'ready',
+      rows: rows.toSorted(
+        (a, b) =>
+          a.item.localeCompare(b.item) || a.place.localeCompare(b.place),
+      ),
+      morePlaces: Math.max(0, places.size - MOST_PLACES),
+      uncounted: { count: uncounted.count, names: loose.toSorted() },
+    };
   }
 }

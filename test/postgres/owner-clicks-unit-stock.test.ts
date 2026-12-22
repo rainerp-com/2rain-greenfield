@@ -211,7 +211,7 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
         assert.deepEqual(await byLocation(o), { NORTH: '5' });
         // BOOKED-STOCK-1: the same page says how much of it is booked.
         const held = async () => (await o.table('Held by bookings')).rows;
-        const booked = [['Seal kit', HOME, '5', '1', '4', UNIT]];
+        const booked = [['Seal kit', HOME, '5', '1', '0', '4', UNIT]];
         assert.deepEqual(await held(), booked);
         await o.sidebar('Items');
         await o.open('PART-AX19');

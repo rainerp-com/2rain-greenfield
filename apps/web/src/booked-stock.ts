@@ -15,11 +15,13 @@ const LISTS = new Set(['item_stock_list', 'posted_stock_balance_list']);
 export const showsBookedStock = (queryId: string | undefined) =>
   LISTS.has(queryId?.split(':query.')[1] ?? '');
 
-const WITHHELD = {
+const NOT_SHOWN = {
   withheld: 'Whether bookings hold some of this stock is not shown to you.',
-  tooMany:
-    'There are more bookable units than this page can add up. Open an item to see what its bookings hold.',
+  failed:
+    'What bookings hold of this stock could not be worked out here. The other figures on this page leave bookings out.',
 } as const;
+const counted = (n: number, one: string, many: string) =>
+  `${String(n)} ${n === 1 ? one : many}`;
 
 export interface BookedStockWords {
   readonly status: BookedStock['status'];
@@ -38,23 +40,67 @@ export function bookedStockWords(
   if (!stock) return null;
   const { status } = stock;
   const heading = 'Held by bookings';
-  if (status !== 'ready')
-    return { status, heading, columns: [], rows: [], note: WITHHELD[status] };
-  if (!stock.rows.length) return null;
+  if (stock.status !== 'ready')
+    return {
+      status,
+      heading,
+      columns: [],
+      rows: [],
+      note: NOT_SHOWN[stock.status],
+    };
+  const { rows, morePlaces, uncounted } = stock;
+  if (!rows.length && !uncounted.count) return null;
+  const notes = rows.length
+    ? [
+        'A booked unit stays on hand until it is handed over. It cannot be shipped, taken or reserved until it is returned or its booking is cancelled. Free to take is on hand less booked and less reserved for orders.',
+      ]
+    : [];
+  if (morePlaces)
+    notes.push(
+      `${counted(morePlaces, 'more place holds', 'more places hold')} booked stock and ${morePlaces === 1 ? 'is' : 'are'} not in this table. Open an item to see its own.`,
+    );
+  if (uncounted.count) {
+    const more = uncounted.count - uncounted.names.length;
+    const names = [
+      ...uncounted.names,
+      ...(more && uncounted.names.length ? [`${String(more)} more`] : []),
+    ];
+    notes.push(
+      `${counted(uncounted.count, 'booked unit has', 'booked units have')} no item or place and ${uncounted.count === 1 ? 'is' : 'are'} not counted${names.length ? `: ${names.join(', ')}` : ''}.`,
+    );
+  }
   return {
     status,
     heading,
-    columns: ['Item', 'Place', 'On hand', 'Booked', 'Free to take', 'Units'],
-    rows: stock.rows.map((row) => [
+    columns: rows.length
+      ? [
+          'Item',
+          'Place',
+          'On hand',
+          'Booked',
+          'Reserved for orders',
+          'Free to take',
+          'Units',
+        ]
+      : [],
+    rows: rows.map((row) => [
       row.item,
       row.place,
       row.onHand,
       row.booked,
-      row.free,
-      row.units
-        .map(({ name, out }) => `${name || 'Unit'}${out ? ' (out)' : ''}`)
-        .join(', '),
+      row.reserved ?? 'Not shown to you',
+      row.free ?? 'Not shown to you',
+      [
+        ...row.units.map(({ name, out }) => `${name}${out ? ' (out)' : ''}`),
+        ...(row.moreUnits
+          ? [
+              row.units.length
+                ? `${String(row.moreUnits)} more`
+                : counted(row.moreUnits, 'unit', 'units'),
+            ]
+          : []),
+      ].join(', '),
     ]),
-    note: 'A booked unit stays on hand until it is handed over. It cannot be shipped or taken until it is returned or its booking is cancelled.',
+    note: notes.join(' '),
   };
 }

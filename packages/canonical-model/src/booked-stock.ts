@@ -8,27 +8,35 @@ export interface BookedStockRow {
   readonly onHand: string;
   /** Units a booking holds here, each once however many bookings it has. */
   readonly booked: string;
-  readonly free: string;
+  /** What orders reserve here beside them; null when this person may not read it. */
+  readonly reserved: string | null;
+  /** What can still be taken; null whenever `reserved` is. */
+  readonly free: string | null;
   readonly units: readonly { readonly name: string; readonly out: boolean }[];
+  /** Units counted in `booked` and not named in `units`. */
+  readonly moreUnits: number;
 }
 export type BookedStock =
-  | { readonly status: 'ready'; readonly rows: readonly BookedStockRow[] }
-  /** A read that is not this person's, or more than one page reads whole. */
-  | { readonly status: 'withheld' | 'tooMany' };
+  | {
+      readonly status: 'ready';
+      readonly rows: readonly BookedStockRow[];
+      /** Places this page leaves out; an item's own page shows its own. */
+      readonly morePlaces: number;
+      /** Booked units without an item or a place: no figure counts them. */
+      readonly uncounted: {
+        readonly count: number;
+        readonly names: readonly string[];
+      };
+    }
+  /** A read that is not this person's, or one that could not be made. */
+  | { readonly status: 'withheld' | 'failed' };
 
-export interface HeldUnit {
-  readonly entityId: string;
-  readonly recordId: string;
-  readonly name: string;
-  readonly out: boolean;
-  readonly itemId: string;
-  readonly locationId: string;
-}
-
-/** Each unit once, whatever the reads repeat, summed at its item and place. */
-export function heldAtPlaces(
-  units: readonly HeldUnit[],
-): ReadonlyMap<string, readonly HeldUnit[]> {
-  const once = new Map(units.map((u) => [`${u.entityId}/${u.recordId}`, u]));
-  return Map.groupBy(once.values(), (u) => `${u.itemId}/${u.locationId}`);
-}
+/** Exact: what a slip that takes stock no order reserved can still take. */
+export const freeToTake = (
+  onHand: bigint,
+  booked: bigint,
+  reserved: bigint,
+): bigint => {
+  const free = onHand - booked - reserved;
+  return free > 0n ? free : 0n;
+};

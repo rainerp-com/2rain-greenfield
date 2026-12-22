@@ -4795,7 +4795,6 @@ export function renderRecordProfitability(
   );
 }
 
-/** LINE-OWED-1: what each stock line ordered, took, got back and is owed. */
 /** BOOKED-STOCK-1: what bookings hold of the stock on this page. */
 export function renderBookedStock(stock: BookedStock | undefined): string {
   const words = bookedStockWords(stock);
@@ -4811,6 +4810,7 @@ export function renderBookedStock(stock: BookedStock | undefined): string {
   return `<section class="panel" data-booked-stock="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}<p>${escapeHtml(words.note)}</p></section>`;
 }
 
+/** LINE-OWED-1: what each stock line ordered, took, got back and is owed. */
 export function renderLinePosition(
   positions: readonly LineStockFigures[] | undefined,
 ): string {
