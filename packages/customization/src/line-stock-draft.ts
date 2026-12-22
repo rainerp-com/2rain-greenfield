@@ -145,7 +145,14 @@ export const LineStockDraft = z.strictObject({
   costObjectLink: z.literal('record').optional(),
 });
 
-export function lineStockTargets(source: unknown): LineStockTarget[] {
+/** CUSTOMIZE-OPEN-1: `only` works out one record type's targets, no other's. */
+export function lineStockTargets(
+  source: unknown,
+  only?: string,
+): LineStockTarget[] {
+  // One answer for the whole source, however many types ask.
+  let valued: boolean | undefined;
+  const canValue = () => (valued ??= hasStockCostInputs(source));
   const namespace = namespaceOf(source as Row);
   const entities = new Map(
     rows(source, 'entities').map((e) => [String(e.entityId), e]),
@@ -226,6 +233,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
   for (const parent of relations) {
     if (parent.ownership !== 'parentScopedChild') continue;
     const recordType = String(targetOf(parent.targetEntity));
+    if (only !== undefined && recordType !== only) continue;
     const lineEntityId = String(targetOf(parent.sourceEntity));
     const host = entities.get(recordType);
     if (
@@ -323,9 +331,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       quantities,
       units,
       locations,
-      costings: hasStockCostInputs(source as never)
-        ? ['quantityOnly', 'withCost']
-        : ['quantityOnly'],
+      costings: canValue() ? ['quantityOnly', 'withCost'] : ['quantityOnly'],
       moves: moves.map((m) => ({
         ...m,
         approved: gate.approval && !gate.holdMoves.includes(m.id),

@@ -76,6 +76,7 @@ export * from './release-envelope.js';
 export * from './render.js';
 export * from './sandbox.js';
 export * from './sandbox-step-cache.js';
+export * from './release-authored.js';
 export * from './targets.js';
 export * from './calculated-display-draft.js';
 export * from './derived-value.js';

@@ -19,6 +19,60 @@
           "expected": "the Builder opened on a type nobody may change"
         }
       ]
+    },
+    {
+      "name": "go-live-seen-at-once",
+      "file": "packages/customization/src/release-authored.ts",
+      "claim": "What the page works out is kept per exact definition, never per company or name: were it kept under one name, the first page after a go-live would still offer what was live before.",
+      "original": "  let authored = projections.get(definition);\n",
+      "replacement": "  let authored = projections.get(definition) ?? projections.get(kept);\n  projections.set(kept, authored ?? project());\n",
+      "test": {
+        "files": ["test/unit/customize-open.test.ts"],
+        "namePattern": "a go-live is seen at once"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customize-open.test.ts",
+          "name": "CUSTOMIZE-OPEN-1: a go-live is seen at once",
+          "expected": "the page offers what was live before the go-live"
+        }
+      ]
+    },
+    {
+      "name": "rollback-seen-at-once",
+      "file": "packages/customization/src/release-authored.ts",
+      "claim": "A rollback brings back other bytes and so other offers: were the largest definition seen so far kept, the page would go on offering record types the rollback took away.",
+      "original": "  let authored = projections.get(definition);\n",
+      "replacement": "  const size = definition.entities.length;\n  const largest = projections.get(kept) as\n    | { entities: unknown[] }\n    | undefined;\n  let authored: object | undefined =\n    largest && largest.entities.length > size ? largest : undefined;\n  if (!authored) projections.set(kept, project());\n  if (!authored) authored = projections.get(definition);\n",
+      "test": {
+        "files": ["test/unit/customize-open.test.ts"],
+        "namePattern": "a rollback is seen at once"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customize-open.test.ts",
+          "name": "CUSTOMIZE-OPEN-1: a rollback is seen at once",
+          "expected": "the page offers what the rollback took away"
+        }
+      ]
+    },
+    {
+      "name": "second-company-own-offers",
+      "file": "packages/customization/src/release-authored.ts",
+      "claim": "What is worked out from one company's definition is never answered for another's: were the kept answers shared, a second company would be offered the first one's record types.",
+      "original": "      ? kept.get(authored)\n",
+      "replacement": "      ? (kept.get(kept) ?? kept.set(kept, new Map()).get(kept))\n",
+      "test": {
+        "files": ["test/unit/customize-open.test.ts"],
+        "namePattern": "a second company never sees the first one’s offers"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customize-open.test.ts",
+          "name": "CUSTOMIZE-OPEN-1: a second company never sees the first one’s offers",
+          "expected": "one company was offered another company’s record types"
+        }
+      ]
     }
   ]
 }

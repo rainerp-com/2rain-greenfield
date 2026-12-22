@@ -129,6 +129,7 @@ export {
 export {
   canonicalAuthoredProjection,
   canonicalizeNormalized,
+  isParsedPackage,
   normalizeApplicationPackage,
   parseAuthoredApplicationPackageJson,
   parseNormalizedApplicationPackageJson,

@@ -25,13 +25,13 @@ import {
 } from './staff-refund-draft.js';
 import type { Pool, PoolClient } from 'pg';
 import {
-  canonicalAuthoredProjection,
   parseNormalizedApplicationPackageJson,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import {
   applyCustomizationPatches,
   customizableRecordTypes,
+  releaseAuthored,
   draftSettlement,
   draftChargeRecord,
   draftReceiptPayable,
@@ -709,9 +709,7 @@ export function staffFieldPreview(
       const entity = pairedBuilderEntity(definition, requested);
       if (!entity) return null;
       const entityLabel = entity.label;
-      const authored = canonicalAuthoredProjection(
-        definition,
-      ) as unknown as Record<string, unknown>;
+      const authored = releaseAuthored(definition);
       const offered = drafts?.starters?.find(
         (one) =>
           `${definition.package.namespace}:entity.${one.on}` ===
@@ -1429,10 +1427,7 @@ export async function staffRefundPreview(
   /** DEPOSIT-HOLD-1: also read which records the money may be held for. */
   holds = false,
 ) {
-  const authored = canonicalAuthoredProjection(definition) as unknown as Record<
-    string,
-    unknown
-  >;
+  const authored = releaseAuthored(definition);
   const credits = await readableRefundReferences(queries, view, authored);
   const held =
     holds && credits.length

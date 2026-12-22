@@ -1,12 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
-import {
-  canonicalAuthoredProjection,
-  parseNormalizedApplicationPackageJson,
-} from '@north-star/canonical-model';
+import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
   composeMoveApproval,
   moveApprovalTargets,
+  releaseAuthored,
   savedMoveApproval,
   type MoveApprovalChoice,
   type MoveApprovalTarget,
@@ -149,14 +147,7 @@ export function staffApprovalDraft(
       return { status: 'ready' as const, ...offer, ...(saved && { saved }) };
     }
     const composed = offered(request)
-      ? composeMoveApproval(
-          definition,
-          canonicalAuthoredProjection(definition) as unknown as Record<
-            string,
-            unknown
-          >,
-          request,
-        )
+      ? composeMoveApproval(definition, releaseAuthored(definition), request)
       : {
           status: 'refused' as const,
           field: 'move' as const,

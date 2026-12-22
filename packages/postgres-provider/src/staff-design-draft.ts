@@ -1,9 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
-import {
-  canonicalAuthoredProjection,
-  parseNormalizedApplicationPackageJson,
-} from '@north-star/canonical-model';
+import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
   bookedRecordSentences,
   draftBookedRecord,
@@ -11,6 +8,7 @@ import {
   ownBookableTypes,
   priceRuleSentences,
   priceRuleTargets,
+  releaseAuthored,
   staffLineReferenceTargets,
   type BookedRecordChoice,
   type CustomizationPatch,
@@ -158,9 +156,7 @@ export function staffDesignDraft(
       'eligible'
     )
       return null;
-    const authored = canonicalAuthoredProjection(
-      definition,
-    ) as unknown as Record<string, unknown>;
+    const authored = releaseAuthored(definition);
     // A type is offered only while the actor can open its picker and page.
     const readable: StaffLineReference[] = [];
     for (const choice of staffLineReferenceTargets(authored)) {
