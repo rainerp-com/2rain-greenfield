@@ -4770,7 +4770,7 @@ async function submitSurfaceRuntimeIntentInContext(
         submission.recordId,
         Number(submission.expectedRevision),
         company,
-        submission.operationId,
+        boundOperation(binding, submission.operationId)?.operationId,
       ),
     ]);
     return [money, time].filter(Boolean).join(' ') || undefined;
