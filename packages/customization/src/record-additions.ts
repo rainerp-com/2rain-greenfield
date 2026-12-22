@@ -1,0 +1,437 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { V6AuthoredApplicationPackage } from '@north-star/canonical-model';
+import type { StaffInvoiceReceipt } from '../../canonical-model/src/record-members.js';
+import { applyCustomizationPatches } from './apply.js';
+import { isLineEntity, linkTarget } from './apply/editor.js';
+import { recordedLineStock } from './apply/line-stock.js';
+import { isTenantId } from './apply/shared.js';
+import {
+  matchesPostedChange,
+  receiptChoice,
+  recordCostJournal,
+  timeMembers,
+  withInvoiceReceipt,
+  withLineInvoice,
+} from './linked-document-draft.js';
+import {
+  parseCustomizationPatch,
+  preparePatchForRecording,
+  type CustomizationPatch,
+} from './patch.js';
+import { relationLabels } from './relation-labels.js';
+import { timeEntriesTargets } from './time-clock.js';
+
+/**
+ * BUILDER-EXISTING-1: what "New record with lines" can tick while a record
+ * type is made, added to a record type that already exists: people clock in
+ * and out on it, the cost of taken stock is recorded on it, and its lines are
+ * billed on a customer invoice, with or without the payment. The members are
+ * the ones the new-record form drafts, built by the same functions.
+ */
+export interface RecordAdditions {
+  readonly timeEntries?: true;
+  readonly recordCost?: true;
+  readonly invoice?: {
+    readonly label: string;
+    readonly prefix: string;
+    /** The money field of the lines to bill, and the customer link. */
+    readonly amount: string;
+    readonly customer: string;
+    readonly receipt?: StaffInvoiceReceipt;
+  };
+}
+
+/** One box: offered, already there, or not possible and why. */
+export interface RecordAdditionOffer {
+  readonly state: 'offered' | 'present' | 'unavailable';
+  readonly why?: string;
+}
+export interface RecordAdditionOffers {
+  readonly entityId: string;
+  readonly label: string;
+  readonly timeEntries: RecordAdditionOffer;
+  readonly recordCost: RecordAdditionOffer;
+  readonly invoice: RecordAdditionOffer & {
+    readonly choices: readonly {
+      readonly amount: string;
+      readonly customer: string;
+      readonly label: string;
+      /** The customer's record type, which the author must be able to read. */
+      readonly party: string;
+    }[];
+  };
+}
+
+type Row = Record<string, unknown>;
+const rows = (source: unknown, key: string): Row[] => {
+  const value = (source as Row | null | undefined)?.[key];
+  return Array.isArray(value) ? (value as Row[]) : [];
+};
+const active = (row: Row | undefined): row is Row =>
+  !!row && row.lifecycle !== 'retired';
+const targetOf = (value: unknown) =>
+  (value as { targetId?: string } | undefined)?.targetId;
+const no = (why: string) => ({ state: 'unavailable' as const, why });
+const OFFERED = { state: 'offered' as const };
+
+/** The type's own line tables: the parent relation and the line type. */
+function lineTables(authored: unknown, entityId: string) {
+  return rows(authored, 'relations')
+    .filter(
+      (r) =>
+        active(r) &&
+        r.ownership === 'parentScopedChild' &&
+        targetOf(r.targetEntity) === entityId,
+    )
+    .map((r) => ({
+      relation: String(r.relationId),
+      line: String(targetOf(r.sourceEntity)),
+    }));
+}
+
+/** The take members that add the record's cost link, every choice repeated. */
+function costLinkMembers(authored: unknown, entityId: string) {
+  const found = lineTables(authored, entityId).flatMap(({ relation }) => {
+    const recorded = recordedLineStock(authored as Row, relation);
+    return recorded ? [{ relation, ...recorded }] : [];
+  });
+  const valued = found.filter(
+    ({ issue }) => (issue.documentPosting as Row).costing === 'movingAverage',
+  );
+  const open = valued.filter(
+    ({ issue }) => (issue.documentPosting as Row).costObjectLink === undefined,
+  );
+  return {
+    takes: found.length > 0,
+    valued: valued.length > 0,
+    members: open.map(({ relation, take }) => {
+      const host = (take.lineStock as Row).host as Row;
+      const location = host.location as Row;
+      return {
+        kind: 'declareLineStock',
+        schemaVersion: 'v6',
+        recordType: entityId,
+        lines: relation,
+        item: host.item,
+        quantity: host.quantity,
+        ...(host.unit !== undefined && { unit: host.unit }),
+        ...(host.limitPerSlip !== undefined && {
+          limitPerSlip: host.limitPerSlip,
+        }),
+        location: { on: location.on, link: location.relation },
+        take: { when: 'button' },
+        costing: 'withCost',
+        costObjectLink: 'record',
+      };
+    }),
+  };
+}
+
+function costMembers(authored: unknown, entityId: string): unknown[] | string {
+  const { takes, valued, members } = costLinkMembers(authored, entityId);
+  if (!takes)
+    return 'Its lines do not take stock, so there is no cost to record.';
+  if (!valued)
+    return 'Its lines take stock by quantity only, so there is no cost to record.';
+  if (!members.length) return [];
+  const objects = rows(authored, 'costObjects');
+  if (objects.some((c) => c.entityId === entityId)) return members;
+  const journal = recordCostJournal(authored);
+  if (!journal) {
+    const other = rows(authored, 'entities').find((e) =>
+      objects.some((c) => c.entityId === e.entityId),
+    );
+    return `${other ? `${String(other.label)} already collects` : 'Another record type already collects'} costs. Only one record type can.`;
+  }
+  return [
+    {
+      kind: 'declareJournalCostObject',
+      operationId: journal.operationId,
+      scope: 'line',
+      entityId,
+      relationId: journal.relationId,
+    },
+    ...members,
+  ];
+}
+
+/** Whether a button already bills this record type's lines. */
+function billed(authored: unknown, entityId: string) {
+  const own = new Set([
+    entityId,
+    ...lineTables(authored, entityId).flatMap((t) => [t.relation, t.line]),
+  ]);
+  const names = (value: unknown): boolean =>
+    typeof value === 'string'
+      ? own.has(value)
+      : typeof value === 'object' &&
+        value !== null &&
+        Object.values(value).some(names);
+  return rows(authored, 'documentGenerations').some(
+    (d) =>
+      ['bill', 'collect'].includes(String((d.target as Row).kind)) && names(d),
+  );
+}
+
+function invoiceChoices(authored: unknown, entityId: string) {
+  const entities = rows(authored, 'entities');
+  const fields = rows(authored, 'fields').filter(active);
+  const namespace = entityId.split(':')[0]!;
+  const linkLabel = relationLabels(authored);
+  const amounts = lineTables(authored, entityId).flatMap(({ line }) =>
+    rows(
+      entities.find((e) => e.entityId === line)?.reportSource,
+      'amounts',
+    ).flatMap((entry) => {
+      const currency = entry.currency as Row | undefined;
+      const amount = fields.find(
+        (f) => f.fieldId === entry.fieldId && targetOf(f.entity) === line,
+      );
+      return amount &&
+        currency?.kind === 'stored' &&
+        fields.some(
+          (f) =>
+            f.fieldId === currency.fieldId && targetOf(f.entity) === entityId,
+        )
+        ? [{ id: String(amount.fieldId), label: String(amount.label) }]
+        : [];
+    }),
+  );
+  const customers = rows(authored, 'relations').filter(
+    (r) =>
+      active(r) &&
+      r.ownership === 'reference' &&
+      r.cardinality === 'manyToOne' &&
+      r.required === true &&
+      targetOf(r.sourceEntity) === entityId &&
+      ![
+        namespace + ':entity.location',
+        namespace + ':entity.item',
+        entityId,
+      ].includes(String(targetOf(r.targetEntity))) &&
+      !!linkTarget(
+        authored as Parameters<typeof linkTarget>[0],
+        String(targetOf(r.targetEntity)),
+      ),
+  );
+  return {
+    amounts,
+    customers,
+    choices: amounts.flatMap((amount) =>
+      customers.map((r) => ({
+        amount: amount.id,
+        customer: String(r.relationId),
+        party: String(targetOf(r.targetEntity)),
+        label: `${amount.label} · ${linkLabel(String(r.relationId))}`,
+      })),
+    ),
+  };
+}
+
+/**
+ * What can still be added to one record type the owner built. `null` for a
+ * built-in type, a line table or a type no company owns. Every reason is the
+ * sentence the form shows.
+ */
+export function recordAdditionOffers(
+  authored: unknown,
+  entityId: string,
+): RecordAdditionOffers | null {
+  const base = authored as V6AuthoredApplicationPackage | null;
+  const entity = rows(base, 'entities').find((e) => e.entityId === entityId);
+  if (
+    !base ||
+    !active(entity) ||
+    !isTenantId(entityId) ||
+    entity.companyOwnership !== 'entityOwned' ||
+    isLineEntity(base as unknown as Parameters<typeof linkTarget>[0], entityId)
+  )
+    return null;
+  // Apply is the judge: a page that is full, a name already taken.
+  const judged = (patches: readonly unknown[]): RecordAdditionOffer => {
+    const parsed = parseCustomizationPatch({ kind: 'changeSet', patches });
+    if (parsed.status !== 'parsed') return no('This cannot be added here.');
+    const applied = applyCustomizationPatches(
+      base as unknown as Row,
+      [parsed.patch],
+      undefined,
+      true,
+    );
+    return applied.status === 'applied' ? OFFERED : no(applied.message);
+  };
+  const clock = timeEntriesTargets(
+    base as unknown as Parameters<typeof timeEntriesTargets>[0],
+  ).find((t) => t.entityId === entityId);
+  const cost = costMembers(base, entityId);
+  const { amounts, customers, choices } = invoiceChoices(base, entityId);
+  return {
+    entityId,
+    label: String(entity.label),
+    timeEntries: !clock
+      ? no('Its page or permissions were changed, so time cannot be added.')
+      : clock.declared
+        ? { state: 'present' }
+        : judged(timeMembers(base, entityId)),
+    recordCost:
+      typeof cost === 'string'
+        ? no(cost)
+        : cost.length
+          ? judged(cost)
+          : { state: 'present' },
+    invoice: billed(base, entityId)
+      ? { state: 'present', choices: [] }
+      : !amounts.length
+        ? {
+            ...no(
+              'Its lines have no money field in the record’s currency to bill.',
+            ),
+            choices: [],
+          }
+        : !customers.length
+          ? {
+              ...no(
+                'It has no required link to a customer to send an invoice to.',
+              ),
+              choices: [],
+            }
+          : { ...OFFERED, choices },
+  };
+}
+
+const keysOf = (value: object, allowed: readonly string[]) =>
+  Object.keys(value).every((key) => allowed.includes(key));
+const named = (value: unknown): value is string =>
+  typeof value === 'string' && !!value.trim() && value.length <= 80;
+const prefixed = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Z][A-Z0-9]{0,7}$/u.test(value);
+
+/**
+ * The whole change from the ticked boxes, or `null`: a box that is already
+ * there, not possible or not a listed choice is refused, never dropped.
+ */
+export function draftRecordAdditions(
+  authored: unknown,
+  entityId: string,
+  choice: RecordAdditions,
+): { kind: string; patches: unknown[] } | null {
+  const offers = recordAdditionOffers(authored, entityId);
+  if (
+    !offers ||
+    !choice ||
+    !keysOf(choice, ['timeEntries', 'recordCost', 'invoice']) ||
+    (choice.timeEntries === undefined &&
+      choice.recordCost === undefined &&
+      choice.invoice === undefined)
+  )
+    return null;
+  for (const box of ['timeEntries', 'recordCost'] as const)
+    if (
+      choice[box] !== undefined &&
+      (choice[box] !== true || offers[box].state !== 'offered')
+    )
+      return null;
+  let change: { kind: string; patches: unknown[] } | null = {
+    kind: 'changeSet',
+    patches: [],
+  };
+  if (choice.recordCost) {
+    const cost = costMembers(authored, entityId);
+    if (typeof cost === 'string') return null;
+    change.patches.push(...cost);
+  }
+  const { invoice } = choice;
+  if (invoice !== undefined) {
+    const picked = offers.invoice.choices.find(
+      (c) => c.amount === invoice?.amount && c.customer === invoice.customer,
+    );
+    if (
+      !picked ||
+      offers.invoice.state !== 'offered' ||
+      !keysOf(invoice, ['label', 'prefix', 'amount', 'customer', 'receipt']) ||
+      !named(invoice.label) ||
+      !prefixed(invoice.prefix)
+    )
+      return null;
+    change = withLineInvoice(
+      authored,
+      change,
+      {
+        entity: entityId,
+        party: picked.party,
+        customer: picked.customer,
+        amount: picked.amount,
+      },
+      invoice,
+    );
+    if (change && invoice.receipt !== undefined)
+      change = withInvoiceReceipt(authored, change, invoice, invoice.receipt);
+    if (!change) return null;
+  }
+  if (choice.timeEntries)
+    change.patches.push(...timeMembers(authored, entityId));
+  return change;
+}
+
+/**
+ * The boxes a stored change came from, or `undefined`. They are read from its
+ * members only to rebuild it; the whole stored change, posting pins included,
+ * must equal what those boxes draft on the same base today.
+ */
+export function savedRecordAdditions(
+  authored: unknown,
+  patch: unknown,
+):
+  | { readonly entityId: string; readonly additions: RecordAdditions }
+  | undefined {
+  const parsed = parseCustomizationPatch(patch);
+  if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
+    return undefined;
+  const members = parsed.patch.patches;
+  const time = members.find((m) => m.kind === 'addTimeEntries');
+  const cost = members.find((m) => m.kind === 'declareLineStock');
+  const at = members.findIndex((m) => m.kind === 'declareDocumentGeneration');
+  const bill = members[at];
+  let invoice: RecordAdditions['invoice'];
+  if (bill?.kind === 'declareDocumentGeneration') {
+    const made = members.find((m) => m.kind === 'addRecordType');
+    const item = members.find((m) => m.kind === 'declareOpenItem');
+    if (
+      made?.kind !== 'addRecordType' ||
+      item?.kind !== 'declareOpenItem' ||
+      bill.target.kind !== 'bill' ||
+      bill.target.lines.kind !== 'relation'
+    )
+      return undefined;
+    const receipt = receiptChoice(members.slice(at + 1));
+    invoice = {
+      label: made.label,
+      prefix: item.numbering.prefix,
+      amount: bill.target.lines.amount,
+      customer: bill.target.counterparty,
+      ...(receipt && { receipt }),
+    };
+  }
+  const entityId =
+    time?.kind === 'addTimeEntries'
+      ? time.entityId
+      : cost?.kind === 'declareLineStock'
+        ? cost.recordType
+        : bill?.kind === 'declareDocumentGeneration'
+          ? bill.source
+          : undefined;
+  if (!entityId) return undefined;
+  const additions: RecordAdditions = {
+    ...(time && { timeEntries: true as const }),
+    ...(cost && { recordCost: true as const }),
+    ...(invoice && { invoice }),
+  };
+  const rebuilt = parseCustomizationPatch(
+    draftRecordAdditions(authored, entityId, additions),
+  );
+  if (rebuilt.status !== 'parsed') return undefined;
+  const expected: CustomizationPatch = preparePatchForRecording(rebuilt.patch);
+  const same = invoice
+    ? matchesPostedChange(authored, expected, patch)
+    : isDeepStrictEqual(expected, patch);
+  return same ? { entityId, additions } : undefined;
+}
