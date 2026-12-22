@@ -10,6 +10,7 @@ import {
 import type { SingleCustomizationPatch } from '../patch.js';
 import { customerDecisionBookingRefusal } from '../../../canonical-model/src/cancel-effects.js';
 import { statePrecondition } from './editor.js';
+import { editLimitOf, rulesWaitingFor, signedStates } from '../signed-terms.js';
 import {
   type Json,
   type Outcome,
@@ -167,9 +168,6 @@ export function addDocumentDeclaration(
     ...declarations,
     { ...declaration, schemaVersion: version },
   ];
-  // SIGNED-MOVE-1: what a contact signs is not edited past the first state.
-  if (patch.kind === 'addDocumentField' && patch.type === 'signature')
-    lockRecordTerms(authored, declaration.entityId);
   return null;
 }
 
@@ -303,6 +301,30 @@ export function retireSignatureSlot(
     // The package lists customer links only when it has one.
     if (kept.length) authored.customerLinks = kept;
     else delete authored.customerLinks;
+  }
+  // SIGNED-MOVE-1: the rules that wait for the slot go with it, each named
+  // like its links, and the edit limit they brought goes too.
+  const entityId = String(slot.entityId);
+  const waiting = rulesWaitingFor(authored as never, entityId, patch.fieldId);
+  const named = new Set<string>(patch.retireRules);
+  if (![...named].every((id) => waiting.some(({ ruleId }) => ruleId === id)))
+    return refusal(
+      'CUSTOMIZE_SIGNATURE_CONFLICT',
+      'Choose only rules on an action that wait for this signature slot.',
+    );
+  if (waiting.some(({ ruleId }) => !named.has(String(ruleId))))
+    return refusal(
+      'CUSTOMIZE_SIGNATURE_CONFLICT',
+      `A move waits for the signature slot “${String(slot.label)}”; retire that rule in the same change.`,
+    );
+  if (named.size) {
+    const kept = list(authored, 'formulaRules').filter(
+      ({ ruleId }) => !named.has(String(ruleId)),
+    );
+    // The package lists rules only when it has one.
+    if (kept.length) authored.formulaRules = kept;
+    else delete authored.formulaRules;
+    settleSignedTerms(authored, entityId);
   }
   slot.lifecycle = 'retired';
   return null;
@@ -474,14 +496,38 @@ function recordTerms(authored: Json, entityId: string) {
 }
 
 /**
- * The record can be edited only in its first state: once a contact decides it
- * (FAB-GAPS-2) or signs it (SIGNED-MOVE-1), its terms stay as they were. An
- * edit rule the record already has is kept.
+ * The record can be edited only in its first state once a contact decides it
+ * (FAB-GAPS-2). An edit rule the record already has is kept, but the wider
+ * limit of a move that waits for a signature gives way to this one.
  */
-export function lockRecordTerms(authored: Json, entityId: string): void {
+function lockRecordTerms(authored: Json, entityId: string): void {
   const terms = recordTerms(authored, entityId);
   if (!terms) return;
   const { initial, stateField, update } = terms;
-  if (update.precondition === undefined || update.precondition === null)
+  if (editLimitOf(update.precondition).kind !== 'other')
     update.precondition = statePrecondition(stateField, initial);
+}
+
+/**
+ * SIGNED-MOVE-1 (review B1): the edits of a record whose move waits for a
+ * signature stop in the state the move reaches and after it. With no such
+ * rule left the limit goes. An edit rule the record has for another reason is
+ * kept; the compiler then checks where the move lands.
+ */
+export function settleSignedTerms(authored: Json, entityId: string): void {
+  const terms = recordTerms(authored, entityId);
+  if (!terms) return;
+  const { machine, stateField, update } = terms;
+  if (editLimitOf(update.precondition).kind === 'other') return;
+  const signed = signedStates(authored as never, entityId);
+  if (signed.length)
+    update.precondition = {
+      kind: 'anyPredicate',
+      schemaVersion: version,
+      terms: (machine.states as Json[])
+        .map((state) => String(state.stateId))
+        .filter((state) => !signed.includes(state))
+        .map((state) => statePrecondition(stateField, state)),
+    };
+  else if (update.precondition !== undefined) delete update.precondition;
 }

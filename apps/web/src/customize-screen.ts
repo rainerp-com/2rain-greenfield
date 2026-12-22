@@ -181,9 +181,10 @@ import {
 import {
   guardMoveEmptyLinkSentence,
   guardMovePreview,
-  signedMoveLockSentence,
+  SIGNED_MOVE_WAY_OUT,
   signedMovePreview,
 } from '../../../packages/customization/src/guard-move.js';
+import { noLongerWaitsWords } from '../../../packages/customization/src/signed-terms.js';
 import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
 /*
@@ -1299,7 +1300,7 @@ export async function renderCustomizeScreen(
                 signature.label,
                 signature.signerLabel,
               ),
-              signedMoveLockSentence(target.label, target.firstState ?? ''),
+              move.signedTerms ?? '',
             ];
             return drafted(
               await service.draft(
@@ -2510,7 +2511,7 @@ export function consentChangeForms(targets: CustomizationTargets): string {
 <p><button class="primary-action">Draft consent change</button></p></fieldset></form>
 <form method="post" data-customize-form="retireSignatureSlot"><fieldset class="panel"><legend>Retire · ${name}</legend>
 <input type="hidden" name="kind" value="retireSignatureSlot"><input type="hidden" name="action" value="draft"><input type="hidden" name="fieldId" value="${escapeHtml(slot.fieldId)}">
-<p>Its sign links are retired with it. Signatures already given stay on each record and can still be downloaded and voided. No new signature can be requested for this slot.</p>
+<p>Its sign links are retired with it. Signatures already given stay on each record and can still be downloaded and voided. No new signature can be requested for this slot.${slot.waiting ? ` ${escapeHtml(noLongerWaitsWords(slot.entityLabel, slot.waiting.actions, slot.label))} The review says in which stages ${escapeHtml(slot.entityLabel)} can be edited again.` : ''}</p>
 <p><button>Draft retire</button></p></fieldset></form>`;
     })
     .join('');
@@ -5268,7 +5269,7 @@ function guardMoveForms(targets: CustomizationTargets): string {
       // SIGNED-MOVE-1: one form per signature slot of the record type.
       ...(target.signatures ?? []).map(
         (signature) =>
-          `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} waits for “${escapeHtml(signature.label)}”</legend><p>An action on ${escapeHtml(target.label)} is refused until “${escapeHtml(signature.label)}” is signed on a document made from the record as it is then. Every action into the same stage waits too. A person still presses the action. ${escapeHtml(signedMoveLockSentence(target.label, target.firstState ?? ''))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="signature" value="${escapeHtml(signature.field)}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label><label>Your own sentence (optional) <input name="message" maxlength="240"></label><button>Add rule on an action</button></fieldset></form>`,
+          `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} waits for “${escapeHtml(signature.label)}”</legend><p>An action on ${escapeHtml(target.label)} is refused until “${escapeHtml(signature.label)}” is signed on a document made from the record as it is then. Every action into the same stage waits too. A person still presses the action. The preview says in which stages ${escapeHtml(target.label)} can then no longer be edited.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="signature" value="${escapeHtml(signature.field)}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label><label>Your own sentence (optional) <input name="message" maxlength="240"></label><p>Your own sentence replaces the usual one, which also says what to do when an earlier version was signed: ${escapeHtml(SIGNED_MOVE_WAY_OUT)}</p><button>Add rule on an action</button></fieldset></form>`,
       ),
     ])
     .join('');
