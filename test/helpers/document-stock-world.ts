@@ -17,7 +17,7 @@ import { stockIssueApplication } from './document-stock-fixture.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 
 export async function withStockDocuments(
-  withReturn: boolean | 'part',
+  withReturn: boolean | 'part' | 'partNumbered',
   run: (
     world: Awaited<ReturnType<typeof prepareStockDocuments>>,
   ) => Promise<void>,
@@ -215,6 +215,8 @@ async function prepareStockDocuments(
     selfCost = false,
     itemId = item,
     costRecord = cost,
+    /** LOT-SERIAL-2: the lot or serial of the first line and of the second. */
+    numbers: readonly string[] = [],
   ) => {
     const id = await createHeader(),
       line = randomUUID();
@@ -232,6 +234,9 @@ async function prepareStockDocuments(
             ns + 'option.' + f.name + '_line_side_debit',
           [f.block.roles.quantity]: row.quantity,
           [f.block.roles.unit]: 'EA',
+          ...(numbers[index] !== undefined && {
+            [f.block.roles.trackingNumber]: numbers[index],
+          }),
         },
         relations: {
           [f.block.lines.relation]: id,

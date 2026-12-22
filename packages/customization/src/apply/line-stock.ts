@@ -823,6 +823,9 @@ function mint(
         required: true,
       },
       { label: 'Unit', type: 'text', required: true },
+      // LOT-SERIAL-2: one slip line takes one lot or serial of its item;
+      // several of them are several lines. Empty for an item without one.
+      { label: 'Lot or serial', type: 'text' },
     ],
   });
   if (madeLines) return madeLines;
@@ -1032,6 +1035,7 @@ function mint(
           item: lineItem,
           location: lineLocation,
           costObject: slipHost,
+          trackingNumber: slipFieldId('lot_or_serial'),
         },
         options: {},
         effect: 'issue',

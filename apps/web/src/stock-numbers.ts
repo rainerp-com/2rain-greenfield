@@ -7,6 +7,7 @@
  */
 import { escapeHtml as h } from './html.js';
 import { canonicalDecimal } from './control-semantics.js';
+import type { StockNumberTraceGateway } from './stock-number-page.js';
 
 export type StockNumberMode = 'none' | 'batch' | 'unit';
 
@@ -31,6 +32,25 @@ export interface StockNumbersGateway {
       readonly locationId: string;
     },
   ) => Promise<readonly StockNumberOnHand[] | 'withheld'>;
+  /** Every movement of one number (`stock-number-page.ts`). */
+  readonly trace?: StockNumberTraceGateway;
+  /** The same for the lines of a record that takes its lines from stock. */
+  readonly onLines?: (
+    view: never,
+    where: {
+      readonly company: string;
+      readonly takeOperationId: string;
+      readonly lineIds: readonly string[];
+    },
+  ) => Promise<
+    ReadonlyMap<
+      string,
+      {
+        readonly mode: StockNumberMode;
+        readonly onHand: readonly StockNumberOnHand[] | 'withheld';
+      }
+    >
+  >;
 }
 
 export const NUMBERS_WITHHELD =

@@ -28,10 +28,13 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
+import { canonicalStockTrackingNumber } from '../../domain/src/inventory/contracts.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
   LINE_STOCK_QUANTITIES,
   chosenSlipQuantity,
+  decimalUnits,
+  unitsDecimal,
   lineStockPosition,
   limitedSlipQuantity,
   type LineStockBinding,
@@ -72,6 +75,7 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import { assertRecordStateMove } from './record-state-move.js';
+import { itemTrackingMode } from './inventory-write-invariants.js';
 import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
 import { lineStockStepRefusal } from '../../runtime/src/line-stock-step-words.js';
 import { withTrustedRequestTransaction } from './request-context.js';
@@ -214,7 +218,32 @@ interface DraftInput {
   readonly tenantId: string;
   readonly environmentId: string;
   /** TAKE-QUANTITY-1: what to take per line; absent, all that is owed. */
-  readonly quantities?: ReadonlyMap<string, string>;
+  readonly quantities?: ReadonlyMap<string, readonly TakenPart[]>;
+}
+
+/** LOT-SERIAL-2: one lot or serial of a line, or the whole line with none. */
+interface TakenPart {
+  readonly quantity: string;
+  readonly trackingNumber: string | null;
+}
+
+/** Why a named part cannot be taken, or null. The posting checks it again. */
+function numberProblem(
+  row: { readonly sku: string | null },
+  mode: 'none' | 'batch' | 'unit',
+  part: TakenPart,
+  quantity: string,
+): string | null {
+  const what = row.sku ?? 'its item';
+  if (mode === 'none')
+    return part.trackingNumber === null
+      ? null
+      : `${what} is not followed by lot or serial number, so it is taken without one.`;
+  if (part.trackingNumber === null)
+    return `${what} is followed by ${mode === 'unit' ? 'serial' : 'lot'} number. Choose which numbers to take.`;
+  return mode === 'unit' && quantity !== '1'
+    ? `serial ${part.trackingNumber} is one piece. Enter 1 to take it, or leave it empty.`
+    : null;
 }
 
 /** Steps 1-5 inside the receipt's transaction. */
@@ -378,6 +407,7 @@ async function draftTake(
     if (!found) return malformed();
     return quote(found.physicalName);
   };
+  const tracking = itemTrackingMode(input.target);
   const lineLocation =
     binding.host.location.on === 'line'
       ? `l.${storage.relation(line, binding.host.location.relation)}::text`
@@ -399,6 +429,7 @@ async function draftTake(
     unit: string | null;
     base_unit: string | null;
     sku: string | null;
+    tracking: string | null;
   }>(
     `SELECT l.${storage.id(line)}::text AS id,
             l.${storage.column(line, names.lineNumber)}::text AS number,
@@ -409,7 +440,8 @@ async function draftTake(
             ${lineLocation} AS location,
             ${unit} AS unit,
             i.${itemColumn(names.itemBaseUnit)}::text AS base_unit,
-            i.${itemColumn(names.itemLabel)}::text AS sku
+            i.${itemColumn(names.itemLabel)}::text AS sku,
+            ${tracking ? `i.${tracking.column}::text` : 'NULL::text'} AS tracking
        FROM ${storage.table(line)} l
        LEFT JOIN north_star_module.${quote(item.physicalTableName)} i
          ON i.${quote(item.recordIdentity.column)} = l.${storage.relation(line, binding.host.item)}
@@ -480,28 +512,60 @@ async function draftTake(
     if (typeof scale !== 'number') return malformed();
   }
   const toTake = position.lines.flatMap((p) => {
-    const typed = chosen?.get(p.lineId);
+    const parts = chosen?.get(p.lineId);
     if (chosen) {
-      if (typed === undefined) return [];
+      if (parts === undefined) return [];
       const row = lines.rows.find((r) => r.id === p.lineId)!;
-      const quantity = chosenSlipQuantity(typed, {
+      const mode = tracking?.modeOf(row.tracking) ?? 'none';
+      const bounds = {
         owed: p.status.kind === 'toTake' ? p.status.quantity : '0',
         limit: binding.host.limitPerSlip ? row.limit_per_slip : null,
         scale: scale!,
+      };
+      const named = parts.map((part) => {
+        const quantity = chosenSlipQuantity(part.quantity, bounds);
+        if ('problem' in quantity)
+          return refuse(`Line ${row.number}: ${quantity.problem}`);
+        const wrong = numberProblem(row, mode, part, quantity.quantity);
+        if (wrong) return refuse(`Line ${row.number}: ${wrong}`);
+        return {
+          ...row,
+          outstanding: quantity.quantity,
+          trackingNumber: part.trackingNumber,
+        };
       });
-      if ('problem' in quantity)
-        return refuse(`Line ${row.number}: ${quantity.problem}`);
-      return [{ ...row, outstanding: quantity.quantity }];
+      // Several lots of one line add up to no more than the line is owed.
+      const total = chosenSlipQuantity(
+        unitsDecimal(
+          named.reduce((sum, part) => sum + decimalUnits(part.outstanding), 0n),
+        ),
+        bounds,
+      );
+      if ('problem' in total)
+        return refuse(`Line ${row.number}: ${total.problem}`);
+      return named;
     }
     if (p.status.kind !== 'toTake') return [];
     const row = lines.rows.find((r) => r.id === p.lineId)!;
+    if ((tracking?.modeOf(row.tracking) ?? 'none') !== 'none')
+      return refuse(
+        `Line ${row.number}: ${row.sku ?? 'its item'} is followed by lot or serial number. Choose which numbers to take.`,
+      );
     const quantity = binding.host.limitPerSlip
       ? limitedSlipQuantity(p.status.quantity, row.limit_per_slip)
       : p.status.quantity;
     if (quantity === null)
       return refuse(`Line ${row.number} needs a positive quantity per slip.`);
-    return [{ ...row, outstanding: quantity }];
+    return [{ ...row, outstanding: quantity, trackingNumber: null }];
   });
+  const numberField = issue.roles.trackingNumber;
+  if (
+    numberField === undefined &&
+    toTake.some((row) => row.trackingNumber !== null)
+  )
+    refuse(
+      `${sentence(noun)} slips here were set up before lot and serial numbers and have no place for one, so an item followed by number cannot be taken with them. Ask whoever changes the app to set up a new lines table that takes stock.`,
+    );
   if (toTake.length === 0)
     refuse(`Nothing on this record is left to take from stock.`);
   for (const row of toTake) {
@@ -561,8 +625,8 @@ async function draftTake(
           ${storage.column(slipLine, issue.roles.unit!)},
           ${storage.relation(slipLine, issue.roles.item!)},
           ${storage.relation(slipLine, issue.roles.location!)},
-          ${storage.relation(slipLine, binding.slip.hostLine)})
-       VALUES ($1, $2, $3, $4, 1, NULL, $5, $6, $7::numeric, $8, $9, $10, $11)`,
+          ${storage.relation(slipLine, binding.slip.hostLine)}${numberField === undefined ? '' : `, ${storage.column(slipLine, numberField)}`})
+       VALUES ($1, $2, $3, $4, 1, NULL, $5, $6, $7::numeric, $8, $9, $10, $11${numberField === undefined ? '' : ', $12'})`,
       [
         ...scope,
         company,
@@ -574,6 +638,7 @@ async function draftTake(
         row.item,
         row.location ?? record.location,
         row.id,
+        ...(numberField === undefined ? [] : [row.trackingNumber]),
       ],
     );
   }
@@ -808,24 +873,50 @@ function draftExecutor(
   // TAKE-QUANTITY-1: an empty list never means "everything".
   const quantitiesOf = (
     input: unknown,
-  ): ReadonlyMap<string, string> | undefined => {
+  ): ReadonlyMap<string, readonly TakenPart[]> | undefined => {
     if (!Object.hasOwn(input as object, LINE_STOCK_QUANTITIES))
       return undefined;
     const list = (input as Record<string, unknown>)[LINE_STOCK_QUANTITIES];
     if (!Array.isArray(list) || list.length === 0)
       return refuse('Enter a quantity for at least one line.');
-    const quantities = new Map<string, string>();
+    const quantities = new Map<string, TakenPart[]>();
     for (const entry of list as readonly unknown[]) {
-      const { lineId, quantity } = (entry ?? {}) as Record<string, unknown>;
+      const { lineId, quantity, trackingNumber } = (entry ?? {}) as Record<
+        string,
+        unknown
+      >;
       if (
         typeof lineId !== 'string' ||
         typeof quantity !== 'string' ||
-        Object.keys(entry as object).length !== 2
+        // LOT-SERIAL-2: and, for an item followed by number, its number.
+        (trackingNumber !== undefined &&
+          (typeof trackingNumber !== 'string' || !trackingNumber.trim())) ||
+        Object.keys(entry as object).length !==
+          (trackingNumber === undefined ? 2 : 3)
       )
-        return refuse('Each quantity needs its line and nothing else.');
-      if (quantities.has(lineId))
+        return refuse(
+          'Each quantity needs its line, a lot or serial number where the item has one, and nothing else.',
+        );
+      const earlier = quantities.get(lineId) ?? [];
+      const number = trackingNumber ?? null;
+      if (
+        earlier.length &&
+        (number === null || earlier[0]!.trackingNumber === null)
+      )
         return refuse('A line can be named only once on a slip.');
-      quantities.set(lineId, quantity);
+      if (
+        number !== null &&
+        earlier.some(
+          (part) =>
+            canonicalStockTrackingNumber(part.trackingNumber!) ===
+            canonicalStockTrackingNumber(number),
+        )
+      )
+        return refuse(`Number ${number} is named twice for one line.`);
+      quantities.set(lineId, [
+        ...earlier,
+        { quantity, trackingNumber: number },
+      ]);
     }
     return quantities;
   };

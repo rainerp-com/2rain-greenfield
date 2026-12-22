@@ -322,6 +322,7 @@ export class DocumentStockExecutor {
         return `. Restore ${quantity}. Its share of the original cost rounds to zero, so there is no journal entry.`;
       return `. Restore ${quantity} and reverse ${amounts.join(' and ')} of the original cost of sales, on the same accounts and the same record when the take recorded one. Closed books or inactive accounts hold the journal.`;
     };
+    const numbers = image.lines.some((l) => l.trackingNumber !== undefined);
     const original =
       binding.original && image.original
         ? (await label(binding.original.link, [image.original.record])).get(
@@ -356,6 +357,7 @@ export class DocumentStockExecutor {
       columns: [
         'Item',
         'Location',
+        ...(numbers ? ['Lot or serial'] : []),
         'Quantity',
         ...(image.part ? ['Taken'] : []),
         'Base unit',
@@ -366,6 +368,7 @@ export class DocumentStockExecutor {
       rows: image.lines.map((l) => [
         items.get(l.itemId)!,
         locations.get(l.locationId)!,
+        ...(numbers ? [l.trackingNumber ?? 'Not tracked'] : []),
         l.quantity,
         ...(image.part ? [image.part.taken[l.id]!] : []),
         l.unitId,

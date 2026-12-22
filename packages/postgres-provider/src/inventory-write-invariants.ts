@@ -75,6 +75,21 @@ export interface ItemTrackingStorage {
   readonly usedSql: string | null;
 }
 
+/** The item's Tracking column, quoted, and what its values mean; or null. */
+export function itemTrackingMode(storage: StorageTargetPayloadV1) {
+  const [tracking] = itemTrackingStorage(storage);
+  return tracking
+    ? {
+        column: quoted(
+          tracking.item.columns.find(
+            (candidate) => candidate.canonicalFieldId === tracking.fieldId,
+          )!.physicalName,
+        ),
+        modeOf: tracking.modeOf,
+      }
+    : null;
+}
+
 /** LOT-SERIAL-2: one reading of "has stock history", for the guard and the page. */
 export function itemTrackingStorage(
   storage: StorageTargetPayloadV1,

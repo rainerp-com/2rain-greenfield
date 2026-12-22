@@ -94,6 +94,10 @@ export const STOCK_TRANSFER_OPERATION_READER = 143;
  * where its return names a part. */
 export const STOCK_PART_RETURN_OPERATION_READER = 145;
 
+/** LOT-SERIAL-2: a runtime below this rung would move a line's stock without
+ * the lot or serial number the line names. */
+export const STOCK_NUMBER_OPERATION_READER = 148;
+
 export function declaresDocumentStock(operation: object): boolean {
   if (!('documentPosting' in operation)) return false;
   const block = operation.documentPosting;
@@ -182,6 +186,14 @@ export const INVENTORY_DOCUMENT_POSTING_ENGINE: DocumentPostingEngine = {
       companyOwnedTarget: true,
       required: true,
     },
+    // LOT-SERIAL-2: the lot or serial number this line moves. A document
+    // without the field refuses an item followed by number, in words.
+    trackingNumber: {
+      scope: 'line',
+      valueClass: 'text',
+      required: false,
+      omittable: true,
+    },
   },
 };
 
@@ -227,6 +239,13 @@ export const INVENTORY_STOCK_TRANSFER_ENGINE: DocumentPostingEngine = {
       valueClass: 'link',
       targetFamily: 'location',
       required: false,
+    },
+    // LOT-SERIAL-2: the unit's own number, so nobody types it twice.
+    trackingNumber: {
+      scope: 'header',
+      valueClass: 'text',
+      required: false,
+      omittable: true,
     },
   },
 };

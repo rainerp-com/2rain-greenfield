@@ -25,6 +25,10 @@ import {
 import { reservationRemaining } from './fulfillment-lifecycle.js';
 import { itemTrackingStorage } from './inventory-write-invariants.js';
 import {
+  frozenLineStockBindings,
+  LineStockStorage,
+} from './line-stock-guard.js';
+import {
   MODULE_RUNTIME_READ_ROLE,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
@@ -103,7 +107,76 @@ export function stockNumbersRead(
   pool: Pool,
   queries: Pick<SemanticQueryGateway, 'invoke'>,
 ) {
-  return {
+  const read = {
+    /**
+     * The lines of one record that take stock: how each line's item is
+     * followed and which numbers are free where the line takes from. The
+     * caller names lines its reader was already shown.
+     */
+    async onLines(
+      view: RequestRuntimeView,
+      where: {
+        readonly company: string;
+        readonly takeOperationId: string;
+        readonly lineIds: readonly string[];
+      },
+    ) {
+      const found = new Map<
+        string,
+        {
+          readonly mode: 'none' | 'batch' | 'unit';
+          readonly onHand: readonly StockNumberOnHand[] | 'withheld';
+        }
+      >();
+      const take = frozenLineStockBindings(
+        view.projections.operation.payload,
+      ).find(({ operationId }) => operationId === where.takeOperationId);
+      if (!take || !where.lineIds.length) return found;
+      const target = await storageOf(pool, view);
+      const storage = new LineStockStorage(target);
+      const { host } = take.binding;
+      const line = storage.entity(host.lineEntity);
+      const header = storage.entity(host.entity);
+      const place =
+        host.location.on === 'line'
+          ? `l.${storage.relation(line, host.location.relation)}`
+          : `h.${storage.relation(header, host.location.relation)}`;
+      const { rows } = await moduleRead(pool, view, (client) =>
+        client.query<{
+          id: string;
+          item: string | null;
+          location: string | null;
+        }>(
+          `SELECT l.${storage.id(line)}::text AS id, l.${storage.relation(line, host.item)}::text AS item,
+                  ${place}::text AS location
+             FROM ${storage.table(line)} l JOIN ${storage.table(header)} h
+               ON h.tenant_id = l.tenant_id AND h.environment_id = l.environment_id
+              AND h.${storage.company(header)} = l.${storage.company(line)}
+              AND h.${storage.id(header)} = l.${storage.relation(line, host.lines)}
+            WHERE l.${storage.company(line)} = $1::uuid
+              AND l.${storage.id(line)} = ANY($2::uuid[])`,
+          [where.company, where.lineIds],
+        ),
+      );
+      const modes = await read.modes(view, [
+        ...new Set(rows.flatMap((row) => (row.item ? [row.item] : []))),
+      ]);
+      for (const row of rows) {
+        const mode = (row.item && modes.get(row.item)) || 'none';
+        found.set(row.id, {
+          mode,
+          onHand:
+            mode === 'none' || !row.location
+              ? []
+              : await read.onHand(view, {
+                  company: where.company,
+                  itemId: row.item!,
+                  locationId: row.location,
+                }),
+        });
+      }
+      return found;
+    },
     async modes(view: RequestRuntimeView, itemIds: readonly string[]) {
       const modes = new Map<string, 'none' | 'batch' | 'unit'>();
       const [tracking] = itemTrackingStorage(await storageOf(pool, view));
@@ -206,6 +279,7 @@ export function stockNumbersRead(
       });
     },
   };
+  return read;
 }
 
 /** A numeric's text without its column scale. */

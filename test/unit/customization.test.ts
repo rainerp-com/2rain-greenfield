@@ -1,4 +1,9 @@
 import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation.js';
+import {
+  withoutLineNumbers,
+  withoutNumberInputs,
+} from '../helpers/without-line-numbers.js';
+import { STOCK_NUMBER_OPERATION_READER } from '../../packages/canonical-model/src/inventory-document-posting.js';
 import type { LineStockBinding } from '../../packages/canonical-model/src/line-stock.js';
 import type { CompiledPopup } from '../../packages/canonical-model/src/popup-actions.js';
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
@@ -4026,7 +4031,11 @@ test('LIST-FILTERS-1: "My jobs" and "On rent" save, compile at the list-filter r
   // Rung 94 is judged from the saved view alone; a release without one keeps its floor.
   const floorOf = async (views: unknown[]) => {
     const compiled = await compileInSandbox(
-      sandboxRequest([...jobSetup, ...views.map((v) => patch(v))]),
+      // LOT-SERIAL-2 raised the shipped pages' own floor above this rung.
+      {
+        ...sandboxRequest([...jobSetup, ...views.map((v) => patch(v))]),
+        base: withoutNumberInputs(authored),
+      },
     );
     assert.equal(
       compiled.status,
@@ -6266,7 +6275,7 @@ test('signed stock holds match the selected source line before posting', async (
     }[];
   }>(release.compiled, PROJECTION_FAMILY_IDS.storageTarget);
   assert.deepEqual(
-    postingOperationReaderFloors(model),
+    postingOperationReaderFloors(withoutLineNumbers(model)),
     [124],
     'matched stock needs reader 124',
   );
@@ -6466,7 +6475,11 @@ test('a signed supply receipt changes only its published open supply after confi
     'northstar.app:state.custom_arrivals_received',
     'supply counted a receipt before confirmation',
   );
-  const built = await compileInSandbox(sandboxRequest([source, receipt]));
+  // LOT-SERIAL-2 raised the shipped pages' own floor above this rung.
+  const built = await compileInSandbox({
+    ...sandboxRequest([source, receipt]),
+    base: withoutNumberInputs(authored),
+  });
   assert.ok(
     built.status === 'compiled',
     JSON.stringify(built.status === 'compiled' ? null : built).slice(0, 1500),
@@ -6809,7 +6822,15 @@ test('a signed priced supply receipt uses its own unit cost and currency without
     compiled.bundle.releaseManifest.projections.find(
       (p) => p.familyId === family,
     )?.requiredRuntimeCapability.minimumVersion,
-    125,
+    // LOT-SERIAL-2: its lines name a lot or serial, a later rung than the price.
+    STOCK_NUMBER_OPERATION_READER,
+    'a priced receipt used an older operation reader',
+  );
+  assert.deepEqual(
+    (
+      await import('../../packages/canonical-model/src/document-posting-engines.js')
+    ).postingOperationReaderFloors(withoutLineNumbers(model)),
+    [125],
     'a priced receipt used an older operation reader',
   );
   const action = 'northstar.app:operation.custom_arrivals_action_receive_stock';

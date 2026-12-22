@@ -412,6 +412,8 @@ export type SurfaceDataRenderState =
       readonly raisedFrom?: RaisedFromRecords;
       /** LOT-SERIAL-2: one sentence about this record, shown above its sections. */
       readonly recordNote?: string;
+      /** LOT-SERIAL-2: the page of a followed item's numbers. */
+      readonly recordNoteHref?: string;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -5135,7 +5137,7 @@ function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
       ? (context.data.recordNote
-          ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}</p>`
+          ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}</p>`
           : '') +
         renderRaisedFrom(context) +
         renderLinePosition(context.data.linePosition) +

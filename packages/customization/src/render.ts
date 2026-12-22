@@ -3216,7 +3216,9 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
     );
     const empty = emptyStockLinks(
       unit,
-      Object.values(roles)
+      Object.entries(roles)
+        .filter(([key]) => key !== 'trackingNumber')
+        .map(([, id]) => id)
         .filter(
           (id) =>
             def.relations?.find((r) => r.relationId === id)?.required !== true,
@@ -3228,6 +3230,13 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
       unit,
       empty,
       link: (key: string) => `“${label(roles[key]!)}”`,
+      // LOT-SERIAL-2: which of its fields is its own number.
+      number:
+        roles.trackingNumber === undefined
+          ? ''
+          : ` An item followed by lot or serial number moves under its “${String(
+              def.fields.find((f) => f.fieldId === roles.trackingNumber)?.label,
+            )}”.`,
     };
   };
   const out: string[] = [];
@@ -3237,7 +3246,7 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
       continue;
     const s = said(to, block);
     out.push(
-      `${old ? 'Changes what' : 'From now on,'} “${s.role}” ${old ? 'moves in stock: it' : 'also'} moves one of the ${s.unit}'s ${s.link('item')} from ${s.link('location')} to ${s.link('outLocation')}, and its return moves it back to where it left from. A person confirms the item and both places, and needs the permission to move this stock too. The value of stock does not change.${s.empty} ${old ? `This cannot go live while such a ${s.unit} is handed over under the old setting.` : `A ${s.unit} already handed over when this goes live is not moved: stock keeps counting it where it was, and its return moves no stock.`}`,
+      `${old ? 'Changes what' : 'From now on,'} “${s.role}” ${old ? 'moves in stock: it' : 'also'} moves one of the ${s.unit}'s ${s.link('item')} from ${s.link('location')} to ${s.link('outLocation')}, and its return moves it back to where it left from. A person confirms the item and both places, and needs the permission to move this stock too. The value of stock does not change.${s.number}${s.empty} ${old ? `This cannot go live while such a ${s.unit} is handed over under the old setting.` : `A ${s.unit} already handed over when this goes live is not moved: stock keeps counting it where it was, and its return moves no stock.`}`,
     );
   }
   for (const [id, block] of before)

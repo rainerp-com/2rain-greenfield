@@ -4489,6 +4489,7 @@ async function submitTaskStage(
       action,
       scope,
       data.record,
+      gateways.stockNumbers,
     );
     if (boxes) {
       session.action = boxes.action;

@@ -1181,6 +1181,7 @@ export class PostgresInventoryPostingService {
         quantityDelta:
           binding.block.effect === 'issue' ? '-' + l.quantity : l.quantity,
         sourceLine: String(index + 1),
+        ...documentLineNumber(l),
         transactionLineId:
           binding.original && l.originalMovementId
             ? derive(
@@ -1274,6 +1275,7 @@ export class PostgresInventoryPostingService {
               request.subject.phase,
             ),
             unitId: line.unitId,
+            ...documentLineNumber(line),
           },
         ],
         reason: {
@@ -8014,6 +8016,21 @@ async function verifyDocumentCompanions(
   );
 }
 
+/** LOT-SERIAL-2: a reviewed document line's number, checked as any other. */
+function documentLineNumber(line: { readonly trackingNumber?: string }) {
+  validateTrackingNumber(line);
+  return line.trackingNumber === undefined
+    ? {}
+    : { trackingNumber: line.trackingNumber };
+}
+/** The movement carries the reviewed line's number, or neither names one. */
+function movedNumberIs(
+  movement: { readonly trackingNumber?: string },
+  line: { readonly trackingNumber?: string },
+): boolean {
+  return (movement.trackingNumber ?? null) === trackingNumberOf(line);
+}
+
 function documentFacts(
   posting: DeclaredStockPosting,
   movements: readonly PostedInventoryMovementV1[],
@@ -8027,6 +8044,7 @@ function documentFacts(
       m.itemId !== line.itemId ||
       m.locationId !== line.locationId ||
       m.unitId !== line.unitId ||
+      !movedNumberIs(m, line) ||
       m.quantityDelta !==
         (posting.postingRole === 'return' || posting.postingRole === 'receive'
           ? line.quantity
@@ -8103,6 +8121,7 @@ function unitFacts(
       m.itemId !== line.itemId ||
       m.locationId !== side.location ||
       m.unitId !== line.unitId ||
+      !movedNumberIs(m, line) ||
       m.quantityDelta !== side.delta ||
       m.sourceType !== 'documentStock' ||
       m.sourceId !== posting.command.transactionId ||
