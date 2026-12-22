@@ -445,6 +445,48 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
       },
     );
 
+    const adjusted = async (number: string, quantity: string) => {
+      const adjustmentId = randomUUID();
+      const adjustment = await f.create(
+        'inventory_transaction',
+        {
+          type: `${ns}:option.inventory_transaction_type_adjustment`,
+          state: `${ns}:option.inventory_transaction_state_draft`,
+          reason_code: 'SCRAP',
+          reason_narrative: 'Found or taken',
+          source_type: 'inventoryTransaction',
+          source_id: adjustmentId,
+          effective_at: new Date().toISOString(),
+          recorded_at: new Date().toISOString(),
+          actor_id: 'fixture',
+        },
+        {},
+        true,
+        adjustmentId,
+      );
+      await f.create(
+        'inventory_transaction_line',
+        {
+          line_number: '1',
+          item_id: drill,
+          ...(quantity.startsWith('-')
+            ? { from_location_id: f.location }
+            : { to_location_id: f.location }),
+          quantity,
+          unit_id: 'EA',
+          tracking_number: number,
+        },
+        { transaction: adjustment.recordId },
+      );
+      return adjustment;
+    };
+    // Two pieces nobody holds, so nothing below is refused for being short.
+    for (const number of ['D-7', 'D-8'])
+      await w.operate(
+        'inventory_transaction_post',
+        await adjusted(number, '1'),
+      );
+
     // The refusals come last, each a step of its own: a number that got past
     // one would change what every later step finds.
     await t.test(
@@ -477,7 +519,7 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
             unit_cost: '40',
             currency: 'CAD',
             reversal_of_movement_id: d4.id,
-            tracking_number: 'D-1',
+            tracking_number: 'D-8',
           },
           { receipt: header.recordId, order_line: drills },
         );
@@ -517,36 +559,7 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
       'LOT-SERIAL-2 hold: a held number is not taken by a door that offers nothing',
       async () => {
         // The kernel keeps it, whatever a form offered.
-        const adjustmentId = randomUUID();
-        const adjustment = await f.create(
-          'inventory_transaction',
-          {
-            type: `${ns}:option.inventory_transaction_type_adjustment`,
-            state: `${ns}:option.inventory_transaction_state_draft`,
-            reason_code: 'SCRAP',
-            reason_narrative: 'Taken from under a hold',
-            source_type: 'inventoryTransaction',
-            source_id: adjustmentId,
-            effective_at: new Date().toISOString(),
-            recorded_at: new Date().toISOString(),
-            actor_id: 'fixture',
-          },
-          {},
-          true,
-          adjustmentId,
-        );
-        await f.create(
-          'inventory_transaction_line',
-          {
-            line_number: '1',
-            item_id: drill,
-            from_location_id: f.location,
-            quantity: '-1',
-            unit_id: 'EA',
-            tracking_number: 'D-3',
-          },
-          { transaction: adjustment.recordId },
-        );
+        const adjustment = await adjusted('D-3', '-1');
         await assert.rejects(
           w.operate('inventory_transaction_post', adjustment),
           trackingRefusal('FULFILLMENT_RESERVATION_SHORTAGE'),
