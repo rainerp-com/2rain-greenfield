@@ -22,6 +22,7 @@ import {
   prepareForAttempt,
   recordPreparation,
   stage,
+  textType,
   withFields,
   withHarness,
   type Harness,
@@ -44,22 +45,40 @@ const gate = {
   },
 };
 
-/** The choice field prepared and recorded, and somebody reading its table. */
-async function preparedBesideAReader(harness: Harness) {
+/** A required text field whose go-live writes its default into records. */
+function withDefault(): Record<string, unknown> {
+  const definition = withFields(ordinaryModuleV1(), [
+    { local: 'region', label: 'Region', type: textType(40), required: true },
+  ]) as { fields: Array<Record<string, unknown>> };
+  const schemaVersion = FIXTURE_LANGUAGE_VERSION;
+  Object.assign(definition.fields.at(-1)!, {
+    defaultSemantics: 'coalesceAtRead',
+    defaultValue: { kind: 'textValue', schemaVersion, value: '' },
+    storageEvolution: {
+      kind: 'backfillEvolution',
+      residualReadSemantics: 'coalesceAtRead',
+      schemaVersion,
+    },
+  });
+  return definition as unknown as Record<string, unknown>;
+}
+
+/** The change prepared and recorded, and somebody holding its table. */
+async function preparedBesideAReader(
+  harness: Harness,
+  definition = withFields(ordinaryModuleV1(), [gate]),
+  hold = (table: string) => `LOCK TABLE ${table} IN ACCESS SHARE MODE`,
+) {
   const v1 = await liveV1(harness);
-  const staged = await stage(
-    harness,
-    withFields(ordinaryModuleV1(), [gate]),
-    v1.compiled,
-  );
+  const staged = await stage(harness, definition, v1.compiled);
   const ready = await prepareForAttempt(harness, staged);
   await recordPreparation(harness, staged, ready);
   const holder = await harness.admin.connect();
   await holder.query('BEGIN');
-  await holder.query(
-    `LOCK TABLE north_star_module."${masterTarget(v1).physicalTableName}" IN ACCESS SHARE MODE`,
+  const held = await holder.query(
+    hold(`north_star_module."${masterTarget(v1).physicalTableName}"`),
   );
-  return { holder, ready, staged };
+  return { held, holder, ready, staged };
 }
 
 /** What a go-live comes to within `limit`: its outcome's words. */
@@ -143,6 +162,30 @@ test('a table held for longer ends the attempt, and the same approval finishes i
         generationId: ready.generationId,
       });
       assert.equal(finished.disposition, 'READY_TO_SWAP');
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+    }
+  });
+});
+
+test('writing a default into a record somebody is saving waits five seconds at most too', async () => {
+  await withHarness('go-live-held-record', async (harness) => {
+    const { held, holder, ready, staged } = await preparedBesideAReader(
+      harness,
+      withDefault(),
+      (table) => `SELECT record_id FROM ${table} FOR UPDATE`,
+    );
+    try {
+      assert.ok(held.rowCount, 'no record is held');
+      assert.match(
+        await within(
+          45_000,
+          goLiveThroughAttempt(harness, staged, ready, { recorded: true }),
+        ),
+        /RECONCILING/u,
+        'a go-live waited without limit for a record under the storage lock',
+      );
     } finally {
       await holder.query('ROLLBACK');
       holder.release();

@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "packet": "ROLLBACK-DRIFT-1",
+  "entries": [
+    {
+      "name": "once-live-never-explains-a-live-rule",
+      "claim": "A rolled back design explains no change to a live design's own object but a required column made optional. The mutant explains every one.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      label === 'managed column' &&\n      shape ===",
+      "replacement": "      label !== 'managed column' ||\n      shape ===",
+      "test": {
+        "files": ["test/postgres/module-storage-after-roll-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-after-roll-back.test.ts",
+          "name": "a live field's choices a rolled back design widened are refused and named",
+          "expected": "a live field's own rule a rolled back design changed was accepted"
+        }
+      ]
+    },
+    {
+      "name": "once-live-required-column-refused",
+      "claim": "A required column only a rolled back design names is not explained: every live save leaves it empty and would be refused. The mutant explains it; the other company's record type goes live over it.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      return nullable || generatedKind !== '';",
+      "replacement": "      return nullable || !nullable || generatedKind !== '';",
+      "test": {
+        "files": ["test/postgres/module-storage-after-roll-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-after-roll-back.test.ts",
+          "name": "a required column a rolled back design left is refused and named",
+          "expected": "a required column every live save leaves empty was accepted"
+        }
+      ]
+    },
+    {
+      "name": "once-live-rule-on-a-live-field-refused",
+      "claim": "A rolled back design's rule on a field that is live is not explained. The mutant explains every rule; a unique index that refuses live saves is accepted.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      return harmless.has(key);",
+      "replacement": "      return true;",
+      "test": {
+        "files": ["test/postgres/module-storage-after-roll-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-after-roll-back.test.ts",
+          "name": "a rule a rolled back design left on a field that is live is refused",
+          "expected": "a unique index that refuses live saves was accepted"
+        }
+      ]
+    },
+    {
+      "name": "once-live-live-segment-never-missing",
+      "claim": "The shared search key may hold a rolled back design's segments, never lack a live one. The mutant asks only for segments that are there; a key without a live field is accepted and search misses records silently.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "    for (const [column, segment] of needed.get(key) ?? [])\n      segments.set(column, segment);",
+      "replacement": "    for (const [column, segment] of needed.get(key) ?? [])\n      if (built.includes(column)) segments.set(column, segment);",
+      "test": {
+        "files": ["test/postgres/module-storage-after-roll-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-after-roll-back.test.ts",
+          "name": "a live design's own objects are never explained by a rolled back one",
+          "expected": "a search key that misses a live field was accepted"
+        }
+      ]
+    },
+    {
+      "name": "once-live-other-company-never-named",
+      "claim": "What a rolled back design of another company left is told without its release. The mutant names it.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        const label = own\n",
+      "replacement": "        const label = tenantId\n",
+      "test": {
+        "files": ["test/postgres/module-storage-after-roll-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-after-roll-back.test.ts",
+          "name": "a leftover changed since is refused, and only its own company reads the release",
+          "expected": "a release of another company that was live before"
+        }
+      ]
+    },
+    {
+      "name": "go-live-lock-wait-bounded",
+      "claim": "Every lock of a go-live's step waits five seconds at most, and the storage lock of all companies is free between two tries. The mutant sets no limit.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "  await beginLocked(client, begin);\n  await boundLockWaits(client);\n",
+      "replacement": "  await beginLocked(client, begin);\n",
+      "test": {
+        "files": ["test/postgres/module-storage-go-live-lock-wait.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-go-live-lock-wait.test.ts",
+          "name": "a go-live step that meets a busy table is tried again, holding nothing meanwhile",
+          "expected": "a go-live kept the storage lock of all companies while it waited"
+        },
+        {
+          "file": "test/postgres/module-storage-go-live-lock-wait.test.ts",
+          "name": "a table held for longer ends the attempt, and the same approval finishes it later",
+          "expected": "a go-live waited without limit for a table under the storage lock"
+        }
+      ]
+    },
+    {
+      "name": "go-live-busy-step-tried-again",
+      "claim": "One busy moment does not end an approved go-live's attempt. The mutant never tries a step again.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        tried >= BUSY_STEP_TRIES\n",
+      "replacement": "        tried >= 1\n",
+      "test": {
+        "files": ["test/postgres/module-storage-go-live-lock-wait.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-go-live-lock-wait.test.ts",
+          "name": "a go-live step that meets a busy table is tried again, holding nothing meanwhile",
+          "expected": "one busy moment ended an approved go-live"
+        }
+      ]
+    }
+  ]
+}

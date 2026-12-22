@@ -325,6 +325,12 @@ test('a required column a rolled back design left is refused and named', async (
       /^INERT_STORAGE_CONFLICT: a design that was live before .*another label/u,
       'a required column every live save leaves empty was accepted',
     );
+    // The same with the field, optional there: a save without it is refused.
+    assert.match(
+      await change(other, design([memo]), emptyB),
+      /^INERT_STORAGE_CONFLICT: a design that was live before .*another label/u,
+      'a field that is optional here and required in the table was accepted',
+    );
   });
 });
 
@@ -355,6 +361,65 @@ test('a leftover changed since is refused, and only its own company reads the re
     assert.ok(
       !theirs.includes(gone.release),
       "another company's release is named to this one",
+    );
+  });
+});
+
+test("a live field's choices a rolled back design widened are refused and named", async () => {
+  await withHarness('after-roll-back-widened', async (harness) => {
+    const v1 = await live(harness, design([gate('Open', 'Shut')]));
+    const gone = await liveThenRolledBack(
+      harness,
+      design([gate('Open', 'Shut', 'Ajar')]),
+      v1,
+    );
+    const drift = await check(harness);
+    assert.match(
+      drift,
+      /altered managed constraint /u,
+      "a live field's own rule a rolled back design changed was accepted",
+    );
+    assert.ok(drift.includes(gone.release), drift);
+  });
+});
+
+test('a live required field a rolled back design made optional stops nobody', async () => {
+  await withHarness('after-roll-back-relaxed', async (harness) => {
+    const needed = { ...note, required: true };
+    const v1 = await live(harness, design([needed]));
+    const optional = design([needed], (fields) => {
+      fields.at(-1)!.presence = 'optional';
+    });
+    await liveThenRolledBack(harness, optional, v1);
+    assert.equal(
+      await check(harness),
+      '',
+      'a field made optional and rolled back stops its company',
+    );
+    assert.equal(
+      await change(harness, design([needed, weight]), v1),
+      'ACCEPTED',
+    );
+  });
+});
+
+test('a rule a rolled back design left on a field that is live is refused', async () => {
+  await withHarness('after-roll-back-rule', async (harness) => {
+    const other = harness.otherCompany!;
+    const v1A = await live(harness);
+    const v1B = await live(other);
+    await liveThenRolledBack(harness, design([badge]), v1A);
+    // Badge without its uniqueness, live in the other company. A preparation
+    // refuses to come to this, so the release is pointed at directly.
+    const plain = design([badge], (fields) => {
+      delete fields.at(-1)!.businessKey;
+      fields.at(-1)!.collation = 'binary';
+    });
+    await goLive(other, await stage(other, plain, v1B.compiled));
+    assert.match(
+      await check(other),
+      /surplus managed index /u,
+      'a unique index that refuses live saves was accepted',
     );
   });
 });

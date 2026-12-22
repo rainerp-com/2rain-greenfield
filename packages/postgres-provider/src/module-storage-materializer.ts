@@ -5241,7 +5241,12 @@ async function verifyCatalogWithHistory(
   );
   const left = [...onceLive!.plans, ...onceLive!.unreadable].filter(
     ({ names }) =>
-      changed.some((entry) => [...names].some((name) => entry.includes(name))),
+      changed.some((entry) =>
+        [...names].some((name) =>
+          // A live table's own name is no trace of the release that made it.
+          entry.includes(liveNames.has(name) ? `.${name}` : name),
+        ),
+      ),
   );
   if (left.length === 0) return verification!;
   return Object.freeze({
@@ -5879,14 +5884,16 @@ function buildInertCatalog(
  * ROLLBACK-DRIFT-1: what a plan that was live and no longer is may explain. It
  * ran its whole go-live, so, unlike a plan that never did, it may have
  * tightened a live table; and people wrote records with it, so nothing it left
- * is converged over or dropped. Only an object no accounted design names:
+ * is converged over or dropped. Of a live design's own objects it explains one
+ * thing: a required column it made optional (binding a rate plan does), which
+ * refuses no live write. Otherwise only an object no accounted design names:
  * - on a table no accounted design names: every object of the plan's own shape
  *   (nothing live reads or writes that table);
  * - on a live table: a column every live write may leave empty (optional, or
  *   generated) with its grants, and the indexes and rules that admit an empty
  *   value (`harmless`).
  * A required column, any other rule, policy or trigger on a live table, and
- * every change to a live design's own object stay unexplained.
+ * every other change to a live design's own object stay unexplained.
  */
 function onceLiveMayExplain(
   label: string,
@@ -5896,7 +5903,16 @@ function onceLiveMayExplain(
   harmless: ReadonlySet<string>,
   liveTables: ReadonlyMap<string, StorageEntityTarget>,
 ): boolean {
-  if (live.get(label)?.has(key)) return false;
+  const claimed = live.get(label)?.get(key);
+  if (claimed !== undefined)
+    return (
+      label === 'managed column' &&
+      shape ===
+        canonicalize({
+          ...(JSON.parse(claimed) as Record<string, string | null>),
+          nullable: true,
+        })
+    );
   switch (label) {
     // A whole table, its partitions and the functions of its rules.
     case 'managed relation':
