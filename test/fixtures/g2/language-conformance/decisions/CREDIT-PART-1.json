@@ -1,0 +1,7 @@
+{
+  "packet": "CREDIT-PART-1",
+  "rationale": {
+    "unobserved": "CREDIT-PART-1 lets a customer credit with lines name the invoice and the invoice lines it takes back (`openItems[].credits`). An owner chooses it for a credit type in Customize; no first-party sample declares one, and its absence is every shipped open item. Its binding and refusals are exercised in test/unit/credit-invoice-lines.test.ts, its limit, accounts, company boundary and race on PostgreSQL in test/postgres/credit-invoice-lines.test.ts."
+  },
+  "obligationKinds": ["authoredLanguage:$.openItems[].credits.$presence"]
+}
