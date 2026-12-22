@@ -249,9 +249,9 @@
     {
       "name": "bs1-old-approval-counts",
       "claim": "After Revise the approval given before does not count (silent harm: 1,000 goes out on the approval of 1,450).",
-      "file": "packages/postgres-provider/src/move-approval.ts",
-      "original": "  return result.rows[0]?.consumed === true;",
-      "replacement": "  return result.rows.length === 1;",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "          AND c.approval_kind = 'move' AND c.status = 'APPROVED'\n          AND c.record_type = p_record_type AND c.record_id = p_record\n          AND c.image_digest = p_digest\n",
+      "replacement": "          AND c.approval_kind = 'move' AND c.status IN ('APPROVED', 'CONSUMED')\n          AND c.record_type = p_record_type AND c.record_id = p_record\n",
       "test": {
         "files": ["test/postgres/booked-stages-lock.test.ts"]
       },
