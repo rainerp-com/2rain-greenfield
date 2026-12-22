@@ -59,9 +59,9 @@
     {
       "name": "record-counts-live-holds-only",
       "file": "apps/web/src/surface-runtime.ts",
-      "claim": "The record's held figure leaves out released money, so it equals the liability account.",
-      "original": "held: state !== item.states.void,",
-      "replacement": "held: true,",
+      "claim": "Money released from a hold that is not voided is never in the record's total of money still held.",
+      "original": "          held: false,\n          funded: false,",
+      "replacement": "          held: true,\n          funded: false,",
       "test": {
         "files": ["test/unit/customer-credit-hold.test.ts"],
         "namePattern": "the record shows issued holds only, and nothing when a figure is missing"
@@ -77,7 +77,7 @@
     {
       "name": "held-more-than-received",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "claim": "No more is held than the chosen receipt still has.",
+      "claim": "The review a person confirms refuses a hold of more than the chosen receipt still has. (Confirming checks again under the receipt's lock, in the unchanged engine.)",
       "original": "if (available < amount) return refused('openItem.exceedsBalance');",
       "replacement": "",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "held-from-another-customer",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "claim": "Another customer's money is never held.",
+      "claim": "The review a person confirms refuses to hold another customer's money. (Confirming checks again under the receipt's lock, in the unchanged engine.)",
       "original": "          if (\n            row[unquote(source.counterparty)] !==\n            draft.row[unquote(item.counterparty)]\n          )\n            return refused('openItem.counterpartyMismatch');\n",
       "replacement": "",
       "test": {
@@ -125,6 +125,78 @@
           "file": "test/postgres/staff-held-money.test.ts",
           "name": "money held for a record is owed back, used in parts, and never lost or doubled",
           "expected": "a funded hold was voided"
+        }
+      ]
+    },
+    {
+      "name": "released-hold-not-held-twice",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "The review refuses to hold or refund a receipt's money while a hold it funded is released but not voided, so one receipt is never booked as held twice or held and paid back.",
+      "original": "          await withModuleRuntimeRole(client, () =>\n            this.#refuseUnvoidedHold(\n              client,\n              view,\n              context,\n              fields.entityId,\n              credit.source,\n            ),\n          );\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-held-money.test.ts"],
+        "namePattern": "money held for a record is owed back, used in parts, and never lost or doubled"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-held-money.test.ts",
+          "name": "money held for a record is owed back, used in parts, and never lost or doubled",
+          "expected": "the same money was held twice"
+        }
+      ]
+    },
+    {
+      "name": "released-hold-not-applied",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "Under the receipt's lock, every use of its money (hold, refund, invoice) is refused while a hold it funded is released but not voided.",
+      "original": "      await this.#refuseUnvoidedHold(\n        client,\n        request.view,\n        request.context,\n        binding.source.entityId,\n        prepared.recordId,\n      );\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-held-money.test.ts"],
+        "namePattern": "money held for a record is owed back, used in parts, and never lost or doubled"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-held-money.test.ts",
+          "name": "money held for a record is owed back, used in parts, and never lost or doubled",
+          "expected": "money still booked as held paid an invoice"
+        }
+      ]
+    },
+    {
+      "name": "one-hold-counted-once",
+      "file": "apps/web/src/surface-contract.ts",
+      "claim": "Another link from the hold type to the same record type never counts one hold twice, nor counts it for the wrong record.",
+      "original": "          relation.relationId === heldForRelationId(hold.entityId) &&\n          !heldMoney.some(({ item }) => item.entityId === hold.entityId)\n",
+      "replacement": "          relation.relationId !== hold.counterpartyRelationId\n",
+      "test": {
+        "files": ["test/unit/customer-credit-hold.test.ts"],
+        "namePattern": "a second link on the hold type never counts the same hold again"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-hold.test.ts",
+          "name": "a second link on the hold type never counts the same hold again",
+          "expected": "one hold is counted once per link"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-account-not-picked",
+      "file": "db/migrations/0219_open_item_plan_intercompany.sql",
+      "claim": "Held money is never booked to an account set aside for another company unless the company chose that account for the role.",
+      "original": "  IF picked IS NOT NULL THEN RAISE EXCEPTION 'ledger.unmappedRole: % %',picked,''; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-held-money.test.ts"],
+        "namePattern": "money held for a record is owed back, used in parts, and never lost or doubled"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-held-money.test.ts",
+          "name": "money held for a record is owed back, used in parts, and never lost or doubled",
+          "expected": "held money was booked to an intercompany account nobody chose"
         }
       ]
     }

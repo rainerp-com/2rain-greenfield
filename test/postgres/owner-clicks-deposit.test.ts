@@ -172,6 +172,7 @@ test("an owner alone holds a customer's money for a record, gives it back and us
           await heldOnOrder(o, 'Order 1'),
           {
             held: 'CAD 300.00',
+            unvoided: undefined,
             none: false,
             rows: [['HM-000001', 'CAD 300.00', 'Held']],
           },
@@ -181,7 +182,7 @@ test("an owner alone holds a customer's money for a record, gives it back and us
         await o.press('Cancel');
         assert.match(
           await page.locator('main [data-held-money]').innerText(),
-          /^Still held for this record and owed back: CAD 300\.00\. /u,
+          /^Still booked as held for this record and owed back: CAD 300\.00\. /u,
           'cancelling did not warn about the money it holds',
         );
         await o.press('Back to record');
@@ -225,10 +226,18 @@ test("an owner alone holds a customer's money for a record, gives it back and us
           ],
         );
         await o.press('Confirm release of an applied amount');
-        // The honest state between the two confirmations.
-        assert.deepEqual((await heldOnOrder(o, 'Order 1')).rows, [
+        // Between the two confirmations the page and the books agree.
+        const between = await heldOnOrder(o, 'Order 1');
+        assert.equal(
+          between.unvoided,
+          'CAD 300.00',
+          'released money not yet voided is not named',
+        );
+        assert.equal(between.held, undefined);
+        assert.deepEqual(between.rows, [
           ['HM-000001', 'CAD 300.00', 'Released, not voided yet'],
         ]);
+        assert.deepEqual(await trialBalance(o), HELD);
         await o.sidebar('Held money');
         await o.open('Held for order 1');
         await o.press('Void');
@@ -238,6 +247,7 @@ test("an owner alone holds a customer's money for a record, gives it back and us
           await heldOnOrder(o, 'Order 1'),
           {
             held: undefined,
+            unvoided: undefined,
             none: true,
             rows: [
               [

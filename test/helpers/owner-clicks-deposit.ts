@@ -132,6 +132,10 @@ export async function heldOnOrder(o: OwnerClicks, order: string) {
     held: / (CAD [0-9.]+) still held for this record and owed back\./u.exec(
       shown,
     )?.[1],
+    /** Released from its hold, which is not voided yet. */
+    unvoided: /(CAD [0-9.]+) was released but is still booked as held\./u.exec(
+      shown,
+    )?.[1],
     none: shown.includes('Nothing is held for this record now.'),
     rows: shown.includes('Held money')
       ? (await o.table('Held money')).rows
