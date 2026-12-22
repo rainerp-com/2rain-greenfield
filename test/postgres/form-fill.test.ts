@@ -450,11 +450,20 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
                 snippet: 'Visit date 03/04/2027',
               }),
             ];
+            const saves: string[] = [];
+            tab.on('request', (sent) => {
+              if (sent.method() === 'POST' && !sent.url().includes('formFill='))
+                saves.push(sent.url());
+            });
+            const read = tab.waitForResponse(/formFill=read/u);
             await tab.locator('[data-fill-input]').setInputFiles({
               name: 'visit.pdf',
               mimeType: 'application/pdf',
               buffer: textPdf(['Dated visit']),
             });
+            await read;
+            await tab.waitForTimeout(500);
+            assert.deepEqual(saves, [], 'the page saved without the person');
             const status = tab.locator('[data-fill-status]');
             await status.filter({ hasText: 'Filled 4 fields' }).waitFor();
             const shown = await marks();
@@ -565,7 +574,9 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             await dialog
               .locator('form.composition-inputs')
               .evaluate((form: HTMLFormElement) =>
-                form.requestSubmit(form.querySelector('[value="prepare"]')),
+                form.requestSubmit(
+                  form.querySelector<HTMLElement>('[value="prepare"]'),
+                ),
               );
             await dialog.getByRole('button', { name: 'Edit inputs' }).click();
             await input('notes').waitFor();
