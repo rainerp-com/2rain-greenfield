@@ -1,75 +1,83 @@
-Verdict: REVISE
-708551000d65ec4b25529f5b4565a5ca338e1e8f
+Verdict: ACCEPT
+97755115c23c795d0443a7d725cc2501fffe89f6
 
-Round 2. Read: the commits after 93d886456 (f550d137a, 772d270ae, 11ebd502e, 4a9177f76, a278efb26, 0040064d6, 0167591aa, 708551000) and what the merge dcd2d061c changed by hand. SIGNED-MOVE-1 is judged elsewhere. Nothing was run.
+Round 3 of this packet (second review of the fix round). Read: the packet's own commits after 708551000 (a50f4e0d9, 28f56dc5b, b0116bda9, c313ecfec, 47978ac7b, e30a8b934, 97755115c), what the four merges changed by hand, and the net difference from SIGNED-MOVE-1 9a8c86da4. Nothing was run.
+In short: the one blocking defect is closed at the cause. Nothing blocks. The points for the joins below matter, above all the one for BOOKED-STAGES-1.
 
-## The first review's defects
-- **B1 (a field nobody chose): closed for the PDF and the link, open for the receipt.** See B1 below. On the paper it is closed at the cause: the number is one of the printed fields or none, `templateFieldIds` then lists only chosen fields, and the compiler refuses a link whose disclosed list differs from the template (`compiler/src/documents.ts:113`).
-- **B2 ("Authorized representative"): closed.** The form has no default, the drafter refuses an empty one, the author's sentences and the approver's text name it, and `contractChoice` reads it back. Its three controls are genuine.
-- N1 (fixed currency), N2 (leaves the company), N3 (approver's text pinned), N5 (true sentence for a shared ID): closed. N6: half closed (see below). N4, N7, N8, N9: now told in the record.
+## The earlier defects
+- **B1 (the receipt gave the record's name, chosen or not): closed.** `signature_sign_body` now writes the record's ID as `displayId` unless the sign link's disclosed list holds the title field. The draft and the commit both build the receipt there, so they stay equal. It is the only caller of `signature_parties`, and no other stored text in the receipt carries the title.
+  - Every doubt goes to the safe side: no record page, a title with no field, a link without a list, or a type with several pages of which one title is not shown all give the ID.
+  - Old designs: the rule reads the release the link was issued under, so it holds for sign links that are already live. A link that prints the title keeps it on the receipt.
+  - Sealed receipts: nothing updates `signature_outcomes`. A void still copies the names of the receipt it voids, so voiding an older receipt repeats its name. The customer already holds that name; the record says so.
+- **What the receipt names: closed.** One sentence (`RECEIPT_NAMES`) is read by the author and, for every new signature slot from any form or the assistant, by the approver. I compared it with the receipt field by field: company, kind of record, customer as staff wrote them, typed name, who voided and why. The rest is the document name, the slot name, "signs as", the consent (all told elsewhere), IDs, times and passkey data.
+- **Unprintable field name: closed** in every template form and the assistant, table columns included. The renderer and the drafter use the same test. The heading and text of an ordinary template (not a contract) are still refused only at Generate PDF.
+- **"Can be edited only in the first stage": corrected**, see the first note.
+- Round 1's points (number chosen or none, no default for "signs as", fixed currency, leaves the company) are unchanged in code since 708551000.
 
-## Blocking
+## The migration, line by line (0232 here)
+- `signature_sign_body` was last defined in 0130; 0138 to 0231 do not touch it. Compared by text: one new variable, and `parties` built, corrected and then joined. Every other line is the same, including the refusal when a part is missing. No open packet branch redefines it.
+- `CREATE OR REPLACE` keeps owner and rights: not SECURITY DEFINER, EXECUTE taken from PUBLIC in 0130. `search_path` is stated again.
+- `signature_title_disclosed` is new: reads its two arguments only, fixed `search_path`, EXECUTE taken from PUBLIC, called only inside functions of the same owner. It looks at the same pages and queries as `contact_record_caption`, without that function's extra conditions, so it can only withhold more.
+- No table, no GRANT, no role, no lock, no change to stored rows. The snapshot difference is these two functions and the owner's own EXECUTE.
+- A signing that is half way during the upgrade is refused and can be pressed again; nothing is stored.
 
-### B1. The signed receipt still gives the customer the record's name, chosen or not
-`db/migrations/0130_contract_signatures.sql:395-403` (`signature_parties`) and `:425`, with `0116_customer_link_views.sql:251-283` (`contact_record_caption`).
-Every signed receipt stores `record.displayId`: the stored value of the field that is the title of the record's page. On an owner-built type that is its first field, Name, unless its page was given another title (`apply/record-type.ts:71-76`, `apply/editor.ts:142`). After signing, the customer's page offers "Download signed receipt". The ZIP holds `receipt.json`, the exact stored receipt (`apps/api/src/contact-http.ts`, route `receipt-bundle`; `stored-zip.ts:88-91`).
-Scenario: Name holds "Morgan, slow payer, cash first". The owner prints Starts at, Agreed price and Currency, and chooses "No number". The PDF no longer shows the name. Morgan signs, downloads the receipt, and reads `"displayId":"Morgan, slow payer, cash first"`. It is sealed and kept for good.
-- Nobody was told: not `contractSentences`, not `renderReleaseDiff`, not the record. The record's claim 2 ("The customer is shown only the fields the owner chose") and its decision "the printed list is all the customer reads" are untrue.
-- No right stops it. `contact_record_caption` checks that the SENDER may read the record. It never asks for `customer_disclose_<name>`, and the name is not in `disclosedFieldIds`.
-- The receipt code is older than this packet, and round 1 missed it too. It blocks here because this packet is the first to let an owner leave the name off, and promises that this works. The ruling says the field is "not disclosed otherwise".
-- The new PostgreSQL test checks only the PDF for "Roof repair", then signs and never opens the receipt.
-Fix (preferred): the receipt carries the name only when the title field is in the sign link's `disclosedFieldIds`; otherwise it carries the record's ID, the fallback the function already has (`coalesce(caption, record_key::text)`). One new migration replaces the function(s) and keeps everything else. The draft and the commit both build the body through `signature_sign_body`, so they stay equal. Receipts already stored are not touched.
-If the orchestrator prefers no SQL: the author's sentences AND the approver's text must say that the receipt names the record by its “Name”, and the form must say it beside "Fields to print". That tells people; it does not give them the choice.
-Test: in `contract-draft.test.ts`, after `sign(invite)`, read the stored receipt: it must not contain "Roof repair"; with Name printed it must. Control: put the caption back unconditionally.
-
-## Every path to the customer, checked
-| Path | What it shows | Chosen or named to the approver? |
+## Every value that reaches the customer
+| Path | What it shows | Chosen, and told to the approver |
 |---|---|---|
-| PDF top | company name; the number if chosen | yes |
-| PDF body | heading, text, each printed field, page numbers | yes, each on a line of its own |
-| Lines, totals, linked names, notes | a contract drafts no table; a link's name cannot be printed; a total or note is an ordinary field and must be chosen | yes |
-| File name (in the receipt) | document name, and the number if chosen | yes |
-| Signing page | link name, slot name, signer label, "signs as", consent words | yes in the approver's text; the author is not told the link name or the signer label |
-| Receipt: `record.displayId` | the record's Name | **no: B1** |
-| Receipt: `record.label` and IDs | the record type's name, internal IDs | not told, see N1 |
-| Receipt: signer | see "Who signs" | N1 |
-| Void, after signing | the staff member's name and the reason typed | not told, see N1 |
-`confidential` and `restricted` fields cannot reach any of these.
+| PDF | company, heading, text, chosen fields, number if chosen | yes |
+| PDF title and stored file name | document name, number if chosen | yes |
+| Download names in the browser | two fixed names | nothing of the record |
+| Signing page | slot, signer label, "signs as", consent | yes |
+| Receipt | as above | yes, now |
+| Error texts | fixed sentences, no field, name or reason | nothing of the record |
 
-## Does the approver's text list exactly what the customer sees?
-For the page and the PDF, yes: link, hours, company name, every disclosed field, the number or "Prints no document number", every printed label with its field, the text, consent title and words, signer label, "signs as". The text is the one the approval binds. For the receipt, no (B1, N1).
+## What is signed, stored and billed
+- Signing checks again, under locks: the link is live, this session read this exact version, the record's revision and printed lines are the printed ones, the slot is open, the consent words are the stored ones, the passkey belongs to the invited account.
+- Second use, a newer version, a voided signature, another customer, another company: refused as before. This round changed nothing there.
+- Changing terms after signing: before the waiting action, any edit raises the revision and the action refuses. After it, the edit limit of SIGNED-MOVE-1 holds. Two ways stay open and are listed there as owner choices: a LATER action that itself fills in fields, and a staff-approved change in a later stage.
+- Billing does not compare with the signed amounts. The author reads that in both the form and the sentences; the approver does not.
 
-## Who signs, and who says so
-- The customer types their own name; it is stored as typed and tied to their passkey.
-- `displayName` and `onBehalfOf` are the title of the customer's own record, as staff wrote it. So words staff put in a customer's name also reach the customer.
-- The signer label is the name of the customer link on the record type. "Signs as" is the owner's words. The platform supplies none of these any more in this packet.
-- Two older ways still supply "Authorized representative": `signature-slot-draft.ts:349` when the assistant leaves it out, and the older form's visible default. The approver's text now names it both ways. Not blocking.
+## Rights
+None granted. The PostgreSQL test gives the rights by SQL and says so; the record names DOC-GRANTS-1 for real companies.
 
-## Should fix in the same round (not blocking)
-- N1. Say once, in the approver's text for a new signature slot: the receipt the customer can download also names the company, the kind of record, and the customer as your record names them; if a signature is voided, the customer reads who voided it and why.
-- N2. N6 is closed only for the title and the text. A printed field LABEL the PDF font cannot show (Polish, Cyrillic) still goes live; then every Generate PDF fails and the guarded action can never be done. Pass each `printedName` through `unprintableInPdf` too.
-- N3. A chosen number that is empty or longer than 100 characters stops the PDF with a general error (`issueIdentity`). It fails loudly. Name it in the record beside N7.
-- N4. The rule "only a contract may go without a number" (compiler) has a test but no control.
-- N5. A release with a contract without a number cannot be read by an older program. The record says so and no reader rung was taken. It refuses, it does not misread; the integrator should know it before any rollback.
+## Tests and controls
+- Red-first test is genuine: it signs, reads the stored bytes through the customer's own function, packs and opens the ZIP. Name absent and ID present when not chosen; name present when chosen; the first receipt is read again after the right for Name is given and is unchanged.
+- All 15 controls: the `original` occurs once, the named test exists, the mutation removes what it names. The five new ones are genuine. SIGNED-MOVE-1's and the S2/S3 ones name 0231 and occur once.
+- No older control on 0130 pointed into the replaced function, so none went dead.
+- Nothing older is weakened: against 9a8c86da4 the tests only gain. `signature-slot-form` got stricter. The classified count went up by the one new SQL entry.
 
-## Controls
-The six new controls remove what they name, and each `original` occurs once. `contract-unchosen-field-shown` proves the link and the template, not the receipt. The re-pointed `sign-slot-issuer-authority` and `sign-slot-wrong-signer` keep the same mutation.
-The consent-words control on the gate that really runs (`bs1-any-consent`) exists only on `claude/wip-BOOKED-STAGES-1-contract`. The explanation given is right: other well-formed words are another valid design, and the approver's bound text is what protects them.
+## Merges
+By hand only lists, shard numbers, the classified count, the file name of SIGNED-MOVE-1's migration and the seven entries that name it. A unit test listed twice by a merge was removed later. SIGNED-MOVE-1's 0231 and `guard-move.ts` are byte for byte the accepted ones. No product rule changed.
 
-## Together with DOC-GRANTS-1
-**Not safe at this tip.** On an installed company nobody can send a contract today, so B1 is out of reach there. DOC-GRANTS-1 gives the owner seat the send, view, download and disclose rights at go-live; then the first signed contract hands the record's name to the customer. Even without the disclose right for Name, or after it is taken away, the receipt still shows it.
-Once B1 is closed it is safe on this point: the owner then gets a disclose right for exactly the fields they chose and the approver read, plus the company name. DOC-GRANTS-1 still needs its own fixes (the "Access change" sentence, the true words about undoing). Say in this packet's record that the per-field right is then given automatically (claim 6 reads as if somebody still has to give it).
+## Not blocking
+1. `contractSentences`: "can no longer be edited, unless a later action takes the record back" leaves out a later action that asks for values (SIGNED-MOVE-1's N3). Add "or fills in fields itself".
+2. The assistant still fills in "Authorized representative" when it leaves "signs as" out, and its instructions do not mention the choice. The approver reads the words, the person who asked is not asked. Make it say or ask. The older Customize form shows the same words as a visible default. Claim 7 (same bytes from the assistant) is true only with the words given or that default.
+3. No test for a type with two record pages of which one title is shown; the code gives the ID.
+4. The approver is not told that signed amounts are not compared with billed prices.
+5. Older, listed in the record: an empty optional amount, or a chosen number that is empty or too long, stops the PDF with a general error.
 
-## What the integrator must watch (into origin/packet/BATCH-253, 6c350416c)
-- **Order**: SIGNED-MOVE-1's fixed tip, then this packet after merging it, then BOOKED-STAGES-1. This tip holds only SIGNED-MOVE-1 5749ead77, from before its fix round.
-- **A sentence that will become untrue**: `contractSentences` says fields "can be edited only in the first stage". The ruling for SIGNED-MOVE-1 moves the start of the lock to the state the waiting move reaches. After that merge the sentence must change, or the owner is told something false. No test in this packet pins it.
-- **BOOKED-STAGES-1** (fd22f7b36) carries the OLD contract code, with both first-round defects. Never join it without this tip. The prepared merge is `claude/wip-BOOKED-STAGES-1-contract` fb7cf8481; it has this code but not the last record commits, and it will need the B1 fix as well.
-- **Migrations**: BATCH-253 already has 0227 and 0228. Renumber 0227_signed_move_guard and any new one, and re-point the seven control entries that name it: SIGNED-MOVE-1 (5), SIGN-SLOT-CUSTOMIZE-S2 (1) and S3 (1). DOC-GRANTS-1's 0223 also moves. Capture the schema snapshot again.
-- **Files changed on both sides**: `render.ts` (keep BOTH: the new "at the top as the document’s number" and "signs as" lines, and the batch's older-record and new-action sentences), `customize-screen.ts`, `module-runtime-interpreter.ts`, `reader-rungs.ts`, `patch.ts`, `change-member.ts`, `index.ts`, `ai-draft.ts`, `ai-draft-kinds.ts`, `authoring-rules.ts`, `ai-builder-parity.test.ts`, `expected-red-live-target.test.ts`, `repository-hygiene.test.ts`, `reachability-producers.ts`, `package.json`, `ci.yml`.
-- **Counts**: `CLASSIFIED` is 1563 here and 1564 there; let `regen-shared` recompute it. Operation reader rung 144 is SIGNED-MOVE-1's; the batch's 144 is a surface rung, a different table, so no clash.
-- The approver's text changes for every template and signature slot: a review asked for before the join and not yet approved may have to be asked again.
+## Join notes
+**DOC-GRANTS-1 (cc2ab43ba)**
+- Safe together now on the point that held it: with the owner's new rights, the customer sees the chosen fields, the company name, and what the receipt sentence lists.
+- `render.ts` joins without a clash. Keep all of it: its "A person with the right can" and "Access change" lines, and this packet's number, "signs as" and receipt lines. "Exactly these fields" describes the link; the receipt sentence must stay beside it.
+- Clash: the classified count. Both carry a 0231. Its migration touches no signature function.
+
+**APPROVAL-FORM-2 (80cc687ae)**
+- Clashes: `package.json`, `scripts/run-matrix.sh`, `ai-builder-parity.test.ts` (keep both sets of rows). Its 0231 AND 0232 both collide with the ones here.
+- Shard 203 would hold 570 s of its journey plus 480 s here (signed-move, contract-draft): move one.
+- Meaning: its form asks for no values, so an approval put on the waiting action is allowed. An approval with values on that action is refused by the compiler; on a LATER action it can change signed terms (note 1).
+
+**BOOKED-STAGES-1 (fd22f7b36; prepared join fb7cf8481)**
+- **An approved price can be changed without a new approval.** Its stages are Quote, Approved, Contracted. The old lock closed editing after Quote. The new one starts at Contracted, so a record can be edited while Approved: approve 1,450, change it to 1,000, print, let the customer sign, press Contract. With a contract the form also leaves out its sentence "can still be edited after it is approved". That lane must either close Approved (Revise exists for changes) or say it to the author and the approver, with a test.
+- `ContractChoice` needs `number` and `signsAs`; `booked-record-draft.test.ts:598` pins the old sentence, and the lines above it expect the old lock.
+- It still names `0227_signed_move_guard` in seven entries. Further clashes: `ci.yml`, `package.json`, `run-matrix.sh`, the classified count, S2 and S3.
+- The consent control on the gate that runs (`bs1-any-consent`) is only there. Without BOOKED-STAGES-1 no staff form offers a contract; the fragment here has no host yet.
+
+**Integrator**
+- Order: SIGNED-MOVE-1, this packet, then BOOKED-STAGES-1. Rename 0231 and 0232 and re-point eight entries for the first and one (`contract-receipt-names-record`) for the second. Capture the snapshot again.
+- A later migration that restates `signature_sign_body` must keep the disclosed check.
+- An older program refuses a release with a contract without a number. Mind it before a rollback.
+- A review asked for before the join and not yet approved may have to be asked again, because the approver's text changed.
 
 ## Not verified
-- Nothing was run; all counts are the lane's. B1 is read from the SQL and the page code, not seen in a downloaded receipt. No existing test pins `displayId` from a real signature.
-- The lane's own "not run" stands: full CI, and the snapshot after 0223 became 0227.
-- BOOKED-STAGES-1's wip merge was read only for its gate and its use of the sentences.
+Nothing was run; all counts are the lane's. Full CI, a real passkey in `contract-draft`, and the snapshot were not checked by running.
