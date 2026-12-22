@@ -160,16 +160,63 @@ test('not usable opens one repair with what failed; the repair waits for its own
   await press(TYPES.job, other, 'take_unit_in');
 
   const finish = () => press(TYPES.job, repair, 'return_unit_to_service');
-  const waits = async () => (await refusal(finish()))?.message ?? 'finished';
-  // A clock runs.
-  const clock = async (action: 'clock_in' | 'clock_out') =>
-    w.world.invoke(`${TYPES.job}_${action}`, {
-      recordId: repair,
-      expectedRevision: (await w.world.read(TYPES.job, repair)).revision,
-      arguments: {},
-    });
-  void clock;
-  console.log('WAITS', await waits());
+  // Work is planned while the unit is in; what is asked for has to be taken.
+  const line = await w.world.create(
+    `${TYPES.job}_lines`,
+    { line_number: '1', description: 'Seals', quantity: '2', charge: '0' },
+    { parent: repair, product: make.item },
+  );
+  assert.equal(
+    (await refusal(finish()))?.message,
+    `Return unit to service is not possible now. ${name} waits for its lines: line 1 (SKU-E) has 2 not taken from stock. Nothing was changed.`,
+  );
+  await w.world.invoke(`${TYPES.job}_lines_archive`, {
+    recordId: line.recordId,
+    expectedRevision: line.revision,
+  });
+  assert.equal(
+    (await refusal(finish()))?.message,
+    'Return unit to service is not possible now. line 1 (Brakes hold) is Open, line 2 (Paint is clean) is Open. Stage must be Pass. Nothing was changed.',
+  );
   await w.answer(w.FINDINGS, repair, ['pass', 'pass']);
-  console.log('WAITS2', await waits(), await w.state(TYPES.unit, unit));
+  await finish();
+  assert.equal(await w.state(TYPES.job, repair), 'closed');
+  assert.equal(
+    await w.state(TYPES.unit, unit),
+    'in_repair',
+    'the repair let go of what another record holds',
+  );
+  // Finished work takes no more lines.
+  assert.equal(
+    (
+      await refusal(
+        w.world.create(
+          `${TYPES.job}_lines`,
+          { line_number: '2', description: 'Late', quantity: '1', charge: '0' },
+          { parent: repair, product: make.item },
+        ),
+      )
+    )?.code,
+    'MODULE_OPERATION_PRECONDITION_REFUSED',
+  );
+  await press(TYPES.job, other, 'return_unit_to_service');
+  assert.equal(await w.state(TYPES.unit, unit), 'available');
+});
+
+test('usable with a note opens a repair that holds nothing, and the noted unit is checked again when it comes back', async () => {
+  const { w, make, unit, name, rental, booking, press } = await out('F');
+  const { TYPES, CHECK } = w;
+  const check = (await w.press(rental, 'return', booking)).opened!;
+  await w.answer(w.LINES, check, ['pass', 'pass', 'fail']);
+  await press(CHECK, check, 'usable_with_a_note');
+  const [repair, ...more] = await w.named(TYPES.job, name);
+  assert.equal(more.length, 0);
+  assert.equal(await w.state(TYPES.job, repair!.recordId), 'open');
+  assert.equal(await w.state(TYPES.unit, unit), 'usable_with_a_note');
+  const second = await w.rentOut(make, unit, 'Rental F2', 10);
+  const again = (
+    await w.atClock(30, () => w.press(second.rental, 'return', second.booking))
+  ).opened!;
+  assert.equal(await w.state(CHECK, again), 'being_checked');
+  assert.equal(await w.state(TYPES.unit, unit), 'in_repair');
 });

@@ -2905,9 +2905,15 @@ export function renderCompositionActions(
     const tasks = recordTasks.length
       ? `<div class="composition-local-actions" aria-label="Record tasks">${recordTasks.map((action) => actionLink(action, data, view)).join('')}</div>`
       : '';
+    // GREEN-TAG-1: a page without a context (a Customize-built record page)
+    // still offers the moves of its selected line, under the table's name.
+    const chosen =
+      !context && controls
+        ? `<section class="composition-context"><div class="composition-context-heading"><div><h2>${h(actions.map((action) => data.children.find((child) => child.definition.datasetId === action.datasetId)?.definition.label).find(Boolean) ?? '')}</h2>${selection ? `<p>${h(selection)}</p>` : ''}</div><div class="composition-local-actions" aria-label="Selected record actions">${controls}</div></div></section>`
+        : '';
     // No prose and no section links: the heading names the context and, when
     // a row is selected, that row (LOOK-1 round 2).
-    return `${back}${notices}${linkedStepDoorForms(data, surface.composition!.actions)}${context && (controls || tasks) ? `<section class="composition-context"><div class="composition-context-heading"><div><h2>${h(context.label)}</h2>${selection ? `<p>${h(selection)}</p>` : ''}</div>${controls ? `<div class="composition-local-actions" aria-label="Selected record actions">${controls}</div>` : ''}${tasks}</div></section>` : ''}${loose}`;
+    return `${back}${notices}${linkedStepDoorForms(data, surface.composition!.actions)}${context && (controls || tasks) ? `<section class="composition-context"><div class="composition-context-heading"><div><h2>${h(context.label)}</h2>${selection ? `<p>${h(selection)}</p>` : ''}</div>${controls ? `<div class="composition-local-actions" aria-label="Selected record actions">${controls}</div>` : ''}${tasks}</div></section>` : ''}${chosen}${loose}`;
   }
   const actions = ordered(surface.composition!.actions)
     .filter((action) => applicable(action, data))

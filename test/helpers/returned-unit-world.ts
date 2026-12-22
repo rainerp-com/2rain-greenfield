@@ -59,28 +59,34 @@ export async function returnedUnitWorld(name: string) {
       );
     return made.recordId;
   };
-  /** One rental of `unit`, handed over an hour ago by the engine's clock. */
-  const rentOut = async (
-    make: Awaited<ReturnType<typeof w.setting>>,
-    unit: string,
-    name: string,
-  ) => {
-    const [starts, ends] = [wall(-30), wall(2 * 24 * 60)];
-    const rental = await w.agreedRental(make, name, starts, ends);
-    const booking = await admin(async (pool) => {
+  /** FIXTURE: `run` with the booking engine's clock moved by `minutes`. */
+  const atClock = <T>(minutes: number, run: () => Promise<T>) =>
+    admin(async (pool) => {
       const { rows } = await pool.query<{ sql: string }>(
         "SELECT pg_get_functiondef('north_star_internal.booking_now()'::regprocedure) AS sql",
       );
       await pool.query(
-        `CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT clock_timestamp() - interval '1 hour' $$`,
+        `CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT clock_timestamp() + interval '${String(minutes)} minutes' $$`,
       );
       try {
-        return await w.book(rental, unit, starts, ends);
+        return await run();
       } finally {
         await pool.query(rows[0]!.sql);
       }
     });
-    const out = await press(rental, 'start', booking);
+  /** One rental of `unit`, handed over; `from` minutes from now it begins. */
+  const rentOut = async (
+    make: Awaited<ReturnType<typeof w.setting>>,
+    unit: string,
+    name: string,
+    from = -30,
+  ) => {
+    const [starts, ends] = [wall(from), wall(2 * 24 * 60)];
+    const rental = await w.agreedRental(make, name, starts, ends);
+    const booking = await atClock(from - 5, () =>
+      w.book(rental, unit, starts, ends),
+    );
+    const out = await atClock(from + 5, () => press(rental, 'start', booking));
     return { rental, booking: out };
   };
   type Booked = { readonly bookingId: string; readonly revision: number };
@@ -128,8 +134,8 @@ export async function returnedUnitWorld(name: string) {
     CHECK: CHECK_TYPES.check,
     LINES: LINES.answer,
     FINDINGS: `${TYPES.job}_findings`,
-    admin,
     answer,
+    atClock,
     kind,
     linesOf,
     named,
