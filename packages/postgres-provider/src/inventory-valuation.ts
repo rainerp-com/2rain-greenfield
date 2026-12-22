@@ -118,17 +118,23 @@ const scaledEffect = (
   ),
 });
 
+/** Costs frozen when stock documents posted, by movement, and how the kernel
+ * rounds the movements that have none (`freezeStockCosts`). */
+export interface FrozenCostBook {
+  stored: ReadonlyMap<string, ValuationEffect>;
+  poisoned: ReadonlySet<string>;
+  invalidAfter?: Set<string>;
+  /** Items stated without the book, exactly as if there were none. */
+  withheldItems?: ReadonlySet<string>;
+  round: (value: Fraction, currency: string) => Fraction;
+}
+
 /** Quantity-only facts plus captured receipt costs; no stored balance is healed. */
 export function replayInventoryValue(
   movements: readonly CostMovement[],
   receipts: ReadonlyMap<string, ReceiptCost>,
   landedCharges: ReadonlyMap<string, Fraction> = new Map(),
-  book?: {
-    stored: ReadonlyMap<string, ValuationEffect>;
-    poisoned: ReadonlySet<string>;
-    invalidAfter?: Set<string>;
-    round: (value: Fraction, currency: string) => Fraction;
-  },
+  book?: FrozenCostBook,
 ): ValuationReplay {
   const items = new Map<string, ItemValuation>();
   const effects = new Map<string, ValuationEffect>();
@@ -238,7 +244,7 @@ export function replayInventoryValue(
     } else if (quantity.n < 0n && positive(state.quantity) && state.complete) {
       effect = scaledEffect(state, divide(quantity, state.quantity));
     } else effect = { ...emptyEffect(quantity), unvalued: quantity };
-    if (book && !stored) {
+    if (book && !stored && !book.withheldItems?.has(movement.item)) {
       for (const [currency, pool] of effect.pools)
         pool.value = book.round(pool.value, currency);
     }
@@ -269,6 +275,22 @@ export function replayInventoryValue(
     effects.set(movement.id, effect);
   }
   return { items, effects };
+}
+/** What the value says of the charges on an item's live supplier bills. A
+ * receipt with a stored cost keeps that cost, so its charges are in neither
+ * the value nor the ledger's Inventory account, and the sentence says so. */
+export function landedCoverageSentence(
+  item: string,
+  movements: readonly CostMovement[],
+  charges: ReadonlyMap<string, Fraction>,
+  book?: FrozenCostBook,
+): string {
+  const charged = movements.filter((m) => m.item === item && charges.has(m.id));
+  const left = charged.filter((m) => book?.stored.has(m.id));
+  if (!left.length) return 'Allocated by actual receipt value';
+  return left.length === charged.length
+    ? 'Freight and other bill charges are not included: the receipts have a posted cost'
+    : 'Freight and other bill charges are included only for receipts without a posted cost';
 }
 export function itemCostFigures(
   state: ItemValuation | undefined,

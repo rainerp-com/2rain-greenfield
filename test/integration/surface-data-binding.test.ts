@@ -35,6 +35,7 @@ import {
 import assert from 'node:assert/strict';
 import { CanonicalModelError } from '@north-star/canonical-model';
 import { randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
 import type { Server } from 'node:http';
 import test from 'node:test';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
@@ -12664,7 +12665,9 @@ test('inventory valuation executes declared scoped dependencies, pages history a
     undefined,
     undefined,
     undefined,
-    { 'northstar.inventory:capability.valuation': inventoryValuationReadModel },
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
+    },
   );
   const query = registeredSemanticQueryFromPinnedView(
     f.view,
@@ -15788,7 +15791,7 @@ test('VALUATION: shipment and invoice costs follow declared line references; pol
     undefined,
     undefined,
     {
-      'northstar.inventory:capability.valuation': inventoryValuationReadModel,
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
       'northstar.sales:capability.commercial':
         commercialReadModelWithInventoryCost,
     },
@@ -15840,6 +15843,37 @@ test('VALUATION: shipment and invoice costs follow declared line references; pol
   );
 });
 
+/** A database that answers only the Inventory value page's cost read. */
+function storedCostPool(reads: unknown[][], book: unknown): Pool {
+  let current = 'north_star_runtime';
+  const client = {
+    query(query: string | { text: string }, values: unknown[] = []) {
+      const text = typeof query === 'string' ? query : query.text;
+      if (text.includes('inventory_value_costs')) {
+        reads.push(values);
+        return Promise.resolve({ rows: [{ book }] });
+      }
+      const switched = /^(SET LOCAL ROLE (\w+)|RESET ROLE); /u.exec(text);
+      if (switched) current = switched[2] ?? 'north_star_runtime';
+      const facts = {
+        rows: [
+          {
+            role: current,
+            current_role: current,
+            can_login: true,
+            session_role: 'north_star_runtime',
+            superuser: false,
+            bypass_rls: false,
+          },
+        ],
+      };
+      return Promise.resolve(switched ? [{ rows: [] }, facts] : facts);
+    },
+    release() {},
+  };
+  return { connect: () => Promise.resolve(client) } as unknown as Pool;
+}
+
 test('VALUATION: landed bill charges follow authorized bill/receipt/order lineage and refuse denied bill reads', async () => {
   const f = await orderEntryWitness();
   const ns = f.ns;
@@ -15890,7 +15924,7 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     },
     { receipt, order_line: ordered },
   );
-  seed('inventory_movement', {
+  const received = seed('inventory_movement', {
     item_id: f.item,
     unit_id: 'EA',
     quantity_delta: '10',
@@ -15951,14 +15985,16 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     undefined,
     undefined,
     undefined,
-    { 'northstar.inventory:capability.valuation': inventoryValuationReadModel },
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
+    },
   );
-  const read = async (local: string, recordId: string) => {
+  const read = async (local: string, recordId: string, through = gateway) => {
     const query = registeredSemanticQueryFromPinnedView(
       f.view,
       `${ns}:query.${local}`,
     )!;
-    return gateway.invoke(f.view, {
+    return through.invoke(f.view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
       queryId: query.queryId,
       arguments: {
@@ -15976,6 +16012,69 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     row.values[`${ns}:metric.landed_cost_coverage`],
     'Operational estimate · Allocated by actual receipt value',
   );
+  // OWNER-DISTRIBUTION-1: with stock accounting the receipt keeps the cost it
+  // was posted with. An unrelated owner-built document makes the page read it.
+  const stock = seed('inventory_movement', {
+    item_id: randomUUID(),
+    unit_id: 'EA',
+    quantity_delta: '1',
+    effective_at: '2026-09-30T10:00:02.000Z',
+    recorded_at: '2026-09-30T10:00:02.000Z',
+    source_type: 'documentStock',
+    source_id: randomUUID(),
+    source_line: randomUUID(),
+    posting_role: `${ns}:option.inventory_posting_role_receive`,
+    reversal_of_movement_id: null,
+  });
+  const costReads: unknown[][] = [];
+  const posted = new SemanticQueryGateway(
+    f.policy,
+    executor,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(
+        storedCostPool(costReads, {
+          facts: {
+            [received]: {
+              disposition: 'complete',
+              coverageReason: null,
+              unvaluedQuantityDelta: { n: '0', d: '1' },
+              components: [
+                {
+                  currency: 'CAD',
+                  minorScale: 2,
+                  minorDelta: '5000',
+                  coveredQuantityDelta: { n: '10', d: '1' },
+                  unitCost: { n: '5', d: '1' },
+                  valueDelta: { n: '50', d: '1' },
+                },
+              ],
+            },
+            [stock]: null,
+          },
+          withheld: [],
+          minorUnits: { CAD: 2 },
+        }),
+      ),
+    },
+  );
+  const booked = (await read('inventory_value_get', f.item, posted)).records[0]!
+    .values;
+  assert.deepEqual(
+    ['inventory_value', 'average_cost', 'landed_cost_coverage'].map(
+      (metric) => booked[`${ns}:metric.${metric}`],
+    ),
+    [
+      'CAD 50.00',
+      'CAD 5',
+      'Operational estimate · Freight and other bill charges are not included: the receipts have a posted cost',
+    ],
+    'the page says charges are in a value that does not hold them',
+  );
+  assert.deepEqual(costReads, [[scope, f.view.release.releaseId]]);
   const sale = seed('sales_order', { currency: 'CAD' });
   const sold = seed(
     'sales_order_line',
