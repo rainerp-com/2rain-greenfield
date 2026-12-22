@@ -471,6 +471,19 @@ export function compiledLinkedSteps(revision: StepSource): {
         );
         continue;
       }
+      if (
+        booking &&
+        record(operation?.booking) &&
+        operation.booking.stock !== undefined
+      ) {
+        // UNIT-STOCK-1: the step runs inside A's own write and never enters
+        // the stock kernel, so the unit would leave with no stock moved.
+        refuse(
+          step.stepId,
+          'A linked step cannot hand over or return a unit whose stock moves with it. Use Hand over or Return on the booking.',
+        );
+        continue;
+      }
       if (target === source) {
         refuse(step.stepId, 'A linked step names another record type.');
         continue;

@@ -280,6 +280,7 @@ const suiteDefinitions = [
       'test/unit/unique-scope.test.ts',
       'test/unit/unit-down.test.ts',
       'test/unit/unit-parts.test.ts',
+      'test/unit/unit-stock-compile.test.ts',
       'test/unit/universal-calculations-2.test.ts',
       'test/unit/universal-calculations.test.ts',
       'test/unit/upgrade-staging-retry.test.ts',

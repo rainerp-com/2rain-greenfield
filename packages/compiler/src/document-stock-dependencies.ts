@@ -15,6 +15,7 @@ import {
   DocumentPostingBinding,
   STOCK_RECEIVE_BINDING_VERSION,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
+  STOCK_TRANSFER_BINDING_VERSION,
 } from '../../canonical-model/src/document-posting-schema.js';
 
 const access = {
@@ -85,6 +86,15 @@ const pricedReceiveAccess = {
 export const DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT =
   canonicalizeAndHash(pricedReceiveAccess).contentHash;
 
+const transferAccess = {
+  extends: DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT,
+  version: 10,
+  read: [...pricedReceiveAccess.read, 'bookedUnit', 'bookingUse'],
+  write: [...pricedReceiveAccess.write, 'bookingUse', 'unitTransfer'],
+} as const;
+export const DOCUMENT_TRANSFER_DEPENDENCY_ROOT =
+  canonicalizeAndHash(transferAccess).contentHash;
+
 export function costReads(revision: VersionedNormalizedApplicationPackage) {
   const lines = orderStockLines(revision);
   const model = revision.queries.find(
@@ -133,109 +143,205 @@ export function costReads(revision: VersionedNormalizedApplicationPackage) {
   });
 }
 
+/** UNIT-STOCK-1: the unconditional get, and its read permission, for the unit,
+ * its item or its locations. A missing one refuses the release. */
+function unitRead(
+  revision: VersionedNormalizedApplicationPackage,
+  entityId: string | undefined,
+) {
+  const permissionOf = (id: string) =>
+    revision.permissions.find(
+      (p) =>
+        p.permissionId === id &&
+        p.lifecycle === 'active' &&
+        p.action === 'read' &&
+        entityId === p.resource.targetId,
+    );
+  const query = revision.queries.find(
+    (q) =>
+      q.sourceEntity.targetId === entityId &&
+      q.queryType === 'get' &&
+      q.lifecycle === 'active' &&
+      q.tier === 'q0' &&
+      !('readModel' in q && q.readModel) &&
+      q.filter.kind === 'booleanPredicate' &&
+      q.filter.value === true &&
+      permissionOf(q.permission.targetId),
+  );
+  const permission = query && permissionOf(query.permission.targetId);
+  return {
+    entityId: entityId ?? null,
+    queryId: query?.queryId ?? null,
+    permissionId: permission?.permissionId ?? null,
+    resourceId: permission?.resource.targetId ?? null,
+  };
+}
+
+interface DocumentStockOperation {
+  operationId: string;
+  block: Extract<DocumentPostingBinding, { effect: string }>;
+  reads: {
+    entityId: string | null;
+    queryId: string | null;
+    permissionId: string | null;
+    resourceId: string | null;
+  }[];
+  factReadQueryId?: string;
+}
+
+/** The receive members, when this release declares a fresh receive. */
+export function receiveMembers(
+  plan: ReturnType<typeof documentStockDependencies>,
+) {
+  if (!plan || !('members' in plan)) return undefined;
+  const { movement, transaction } = plan.members;
+  return 'receive' in movement && 'receive' in transaction
+    ? { movement, transaction }
+    : undefined;
+}
+
 /** The immutable storage chunk binds the additive dependency set to the concrete
  * operation, its declared fields and relations and the active get permissions. */
 export function documentStockDependencies(
   revision: VersionedNormalizedApplicationPackage,
 ) {
-  const operations = revision.operations.flatMap((operation) => {
-    const block =
-      'documentPosting' in operation &&
-      DocumentPostingBinding.safeParse(operation.documentPosting);
-    if (
-      !block ||
-      !block.success ||
-      !('effect' in block.data) ||
-      operation.lifecycle !== 'active'
-    )
-      return [];
-    const b = block.data;
-    const relation = (id: string | undefined) =>
-      revision.relations.find((r) => r.relationId === id);
-    const original =
-      b.effect === 'return' &&
-      revision.operations.find((o) => o.operationId === b.issueOperation);
-    const parsed =
-      original &&
-      'documentPosting' in original &&
-      DocumentPostingBinding.safeParse(original.documentPosting);
-    const issue =
-      b.effect !== 'return'
-        ? b
-        : parsed &&
-            parsed.success &&
-            'effect' in parsed.data &&
-            parsed.data.effect === 'issue'
-          ? parsed.data
-          : null;
-    if (!issue) return [];
-    const targets = new Set([
-      b.header.entity,
-      issue.header.entity,
-      relation(issue.lines.relation)?.sourceEntity.targetId,
-      ...[issue.roles.item, issue.roles.location, issue.roles.costObject].map(
-        (id) => relation(id)?.targetEntity.targetId,
-      ),
-    ]);
-    const reads = [...targets].sort().map((entityId) => {
-      const query = revision.queries.find(
-        (q) =>
-          q.sourceEntity.targetId === entityId &&
-          q.queryType === 'get' &&
-          q.lifecycle === 'active' &&
-          q.tier === 'q0' &&
-          !('readModel' in q) &&
-          (entityId !== b.header.entity ||
-            q.queryId === operation.readBack.targetId) &&
-          (!original ||
-            entityId !== issue.header.entity ||
-            q.queryId === original.readBack.targetId),
-      );
-      const permission =
-        query &&
-        revision.permissions.find(
-          (p) =>
-            p.permissionId === query.permission.targetId &&
-            (b.effect !== 'receive' ||
-              (p.lifecycle === 'active' &&
-                p.action === 'read' &&
-                p.resource.targetId === entityId)),
-        );
-      return {
-        entityId: entityId ?? null,
-        queryId: query?.queryId ?? null,
-        permissionId: permission?.permissionId ?? null,
-        resourceId: permission?.resource.targetId ?? null,
-      };
-    });
-    let projectFacts = false;
-    if (b.costing === 'movingAverage' || b.costing === 'actual') {
-      // Record gets with a row predicate keep their own operand-level policy.
-      // Only unconditional reference reads can project all frozen references.
-      projectFacts = reads.every((r) =>
-        revision.queries.some(
-          (q) =>
-            q.queryId === r.queryId &&
-            q.filter.kind === 'booleanPredicate' &&
-            q.filter.value,
+  const operations = revision.operations.flatMap(
+    (operation): DocumentStockOperation[] => {
+      const block =
+        'documentPosting' in operation &&
+        DocumentPostingBinding.safeParse(operation.documentPosting);
+      if (
+        !block ||
+        !block.success ||
+        !('effect' in block.data) ||
+        operation.lifecycle !== 'active'
+      )
+        return [];
+      const b = block.data;
+      const relation = (id: string | undefined) =>
+        revision.relations.find((r) => r.relationId === id);
+      if (b.effect === 'transfer')
+        return [
+          {
+            operationId: operation.operationId,
+            block: b,
+            reads: [
+              b.header.entity,
+              ...new Set(
+                Object.values(b.roles).map(
+                  (id) => relation(id)?.targetEntity.targetId,
+                ),
+              ),
+            ].map((entityId) => unitRead(revision, entityId)),
+          },
+        ];
+      const original =
+        b.effect === 'return' &&
+        revision.operations.find((o) => o.operationId === b.issueOperation);
+      const parsed =
+        original &&
+        'documentPosting' in original &&
+        DocumentPostingBinding.safeParse(original.documentPosting);
+      const issue =
+        b.effect !== 'return'
+          ? b
+          : parsed &&
+              parsed.success &&
+              'effect' in parsed.data &&
+              parsed.data.effect === 'issue'
+            ? parsed.data
+            : null;
+      if (!issue) return [];
+      const targets = new Set([
+        b.header.entity,
+        issue.header.entity,
+        relation(issue.lines.relation)?.sourceEntity.targetId,
+        ...[issue.roles.item, issue.roles.location, issue.roles.costObject].map(
+          (id) => relation(id)?.targetEntity.targetId,
         ),
-      );
-      reads.push(...costReads(revision));
-    }
-    return [
-      {
-        operationId: operation.operationId,
-        block: b,
-        reads,
-        ...(projectFacts
-          ? { factReadQueryId: operation.readBack.targetId }
-          : {}),
-      },
-    ];
-  });
+      ]);
+      const reads = [...targets].sort().map((entityId) => {
+        const query = revision.queries.find(
+          (q) =>
+            q.sourceEntity.targetId === entityId &&
+            q.queryType === 'get' &&
+            q.lifecycle === 'active' &&
+            q.tier === 'q0' &&
+            !('readModel' in q) &&
+            (entityId !== b.header.entity ||
+              q.queryId === operation.readBack.targetId) &&
+            (!original ||
+              entityId !== issue.header.entity ||
+              q.queryId === original.readBack.targetId),
+        );
+        const permission =
+          query &&
+          revision.permissions.find(
+            (p) =>
+              p.permissionId === query.permission.targetId &&
+              (b.effect !== 'receive' ||
+                (p.lifecycle === 'active' &&
+                  p.action === 'read' &&
+                  p.resource.targetId === entityId)),
+          );
+        return {
+          entityId: entityId ?? null,
+          queryId: query?.queryId ?? null,
+          permissionId: permission?.permissionId ?? null,
+          resourceId: permission?.resource.targetId ?? null,
+        };
+      });
+      let projectFacts = false;
+      if (b.costing === 'movingAverage' || b.costing === 'actual') {
+        // Record gets with a row predicate keep their own operand-level policy.
+        // Only unconditional reference reads can project all frozen references.
+        projectFacts = reads.every((r) =>
+          revision.queries.some(
+            (q) =>
+              q.queryId === r.queryId &&
+              q.filter.kind === 'booleanPredicate' &&
+              q.filter.value,
+          ),
+        );
+        reads.push(...costReads(revision));
+      }
+      return [
+        {
+          operationId: operation.operationId,
+          block: b,
+          reads,
+          ...(projectFacts
+            ? { factReadQueryId: operation.readBack.targetId }
+            : {}),
+        },
+      ];
+    },
+  );
   const priced = operations.some(
     (o) => o.block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION,
   );
+  if (
+    operations.some(
+      (o) => o.block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION,
+    )
+  ) {
+    const ns = revision.package.namespace;
+    const m = inputs.sources.movements;
+    // The transfer uses the movement's own transfer member. A receive in the
+    // same release keeps its fresh member; without one none is added.
+    const members = operations.some((o) => o.block.effect === 'receive')
+      ? stockReceiveMembers(ns)
+      : stockDocumentMembers(ns);
+    return {
+      ...transferAccess,
+      dependencySetRoot: DOCUMENT_TRANSFER_DEPENDENCY_ROOT,
+      members: {
+        ...members,
+        reversalField: ns + ':field.' + m.family + '_' + m.fields.reversal,
+      },
+      operations,
+    };
+  }
   if (
     priced ||
     operations.some(

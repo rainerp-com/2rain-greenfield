@@ -8,7 +8,10 @@ import {
   stockReceiveMembers,
   STOCK_MOVEMENT_FAMILY,
 } from '../../canonical-model/src/inventory-document-posting.js';
-import { documentStockDependencies } from './document-stock-dependencies.js';
+import {
+  documentStockDependencies,
+  receiveMembers,
+} from './document-stock-dependencies.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
 import { createHash } from 'node:crypto';
 import {
@@ -683,12 +686,13 @@ function fieldsWithStockEffects(
           (o) => o.optionId === member.transfer,
         );
         if (!peer) return field;
-        const effects: ('issue' | 'return' | 'receive')[] =
-          stockIssue.version === 8 || stockIssue.version === 9
-            ? ['issue', 'return', 'receive']
-            : 'members' in stockIssue
-              ? ['issue', 'return']
-              : ['issue'];
+        const effects: ('issue' | 'return' | 'receive')[] = receiveMembers(
+          stockIssue,
+        )
+          ? ['issue', 'return', 'receive']
+          : 'members' in stockIssue
+            ? ['issue', 'return']
+            : ['issue'];
         const options = effects.map((effect, index) => ({
           ...peer,
           label: effect,
