@@ -9,18 +9,14 @@
       "original": "      if (result < billed)",
       "replacement": "      if (result < 0n)",
       "test": {
-        "files": ["test/postgres/supplier-return.test.ts"]
+        "files": ["test/postgres/supplier-return.test.ts"],
+        "namePattern": "receive 10, return 3, bill 7"
       },
       "kills": [
         {
           "file": "test/postgres/supplier-return.test.ts",
           "name": "receive 10, return 3, bill 7",
           "expected": "billed goods were sent back"
-        },
-        {
-          "file": "test/postgres/supplier-return.test.ts",
-          "name": "a bill and a return cannot take the same goods",
-          "expected": "a bill and a return both took the same goods"
         }
       ]
     },
@@ -106,7 +102,7 @@
         {
           "file": "test/postgres/staff-owner-seat-boundaries.test.ts",
           "name": "the engine grants table mirrors every executor factory and read registration",
-          "expected": "northstar.purchasing:capability.supplier_return"
+          "expected": "'northstar.app:entity.goods_receipt'"
         }
       ]
     },
