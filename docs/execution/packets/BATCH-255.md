@@ -24,6 +24,7 @@ Branch `packet/BATCH-255` from `origin/packet/BATCH-254` `edb78fc6e`, merged onc
 
 ## Found at the join
 - `contract-sign-browser` was red: it wrote rights the owner now holds by DOC-GRANTS-1. Batch 254 cured the same test; its version is taken.
+- Six older tests still described pages from before FILL-FROM-FILE-2 (`data-fillable`, three) and MONEY-TO-BANK-1 (the choice of a cash account, three): updated, no product fault (join review). With it: a long refusal keeps a shorter warning on voiding, one long reason is said once, a person who may not read the invoice is told so, and the technician is again refused at the invoice's own address.
 - Two unit files stood twice in the lists and three shards were over budget; the architecture suite found both.
 
 ## Gates

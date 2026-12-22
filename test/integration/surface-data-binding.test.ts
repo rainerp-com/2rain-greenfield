@@ -958,7 +958,9 @@ test('FORMS-UX-1: a record form carries a required legend and an id per field, a
     /<p class="form-legend" data-form-required-legend>Fields marked with an asterisk \(\*\) are required\.<\/p>/u,
   );
   const ids = [
-    ...html.matchAll(/<div class="form-field" id="(form-field-\d+)">/gu),
+    ...html.matchAll(
+      /<div class="form-field" id="(form-field-\d+)"(?: data-fillable="[^"]+")?>/gu,
+    ),
   ].map((match) => match[1]);
   assert.ok(ids.length > 1);
   assert.equal(new Set(ids).size, ids.length);
@@ -15149,7 +15151,9 @@ test('LOCATIONS: a location changes its status with a reason in one update, its 
   );
   // UX-FORM-QUIET: the new form shows only its three fields, no fact card.
   assert.equal(
-    blank.html.match(/<div class="form-field" id="form-field-\d+">/gu)?.length,
+    blank.html.match(
+      /<div class="form-field" id="form-field-\d+"(?: data-fillable="[^"]+")?>/gu,
+    )?.length,
     3,
   );
   assert.doesNotMatch(blank.html, /key-fact-grid/u);

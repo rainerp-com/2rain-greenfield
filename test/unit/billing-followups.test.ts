@@ -18,7 +18,10 @@ import {
 } from '../../packages/canonical-model/src/billing-evidence.js';
 import { billingAnswer } from '../../packages/canonical-model/src/billing-refusals.js';
 import type { BillingPlan } from '../../packages/canonical-model/src/billing.js';
-import { voidingWords } from '../../packages/postgres-provider/src/billing-generate.js';
+import {
+  voidingWords,
+  withVoidingSaid,
+} from '../../packages/postgres-provider/src/billing-generate.js';
 import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
 import { serviceUseCoverage } from '../../packages/domain/src/billing/service-use.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
@@ -641,4 +644,15 @@ test('voiding is offered with what must come off the invoice first', () => {
     voidingWords('that charge', 'all'),
     'Issue the draft invoice that carries that charge and then void it',
   );
+});
+
+// BATCH-255: the join made the refusal longer, and with a long plan name the
+// warning that a voided fee stays unbilled fell off the end.
+test('what voiding does besides is still said, more briefly, beside long names', () => {
+  const long = withVoidingSaid('x'.repeat(470));
+  assert.match(long, /is not billed again until its rule is back\.$/u);
+  const longer = withVoidingSaid('x'.repeat(502));
+  assert.match(longer, /a charge whose rule is gone then stays unbilled\.$/u);
+  assert.ok(longer.length <= 600, String(longer.length));
+  assert.equal(withVoidingSaid('x'.repeat(590)), 'x'.repeat(590));
 });

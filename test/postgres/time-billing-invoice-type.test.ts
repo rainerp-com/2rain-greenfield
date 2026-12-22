@@ -149,7 +149,7 @@ test('time drafted onto an invoice type the button no longer uses is not lost, a
           const words = await refused(live!.visit, SERVICE_INVOICE);
           assert.match(
             words,
-            /Time of this record is already on another draft invoice\. Ask someone who may see the time on this record\./u,
+            /Time of this record is already on another draft invoice\. Ask someone who may see the time on this record and that invoice\./u,
           );
           assert.doesNotMatch(
             words,

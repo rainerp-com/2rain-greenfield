@@ -482,8 +482,8 @@ async function handleRequest(
     asked.set(error, updating);
     return updating;
   };
-  // BATCH-254: a go-live changes the policy more than once, so a page that is
-  // quick to read can meet it on both of the snapshot's two attempts. Opening
+  // BATCH-254: when the policy or the release changes more than once around a
+  // go-live, a page can meet it on both of the snapshot's two attempts. Opening
   // a page changes nothing: it is read again, each time whole and under the
   // policy then current, while a go-live is the cause and time is left.
   const readThroughGoLive = async <T>(read: () => Promise<T>): Promise<T> => {

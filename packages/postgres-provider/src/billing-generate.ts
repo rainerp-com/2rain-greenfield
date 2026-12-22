@@ -264,17 +264,24 @@ export async function refuseChargedBefore(
             : `rate plan ${quoted(found.by)} would bill some of those days again.`
         }`
   }${more ? ` ${String(more)} more such ${more === 1 ? 'charge stands' : 'charges stand'} on its invoices.` : ''} ${wayOut}`;
-  // The page shows a refusal of at most 600 characters, so with long names the
-  // way out stays and only what voiding does besides goes unsaid.
-  const besides =
-    ' Voiding an invoice takes back every charge on it; one whose billing rule is gone is not billed again until its rule is back.';
   throw new BillingReviewRefusal(
     'billing.coverageUnknown',
     'Live coverage of the same work or the same days under another plan',
-    canVoid && sentence.length + besides.length <= 600
-      ? sentence + besides
-      : sentence,
+    canVoid ? withVoidingSaid(sentence) : sentence,
   );
+}
+
+/**
+ * What voiding does besides, after the way out. The page shows a refusal of at
+ * most 600 characters: with long names it is said more briefly (BATCH-255),
+ * and only when that has no room either does it go unsaid.
+ */
+export function withVoidingSaid(sentence: string): string {
+  const said = [
+    ' Voiding an invoice takes back every charge on it; one whose billing rule is gone is not billed again until its rule is back.',
+    ' Voiding takes back the whole invoice; a charge whose rule is gone then stays unbilled.',
+  ].find((besides) => sentence.length + besides.length <= 600);
+  return sentence + (said ?? '');
 }
 
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
