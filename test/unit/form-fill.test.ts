@@ -281,7 +281,7 @@ test('two printed words, a denial or an empty box prove nothing', () => {
     [kind, 'survey', '[ ] Survey'],
     // Every word is the field's own, and the box is still empty.
     [kind, 'survey', 'Kind: [ ] Survey'],
-    [{ ...yes, label: 'Paid yes/no' }, 'false', 'Paid yes/no: Yes | No'],
+    [{ ...yes, label: 'Paid yes' }, 'false', 'Paid yes: Yes | No'],
     [kind, 'survey', '☐ Survey'],
     [kind, 'survey', 'Survey isn\u2019t needed'],
   ] as const)
