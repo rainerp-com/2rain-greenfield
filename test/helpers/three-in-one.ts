@@ -20,13 +20,25 @@ import {
   STARTER_CHART,
   stockAccounting,
 } from './owner-clicks-journey.js';
+import {
+  giveRole,
+  inviteStaff,
+  linkStaffRecord,
+} from './owner-clicks-repair.js';
 import { ownList } from './owner-clicks-starter.js';
 import { ownerClicks, type OwnerClicks } from './owner-clicks.js';
 import {
   withStaffBrowser,
   type BrowserStaffFixture,
 } from './staff-browser-fixture.js';
-import { launchStaffBrowser, ownerPageFor } from './staff-browser-sign-in.js';
+import {
+  enroll,
+  launchStaffBrowser,
+  ownerPageFor,
+  passkeyDevice,
+  secondComputer,
+  signIn,
+} from './staff-browser-sign-in.js';
 import { startStaffWorkerProcess } from './staff-worker-process.js';
 import { threeInOneInitial } from './three-in-one-setup.js';
 
@@ -41,7 +53,11 @@ export interface Shop {
   /** Another person's page joins the request log and the failure trace. */
   readonly joins: (person: OwnerClicks) => void;
   /** Requests are not compared while `run` runs (sign-in, refusal pages). */
-  readonly unwatched: <T>(run: () => Promise<T>) => Promise<T>;
+  readonly unwatched: <T>(
+    run: () => Promise<T>,
+    /** False when the journey ends with it. */
+    again?: boolean,
+  ) => Promise<T>;
 }
 
 /** One configured company, its owner signed in, no record in it yet. */
@@ -81,6 +97,8 @@ export async function withThreeInOne(
             people.flatMap((one) => one.aborted()),
           );
         };
+        // Whether the last stretch of the journey was already compared.
+        let compared = false;
         await run({
           f,
           o,
@@ -89,19 +107,21 @@ export async function withThreeInOne(
           joins: (person) => {
             people.push(person);
           },
-          unwatched: async (work) => {
+          unwatched: async (work, again = true) => {
             compare();
+            compared = true;
             recording = false;
             try {
               return await work();
             } finally {
               recording = true;
               for (const one of people) one.takeRequests();
+              compared = !again;
             }
           },
         });
         for (const one of people) one.assertClean('during the daily work');
-        compare();
+        if (!compared) compare();
         for (const one of people) one.stop();
         const { rows } = await f.pool.query<{ size: string }>(
           'SELECT pg_database_size(current_database())::text AS size',
@@ -205,6 +225,236 @@ export async function newParty(o: OwnerClicks, number: string, name: string) {
   await o.fill('Name', name);
   await o.press('Save');
   assert.equal(await o.heading(), 'Edit ' + name);
+}
+
+/**
+ * The owner invites a person, who enrols and signs in at their own computer
+ * and is given one company role; `contact` links them to their record.
+ */
+export async function invitePerson(
+  shop: Shop,
+  given: {
+    readonly name: string;
+    readonly role: string;
+    readonly company: string;
+    readonly contact?: string;
+  },
+): Promise<OwnerClicks> {
+  const { f, page } = shop;
+  return shop.unwatched(async () => {
+    const { token, staffId } = await inviteStaff(page, f, given.name);
+    const context = await (await secondComputer(f)).newContext();
+    const theirs = await context.newPage();
+    theirs.setDefaultTimeout(15000);
+    await passkeyDevice(context, theirs);
+    await enroll(theirs, f, token);
+    await signIn(theirs, f);
+    if (given.contact) await linkStaffRecord(page, staffId, given.contact);
+    await giveRole(page, f, { ...given, staffId, person: given.name });
+    const person = ownerClicks(
+      theirs,
+      f.realm.erpOrigin,
+      f.realm.identityOrigin,
+    );
+    await person.watch();
+    shop.joins(person);
+    await shop.o.home();
+    return person;
+  });
+}
+
+/** A minute on the company's wall clock, `minutes` from now. */
+export const wall = (minutes: number) =>
+  new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/Edmonton',
+    dateStyle: 'short',
+    timeStyle: 'short',
+  })
+    .format(new Date(Date.now() + minutes * 60_000))
+    .replace(' ', 'T');
+
+/** The place a unit is at while a customer has it. */
+export const OUT = 'Out with customers';
+export async function newFleetUnit(o: OwnerClicks, name: string, item: string) {
+  await o.sidebar('Locations');
+  await o.press('New');
+  await o.fill('Code', 'OUT');
+  await o.fill('Name', OUT);
+  await o.fill('Type', 'Warehouse');
+  await o.press('Save');
+  await o.sidebar('Fleet units');
+  await o.press('New');
+  await o.fill('Name', name);
+  await o.fill('Stock item', item);
+  await o.fill('Kept at', 'North depot');
+  await o.fill('Out at', OUT);
+  await o.press('Save');
+  assert.equal(await o.heading(), 'Edit ' + name);
+}
+
+/** A rental quote for Customer A, agreed for two days from now, on screen. */
+export async function quoteRental(o: OwnerClicks, name: string) {
+  await o.sidebar('Rental orders');
+  await o.press('New');
+  await o.fill('Name', name);
+  await o.fill('Customer', 'Customer A');
+  await o.fill('Currency', 'CAD');
+  await o.fill('Starts at', wall(-1));
+  await o.fill('Ends at', wall(2 * 24 * 60));
+  await o.press('Save');
+  await o.sidebar('Rental orders');
+  await o.open(name);
+  return o.address();
+}
+
+/** The rental prices everyone pays, from the order on screen. */
+export async function publishRentalPrices(o: OwnerClicks) {
+  await o.press('Show prices');
+  for (const [rule, words, price] of [
+    ['Daily rate', 'per day', '45'],
+    ['Delivery fee', 'once, at the start', '25'],
+  ] as const) {
+    await o.fill(`${rule} ${words} (CAD)`, price);
+    await o.fill(`${rule} applies from`, '2026-01-01');
+    await o.press(`Review ${rule} price`);
+    assert.deepEqual((await o.preview()).rows, [
+      [rule, `CAD ${price}.00 ${words}`, '2026-01-01'],
+    ]);
+    await o.press('Confirm price');
+  }
+}
+
+/** The quote is agreed only with the named role's approval. */
+export async function agreeRental(
+  o: OwnerClicks,
+  approver: OwnerClicks,
+  rental: { readonly name: string; readonly address: string },
+) {
+  await o.visit(rental.address);
+  assert.ok(
+    !(await o.offers('Hold Fleet unit')),
+    'an unapproved quote could be booked',
+  );
+  await o.press('Agree');
+  assert.equal(await o.heading(), 'Agree needs an approval');
+  await o.press('Ask for approval');
+  await approver.sidebar('Rental orders');
+  await approver.open(rental.name);
+  await approver.fill('Reason', 'Price and dates are fine');
+  await approver.press('Approve');
+  assert.match(await approver.text(), /Decision recorded\./u);
+  await o.visit(rental.address);
+  await move(o, 'Agree');
+}
+
+/** Book `unit` from the next minute; returns the minute it opens. */
+export async function bookUnit(o: OwnerClicks, unit: string, address: string) {
+  await o.visit(address);
+  const opens = wall(new Date().getSeconds() > 45 ? 2 : 1);
+  await task(o, 'Hold Fleet unit', {
+    Start: opens,
+    End: wall(2 * 24 * 60),
+    'Which Fleet units': unit,
+  });
+  await task(o, 'Confirm Fleet unit');
+  return opens;
+}
+
+/** Hand the booked unit over once its minute has come (a real clock). */
+export async function handOver(o: OwnerClicks, address: string, opens: string) {
+  while (wall(0) < opens) await new Promise((r) => setTimeout(r, 500));
+  await o.visit(address);
+  const reviewed = await task(o, 'Hand over Fleet unit');
+  assert.match(
+    reviewed,
+    new RegExp(`Stock: 1 EA of .* moves from North depot to ${OUT}\\.`, 'u'),
+  );
+}
+
+/** Money taken from Customer A and held for `rental` until it comes back. */
+export async function takeDeposit(
+  { o, page }: Shop,
+  rental: string,
+  amount: string,
+  receipt: string,
+) {
+  await money(o, 'Customer payments', {
+    name: 'Deposit in',
+    customer: 'Customer A',
+    amount,
+  });
+  assert.equal((await issue(o)).number, receipt);
+  await money(o, 'Deposits held', {
+    name: 'Deposit 1',
+    customer: 'Customer A',
+    amount,
+    heldFor: rental,
+  });
+  assert.deepEqual(
+    (await issueFrom(o, page, `Deposit in · ${receipt}`)).map((row) => row[0]),
+    ['2500 Other current liabilities', '1100 Accounts receivable'],
+    'a deposit is owed back, not income',
+  );
+}
+
+/** A job with one line of parts and, unless it is ours, one of labour. */
+export async function newJob(
+  o: OwnerClicks,
+  job: {
+    readonly name: string;
+    readonly customer: string;
+    readonly parts: string;
+    readonly charge: string;
+    readonly labour?: string;
+    readonly unit?: string;
+  },
+) {
+  await o.sidebar('Jobs');
+  await o.press('New');
+  await o.fill('Name', job.name);
+  await o.fill('Currency', 'CAD');
+  await o.choose('Location', 'North', 'North depot');
+  await o.choose('Customer', job.customer.split(' ')[0]!, job.customer);
+  if (job.unit) await o.choose('Fleet unit', 'Loader', job.unit);
+  await o.fill('Line 1 description', 'Replace the seals');
+  await o.fill('Line 1 quantity', job.parts);
+  await o.fill('Line 1 charge', job.charge);
+  await o.choose('Line 1 product', 'Seal', 'Seal kit');
+  if (job.labour) {
+    await o.press('Add line');
+    await o.fill('Line 2 description', 'Bench work');
+    await o.fill('Line 2 quantity', '2');
+    await o.fill('Line 2 charge', job.labour);
+    await o.choose('Line 2 product', 'Bench', 'Bench work');
+  }
+  await o.press('Save draft');
+  const record = { record: o.record(), address: o.address() };
+  await move(o, 'Open');
+  return record;
+}
+
+/** The owner prepares a slip of the job's parts; `taker` confirms it. */
+export async function takeParts(
+  o: OwnerClicks,
+  taker: OwnerClicks,
+  job: string,
+  expected: { readonly quantity: string; readonly value: string },
+) {
+  await o.visit(job);
+  await task(o, 'Take work lines from stock');
+  await taker.visit(job);
+  await taker.press('Open work lines slip');
+  const slip = taker.record();
+  await taker.press('Take from stock');
+  const [row, ...more] = (await taker.preview()).rows;
+  assert.deepEqual(
+    [row?.[2], row?.at(-2), more.length],
+    [expected.quantity, expected.value, 0],
+    'the parts do not leave at what they cost',
+  );
+  await taker.press('Confirm Take from stock');
+  assert.match(await taker.text(), /Take from stock complete\./u);
+  return slip;
 }
 
 /** Bought and received at cost: a purchase order, then its goods receipt. */
