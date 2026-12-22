@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BILLING-FOLLOWUPS-1` from `packet/BATCH-251L` `cacd284d7`. `packet/BATCH-251L` `b242149d0` is merged in. Money: Critical. No migration, no new permission or grant, no reader rung, no new setting. Stops: none.
+Branch `packet/BILLING-FOLLOWUPS-1` from `packet/BATCH-251L` `cacd284d7`. `packet/BATCH-251L` `12b491d25` is merged in. Money: Critical. No migration, no new permission or grant, no reader rung, no new setting. Stops: none.
 
 ## What exists, what was missing, what is built
 - Exists: one Generate drafts every plan bound to a record type; what was billed ("coverage") is kept per record and plan ID (0082). `chargesBilledAgain` had no predecessor: Generate refused on ANY live charge of a plan it does not draft, and never compared a plan it does draft with its neighbours.
@@ -12,7 +12,7 @@ Branch `packet/BILLING-FOLLOWUPS-1` from `packet/BATCH-251L` `cacd284d7`. `packe
 - Built, one rule for both: every live charge of the record, under whatever plan, is compared with every OTHER plan the Generate drafts, by the rule binding already uses (`billedTwiceProblem`): time beside time, the same meter, a fee with the same component ID. Only such a clash refuses, and the case below.
 
 ## Review round 1 (REVISE at `c2a751aa0`): what it found, what changed
-- **B1, silent, NEW with the first round.** A daily price rolled back and a flat weekly one bound (or the reverse) share no component, so an invoiced week was drafted again: 180.00 beside 210.00. Ruled: refuse. `periodBilledBefore` compares each new period charge (time, recurring fee) with every live period charge of a plan that is gone; days in common refuse `billing.coverageUnknown`, whatever the kind. The sentence names the amount, the days, both plans, and the ways out: void that invoice, or put the earlier rules back. PostgreSQL, both directions and the void: `billing-price-kind-replaced`.
+- **B1, silent, NEW with the first round.** A daily price rolled back and a flat weekly one bound (or the reverse) share no component, so an invoiced week was drafted again: 180.00 beside 210.00. Ruled: refuse. `periodBilledBefore` compares each new period charge (time, recurring fee) with every live period charge of a plan that is gone; days in common refuse `billing.coverageUnknown`, whatever the kind. The sentence names the amount, the days, both plans, and the ways out: void that invoice, or put the earlier rules back. PostgreSQL, both directions and the void: `billing-price-kind-replaced` (the double charge itself is shown by its control, which goes red without the check).
 - A one-off fee stays allowed, as ruled. "New plan" is read per charge, not per plan: a charge may go on only where the same component already holds a live charge for some of those days, so it stood beside the old one. "This plan has charged the record" would let a plan with a one-off fee bill the old week later.
 - **Join with BATCH-251L.** `chargesBilledAgain`, `unaccountedLines` and `periodBilledBefore` are all kept; the old check at the head of `review` is not brought back. One comment above `draftedPlans` states all three. 251L's case with time beside the re-used ID now gets this packet's sentence; its amounts are unchanged. "Put the earlier billing rules back" is added to 251L's sentence.
 - **Each control has a case only its own check catches:** `bf1-reused-plan-id-billed-twice`: a one-off fee's plan ID and component ID used again for time. `b251l-dropped-component-refused`: a flat weekly price beside the re-used ID.
@@ -29,15 +29,17 @@ Branch `packet/BILLING-FOLLOWUPS-1` from `packet/BATCH-251L` `cacd284d7`. `packe
 - N3: `billingAnswer` words the calculation's own refusals about a person's record, at the one place the quote and Generate share, for one binding or several: zero, negative or over-precise quantity; hand-overs with different quantities or units; meter readings on more than one unit; readings that fall, clash or lie in the future; dates over ten years; prices of earlier plan terms. A coded error or any other failure passes unchanged.
 
 ## Controls (`test/evidence/BILLING-FOLLOWUPS-1.expected-red.json`)
-Red and restored so far: `bf1-rolled-back-time-billed-twice`, `bf1-fee-twice-under-another-plan`, `bf1-fee-twice-after-new-go-live`, `bf1-time-on-held-back-draft`, `bf1-other-kind-of-price-billed-twice`, `bf1-reused-plan-id-billed-twice`. Still running: `bf1-rolled-back-fee-stops-time`, `b251l-dropped-component-refused`, `bm1-rolled-back-plan-known`, `bm1-quote-only-plan-known`, `bm1-coverage-read-before-lock`.
+Run red and restored in the sandbox after the join, 11 of 11:
+- This packet: `bf1-other-kind-of-price-billed-twice` (new), `bf1-reused-plan-id-billed-twice` (re-pointed), `bf1-rolled-back-time-billed-twice`, `bf1-fee-twice-under-another-plan`, `bf1-fee-twice-after-new-go-live`, `bf1-time-on-held-back-draft`, `bf1-rolled-back-fee-stops-time`.
+- Touched by the join: `b251l-dropped-component-refused` (re-pointed), `bm1-rolled-back-plan-known`, `bm1-quote-only-plan-known`, `bm1-coverage-read-before-lock`.
 
 ## Gates (lane, Node 22.22.2, sandbox PostgreSQL 16, zone data `zone-data/icu`)
-- PostgreSQL, pass/fail: `billing-price-kind-replaced` 3/0, `billing-plan-id-reused` 3/0, `billing-binding-rollback` 11/0, `billing-fee-rolled-back` 8/0, `billing-many-bindings` 12/0, `billing-drafts` 8/0, `billing-binding-possession` 15/0, `billing-binding-button` 5/0, `billing-binding-interval` 4/0, `billing-supply-posting` 3/0, `billing-supply-tax` 5/0, `billing-many-possession` 1/0, `billing-terms-compiler` 14/0.
+- PostgreSQL, pass/fail: `billing-price-kind-replaced` 3/0, `billing-plan-id-reused` 3/0, `billing-binding-rollback` 11/0, `billing-fee-rolled-back` 8/0, `billing-many-bindings` 12/0, `billing-drafts` 8/0, `billing-binding-possession` 15/0, `billing-binding-button` 5/0, `billing-binding-interval` 4/0, `billing-supply-posting` 3/0, `billing-supply-tax` 5/0, `billing-many-possession` 1/0, `billing-terms-compiler` 14/0, `rental-invoice-journey` 5/0, `task-journal-labour` 1/0.
 - Billing unit, integration and compiler files 194/0; typecheck; eslint and prettier on touched files; `regen-shared --check`; `pack-postgres-shards --check`; `expected-red validate`.
-- Still running at this commit: `rental-invoice-journey`, `task-journal-labour`, the architecture files, the build typecheck.
+- Build typecheck. Architecture: every file but `dependency-boundaries` 371/4; one of the four needs a database and passes with the sandbox one, the other three (`matrix lock and legacy-process waits`, the two `cannot record its lease`) fail the same way at `7f46a2f2a`, before this round. `dependency-boundaries` 17/0 without its container-removal and matrix tests, which need real Docker.
 
 ## Not verified
-- Full CI. The three hand-over and meter sentences on PostgreSQL: unit or existing integration cases only. A signed-in browser press: the sentences reach the screen by the path existing billing refusals use, not re-driven here.
+- Full CI; the architecture tests that need real Docker. RENTAL-FORMS-1's charge preview showing the new refusal (that packet is not on this branch). The three hand-over and meter sentences on PostgreSQL: unit or existing integration cases only. A signed-in browser press: the sentences reach the screen by the path existing billing refusals use, not re-driven here.
 
 ## Listed, not done
 - Review note 1: a BLANK quantity (or end) with one binding is still a raw system error. Note 2: a one-off fee retyped under another component ID is charged again (ADR-0083's component rule); the go-live preview does not say so. Note 3: a re-used plan ID whose meter component reads another stream; Customize cannot bind meters today. Note 4: Generate says "succeeded" while an old fee sits on a draft that cannot be issued.
@@ -49,7 +51,7 @@ Red and restored so far: `bf1-rolled-back-time-billed-twice`, `bf1-fee-twice-und
 - After a rollback the stale fee's own draft must be sorted out by hand or by binding the fee again; no screen lists such drafts.
 
 ## Decisions
-- The rule at Generate is the rule at binding, so a different fee (its own component ID) is a different fee.
+- Beyond days billed twice (B1), the rule at Generate is the rule at binding, so a different fee (its own component ID) is a different fee.
 - A new draft rather than a refusal for time beside a held-back fee: refusing is the fault being fixed.
 - `unknownCoveragePlans` stays: controls `bm1-rolled-back-plan-known` and `bm1-quote-only-plan-known` keep their text and kills. `bm1-coverage-read-before-lock` is re-pointed (one line between its two moved).
 - Domain error texts are unchanged except one new one (a price pin whose table is gone); existing tests match them.
