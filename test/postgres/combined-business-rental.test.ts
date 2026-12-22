@@ -6,7 +6,7 @@
  * shard, combined-business-publish-*) rents one unit out and back: the quote
  * is approved, accepted and reserved; the tracked Unit booking is held,
  * confirmed, handed over and returned; the order moves Out and Returned. Who
- * approves the quote is named in combined-business-approval. Every
+ * approves the quote is named in combined-business-rental-approval. Every
  * step the combined business cannot do through owner-configurable blocks is
  * observed as a named gap (test/helpers/combined-business-gaps.ts), never
  * worked around.

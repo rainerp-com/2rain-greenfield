@@ -25,7 +25,7 @@ export interface CombinedBusinessGap {
 const UNIT = 'unit/combined-business-compose.test.ts';
 const STOCK = 'postgres/combined-business-stock.test.ts';
 const RENTAL = 'postgres/combined-business-rental.test.ts';
-const APPROVAL = 'postgres/combined-business-approval.test.ts';
+const APPROVAL = 'postgres/combined-business-rental-approval.test.ts';
 
 export const COMBINED_BUSINESS_GAPS: readonly CombinedBusinessGap[] =
   Object.freeze([

@@ -160,7 +160,10 @@ test(
             await move('reserve', order);
           },
         );
-        assertGapsSeen('postgres/combined-business-approval.test.ts', observed);
+        assertGapsSeen(
+          'postgres/combined-business-rental-approval.test.ts',
+          observed,
+        );
       },
     );
   },
