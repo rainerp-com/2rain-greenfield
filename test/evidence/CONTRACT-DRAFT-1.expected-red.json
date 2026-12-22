@@ -216,7 +216,7 @@
         {
           "file": "test/unit/contract-draft.test.ts",
           "name": "the approver’s text names all a contract does",
-          "expected": "Shows “Security deposit (USD)” from not in"
+          "expected": "deposit \\(USD\\)” from not in:"
         }
       ]
     },
