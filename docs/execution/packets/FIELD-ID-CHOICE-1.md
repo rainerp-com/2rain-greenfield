@@ -1,7 +1,7 @@
 # FIELD-ID-CHOICE-1 — an owner may use the same label again with another type
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50924081973
 
 Branch `packet/FIELD-ID-CHOICE-1` from `origin/packet/BATCH-249` `12dfe062d`, fast-forwarded to BATCH-250C's SR2 merge `52a18c5ea`, BATCH-249 `0a7f0c325` merged; review fixes on the reviewed head `dc3e3f79c` (no newer batch merged, no rebase). Tier: Critical. No migration, no permission or grant, no new Customize kind, no AI exception.
 

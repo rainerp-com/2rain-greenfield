@@ -128,13 +128,6 @@ test('a signed-in owner reads an open demand line as the subject of a proposed r
       const grant = planGrant(f, model.permissions);
       for (const suffix of ['read', 'create', 'lines_create', 'action_open'])
         await grant(ns + 'permission.' + local + '_' + suffix);
-      // OWNER-SEAT-1: the seat holds the line read from the verified design;
-      // unseat it so the first read meets current policy's refusal.
-      await unseatOwner(
-        pool,
-        f.realm,
-        ns + 'permission.' + local + '_lines_read',
-      );
 
       // ---- what the owner enters: a stocked item, two open orders
       const item = await createMaterial(f, handle);
@@ -166,6 +159,14 @@ test('a signed-in owner reads an open demand line as the subject of a proposed r
       };
       const first = await open('Order 1');
       const second = await open('Order 2');
+      // OWNER-SEAT-1: the seat holds the line read from the verified design;
+      // unseat it so the first read meets current policy's refusal. Only now:
+      // creating a line needs its read too (LABOUR-COST-1, owner ruling 4).
+      await unseatOwner(
+        pool,
+        f.realm,
+        ns + 'permission.' + local + '_lines_read',
+      );
 
       // ---- the release the request is served from, read independently
       const serving = await readVerifiedServing(review.runtime, actor);

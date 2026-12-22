@@ -1,7 +1,7 @@
 # OWNER-JOURNEYS-4 — An owner clicks through both cycles in a real browser
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50924081973
 Base `562a73cd3` (OWNER-JOURNEYS-3) merged with `816ec676e` (batch-246b), then `3ec8de4c9` (UI-GAPS-1, accepted). Branch `packet/OWNER-JOURNEYS-4`. No migration, permission, grant or Critical file. Review round: the review read `6d25b1964`; this round starts from `4d93f2533`.
 
 **Today.** The from-blank journeys post served forms with a scripts-off Chromium and a Node transport (`staff-record-pages.ts`); nothing clicked. **Slice:** a click driver (`test/helpers/owner-clicks.ts`: sidebar, button or link, field by label, link-field search and pick, task review, preview, list row, each by the text a person reads) and two journeys that use it. **Follow-ups:** OWNER-JOURNEYS-5 (clicked designs, reviewer picked by name, the production draft writer), the restart-safe confirmations (filed).

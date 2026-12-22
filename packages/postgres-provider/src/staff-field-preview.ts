@@ -93,9 +93,10 @@ export const ACTIVE_STAFF_DEFINITION_SQL = `SELECT revision.desired_state
  * switch meets a pointer read just after), so the authoring read above finds
  * no row and the Builder answered "Page not found". A page then shows the
  * release the issued view itself serves (admitted, read by its id and
- * content), never 404. Saving, sending and every other write keep the
- * authoring read (`ACTIVE_STAFF_DEFINITION_SQL`), so nothing is drafted on a
- * base that is being replaced.
+ * content), never 404. The Builder's Save reads through this too, and is
+ * refused under the release lock while the switch is unverified; the refund
+ * and role drafts keep the authoring read (`ACTIVE_STAFF_DEFINITION_SQL`). So
+ * nothing is drafted on a base that is being replaced.
  */
 export const PINNED_STAFF_DEFINITION_SQL = `SELECT revision.desired_state
            FROM platform.tenant_releases AS release

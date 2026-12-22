@@ -240,6 +240,16 @@
           "file": "test/unit/declare-permission-by-name-customize.test.ts",
           "name": "the review card lists what the mark covers, names the roles that lose it, and says an unmark gives nobody anything at go-live",
           "expected": "the card does not list Example create"
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "review N1: the mark takes in the stock slip and return types of the marked record type",
+          "expected": "a stock slip or return permission of the marked record type stays held by \"all\""
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "review N1-a: a retired stock link keeps its slip types in the family",
+          "expected": "the card no longer lists the slip permissions of a retired stock link"
         }
       ]
     },
@@ -279,6 +289,11 @@
           "file": "test/unit/declare-permission-by-name-customize.test.ts",
           "name": "owner ruling 4: a permission minted later for a marked record type is born marked",
           "expected": "a permission minted after the mark was born held by \"all\""
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "review N1: the mark takes in the stock slip and return types of the marked record type",
+          "expected": "a stock link added after the mark left its slips with \"all\""
         }
       ]
     },
