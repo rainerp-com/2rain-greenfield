@@ -555,6 +555,25 @@ export interface PlanPeriodCharge extends PlanCharge {
   readonly releasedAt?: string | null | undefined;
 }
 
+/** Whether a standing charge for days, time or a recurring fee, is one that no
+ * drafted plan bills any more. */
+export function goneForDays(
+  charge: PlanPeriodCharge,
+  drafted: readonly PlanWork[],
+): boolean {
+  const kind = periodKind(charge.occurrence);
+  if (kind === 'other' || charge.releasedAt) return false;
+  const plan = drafted.find((p) => p.id === charge.planId);
+  if (!plan) return true;
+  const own = plan.components.find((c) => c.id === charge.componentId);
+  if (own === undefined) return false;
+  return own.kind === 'percentage'
+    ? !charge.occurrence.startsWith('["pct"')
+    : own.kind === 'fixed'
+      ? kind !== 'fee' || own.occurrence.kind !== 'recurring'
+      : own.kind !== kind;
+}
+
 /**
  * BILLING-FOLLOWUPS-1 (review B1): the live charges for days, time or a
  * recurring fee, that no drafted plan bills any more, and that a new charge
@@ -577,26 +596,14 @@ export function periodBilledBefore<Charge extends PlanPeriodCharge>(
 ): { readonly charges: readonly Charge[]; readonly by: string } | null {
   const meet = (a: PlanPeriodCharge, b: PlanPeriodCharge) =>
     spansMeet(coverSpans(a), coverSpans(b));
-  const gone = (charge: Charge) => {
-    const kind = periodKind(charge.occurrence);
-    if (kind === 'other' || charge.releasedAt || withdrawn(charge))
-      return false;
-    const plan = drafted.find((p) => p.id === charge.planId);
-    if (!plan) return true;
-    const own = plan.components.find((c) => c.id === charge.componentId);
-    if (own === undefined) return false;
-    return own.kind === 'percentage'
-      ? !charge.occurrence.startsWith('["pct"')
-      : own.kind === 'fixed'
-        ? kind !== 'fee' || own.occurrence.kind !== 'recurring'
-        : own.kind !== kind;
-  };
   const stoodBeside = (line: Charge, charge: Charge) =>
     !line.releasedAt ||
     Date.parse(line.releasedAt) > Date.parse(charge.suppliedAt ?? '');
   const charges: Charge[] = [];
   let by: string | undefined;
-  for (const charge of stored.filter(gone))
+  for (const charge of stored.filter(
+    (c) => goneForDays(c, drafted) && !withdrawn(c),
+  ))
     for (const line of next) {
       const kind = periodKind(line.occurrence);
       if (

@@ -566,6 +566,11 @@ export interface ChargeReviewReads {
     readonly tenantId: string;
     readonly environmentId: string;
   };
+  /** Whether the days each line is for must be worked out (another rating per
+   * period). Generate stores them, so always; the charge so far needs them only
+   * beside a charge of a rule that is gone. Not worked out, a line counts for
+   * every day of its total. */
+  readonly days: boolean;
   /** Runs a read: Generate on its own transaction, the charge so far on the
    * page's read snapshot (never held while the quote is read). */
   readonly onClient: <T>(run: (client: PoolClient) => Promise<T>) => Promise<T>;
@@ -756,7 +761,7 @@ export async function reviewChargeBinding(
     const set = chargeSetOf(due?.quote.lines ?? [], closed, coverage, current, {
       start: reviewed.evidence.anchor,
       // Not known: the line then covers every day of its total.
-      owed: reviewed.owed ?? (() => null),
+      owed: (o.days && reviewed.owed) || (() => null),
     });
     if (set.status === 'refused') refused('billing.negativeDifference');
     return {
@@ -1145,6 +1150,7 @@ function generateExecutor(
             recordId,
             expectedRevision,
             tenantScope,
+            days: true,
             onClient: (run) => run(client),
           };
           await refuseChargedBefore(reads, allLines, drafted);

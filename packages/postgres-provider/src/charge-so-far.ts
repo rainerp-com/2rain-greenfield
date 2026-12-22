@@ -9,6 +9,7 @@ import type { Pool } from 'pg';
 import { billingEvidenceQuery } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
 import {
+  goneForDays,
   liveCoverage,
   unknownCoveragePlans,
   type BillingChargeLine,
@@ -377,6 +378,7 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
     const readRow = async (recordId: string): Promise<ChargeSoFar> => {
       let rule: string | null = null;
       const row = work.row();
+      const charges = storedOf.get(recordId) ?? [];
       const reads: ChargeReviewReads = {
         pool,
         queryGateway,
@@ -391,13 +393,13 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
           tenantId: view.tenantId,
           environmentId: view.environmentId,
         },
+        days: charges.some((charge) => goneForDays(charge, drafted)),
         onClient: (run) => withTrustedRequestRead(pool, context, run),
       };
       try {
         // Every rule's first review comes before any row takes its turn: the
         // terms are read once for the page, when all its rows have asked.
         const firsts = [];
-        const charges = storedOf.get(recordId) ?? [];
         await refuseChargedBefore(reads, charges, drafted);
         for (const binding of quoteBindings(view, group, recordId, company)) {
           rule = group.length > 1 ? binding.plan.id : null;
