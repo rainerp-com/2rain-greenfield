@@ -133,7 +133,7 @@
         {
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "a staged line change is applied only by its decision, once, on one transaction (X6)",
-          "expected": "X30 self-approval: the proposer applied their own change"
+          "expected": "constraint=record_move_approvals_not_own"
         }
       ]
     },
