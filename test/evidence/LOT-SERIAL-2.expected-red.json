@@ -181,13 +181,13 @@
       "original": "  validateTrackingNumber(line);\n  return line.trackingNumber === undefined",
       "replacement": "  validateTrackingNumber(line);\n  return line.trackingNumber !== undefined",
       "test": {
-        "files": ["test/postgres/stock-tracking-documents.test.ts"],
-        "namePattern": "LOT-SERIAL-2 documents part"
+        "files": ["test/postgres/stock-tracking-units.test.ts"],
+        "namePattern": "LOT-SERIAL-2 units part"
       },
       "kills": [
         {
-          "file": "test/postgres/stock-tracking-documents.test.ts",
-          "name": "LOT-SERIAL-2 documents part: part of a slip comes back under the number of the line it names",
+          "file": "test/postgres/stock-tracking-units.test.ts",
+          "name": "LOT-SERIAL-2 units part: part of a slip comes back under the number of the line it names",
           "expected": "INVENTORY_TRACKING_NUMBER"
         }
       ]

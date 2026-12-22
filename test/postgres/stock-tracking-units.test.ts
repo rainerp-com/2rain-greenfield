@@ -1,0 +1,274 @@
+// postgres-suite: postgres-203 (estimate 160 s)
+/**
+ * LOT-SERIAL-2: a booked record leaves and comes back under its own number,
+ * and part of an owner-built slip comes back under the number it left with.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { draftStockedBooking } from '../../packages/customization/src/index.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { firstPartyAuthored } from '../helpers/customization-fixture.js';
+import { withStockDocuments } from '../helpers/document-stock-world.js';
+import {
+  MANAGER,
+  NS,
+  prepareLineStockWorld,
+} from '../helpers/line-stock-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from '../helpers/stock-tracking-owner.js';
+import {
+  comesIn,
+  itemsOf,
+  ledger,
+  refused,
+} from '../helpers/tracked-documents.js';
+
+test(
+  'LOT-SERIAL-2 units: a booked unit moves under its own number',
+  { timeout: 600_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'stock-tracking-units',
+      async ({ connection, pool }) => {
+        const booking = draftStockedBooking(firstPartyAuthored, 'Visit', {
+          record: 'Tool',
+          itemLink: 'Stock item',
+          homeLink: 'Kept at',
+          outLink: 'Out at',
+        });
+        assert.ok(booking);
+        const w = await prepareLineStockWorld(
+          connection,
+          pool,
+          'stock-tracking-units',
+          { before: [booking], lineStock: false },
+        );
+        try {
+          const scope = {
+            tenantId: w.app.runtime.identity.tenantId,
+            environmentId: w.app.runtime.identity.environmentId,
+          };
+          await switchStockTracking(
+            pool,
+            scope,
+            await seatStaffAccount(pool, scope, 'staff-owner'),
+            COMPANY,
+          );
+          const drill = await itemsOf(w)('unit', 'DRILL');
+          await comesIn(w.world, drill, w.van, [
+            ['D-1', '1'],
+            ['D-2', '1'],
+            ['D-3', '1'],
+          ]);
+          const held = (id: string) => ledger(pool, id, w.van);
+          await t.test(
+            'LOT-SERIAL-2 units booking: the unit leaves and returns under its own number',
+            async () => {
+              const tool = async (name: string) => {
+                const recordId = randomUUID();
+                w.succeeded(
+                  await w.world.invoke('custom_tool_create', {
+                    recordId,
+                    legalEntityId: COMPANY,
+                    values: { [`${NS}field.custom_tool_name`]: name },
+                    relations: {
+                      [`${NS}relation.custom_tool_stock_item`]: drill,
+                      [`${NS}relation.custom_tool_kept_at`]: w.van,
+                      [`${NS}relation.custom_tool_out_at`]: out,
+                    },
+                  }),
+                );
+                return recordId;
+              };
+              const place = (await w.world.read('location', w.van)).values;
+              const out = randomUUID();
+              w.succeeded(
+                await w.world.invoke('location_create', {
+                  recordId: out,
+                  values: {
+                    ...(Object.fromEntries(
+                      Object.entries(place).filter(([, v]) => v !== null),
+                    ) as Record<string, ImmutableJsonValue>),
+                    [`${NS}field.location_code`]: 'OUT-1',
+                    [`${NS}field.location_name`]: 'Out',
+                  },
+                  relations: {},
+                }),
+              );
+              const book = async (unit: string) => {
+                const visit = randomUUID();
+                w.succeeded(
+                  await w.world.invoke('custom_visit_create', {
+                    recordId: visit,
+                    legalEntityId: COMPANY,
+                    values: { [`${NS}field.custom_visit_name`]: 'Visit' },
+                    relations: {},
+                  }),
+                );
+                const press = async (
+                  verb: 'hold' | 'confirm' | 'start' | 'return',
+                  args: Record<string, ImmutableJsonValue>,
+                ) => {
+                  const stock =
+                    verb === 'start' || verb === 'return'
+                      ? await w.app.runtime.entry.run(MANAGER, (view) =>
+                          w.app.runtime.operationGateway.previewUnitStock(
+                            view,
+                            `${NS}operation.custom_visit_tool_${verb}`,
+                            visit,
+                            String(args.bookingId),
+                            COMPANY,
+                          ),
+                        )
+                      : null;
+                  return (
+                    await w.world.invoke(`custom_visit_tool_${verb}`, {
+                      recordId: visit,
+                      expectedRevision: (
+                        await w.world.read('custom_visit', visit)
+                      ).revision,
+                      arguments: { ...args, ...stock?.arguments },
+                    } as Record<string, ImmutableJsonValue>)
+                  ).capabilityResult as unknown as {
+                    bookingId: string;
+                    revision: number;
+                  };
+                };
+                const hold = await press('hold', {
+                  resourceId: unit,
+                  quantity: '1',
+                  interval: {
+                    kind: 'now',
+                    end: new Intl.DateTimeFormat('sv-SE', {
+                      timeZone: 'America/Edmonton',
+                      dateStyle: 'short',
+                      timeStyle: 'short',
+                    })
+                      .format(new Date(Date.now() + 5 * 3_600_000))
+                      .replace(' ', 'T'),
+                  },
+                });
+                const { bookingId } = hold;
+                const confirmed = await press('confirm', {
+                  bookingId,
+                  bookingRevision: hold.revision,
+                });
+                return {
+                  start: () =>
+                    press('start', {
+                      bookingId,
+                      bookingRevision: confirmed.revision,
+                      reason: null,
+                    }),
+                  back: (bookingRevision: number) =>
+                    press('return', {
+                      bookingId,
+                      bookingRevision,
+                      reason: null,
+                    }),
+                };
+              };
+              const visit = await book(await tool('d-2'));
+              const gone = await visit.start();
+              assert.deepEqual(await held(drill), {
+                'D-1': '1',
+                'D-2@out': '1',
+                'D-3': '1',
+              });
+              await visit.back(gone.revision);
+              assert.deepEqual(await held(drill), {
+                'D-1': '1',
+                'D-2': '1',
+                'D-3': '1',
+              });
+              // Its number is not one of this item's: nothing leaves.
+              const stranger = await book(await tool('D-77'));
+              assert.notEqual(await refused(stranger.start()), 'not refused');
+              assert.deepEqual(await held(drill), {
+                'D-1': '1',
+                'D-2': '1',
+                'D-3': '1',
+              });
+            },
+          );
+        } finally {
+          await w.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+test(
+  'LOT-SERIAL-2 units part: part of a slip comes back under the number of the line it names',
+  { timeout: 600_000 },
+  async () =>
+    withStockDocuments('partNumbered', async (w) => {
+      const scope = { tenantId: w.scope.t, environmentId: w.scope.e };
+      await switchStockTracking(
+        w.pool,
+        scope,
+        await seatStaffAccount(w.pool, scope, 'staff-owner'),
+        COMPANY,
+      );
+      const seeded = (await w.world.read('item', w.item)).values;
+      const paint = randomUUID();
+      const created = await w.world.invoke('item_create', {
+        recordId: paint,
+        values: {
+          ...(Object.fromEntries(
+            Object.entries(seeded).filter(
+              ([key, value]) =>
+                value !== null && !key.startsWith(`${NS}derived_`),
+            ),
+          ) as Record<string, ImmutableJsonValue>),
+          [w.field('item_sku')]: 'PAINT-P',
+          [w.field('item_tracking')]: `${NS}option.item_tracking_batch`,
+        },
+        relations: {},
+      });
+      assert.equal(created.outcome, 'succeeded');
+      await comesIn(w.world, paint, w.location, [
+        ['P-1', '10'],
+        ['P-2', '10'],
+      ]);
+      const slip = await w.draft(
+        '7',
+        { quantity: '4', cost: w.cost },
+        false,
+        paint,
+        w.cost,
+        ['P-1', 'P-2'],
+      );
+      assert.equal(
+        (await w.post(await w.review(slip.id))).outcome,
+        'succeeded',
+      );
+      const held = () => ledger(w.pool, paint, w.location);
+      assert.deepEqual(await held(), { 'P-1': '3', 'P-2': '6' });
+      const returnOp: string = w.f.fullReturn!.operation.operationId;
+      const back = await w.createReturn(slip.id, new Date().toISOString(), [
+        { line: slip.rows[1]!.id, quantity: '3' },
+      ]);
+      const review = await w.review(back, returnOp);
+      assert.deepEqual(
+        review.review.rows.map((r) => r.includes('P-2')),
+        [true],
+      );
+      assert.equal(
+        (await w.post(review, randomUUID(), review.grant, returnOp)).outcome,
+        'succeeded',
+      );
+      assert.deepEqual(await held(), { 'P-1': '3', 'P-2': '9' });
+    }),
+);

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-inventory
+// postgres-suite: postgres-214 (estimate 110 s)
 /**
  * LOT-SERIAL-2: one company, clicked in a real browser. Five serials and a lot
  * of twenty come in; two serials and seven of the lot are sold; one serial and

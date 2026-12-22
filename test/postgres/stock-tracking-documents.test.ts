@@ -1,9 +1,8 @@
-// postgres-suite: postgres-inventory
+// postgres-suite: postgres-205 (estimate 200 s)
 /**
  * LOT-SERIAL-2: lot and serial numbers on the stock documents an owner builds
  * in Customize, over the application's own pages: received, taken for a
- * record (several numbers of one line), put back whole, and a booked record
- * that leaves and comes back under its own number.
+ * record (several numbers of one line) and put back whole.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -13,12 +12,10 @@ import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
   draftLinkedDocument,
-  draftStockedBooking,
 } from '../../packages/customization/src/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
-import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { ent, hostChange } from '../helpers/line-stock-fixture.js';
 import {
   ISSUE,
@@ -35,6 +32,7 @@ import {
   seatStaffAccount,
   switchStockTracking,
 } from '../helpers/stock-tracking-owner.js';
+import { itemsOf, ledger, refused } from '../helpers/tracked-documents.js';
 import { words } from '../helpers/tracked-stock-world.js';
 
 const PUT_BACK = 'custom_repair_order_lines_stock_draft_put_back';
@@ -43,55 +41,6 @@ const RECEIPT = 'custom_arrival';
 const RECEIVE = `${NS}operation.${RECEIPT}_action_receive_stock`;
 const move = (local: string) =>
   `${NS}operation.custom_repair_order_action_${local}`;
-const refused = async (promise: Promise<unknown>) => {
-  try {
-    await promise;
-  } catch (error) {
-    return `${String((error as { code?: string }).code)}: ${String(error)}`;
-  }
-  return 'not refused';
-};
-
-/** What PostgreSQL holds of an item by number and place. */
-async function ledger(
-  pool: {
-    query: (text: string, values: unknown[]) => Promise<{ rows: unknown[] }>;
-  },
-  itemId: string,
-  home: string,
-) {
-  const { rows } = await pool.query(
-    `SELECT north_star_internal.inventory_stock_plan(tenant_id,environment_id,release_id) AS plan
-       FROM platform.active_release_pointers LIMIT 1`,
-    [],
-  );
-  const movement = (
-    rows[0] as {
-      plan: {
-        entities: {
-          factStorage?: { fieldColumns: Record<string, string> };
-          physicalTableName: string;
-          columns: { canonicalFieldId: string; physicalName: string }[];
-        }[];
-      };
-    }
-  ).plan.entities.find((e) => e.factStorage)!;
-  const c = movement.factStorage!.fieldColumns;
-  const number = movement.columns.find((x) =>
-    x.canonicalFieldId?.endsWith('inventory_movement_tracking_number'),
-  )!.physicalName;
-  const held = await pool.query(
-    `SELECT coalesce("${number}",'-') || CASE "${c.locationId}"::text WHEN $2 THEN '' ELSE '@out' END AS key,
-            trim_scale(sum("${c.quantityDelta}"))::text AS n
-       FROM north_star_module."${movement.physicalTableName}"
-      WHERE "${c.itemId}"::text=$1 GROUP BY 1 HAVING sum("${c.quantityDelta}")<>0 ORDER BY 1`,
-    [itemId, home],
-  );
-  return Object.fromEntries(
-    (held.rows as { key: string; n: string }[]).map((r) => [r.key, r.n]),
-  );
-}
-
 test(
   'LOT-SERIAL-2 documents: received, taken and put back by number on records an owner built',
   { timeout: 900_000 },
@@ -122,19 +71,12 @@ test(
             },
           ),
         );
-        const booking = draftStockedBooking(firstPartyAuthored, 'Visit', {
-          record: 'Tool',
-          itemLink: 'Stock item',
-          homeLink: 'Kept at',
-          outLink: 'Out at',
-        });
-        assert.ok(booking);
         const w = await prepareLineStockWorld(
           connection,
           pool,
           'stock-tracking-documents',
           {
-            before: [booking, arrival],
+            before: [arrival],
             hold: {
               on: [move('parts_used')],
               releaseOn: [move('cancel'), move('invoice')],
@@ -152,31 +94,7 @@ test(
             await seatStaffAccount(pool, scope, 'staff-owner'),
             COMPANY,
           );
-          const seeded = (await w.world.read('item', w.item)).values;
-          const item = async (mode: 'batch' | 'unit', name: string) => {
-            const recordId = randomUUID();
-            const values = Object.fromEntries(
-              Object.entries(seeded).filter(
-                ([key, value]) =>
-                  value !== null &&
-                  !key.startsWith(`${NS}derived_`) &&
-                  !key.endsWith('_search_text'),
-              ),
-            ) as Record<string, ImmutableJsonValue>;
-            w.succeeded(
-              await w.world.invoke('item_create', {
-                recordId,
-                values: {
-                  ...values,
-                  [`${NS}field.item_sku`]: name,
-                  [`${NS}field.item_name`]: name,
-                  [`${NS}field.item_tracking`]: `${NS}option.item_tracking_${mode}`,
-                },
-                relations: {},
-              }),
-            );
-            return recordId;
-          };
+          const item = itemsOf(w);
           const drill = await item('unit', 'DRILL');
           const paint = await item('batch', 'PAINT');
           const held = (id: string) => ledger(pool, id, w.van);
@@ -474,137 +392,6 @@ test(
               );
             },
           );
-
-          await t.test(
-            'LOT-SERIAL-2 documents booking: the unit leaves and returns under its own number',
-            async () => {
-              const tool = async (name: string) => {
-                const recordId = randomUUID();
-                w.succeeded(
-                  await w.world.invoke('custom_tool_create', {
-                    recordId,
-                    legalEntityId: COMPANY,
-                    values: { [`${NS}field.custom_tool_name`]: name },
-                    relations: {
-                      [`${NS}relation.custom_tool_stock_item`]: drill,
-                      [`${NS}relation.custom_tool_kept_at`]: w.van,
-                      [`${NS}relation.custom_tool_out_at`]: out,
-                    },
-                  }),
-                );
-                return recordId;
-              };
-              const place = (await w.world.read('location', w.van)).values;
-              const out = randomUUID();
-              w.succeeded(
-                await w.world.invoke('location_create', {
-                  recordId: out,
-                  values: {
-                    ...(Object.fromEntries(
-                      Object.entries(place).filter(([, v]) => v !== null),
-                    ) as Record<string, ImmutableJsonValue>),
-                    [`${NS}field.location_code`]: 'OUT-1',
-                    [`${NS}field.location_name`]: 'Out',
-                  },
-                  relations: {},
-                }),
-              );
-              const book = async (unit: string) => {
-                const visit = randomUUID();
-                w.succeeded(
-                  await w.world.invoke('custom_visit_create', {
-                    recordId: visit,
-                    legalEntityId: COMPANY,
-                    values: { [`${NS}field.custom_visit_name`]: 'Visit' },
-                    relations: {},
-                  }),
-                );
-                const press = async (
-                  verb: 'hold' | 'confirm' | 'start' | 'return',
-                  args: Record<string, ImmutableJsonValue>,
-                ) => {
-                  const stock =
-                    verb === 'start' || verb === 'return'
-                      ? await w.app.runtime.entry.run(MANAGER, (view) =>
-                          w.app.runtime.operationGateway.previewUnitStock(
-                            view,
-                            `${NS}operation.custom_visit_tool_${verb}`,
-                            visit,
-                            String(args.bookingId),
-                            COMPANY,
-                          ),
-                        )
-                      : null;
-                  return (
-                    await w.world.invoke(`custom_visit_tool_${verb}`, {
-                      recordId: visit,
-                      expectedRevision: (
-                        await w.world.read('custom_visit', visit)
-                      ).revision,
-                      arguments: { ...args, ...stock?.arguments },
-                    } as Record<string, ImmutableJsonValue>)
-                  ).capabilityResult as unknown as {
-                    bookingId: string;
-                    revision: number;
-                  };
-                };
-                const hold = await press('hold', {
-                  resourceId: unit,
-                  quantity: '1',
-                  interval: {
-                    kind: 'now',
-                    end: new Intl.DateTimeFormat('sv-SE', {
-                      timeZone: 'America/Edmonton',
-                      dateStyle: 'short',
-                      timeStyle: 'short',
-                    })
-                      .format(new Date(Date.now() + 5 * 3_600_000))
-                      .replace(' ', 'T'),
-                  },
-                });
-                const { bookingId } = hold;
-                const confirmed = await press('confirm', {
-                  bookingId,
-                  bookingRevision: hold.revision,
-                });
-                return {
-                  start: () =>
-                    press('start', {
-                      bookingId,
-                      bookingRevision: confirmed.revision,
-                      reason: null,
-                    }),
-                  back: (bookingRevision: number) =>
-                    press('return', {
-                      bookingId,
-                      bookingRevision,
-                      reason: null,
-                    }),
-                };
-              };
-              const visit = await book(await tool('d-2'));
-              const gone = await visit.start();
-              assert.deepEqual(await held(drill), {
-                'D-1': '1',
-                'D-2@out': '1',
-                'D-3': '1',
-              });
-              await visit.back(gone.revision);
-              assert.deepEqual(await held(drill), {
-                'D-1': '1',
-                'D-2': '1',
-                'D-3': '1',
-              });
-              // Its number is not one of this item's: nothing leaves.
-              const stranger = await book(await tool('D-77'));
-              assert.notEqual(await refused(stranger.start()), 'not refused');
-              assert.deepEqual(await held(drill), {
-                'D-1': '1',
-                'D-2': '1',
-                'D-3': '1',
-              });
-            },
-          );
         } finally {
           await w.close();
         }
@@ -612,100 +399,4 @@ test(
       LINEAGE_INSTALL_VOLUME,
     );
   },
-);
-
-test(
-  'LOT-SERIAL-2 documents part: part of a slip comes back under the number of the line it names',
-  { timeout: 600_000 },
-  async () =>
-    withStockDocuments('partNumbered', async (w) => {
-      const scope = { tenantId: w.scope.t, environmentId: w.scope.e };
-      await switchStockTracking(
-        w.pool,
-        scope,
-        await seatStaffAccount(w.pool, scope, 'staff-owner'),
-        COMPANY,
-      );
-      const seeded = (await w.world.read('item', w.item)).values;
-      const paint = randomUUID();
-      const created = await w.world.invoke('item_create', {
-        recordId: paint,
-        values: {
-          ...(Object.fromEntries(
-            Object.entries(seeded).filter(
-              ([key, value]) =>
-                value !== null && !key.startsWith(`${NS}derived_`),
-            ),
-          ) as Record<string, ImmutableJsonValue>),
-          [w.field('item_sku')]: 'PAINT-P',
-          [w.field('item_tracking')]: `${NS}option.item_tracking_batch`,
-        },
-        relations: {},
-      });
-      assert.equal(created.outcome, 'succeeded');
-      const opening = randomUUID();
-      const at = new Date().toISOString();
-      await w.world.create(
-        'inventory_transaction',
-        {
-          actor_id: 'fixture',
-          effective_at: at,
-          recorded_at: at,
-          reason_code: 'SETUP',
-          reason_narrative: 'Opening lots',
-          source_id: opening,
-          source_type: 'inventoryTransaction',
-          state: `${NS}option.inventory_transaction_state_draft`,
-          type: `${NS}option.inventory_transaction_type_adjustment`,
-        },
-        {},
-        opening,
-      );
-      for (const [index, number] of ['P-1', 'P-2'].entries())
-        await w.world.create(
-          'inventory_transaction_line',
-          {
-            item_id: paint,
-            to_location_id: w.location,
-            line_number: String(index + 1),
-            quantity: '10',
-            unit_id: 'EA',
-            tracking_number: number,
-          },
-          { transaction: opening },
-        );
-      const posted = await w.world.invoke('inventory_transaction_post', {
-        recordId: opening,
-        expectedRevision: 1,
-      });
-      assert.equal(posted.outcome, 'succeeded');
-      const slip = await w.draft(
-        '7',
-        { quantity: '4', cost: w.cost },
-        false,
-        paint,
-        w.cost,
-        ['P-1', 'P-2'],
-      );
-      assert.equal(
-        (await w.post(await w.review(slip.id))).outcome,
-        'succeeded',
-      );
-      const held = () => ledger(w.pool, paint, w.location);
-      assert.deepEqual(await held(), { 'P-1': '3', 'P-2': '6' });
-      const returnOp: string = w.f.fullReturn!.operation.operationId;
-      const back = await w.createReturn(slip.id, new Date().toISOString(), [
-        { line: slip.rows[1]!.id, quantity: '3' },
-      ]);
-      const review = await w.review(back, returnOp);
-      assert.deepEqual(
-        review.review.rows.map((r) => r.includes('P-2')),
-        [true],
-      );
-      assert.equal(
-        (await w.post(review, randomUUID(), review.grant, returnOp)).outcome,
-        'succeeded',
-      );
-      assert.deepEqual(await held(), { 'P-1': '3', 'P-2': '9' });
-    }),
 );
