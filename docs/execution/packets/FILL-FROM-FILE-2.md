@@ -56,7 +56,7 @@ fill-currency-reader-bounded. Re-pointed: fill-one-of-several-rows, fill-date-tw
 
 ## Gates (Node 22.22.2, PostgreSQL 16 through fake-docker)
 On `6a45b70cc`: typecheck, `tsconfig.build.json`, `check:boundaries`, `check:app-release`, eslint and prettier on touched files, `regen-shared --check`: clean.
-PostgreSQL: `form-fill` 16 of 16 at `a16701219` (later commits change unit tests only). Unit: still running. Architecture: 409 tests, 403 pass; the same 6 as in round 2 fail because this sandbox has no real Docker and runs as root.
+PostgreSQL: `form-fill` 16 of 16 at `a16701219` (later commits change unit tests only). Unit: all files, 3562 of 3562 (`compile-perf-combined` on its own: it failed once beside three other runs). Architecture: 409 tests, 403 pass; the same 6 as in round 2 fail because this sandbox has no real Docker and runs as root.
 Not run again: the other 14 PostgreSQL controls (their code is unchanged). Not run: `check:language-coverage`, `test:performance`, browser specs, other PostgreSQL files.
 
 ## Test it yourself (about 3 minutes)
