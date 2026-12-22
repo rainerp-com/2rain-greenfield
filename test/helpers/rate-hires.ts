@@ -100,6 +100,13 @@ const after = (civil: string, ms: number) => {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 };
 
+/** `unitRates`: the prices and billing of the rule on Unit orders (else the
+ * four prices, billed once). `onTestClock`: a charge review reads the test's
+ * clock too, so a hire can be reviewed while it is still out. */
+export interface HiresOptions {
+  readonly unitRates?: Pick<PriceRuleChoice, 'schedule' | 'unit' | 'also'>;
+  readonly onTestClock?: boolean;
+}
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 /** The application with these rules live; `types[0]` brings the invoice.
  * `eachPeriod`: month by month from the agreed start, not one stretch. */
@@ -108,6 +115,7 @@ async function openHires(
   name: string,
   types: readonly HireRule[],
   eachPeriod: boolean,
+  { unitRates, onTestClock }: HiresOptions = {},
 ) {
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
@@ -213,8 +221,9 @@ async function openHires(
             name: 'Unit rates',
             unit: 'hour',
             also: ['day', 'week', 'month'],
-            eachPeriod,
             schedule: 'end',
+            ...unitRates,
+            eachPeriod,
             currency: 'CAD',
           }),
         },
@@ -258,6 +267,21 @@ async function openHires(
     await pool.query(
       'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
     );
+    if (onTestClock)
+      for (const name of ['billing_quote_terms', 'billing_quote_terms_page']) {
+        const { rows } = await pool.query<{ sql: string }>(
+          `SELECT pg_get_functiondef(p.oid) AS sql FROM pg_proc p
+            WHERE p.pronamespace='platform'::regnamespace AND p.proname=$1`,
+          [name],
+        );
+        assert.equal(rows.length, 1);
+        const sql = rows[0]!.sql.replace(
+          'statement_timestamp()',
+          '(SELECT instant FROM public.booking_test_clock)',
+        );
+        assert.notEqual(sql, rows[0]!.sql);
+        await pool.query(sql);
+      }
     const clock = (at: number) =>
       pool.query('UPDATE public.booking_test_clock SET instant=$1', [
         new Date(at).toISOString(),
@@ -380,15 +404,31 @@ async function openHires(
           ...ref(confirmed),
           reason: null,
         });
-        if (length === null) return;
-        await clock(instant(after(starts, late + length)));
-        await step('return', { ...ref(started), reason: null });
+        const back = async (length: number) => {
+          await clock(instant(starts) + late + length);
+          await step('return', { ...ref(started), reason: null });
+        };
+        if (length !== null) await back(length);
+        return back;
+      };
+      /** Another agreed end, as the record's own form changes it. */
+      const extend = async (days: number) => {
+        const result = await world.invoke(`${type.local}_update`, {
+          recordId,
+          expectedRevision: (await world.read(type.local, recordId)).revision,
+          patch: {
+            [`${NS}field.${type.local}_ends_at`]: value(
+              after(starts, days * DAY),
+            ),
+          },
+        });
+        assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
       };
       const launch = {
         compositionAction: `${NS}action.${type.local}_billing_generate`,
       };
-      /** Generate charges as the page asks for it: seen, then done. */
-      const generate = async () => {
+      /** The confirmation of Generate charges, seen but not pressed yet. */
+      const prepare = async () => {
         const task = await post(launch);
         const taskToken = /name="taskToken" value="([^"]+)"/u.exec(
           task.html,
@@ -403,20 +443,37 @@ async function openHires(
           shown.html,
         )?.[1];
         assert.ok(preparedId, words(shown.html).slice(-900));
-        const done = await post({
-          ...launch,
-          taskToken,
-          preparedId,
-          taskStage: 'confirm',
-        });
-        assert.match(words(done.html), /Generate charges: done/u);
-        return words(shown.html);
+        const press = async () =>
+          words(
+            (
+              await post({
+                ...launch,
+                taskToken,
+                preparedId,
+                taskStage: 'confirm',
+              })
+            ).html,
+          );
+        return { shown: words(shown.html), press };
+      };
+      /** Generate charges as the page asks for it: seen, then done. */
+      const generate = async () => {
+        const { shown, press } = await prepare();
+        assert.match(await press(), /Generate charges: done/u);
+        return shown;
       };
       /** The invoice lines of this hire, in the order drafted. */
       const lines = async () =>
         (
-          await pool.query<{ cents: string; line: string }>(
-            `SELECT l.cents::text AS cents, l.line_id::text AS line
+          await pool.query<{
+            cents: string;
+            line: string;
+            days: number;
+            invoice: string;
+          }>(
+            `SELECT l.cents::text AS cents, l.line_id::text AS line,
+                    round(extract(epoch FROM l.period_end-l.period_start)/86400)::int AS days,
+                    s.document_id::text AS invoice
              FROM platform.billing_charge_lines l
              JOIN platform.billing_charge_sets s USING (tenant_id,environment_id,charge_set_id)
             WHERE s.service_record=$1 ORDER BY l.period_start, l.line_id`,
@@ -433,7 +490,20 @@ async function openHires(
           (r) => r.values[`${NS}field.custom_hire_invoice_lines_item`],
         );
       };
-      return { recordId, get, post, out, generate, lines, reasons };
+      /** Elapsed time since the agreed start, on the test's clock. */
+      const elapsed = (ms: number) => clock(instant(starts) + ms);
+      return {
+        recordId,
+        get,
+        post,
+        out,
+        extend,
+        elapsed,
+        prepare,
+        generate,
+        lines,
+        reasons,
+      };
     };
     type Hire = Awaited<ReturnType<typeof hire>>;
     const review = async (
@@ -482,7 +552,7 @@ async function openHires(
       assert.deepEqual(await on.reasons(), [reason]);
     };
 
-    return { pool, hire, customer, review, tables, billed, close };
+    return { app, world, pool, hire, customer, review, tables, billed, close };
   } catch (error) {
     await close();
     throw error;
@@ -495,6 +565,7 @@ export const withHires = (
   types: readonly HireRule[],
   eachPeriod: boolean,
   run: (world: Hires) => Promise<void>,
+  options: HiresOptions = {},
 ) =>
   withEphemeralPostgres(
     name,
@@ -504,6 +575,7 @@ export const withHires = (
         name,
         types,
         eachPeriod,
+        options,
       );
       try {
         await run(world);
