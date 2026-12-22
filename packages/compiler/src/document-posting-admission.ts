@@ -383,11 +383,7 @@ export function documentPostingReleaseProblem(
     const key = [
       op.stockBinding.familyId,
       op.stockBinding.effect,
-      record(op.effect) &&
-      record(op.effect.capability) &&
-      typeof op.effect.capability.targetId === 'string'
-        ? op.effect.capability.targetId
-        : '',
+      'capability' in op.effect ? op.effect.capability.targetId : '',
     ].join('/');
     if (reason || bound.has(key))
       return {
