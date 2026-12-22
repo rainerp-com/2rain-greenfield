@@ -167,7 +167,7 @@
     {
       "name": "stock-setup-release-key",
       "claim": "A route is keyed to the release it was enabled under: after a design that changes how the receipt values stock is published, the old release's route does not let it post until the holder enables it again (an unchanged action is continued by its own new row, STOCK-BOOKS-CARRY-2). The control drops the release from the receipt's route lookup. A pin on the live definition (0221 inventory_book_history), not on this packet's migration.",
-      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "file": "db/migrations/0232_merged_stock.sql",
       "original": "    WHERE (tenant_id,environment_id,company_id,release_id,operation_id)=(t,e,c,r,op)) THEN RETURN NULL; END IF;\n",
       "replacement": "    WHERE (tenant_id,environment_id,company_id,operation_id)=(t,e,c,op)) THEN RETURN NULL; END IF;\n",
       "test": {

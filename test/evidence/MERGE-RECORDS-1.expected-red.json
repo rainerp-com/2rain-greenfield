@@ -4,31 +4,60 @@
   "entries": [
     {
       "name": "merge-value-lost",
-      "claim": "The stock of a merged part arrives at exactly the value that left. The mutant lets it arrive a cent short; the database refuses to commit unequal sides, so no merge with stock passes.",
+      "claim": "The stock of a merged part arrives at exactly the value that left. The mutant lets it arrive a cent short.",
       "file": "packages/postgres-provider/src/document-stock-cost.ts",
       "original": "    costs[m.sourceLine] = mirror(costs[pairs.get(m.sourceLine)!]!);\n",
       "replacement": "    costs[m.sourceLine] = ((c: FrozenCost): FrozenCost => ({ ...c, components: c.components.map((x) => ({ ...x, minorDelta: String(BigInt(x.minorDelta) - 1n) })) }))(mirror(costs[pairs.get(m.sourceLine)!]!));\n",
-      "test": { "files": ["test/unit/merge-costs.test.ts"] },
+      "test": {
+        "files": ["test/unit/merge-costs.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/merge-costs.test.ts",
           "name": "what enters is the opposite of what left, and the whole book leaves",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/merge-costs.test.ts",
+          "name": "two currencies move apart, and a company with stock in its books refuses them",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
     {
       "name": "merge-unequal-cost-committed",
-      "claim": "The database itself compares both sides of the move. The mutant turns the comparison round, so an exactly equal move is refused: the check is asked on every merge with stock.",
-      "file": "db/migrations/0232_merged_stock.sql",
-      "original": "north_star_internal.inventory_cost_opposite(book->o.id,book->i.id) IS NOT TRUE)",
-      "replacement": "north_star_internal.inventory_cost_opposite(book->o.id,book->i.id) IS TRUE)",
-      "test": { "files": ["test/postgres/merge-stock.test.ts"] },
+      "claim": "The database itself refuses to commit a merge whose two sides are not exactly opposite, whatever the application computed. The mutant computes an arrival a cent short; no merge with stock commits.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "    costs[m.sourceLine] = mirror(costs[pairs.get(m.sourceLine)!]!);\n",
+      "replacement": "    costs[m.sourceLine] = ((c: FrozenCost): FrozenCost => ({ ...c, components: c.components.map((x) => ({ ...x, minorDelta: String(BigInt(x.minorDelta) - 1n) })) }))(mirror(costs[pairs.get(m.sourceLine)!]!));\n",
+      "test": {
+        "files": ["test/postgres/merge-stock.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/merge-stock.test.ts",
           "name": "all stock moves at its exact cost, and the archive with it",
           "expected": "stockRefused"
+        },
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "two people who merge the same part at once move its stock once",
+          "expected": "stockRefused"
+        },
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "no stock moves when the archive does not happen",
+          "expected": "'refused'"
+        },
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "every location keeps its quantity, and stock without a cost arrives without one",
+          "expected": "'refused'"
+        },
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "what a merge moved is valued only for a person who may read every cost behind it",
+          "expected": "'refused'"
         }
       ]
     },
@@ -38,7 +67,9 @@
       "file": "db/migrations/0232_merged_stock.sql",
       "original": "    AND CASE WHEN NEW.reviewed ? 'merge' THEN EXISTS (",
       "replacement": "    AND CASE WHEN NEW.reviewed ? 'merge' THEN true OR EXISTS (",
-      "test": { "files": ["test/postgres/merge-stock.test.ts"] },
+      "test": {
+        "files": ["test/postgres/merge-stock.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/merge-stock.test.ts",
@@ -53,7 +84,9 @@
       "file": "packages/postgres-provider/src/record-merge.ts",
       "original": "        : duplicate.company !== keep.company\n",
       "replacement": "        : duplicate.company !== keep.company && Date.now() < 0\n",
-      "test": { "files": ["test/postgres/merge-records.test.ts"] },
+      "test": {
+        "files": ["test/postgres/merge-records.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/merge-records.test.ts",
@@ -68,7 +101,9 @@
       "file": "packages/postgres-provider/src/record-merge-references.ts",
       "original": "          column.fieldContract.fieldKind !== 'textFieldType' ||\n",
       "replacement": "          column.fieldContract.fieldKind !== 'textFieldType' || Date.now() > 0 ||\n",
-      "test": { "files": ["test/postgres/merge-records.test.ts"] },
+      "test": {
+        "files": ["test/postgres/merge-records.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/merge-records.test.ts",
@@ -88,7 +123,9 @@
       "file": "packages/postgres-provider/src/record-merge.ts",
       "original": "        if (planDigest(pair, locked, stock) !== pair.digest)\n",
       "replacement": "        for (const e of storage.entities.filter((x) => x.entityId.endsWith(':entity.sales_order')))\n          for (const c of e.columns.filter((x) => x.canonicalFieldId.endsWith('_customer_party_id')))\n            await client.query(`UPDATE north_star_module.\"${e.physicalTableName}\" SET \"${c.physicalName}\"=$2 WHERE \"${c.physicalName}\"=$1`, [pair.duplicateId, pair.keepId]);\n        if (planDigest(pair, locked, stock) !== pair.digest)\n",
-      "test": { "files": ["test/postgres/merge-records.test.ts"] },
+      "test": {
+        "files": ["test/postgres/merge-records.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/merge-records.test.ts",
@@ -103,7 +140,9 @@
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "    documents.filter((document) => document.stockTransactionId !== null),\n",
       "replacement": "    documents.filter((document) => document.stockTransactionId === ''),\n",
-      "test": { "files": ["test/postgres/merge-stock.test.ts"] },
+      "test": {
+        "files": ["test/postgres/merge-stock.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/merge-stock.test.ts",
@@ -118,7 +157,9 @@
       "file": "db/migrations/0232_merged_stock.sql",
       "original": "      CASE WHEN m.effect IN ('mergeOut','mergeIn') THEN every_action\n",
       "replacement": "      CASE WHEN m.effect IN ('mergeOut','mergeIn') THEN true\n",
-      "test": { "files": ["test/postgres/merge-stock.test.ts"] },
+      "test": {
+        "files": ["test/postgres/merge-stock.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/merge-stock.test.ts",
@@ -133,7 +174,9 @@
       "file": "packages/postgres-provider/src/record-merge.ts",
       "original": "        )) !== 'eligible')\n        ? [...plan.guards, 'stockRight']\n",
       "replacement": "        )) === 'never')\n        ? [...plan.guards, 'stockRight']\n",
-      "test": { "files": ["test/postgres/merge-stock.test.ts"] },
+      "test": {
+        "files": ["test/postgres/merge-stock.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/merge-stock.test.ts",
