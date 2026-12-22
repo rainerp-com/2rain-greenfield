@@ -21,7 +21,7 @@ Branch `packet/BOOKING-TIMES-1` from `origin/packet/UNIT-STOCK-2` 2d908bb89, joi
 
 ## Controls (`test/evidence/BOOKING-TIMES-1.expected-red.json`)
 6/6 red for the declared reason and restored green in the sandbox:
-`booking-times-one-instant`, `booking-times-shown-is-stored`, `booking-times-words-in-zone`, `booking-times-future-refused`, `booking-times-before-hand-over`, `booking-times-late-days-as-chosen`. For the first, the database's own comparison still stops the harm: it proves the refusal at commit.
+`booking-times-one-instant`, `booking-times-shown-is-stored`, `booking-times-words-in-zone`, `booking-times-future-refused`, `booking-times-before-hand-over`, `booking-times-late-days-as-chosen`. For the first, the database's own comparison still stops the harm: it proves the refusal at commit. `-future-refused` and `-before-hand-over` prove the sentence only: the table's own CHECKs (0059) still refuse the row. Their claims now say so.
 
 ## Gates (lane, Node 22.22.2, sandbox PostgreSQL, fake docker)
 - Typecheck, eslint and prettier on touched files, `regen-shared --check`, manifest validation (4884 entries): green.
@@ -29,6 +29,13 @@ Branch `packet/BOOKING-TIMES-1` from `origin/packet/UNIT-STOCK-2` 2d908bb89, joi
 - PostgreSQL, 0 failed: `booking-times` 4/4 (new), `owner-clicks-unit-stock` 1/1 (extended), `billing-binding-possession` 16 (one case added), `unit-stock-books` 7 (one check added).
 - Neighbours, 0 failed: `booking-slot-ui` 3, `-ui-states` 6, `-ui-tasks` 4, `-ui-states-set` 1, `booking-slot-tracked` 2, `booking-start-guard` 4, `booking-commitments` 41, `unit-stock-custody` 17, `unit-stock-publish` 1, `staff-field-preview` 5.
 - After the last code change (words for a time before the books start): types, lint, `booking-slot-ui` (unit), `unit-stock-books`, `booking-times` and `unit-stock-custody` were run again. The clicked journey, the other neighbours and the six controls ran on the commit before it.
+
+## Review round 1 (ACCEPT with notes; `claude/review-BOOKING-TIMES-1`)
+- N1, found true where the Hand over or Return Task itself is a placed button (another placed button does not do it: that Task still loads the whole page). After a refusal the page's script reviewed the same form again, wiped the sentence and offered the refused time. Now nothing is reviewed by itself until the time (or its offset) changes; pressing Review still asks again. New browser test in `booking-times`: red before the fix ("the page wiped the refusal of the stated time"), green after.
+- GitHub run 50990057534: the two controls above failed with today's date as their text. Every message in that test is now a fixed sentence, and the controls declare it from its first word.
+- N2: the results above were filled in by the building lane; this round's are below.
+- Run again on the final code, 0 failed: `booking-times` 5/5, `owner-clicks-unit-stock` 1/1, `booking-slot-ui-tasks` 4/4, the unit files that read the page's script (56), typecheck, eslint, prettier, `regen-shared --check`. The two re-declared controls: red for the declared sentence and restored. The other four controls were not run again; their text and tests did not change.
+- Listed, not changed: "no time zone yet" is also said when the bookings could not be read; the offset list stays after an ordinary time is typed until Review; "Stock is closed for that time" is also said when no time was stated; `u.local(1)` in the refusal test is tomorrow in the last hour of the day; billing when a return is stated inside days already issued has no test.
 
 ## Not verified
 Full CI. A pool booking's stated time through the page (the engine path and the field are the same; only a unit was driven). A class: see gaps.
