@@ -140,8 +140,8 @@
       "name": "priced-supply-refused-line-kept",
       "claim": "A line that cannot be billed again stays on its draft invoice, so the invoice never issues without it.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "if (refusals.length && row.kept) {",
-      "replacement": "if (refusals.length < 0 && row.kept) {",
+      "original": "if (blocked && row.kept) {",
+      "replacement": "if (!blocked && row.kept) {",
       "test": {
         "files": ["test/postgres/priced-supply.test.ts"],
         "namePattern": "^(a press never takes a line off a draft without saying so, on the page and in the receipt)$"
@@ -295,6 +295,42 @@
           "file": "test/postgres/priced-supply.test.ts",
           "name": "a press names a line or a record only to a person who may read that type",
           "expected": "a refusal names no hidden line"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-stored-note-asks-again",
+      "claim": "A stored note is shown again only to somebody who may still read what it names.",
+      "file": "packages/runtime/src/press-notes.ts",
+      "original": "  return { ...result, ...storedPressNotes(sayFor(sentences, readable)) };",
+      "replacement": "  return readable ? result : { ...result };",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(a press names a line or a record only to a person who may read that type)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "a press names a line or a record only to a person who may read that type",
+          "expected": "a repeated press shows a stored note only to a reader"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-collect-note-asks-reader",
+      "claim": "Collect names a collected record only to somebody who may read its type.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "        about: [c.entity.entityId, ...also],",
+      "replacement": "        about: [...also],",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(a press names a line or a record only to a person who may read that type)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "a press names a line or a record only to a person who may read that type",
+          "expected": "the page names no hidden record"
         }
       ]
     }

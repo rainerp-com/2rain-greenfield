@@ -8,7 +8,6 @@ import {
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
-import { readablePressNotes } from '../../runtime/src/press-notes.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
   availablePopups,
@@ -337,8 +336,6 @@ interface StoredPlan {
   execution?: {
     readonly key: string;
     readonly results: readonly StepResult[];
-    /** What each press returned, by step: its notes are read again (replay). */
-    readonly pressed: ReadonlyMap<number, ImmutableJsonValue>;
     /** When it ran, in this session's commit order. */
     readonly sequence: number;
   };
@@ -2535,20 +2532,7 @@ export class OperationsAgentSession {
           ).catch(() => null);
           if (record) fresh.set(step.step, compactValues(record.values));
         }
-        const company = this.#options.companyId;
-        const notes = new Map<number, readonly string[]>();
-        for (const [step, pressed] of plan.execution!.pressed) {
-          const said = committedNotes(
-            await readablePressNotes(
-              view as never,
-              this.#options.runtime.queryGateway,
-              company,
-              pressed,
-            ),
-          ).notes;
-          if (said && fresh.has(step)) notes.set(step, said);
-        }
-        return executionReport(plan, { values: fresh, notes });
+        return executionReport(plan, fresh);
       });
     }
     if (plan.approvalSignal?.aborted) plan.status = 'declined';
@@ -2567,7 +2551,6 @@ export class OperationsAgentSession {
     const now = await this.#run((view) => Promise.resolve(releaseOf(view)));
     if (!sameRelease(now, plan.release)) return replanResult(plan, now, []);
     const results: StepResult[] = [];
-    const pressed = new Map<number, ImmutableJsonValue>();
     const latestRevision = new Map<string, number>();
     let stopped = false;
     let releaseChanged: PlanRelease | null = null;
@@ -2748,8 +2731,6 @@ export class OperationsAgentSession {
             : {}),
           ...(result.readBack ? committedNotes(result.capabilityResult) : {}),
         });
-        if (result.readBack && result.capabilityResult)
-          pressed.set(step.step, result.capabilityResult);
       } catch (error) {
         stopped = true;
         // WRITE-FENCE-1: the live release moved while this step was saving.
@@ -2785,7 +2766,7 @@ export class OperationsAgentSession {
     // Saved before any further read: the committed steps, and every step
     // after a stop marked not run. A same-key retry replays this receipt.
     this.#sequence += 1;
-    plan.execution = { key, results, pressed, sequence: this.#sequence };
+    plan.execution = { key, results, sequence: this.#sequence };
     plan.status = stopped ? 'failed' : 'executed';
     if (releaseMovedWhileSaving) {
       // WRITE-FENCE-1 / F5: the release the fence refused moved to; if it
@@ -3187,15 +3168,9 @@ function relationIds(catalog: PinnedCatalog): readonly string[] {
  */
 function executionReport(
   plan: StoredPlan,
-  /** A replay: what the person may read now, never what was stored. */
-  fresh?: {
-    readonly values: ReadonlyMap<number, Record<string, ImmutableJsonValue>>;
-    readonly notes: ReadonlyMap<number, readonly string[]>;
-  },
+  fresh?: ReadonlyMap<number, Record<string, ImmutableJsonValue>>,
 ): ImmutableJsonValue {
   const results = plan.execution!.results;
-  const notesOf = (result: StepResult) =>
-    fresh ? fresh.notes.get(result.step) : result.notes;
   return {
     operationSessionId: plan.planId,
     outcome: plan.status === 'executed' ? 'executed' : 'stopped',
@@ -3206,13 +3181,12 @@ function executionReport(
       ...(result.recordId ? { recordId: result.recordId } : {}),
       ...(result.error ? { error: result.error } : {}),
       ...(fresh
-        ? fresh.values.has(result.step)
-          ? { values: fresh.values.get(result.step)! }
+        ? fresh.has(result.step)
+          ? { values: fresh.get(result.step)! }
           : {}
         : result.values
           ? { values: result.values }
           : {}),
-      ...(notesOf(result) ? { notes: notesOf(result)! } : {}),
     })),
     next:
       plan.status === 'executed'
