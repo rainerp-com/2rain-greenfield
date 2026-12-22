@@ -212,7 +212,6 @@ export const reachabilityProducers = [
     'test/unit/zone-data-entries.test.ts',
     'test/unit/labour-cost-routes.test.ts',
     'test/unit/named-approver.test.ts',
-    'test/unit/verification-lanes.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

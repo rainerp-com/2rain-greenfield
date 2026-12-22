@@ -632,5 +632,5 @@ export const cleanupReports = new AsyncLocalStorage<CleanupReport[]>();
  * widen.
  */
 export const verificationCleanupFault = new AsyncLocalStorage<
-  (archivedSoFar: number, lane: number) => void | Promise<void>
+  (archivedSoFar: number) => void | Promise<void>
 >();

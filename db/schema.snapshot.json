@@ -20428,20 +20428,6 @@
     },
     {
       "schema": "platform",
-      "relation": "environments",
-      "ordinal_position": 5,
-      "column_name": "checks_environment_id",
-      "data_type": "uuid",
-      "is_nullable": true,
-      "column_default": null,
-      "identity_kind": "",
-      "generated_kind": "",
-      "storage_kind": "p",
-      "compression": "",
-      "collation": null
-    },
-    {
-      "schema": "platform",
       "relation": "fixed_asset_account_settings",
       "ordinal_position": 1,
       "column_name": "tenant_id",
@@ -62995,34 +62981,6 @@
       "initially_deferred": false,
       "validated": true,
       "no_inherit": false,
-      "is_local": true,
-      "inheritance_count": 0
-    },
-    {
-      "schema": "platform",
-      "relation": "environments",
-      "domain": null,
-      "name": "environments_checks_another",
-      "type": "c",
-      "definition": "CHECK (checks_environment_id <> id)",
-      "deferrable": false,
-      "initially_deferred": false,
-      "validated": true,
-      "no_inherit": false,
-      "is_local": true,
-      "inheritance_count": 0
-    },
-    {
-      "schema": "platform",
-      "relation": "environments",
-      "domain": null,
-      "name": "environments_checks_environment_fkey",
-      "type": "f",
-      "definition": "FOREIGN KEY (tenant_id, checks_environment_id) REFERENCES platform.environments(tenant_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-      "deferrable": false,
-      "initially_deferred": false,
-      "validated": true,
-      "no_inherit": true,
       "is_local": true,
       "inheritance_count": 0
     },
@@ -136516,25 +136474,6 @@
     },
     {
       "schema": "platform",
-      "name": "guard_checking_area_marker",
-      "identity_arguments": "",
-      "kind": "f",
-      "language": "plpgsql",
-      "owner": "postgres",
-      "result_type": "trigger",
-      "definition": "CREATE OR REPLACE FUNCTION platform.guard_checking_area_marker()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  IF TG_OP = 'UPDATE'\n    AND NEW.checks_environment_id IS DISTINCT FROM OLD.checks_environment_id\n  THEN\n    RAISE EXCEPTION 'CHECKING_AREA_MARKER_IMMUTABLE' USING ERRCODE = '23514'; END IF;\n  IF NEW.checks_environment_id IS NOT NULL AND EXISTS (\n    SELECT 1 FROM platform.environments AS home\n     WHERE home.tenant_id = NEW.tenant_id\n       AND home.id = NEW.checks_environment_id\n       AND home.checks_environment_id IS NOT NULL\n  ) THEN\n    RAISE EXCEPTION 'CHECKING_AREA_NESTED' USING ERRCODE = '23514'; END IF;\n  RETURN NEW; END $function$\n",
-      "security_definer": true,
-      "leakproof": false,
-      "strict": false,
-      "returns_set": false,
-      "volatility": "v",
-      "parallel_safety": "u",
-      "cost": 100,
-      "estimated_rows": 0,
-      "configuration": ["search_path=pg_catalog, pg_temp"]
-    },
-    {
-      "schema": "platform",
       "name": "hold_business_write_fence",
       "identity_arguments": "admitted_pointer_id uuid, admitted_release_id uuid, admitted_fence bigint",
       "kind": "f",
@@ -138564,25 +138503,6 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 1000,
-      "configuration": ["search_path=pg_catalog, pg_temp"]
-    },
-    {
-      "schema": "platform",
-      "name": "refuse_in_checking_area",
-      "identity_arguments": "",
-      "kind": "f",
-      "language": "plpgsql",
-      "owner": "postgres",
-      "result_type": "trigger",
-      "definition": "CREATE OR REPLACE FUNCTION platform.refuse_in_checking_area()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  IF EXISTS (\n    SELECT 1 FROM platform.environments AS area\n     WHERE area.tenant_id = NEW.tenant_id\n       AND area.id = NEW.environment_id\n       AND area.checks_environment_id IS NOT NULL\n  ) THEN\n    RAISE EXCEPTION 'CHECKING_AREA_CLOSED: % on %.%', TG_OP, TG_TABLE_SCHEMA, TG_TABLE_NAME\n      USING ERRCODE = '23514'; END IF;\n  RETURN NEW; END $function$\n",
-      "security_definer": true,
-      "leakproof": false,
-      "strict": false,
-      "returns_set": false,
-      "volatility": "v",
-      "parallel_safety": "u",
-      "cost": 100,
-      "estimated_rows": 0,
       "configuration": ["search_path=pg_catalog, pg_temp"]
     },
     {
@@ -141690,7 +141610,7 @@
       "language": "sql",
       "owner": "postgres",
       "result_type": "TABLE(tenant_id uuid, environment_id uuid)",
-      "definition": "CREATE OR REPLACE FUNCTION platform.workflow_environment_ids()\n RETURNS TABLE(tenant_id uuid, environment_id uuid)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT e.tenant_id, e.id FROM platform.environments AS e\n   WHERE e.checks_environment_id IS NULL ORDER BY e.tenant_id, e.id\n$function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.workflow_environment_ids()\n RETURNS TABLE(tenant_id uuid, environment_id uuid)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT e.tenant_id, e.id FROM platform.environments AS e ORDER BY e.tenant_id, e.id\n$function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -152400,15 +152320,6 @@
     },
     {
       "schema": "platform",
-      "name": "guard_checking_area_marker",
-      "identity_arguments": "",
-      "grantor": "postgres",
-      "grantee": "postgres",
-      "privilege_type": "EXECUTE",
-      "is_grantable": false
-    },
-    {
-      "schema": "platform",
       "name": "hold_business_write_fence",
       "identity_arguments": "admitted_pointer_id uuid, admitted_release_id uuid, admitted_fence bigint",
       "grantor": "postgres",
@@ -154346,15 +154257,6 @@
       "schema": "platform",
       "name": "record_template_history",
       "identity_arguments": "company uuid, released uuid, expected_fence bigint, form text, revision uuid",
-      "grantor": "postgres",
-      "grantee": "postgres",
-      "privilege_type": "EXECUTE",
-      "is_grantable": false
-    },
-    {
-      "schema": "platform",
-      "name": "refuse_in_checking_area",
-      "identity_arguments": "",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
@@ -158744,15 +158646,6 @@
     {
       "schema": "platform",
       "relation": "active_release_pointers",
-      "name": "active_release_pointers_refuse_checking_area",
-      "definition": "CREATE TRIGGER active_release_pointers_refuse_checking_area BEFORE UPDATE ON platform.active_release_pointers FOR EACH ROW EXECUTE FUNCTION platform.refuse_in_checking_area()",
-      "enabled": "O",
-      "deferrable": false,
-      "initially_deferred": false
-    },
-    {
-      "schema": "platform",
-      "relation": "active_release_pointers",
       "name": "booking_activation_reader",
       "definition": "CREATE TRIGGER booking_activation_reader BEFORE INSERT OR UPDATE OF release_id ON platform.active_release_pointers FOR EACH ROW WHEN (new.release_id IS NOT NULL) EXECUTE FUNCTION north_star_internal.booking_activation_reader()",
       "enabled": "O",
@@ -159409,27 +159302,9 @@
     },
     {
       "schema": "platform",
-      "relation": "current_policy_memberships",
-      "name": "current_policy_memberships_refuse_checking_area",
-      "definition": "CREATE TRIGGER current_policy_memberships_refuse_checking_area BEFORE INSERT OR UPDATE ON platform.current_policy_memberships FOR EACH ROW EXECUTE FUNCTION platform.refuse_in_checking_area()",
-      "enabled": "O",
-      "deferrable": false,
-      "initially_deferred": false
-    },
-    {
-      "schema": "platform",
       "relation": "current_policy_permission_grants",
       "name": "ai_refuse_policy_write",
       "definition": "CREATE TRIGGER ai_refuse_policy_write AFTER INSERT OR DELETE OR UPDATE ON platform.current_policy_permission_grants FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ai_refuse_policy_write()",
-      "enabled": "O",
-      "deferrable": false,
-      "initially_deferred": false
-    },
-    {
-      "schema": "platform",
-      "relation": "current_policy_permission_grants",
-      "name": "current_policy_grants_refuse_checking_area",
-      "definition": "CREATE TRIGGER current_policy_grants_refuse_checking_area BEFORE INSERT OR UPDATE ON platform.current_policy_permission_grants FOR EACH ROW EXECUTE FUNCTION platform.refuse_in_checking_area()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
@@ -159466,15 +159341,6 @@
       "relation": "current_policy_roles",
       "name": "current_policy_roles_epoch",
       "definition": "CREATE TRIGGER current_policy_roles_epoch AFTER INSERT OR DELETE OR UPDATE ON platform.current_policy_roles FOR EACH ROW EXECUTE FUNCTION platform.bump_current_policy_epoch()",
-      "enabled": "O",
-      "deferrable": false,
-      "initially_deferred": false
-    },
-    {
-      "schema": "platform",
-      "relation": "current_policy_roles",
-      "name": "current_policy_roles_refuse_checking_area",
-      "definition": "CREATE TRIGGER current_policy_roles_refuse_checking_area BEFORE INSERT OR UPDATE ON platform.current_policy_roles FOR EACH ROW EXECUTE FUNCTION platform.refuse_in_checking_area()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
@@ -159670,15 +159536,6 @@
     },
     {
       "schema": "platform",
-      "relation": "environments",
-      "name": "environments_guard_checking_area_marker",
-      "definition": "CREATE TRIGGER environments_guard_checking_area_marker BEFORE INSERT OR UPDATE ON platform.environments FOR EACH ROW EXECUTE FUNCTION platform.guard_checking_area_marker()",
-      "enabled": "O",
-      "deferrable": false,
-      "initially_deferred": false
-    },
-    {
-      "schema": "platform",
       "relation": "fixed_asset_account_settings",
       "name": "fixed_asset_account_settings_frozen",
       "definition": "CREATE TRIGGER fixed_asset_account_settings_frozen BEFORE DELETE OR UPDATE ON platform.fixed_asset_account_settings FOR EACH ROW EXECUTE FUNCTION north_star_internal.fixed_asset_gateway_frozen()",
@@ -159790,15 +159647,6 @@
       "relation": "fixed_assets",
       "name": "fixed_assets_no_truncate",
       "definition": "CREATE TRIGGER fixed_assets_no_truncate BEFORE TRUNCATE ON platform.fixed_assets FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only()",
-      "enabled": "O",
-      "deferrable": false,
-      "initially_deferred": false
-    },
-    {
-      "schema": "platform",
-      "relation": "fresh_tenant_intermediate_release_admissions",
-      "name": "fresh_tenant_admissions_refuse_checking_area",
-      "definition": "CREATE TRIGGER fresh_tenant_admissions_refuse_checking_area BEFORE INSERT OR UPDATE ON platform.fresh_tenant_intermediate_release_admissions FOR EACH ROW EXECUTE FUNCTION platform.refuse_in_checking_area()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
@@ -161077,15 +160925,6 @@
       "relation": "tax_components",
       "name": "tax_components_starter_jurisdiction",
       "definition": "CREATE TRIGGER tax_components_starter_jurisdiction BEFORE INSERT ON platform.tax_components FOR EACH ROW EXECUTE FUNCTION north_star_internal.tax_component_starter_jurisdiction()",
-      "enabled": "O",
-      "deferrable": false,
-      "initially_deferred": false
-    },
-    {
-      "schema": "platform",
-      "relation": "tenant_release_admissions",
-      "name": "tenant_release_admissions_refuse_checking_area",
-      "definition": "CREATE TRIGGER tenant_release_admissions_refuse_checking_area BEFORE INSERT OR UPDATE ON platform.tenant_release_admissions FOR EACH ROW EXECUTE FUNCTION platform.refuse_in_checking_area()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
