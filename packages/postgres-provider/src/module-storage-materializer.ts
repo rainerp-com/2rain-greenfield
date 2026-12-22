@@ -344,7 +344,9 @@ export class PostgresModuleStorageMaterializer {
       await assertMaterializerSession(client);
       await beginLocked(client);
       // STORAGE-ON-1 (step 4): every lock this preparation takes.
-      await boundLockWaits(client);
+      await client.query("SELECT set_config('lock_timeout', $1, true)", [
+        TABLE_LOCK_TIMEOUT,
+      ]);
       await setMaterializerScope(client, command.context);
       const authority = await loadPreparationAuthority(client, command);
       if (!authority.authorized || authority.denied || authority.paused) {
@@ -5760,8 +5762,9 @@ function buildInertCatalog(
       !live.get(label)?.has(key)
     )
       return;
-    const byKey = into.get(label) ?? new Map<string, Set<string>>();
-    into.set(label, byKey);
+    const named = wasLive && into === conflicting ? onceLiveConflicting : into;
+    const byKey = named.get(label) ?? new Map<string, Set<string>>();
+    named.set(label, byKey);
     const shapes = byKey.get(key) ?? new Set<string>();
     byKey.set(key, shapes);
     shapes.add(shape);
@@ -5839,8 +5842,7 @@ function buildInertCatalog(
       for (const [key, shape] of items) {
         const claimed = live.get(label)?.get(key);
         if (claimed === undefined) add(accepted, label, key, shape);
-        else if (claimed !== shape)
-          add(wasLive ? onceLiveConflicting : conflicting, label, key, shape);
+        else if (claimed !== shape) add(conflicting, label, key, shape);
       }
     }
   }

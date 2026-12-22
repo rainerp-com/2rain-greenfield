@@ -199,8 +199,8 @@
       "name": "not-converged-refuses-plainly",
       "claim": "R4: on the staff path a refused record type's tables held the admission probes and are never converged; the revised design is refused at once with the plain next step, not a database error retried and finally refused as INTERNAL. The mutant passes the database error through.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
-      "original": "          throw notConvergedRefusal(error, element, inertPreparation);\n",
-      "replacement": "          throw error;\n",
+      "original": "            notConvergedRefusal(error, element, inertPreparation, onceLive),",
+      "replacement": "            error,",
       "test": {
         "files": ["test/postgres/staff-revise-after-lapse.test.ts"]
       },

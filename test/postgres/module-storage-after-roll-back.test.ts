@@ -1,4 +1,4 @@
-// postgres-suite: postgres-135 (estimate 60 s)
+// postgres-suite: postgres-190 (estimate 90 s)
 // ROLLBACK-DRIFT-1, on the materializer: "Roll back" makes the parent release
 // live again and drops nothing, so what the rolled back design stored stays on
 // the tables all companies share. That stops nobody: the design's own stored

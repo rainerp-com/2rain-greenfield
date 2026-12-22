@@ -1,4 +1,4 @@
-// postgres-suite: postgres-185 (estimate 200 s)
+// postgres-suite: postgres-189 (estimate 290 s)
 /**
  * ROLLBACK-DRIFT-1 on PostgreSQL, through the Customize service a person uses:
  * the two cases BATCH-251 found. A text field goes live, the owner presses

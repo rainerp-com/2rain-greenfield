@@ -280,8 +280,8 @@
       "name": "search-key-union-read-again",
       "claim": "Review note 1: every search-key rebuild of a go-live reads the live designs again, since another company may go live between two steps. The mutant keeps the union of the first rebuild; the second key loses the field that company made live, and its records are silently not found.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
-      "original": "              const liveTables = mergeExpectedTables(\n                await loadAccountedLiveTargets(client, command.context, [\n                  source.target,\n                  target.target,\n                ]),\n              );\n",
-      "replacement": "              const liveTables = ((\n                generation as unknown as {\n                  union?: Map<string, StorageEntityTarget>;\n                }\n              ).union ??= mergeExpectedTables(\n                await loadAccountedLiveTargets(client, command.context, [\n                  source.target,\n                  target.target,\n                ]),\n              ));\n",
+      "original": "          const liveTables = mergeExpectedTables(\n            await loadAccountedLiveTargets(client, command.context, [\n              source.target,\n              target.target,\n            ]),\n          );\n",
+      "replacement": "          const liveTables = ((\n            generation as unknown as {\n              union?: Map<string, StorageEntityTarget>;\n            }\n          ).union ??= mergeExpectedTables(\n            await loadAccountedLiveTargets(client, command.context, [\n              source.target,\n              target.target,\n            ]),\n          ));\n",
       "test": {
         "files": ["test/postgres/module-storage-undecided-review.test.ts"]
       },
@@ -297,8 +297,8 @@
       "name": "go-live-keeps-refused-options",
       "claim": "Review note 3: a go-live widens a choice check that holds an option of a refused design, as a preparation does. The mutant does not tell it those options; a change passes its review, is approved, and can then never go live.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
-      "original": "                element.kind === 'addNotValidConstraint'\n",
-      "replacement": "                element.kind === ('none' as never)\n",
+      "original": "            element.kind === 'addNotValidConstraint'\n",
+      "replacement": "            element.kind === ('none' as never)\n",
       "test": {
         "files": ["test/postgres/module-storage-undecided-review.test.ts"]
       },

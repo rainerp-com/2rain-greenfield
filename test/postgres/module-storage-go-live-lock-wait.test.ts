@@ -1,4 +1,4 @@
-// postgres-suite: postgres-135 (estimate 60 s)
+// postgres-suite: postgres-190 (estimate 60 s)
 // ROLLBACK-DRIFT-1 slice 2, on the materializer: every lock inside a go-live
 // waits five seconds at most. A step that meets a table somebody holds lets go
 // of the storage lock all companies share, pauses and is tried again; a table

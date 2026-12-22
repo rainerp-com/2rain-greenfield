@@ -1,4 +1,4 @@
-// postgres-suite: postgres-183 (estimate 240 s)
+// postgres-suite: postgres-190 (estimate 240 s)
 // ROLLBACK-DRIFT-1, on the staff path: the owner adds a field, it is approved
 // and goes live, the operator rolls it back (`customize rollback`, the same
 // service call), and the owner adds another field. It goes live. So does a
