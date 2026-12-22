@@ -269,6 +269,11 @@ export async function withStaffBrowser<T>(
      * in-process instance, service or draft writer serves a request.
      */
     deployed?: true;
+    /**
+     * OWNER-REPAIR-1: with `deployed`, the listeners pass each browser's own
+     * address on, so people at different addresses are counted apart.
+     */
+    clientAddresses?: true;
     filteredListener?: {
       active: () => boolean;
       policy: Exclude<
@@ -953,6 +958,7 @@ export async function withStaffBrowser<T>(
             host: 'localhost',
             port: idPort,
             address: '127.0.0.2',
+            ...(options.clientAddresses && { clientAddresses: true }),
             ca: tls.cert,
             env: {
               ...settings,
@@ -966,6 +972,7 @@ export async function withStaffBrowser<T>(
             host: 'erp.staff.test',
             port: erpPort,
             address: '127.0.0.2',
+            ...(options.clientAddresses && { clientAddresses: true }),
             ca: tls.cert,
             env: {
               ...settings,

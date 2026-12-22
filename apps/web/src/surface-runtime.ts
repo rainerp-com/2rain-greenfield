@@ -9,6 +9,7 @@ import {
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
+import { MOVE_APPROVAL_REQUIRED } from '../../../packages/canonical-model/src/move-approval.js';
 import type { TimeClockPageGateway } from './time-clock.js';
 import type { ViewerPageGateway } from './work-log.js';
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
@@ -404,6 +405,9 @@ type DocumentLabels = {
   readonly progressLabel?: string;
   readonly progressRateLabel?: string;
   readonly progressBaseUnit?: true;
+  readonly openApproval?: true;
+  readonly recordCost?: true;
+  readonly timeEntries?: true;
   readonly stockLimitLabel?: string;
   readonly enteredUnits?: true;
   readonly invoice?: StaffInvoiceChoice;
@@ -633,6 +637,9 @@ export interface SurfaceRuntimeGateways {
         progressBaseUnitAvailable?: true;
         enteredUnitsAvailable?: true;
         stockLimitAvailable?: true;
+        openApprovalAvailable?: true;
+        recordCostAvailable?: true;
+        timeEntriesAvailable?: true;
         invoiceAvailable?: true;
         chargeAvailable?: true;
         bookingAvailable?: true;
@@ -2357,6 +2364,11 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.document?.invoice?.label !== invoice?.label ||
               result.document?.invoice?.amountLabel !== invoice?.amountLabel ||
               result.document?.invoice?.prefix !== invoice?.prefix ||
+              (['label', 'prefix', 'applicationLabel'] as const).some(
+                (key) =>
+                  result.document?.invoice?.receipt?.[key] !==
+                  invoice?.receipt?.[key],
+              ) ||
               (invoice !== undefined &&
                 (result.invoiceAvailable !== true ||
                   !headerReference ||
@@ -2374,6 +2386,28 @@ async function renderSurfaceRuntimeWithDataInContext(
                   fieldType !== 'exactDecimal' ||
                   (stock !== 'demandAndTake' &&
                     stock !== 'demandAndTakeWithCost'))) ||
+              // OWNER-REPAIR-1: each ticked box must be echoed and offered.
+              (
+                [
+                  ['openApproval', 'openApprovalAvailable'],
+                  ['recordCost', 'recordCostAvailable'],
+                  ['timeEntries', 'timeEntriesAvailable'],
+                ] as const
+              ).some(
+                ([option, available]) =>
+                  result.document?.[option] !==
+                    reads.preview?.document?.[option] ||
+                  (result.document?.[option] !== undefined &&
+                    (result.document[option] !== true ||
+                      result[available] !== true)),
+              ) ||
+              (result.document?.openApproval &&
+                stock !== 'supply' &&
+                stock !== 'demand' &&
+                stock !== 'demandAndTake' &&
+                stock !== 'demandAndTakeWithCost') ||
+              (result.document?.recordCost &&
+                stock !== 'demandAndTakeWithCost') ||
               // INVENTORY-FOR-CUSTOM-APPS-1: lines entered in any unit, only
               // on a receipt or on lines that take stock.
               result.document?.enteredUnits !==
@@ -2482,6 +2516,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                   ...(result.plans && { plans: result.plans }),
                   ...(result.stockCostAvailable === true && {
                     stockCostAvailable: true as const,
+                  }),
+                  ...(result.recordCostAvailable === true && {
+                    recordCostAvailable: true as const,
                   }),
                 }),
               ...(result.referenceChoices && {
@@ -4577,6 +4614,68 @@ async function submitSurfaceRuntimeIntentInContext(
     );
     return { ...page, statusCode: 422 };
   }
+  // OWNER-REPAIR-1: a move that needs an approval is asked for where it is
+  // pressed. Asking stores a request and moves nothing; who may decide it, and
+  // that the asker may not, is the approval service's rule, not this page's.
+  const approvalMove =
+    !issue && !boardOperation && gateways.recordApprovals
+      ? moveNeedingApproval(view, operation.operationId)
+      : undefined;
+  const approvalCompany = approvalMove
+    ? (legalEntitySelectionForSurface(
+        binding,
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0] ?? null)
+    : null;
+  if (approvalMove && typeof submission.confirmationGrant !== 'string') {
+    const approvals = gateways.recordApprovals!;
+    let step: MoveApprovalStep | null;
+    if (submission[ASK_APPROVAL_FIELD] === 'yes') {
+      try {
+        await approvals.submit(
+          view,
+          operation.operationId,
+          input as Readonly<
+            Record<string, RuntimeViewContract.ImmutableJsonValue>
+          >,
+          approvalCompany,
+        );
+      } catch (error) {
+        const ref = operationMessageRef(error);
+        return renderApplicationDiagnostic(
+          ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
+          ref,
+        );
+      }
+      step = 'asked';
+    } else
+      step = await approvals
+        .history(view, {
+          entityId: approvalMove.entityId,
+          recordId: submission.recordId ?? '',
+          companyId: approvalCompany,
+        })
+        .then((requests) => {
+          const own = requests.filter(
+            (request) => request.operationId === operation.operationId,
+          );
+          const has = (status: string) =>
+            own.some((request) => request.status === status);
+          // An approval on hand goes on to the ordinary confirmation, which
+          // uses it only if the record is still as it was approved.
+          return has('APPROVED') ? null : has('PENDING') ? 'waiting' : 'ask';
+        })
+        // Unread requests: the ordinary confirmation, which still refuses.
+        .catch(() => null);
+    if (step)
+      return renderMoveApproval(
+        selection.selected,
+        operation,
+        submission,
+        requestUrl,
+        step,
+      );
+  }
   if (
     operation.confirmation === 'humanRequired' &&
     typeof submission.confirmationGrant !== 'string'
@@ -4624,6 +4723,20 @@ async function submitSurfaceRuntimeIntentInContext(
       gateways.operationMediation.issueInvocation(view, 'UI'),
     );
   } catch (error) {
+    // The approval on hand was for an earlier version of the record.
+    if (
+      approvalMove &&
+      error instanceof Error &&
+      'code' in error &&
+      error.code === MOVE_APPROVAL_REQUIRED
+    )
+      return renderMoveApproval(
+        selection.selected,
+        operation,
+        submission,
+        requestUrl,
+        'changed',
+      );
     // LINKED-STEP S1: the move and its step rolled back together; the page
     // reviews again and says why (a stale review mints a fresh key).
     const stepRefusal = linked ? linkedStepRefusalReason(error) : null;
@@ -7887,6 +8000,71 @@ function renderConfirmationTransition(
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
+  });
+}
+
+/** The button that asks for an approval posts this beside the move itself. */
+const ASK_APPROVAL_FIELD = 'askApproval';
+
+type MoveApprovalStep = 'ask' | 'waiting' | 'asked' | 'changed';
+
+/** The record type of an active move that needs an approval, or undefined. */
+function moveNeedingApproval(
+  view: RuntimeViewContract.RequestRuntimeView,
+  operationId: string,
+): { readonly entityId: string } | undefined {
+  const effect = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(
+    (candidate) =>
+      candidate.operationId === operationId && candidate.lifecycle === 'active',
+  )?.effect;
+  return effect?.kind === 'transitionStateEffect' && effect.approval
+    ? { entityId: effect.entity.targetId }
+    : undefined;
+}
+
+/**
+ * OWNER-REPAIR-1: what a person reads instead of "Confirm <move>" while the
+ * move has no approval they can use: ask for one, or that one is waiting.
+ */
+function renderMoveApproval(
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  step: MoveApprovalStep,
+): SurfaceRuntimeResponse {
+  const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
+  const action = escapeHtml(
+    `${requestLocation.pathname}${requestLocation.search}`,
+  );
+  const label = escapeHtml(operation.label);
+  const asking = step === 'ask' || step === 'changed';
+  const title = asking
+    ? `${label} needs an approval`
+    : step === 'asked'
+      ? 'Approval asked for'
+      : `${label} is waiting for approval`;
+  const text =
+    step === 'changed'
+      ? 'This record changed after it was approved, so that approval no longer counts. Ask again.'
+      : step === 'ask'
+        ? 'Someone who may approve it must say yes first. Asking changes nothing on the record. If the record changes before you use the approval, ask again.'
+        : 'Nothing has changed on the record yet. Whoever may approve it finds the request under Record approvals in the account menu. Once it is approved, press the same button on the record again.';
+  const preserved = Object.entries(submission)
+    .filter(
+      ([key]) =>
+        !['confirmationGrant', 'confirmed', ASK_APPROVAL_FIELD].includes(key),
+    )
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  return Object.freeze({
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1><p>${text}</p>${asking ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">Ask for approval</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
+    statusCode: step === 'changed' ? 409 : 200,
   });
 }
 

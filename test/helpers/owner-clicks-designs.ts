@@ -30,7 +30,19 @@ export interface ClickedRecordDesign {
     readonly name: string;
     readonly amount: string;
     readonly prefix: string;
+    /** OWNER-REPAIR-1: the payment applied to it, in the same design. */
+    readonly payment?: {
+      readonly name: string;
+      readonly prefix: string;
+      readonly application: string;
+    };
   };
+  /**
+   * OWNER-REPAIR-1: the boxes ticked by their words: before the first
+   * preview (`boxes`), and those offered once the stock action is previewed.
+   */
+  readonly boxes?: readonly string[];
+  readonly stockBoxes?: readonly string[];
 }
 
 /** The owner's way to the Builder: a record's page, More, Customize. */
@@ -76,8 +88,13 @@ const PREPARE_WAIT = 180_000;
  * creates and the count of its other changes); it is returned, so Decisions
  * is searched by the same words.
  */
-async function saveAndSend(o: OwnerClicks, name: string, title: string) {
-  assert.match(title, designTitlePattern(name), 'a malformed expected title');
+async function saveAndSend(
+  o: OwnerClicks,
+  name: string,
+  title: string,
+  pattern = designTitlePattern(name),
+) {
+  assert.match(title, pattern, 'a malformed expected title');
   await o.press('Save draft', COMPILE_WAIT);
   const saved = await o.text();
   assert.match(saved, /Draft saved for review/u, name + ' not saved: ' + saved);
@@ -97,7 +114,7 @@ async function saveAndSend(o: OwnerClicks, name: string, title: string) {
     line = await o.requestLine(title);
     if (!line) {
       const shown = (await o.requestTitles()).filter((one) =>
-        designTitlePattern(name).test(one),
+        pattern.test(one),
       );
       assert.deepEqual(
         shown.filter((one) => one !== title),
@@ -170,13 +187,15 @@ export async function clickRecordDesign(
     await o.fill('Linked record type', design.line.type, form());
     await o.fill('Link name', design.line.name, form());
   }
+  for (const box of design.boxes ?? []) await o.tick(box, form());
   await o.press('Preview record');
   if (design.stock) {
     // The stock choices are offered once the record's links are previewed.
     await o.fill('Stock action', design.stock, form());
     // "Preview again after changing this choice": the slip limit and the
     // invoice are offered for the chosen stock action.
-    if (design.limit || design.invoice) await o.press('Preview record');
+    if (design.limit || design.invoice || design.stockBoxes)
+      await o.press('Preview record');
     if (design.limit)
       await o.fill(
         'Limit per slip (optional field name)',
@@ -188,10 +207,51 @@ export async function clickRecordDesign(
       await o.fill('Invoice record name', design.invoice.name, form());
       await o.fill('Invoice amount per line', design.invoice.amount, form());
       await o.fill('Invoice number prefix', design.invoice.prefix, form());
+      const { payment } = design.invoice;
+      if (payment) {
+        await o.fill('Payment record name', payment.name, form());
+        await o.fill('Payment number prefix', payment.prefix, form());
+        await o.fill(
+          'Payment application record name',
+          payment.application,
+          form(),
+        );
+      }
     }
+    for (const box of design.stockBoxes ?? []) await o.tick(box, form());
     await o.press('Preview record');
   }
   return saveAndSend(o, design.name, design.title);
+}
+
+/**
+ * OWNER-REPAIR-1: a staff role (the Builder's "Staff role"): its name and
+ * exactly the permissions ticked by the words on the page. The preview must
+ * list those permissions and no other.
+ */
+export async function clickRoleDesign(
+  o: OwnerClicks,
+  role: { readonly name: string; readonly permissions: readonly string[] },
+) {
+  await openBuilder(o);
+  const form = () => o.form('Preview role');
+  await o.reveal('Staff role');
+  await o.fill('Role name', role.name, form());
+  for (const permission of role.permissions) await o.tick(permission, form());
+  await o.press('Preview role');
+  const shown = await o.text();
+  assert.match(
+    shown,
+    /Nobody holds it until an owner assigns it\./u,
+    'the role preview does not say nobody holds it yet: ' + shown,
+  );
+  const title = 'Staff role ' + role.name;
+  return saveAndSend(
+    o,
+    role.name,
+    title,
+    new RegExp('^' + escaped(title) + '$', 'u'),
+  );
 }
 
 /** A supplier bill against a priced receipt (the Builder's charge form). */
@@ -411,7 +471,8 @@ export async function approveOnDecisions(
 export async function waitUntilLive(
   o: OwnerClicks,
   title: string,
-  entry: string,
+  /** The sidebar entry it adds; none for a staff role. */
+  entry?: string,
   own = true,
 ) {
   await openBuilder(o);
@@ -437,6 +498,7 @@ export async function waitUntilLive(
     title + ': ' + (own ? LIVE_OWN : LIVE_REVIEWED),
     'the live request line does not say who approved it',
   );
+  if (entry === undefined) return;
   await o.home();
   assert.ok(
     await o.hasSidebarEntry(entry),

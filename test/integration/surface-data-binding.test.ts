@@ -3803,6 +3803,157 @@ test('the merged command bar renders both halves on the same two transition form
   assert.deepEqual(labels, ['Release', 'Cancel']);
 });
 
+/**
+ * OWNER-REPAIR-1: a move that needs an approval, pressed on the record page.
+ * Without one the page offers to ask; while one waits it says so; with one it
+ * is the ordinary confirmation; an approval of an earlier version of the
+ * record is told apart. Asking submits exactly this move of this version and
+ * invokes no operation.
+ */
+test('a move that needs an approval is asked for, waited for, and never run without it', async () => {
+  const namespace = FIXTURE_IDS.namespace;
+  const definition = JSON.parse(
+    JSON.stringify(twoTransitionPackage())
+      .replaceAll('"v5"', '"v6"')
+      .replaceAll(
+        /northstar\.normalization\/v\d/gu,
+        'northstar.normalization/v6',
+      ),
+  ) as Record<string, unknown>;
+  const reference = (kind: string, targetId: string) => ({
+    kind,
+    schemaVersion: 'v6',
+    targetId,
+  });
+  const [machine] = definition.stateMachines as Record<string, unknown>[];
+  const [release] = machine!.transitions as Record<string, unknown>[];
+  const approve = `${namespace}:permission.master_approve_release`;
+  (definition.permissions as unknown[]).push({
+    action: 'transition',
+    kind: 'permissionDefinition',
+    label: 'Approve release',
+    permissionId: approve,
+    resource: reference('entityReference', FIXTURE_IDS.entityIds.parent),
+    schemaVersion: 'v6',
+  });
+  release!.approval = {
+    decider: reference('permissionReference', approve),
+    kind: 'moveApproval',
+    schemaVersion: 'v6',
+  };
+  for (const operation of definition.operations as Record<string, unknown>[])
+    if (String(operation.operationId).endsWith('master_release'))
+      operation.confirmation = 'humanRequired';
+  const policy = new RecordingPolicy('ALLOW');
+  const view = await issuedView(
+    runtimeEntry(compileFixture(definition), policy, {
+      a: identity(tenantA, environmentA, principalA),
+    }),
+    'a',
+  );
+  const record: SemanticRecordDto = {
+    archived: false,
+    entityId: FIXTURE_IDS.entityIds.parent,
+    recordId: randomUUID(),
+    revision: 3,
+    values: {},
+  };
+  let invoked = 0;
+  const submitted: unknown[][] = [];
+  let status: string | null = null;
+  const operationMediation = new SemanticOperationMediationAuthority();
+  const gateways = {
+    queryGateway: fixedQueryGateway('exact', [record]),
+    operationMediation,
+    operationGateway: new SemanticOperationGateway(
+      policy,
+      {
+        async execute() {
+          invoked++;
+          throw Object.assign(new Error('needs an approval'), {
+            name: 'ModuleRuntimeInterpreterError',
+            code: 'MODULE_MOVE_APPROVAL_REQUIRED',
+          });
+        },
+        async recordNonAccepted() {},
+      },
+      operationMediation,
+    ),
+    recordApprovals: {
+      submit: async (...args: unknown[]) => {
+        submitted.push(args.slice(1));
+        return randomUUID();
+      },
+      history: async () =>
+        status
+          ? [{ operationId: `${namespace}:operation.master_release`, status }]
+          : [],
+      worklist: async () => [],
+      decide: async () => 'notDecidable',
+    },
+  } as unknown as SurfaceRuntimeGateways;
+  const url = `/?surface=${encodeURIComponent(`${namespace}:surface.master_record`)}&record=${record.recordId}`;
+  const press = (more: Record<string, string> = {}) =>
+    submitSurfaceRuntimeIntent(
+      view,
+      url,
+      {
+        operationId: `${namespace}:operation.master_release`,
+        recordId: record.recordId,
+        expectedRevision: '3',
+        idempotencyKey: randomUUID(),
+        ...more,
+      },
+      gateways,
+    );
+  const step = (html: string) => /data-move-approval="(\w+)"/u.exec(html)?.[1];
+
+  const none = await press();
+  assert.deepEqual([none.statusCode, step(none.html)], [200, 'ask']);
+  assert.match(none.html, />Ask for approval</u);
+  assert.equal(submitted.length, 0, 'pressing the move asked by itself');
+
+  const asked = await press({ askApproval: 'yes' });
+  assert.deepEqual([asked.statusCode, step(asked.html)], [200, 'asked']);
+  assert.deepEqual(submitted, [
+    [
+      `${namespace}:operation.master_release`,
+      { expectedRevision: 3, recordId: record.recordId },
+      null,
+    ],
+  ]);
+
+  for (const [had, shown] of [
+    ['PENDING', 'waiting'],
+    // A declined or used approval is no approval: ask again.
+    ['DECLINED', 'ask'],
+    ['CONSUMED', 'ask'],
+  ] as const) {
+    status = had;
+    assert.equal(step((await press()).html), shown, had);
+  }
+
+  status = 'APPROVED';
+  const confirm = await press();
+  assert.equal(step(confirm.html), undefined);
+  assert.equal(invoked, 0, 'the move ran before it was confirmed');
+  // The record changed since: the engine refuses, and the page says why.
+  const stale = await press({
+    confirmationGrant: hiddenValue(confirm.html, 'confirmationGrant'),
+  });
+  assert.deepEqual(
+    [stale.statusCode, step(stale.html), invoked],
+    [409, 'changed', 1],
+  );
+  assert.match(stale.html, />Ask for approval</u);
+
+  // A move with no approval declared is untouched.
+  const cancel = await press({
+    operationId: `${namespace}:operation.master_cancel`,
+  });
+  assert.equal(step(cancel.html), undefined);
+});
+
 /** `ordinaryModuleV1` restamped at v5, carrying a two-transition machine. */
 function twoTransitionPackage(): Record<string, unknown> {
   const version = 'v5';
