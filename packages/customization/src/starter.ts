@@ -411,6 +411,7 @@ export function starterProgress(
             : 'Invoice record name',
       }),
     };
+    label.set(step.id, step.name);
     const missing = starterLinks(step).filter((id) => !live.has(id));
     if (missing.length)
       return {
@@ -445,7 +446,6 @@ export function starterProgress(
       }
       if (!saved.live) own.push({ ...saved, names });
     }
-    label.set(step.id, step.name);
     // An open request outranks a newer draft: it is what is being decided.
     const state = (one: StarterChange): StarterState =>
       one.request ? (REQUEST_STATES[one.request.status] ?? 'refused') : 'saved';

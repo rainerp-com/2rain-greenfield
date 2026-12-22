@@ -1,4 +1,4 @@
-// postgres-suite: postgres-189 (estimate 600 s)
+// postgres-suite: postgres-189 (estimate 720 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
@@ -67,10 +67,17 @@ test('an owner installs the starter app and buys, receives and sells on it', asy
         ));
         requests.splice(0);
         await o.watch();
+        // Today, with nothing entered: the way to the starter, which first
+        // asks for a location (Customize opens on a record).
+        await o.home();
+        assert.match(await o.text(), /Start with a ready-made app/u);
+        await o.press('Add the first location');
         await clickFirstLocation(o);
         clock.mark('sign-in and warehouse');
 
-        await openBuilder(o);
+        await o.home();
+        await o.press('Open the starter app');
+        assert.equal(await o.heading(), 'Customize');
         assert.deepEqual(await starterStates(page), [
           ['Purchase orders', 'open'],
           ['Goods receipts', 'closed'],
@@ -92,6 +99,14 @@ test('an owner installs the starter app and buys, receives and sells on it', asy
           await openBuilder(o);
           const shown = await starterStates(page);
           assert.deepEqual(shown[index], [step.name, 'live']);
+          if (index === 1) {
+            // Progress is read from the application, not kept by a process:
+            // the staff worker is stopped and another one carries on.
+            await worker.stop();
+            worker = startStaffWorkerProcess(f);
+            await o.home();
+            assert.match(await o.text(), /2 of 6 steps are live/u);
+          }
         }
         t.diagnostic('seconds per step: ' + JSON.stringify(seconds));
         assert.match(await o.text(), /Every step is live\./u);

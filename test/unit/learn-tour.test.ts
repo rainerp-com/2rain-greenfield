@@ -194,7 +194,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
     // same three for a staff role (ROLE-PUBLISH-SIGNED-1).
-    '<button type="submit">': 18,
+    // STARTER-INSTALL-1 adds one: Preview step on the starter app's panel.
+    '<button type="submit">': 19,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
@@ -321,6 +322,17 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
   const registry = readFileSync(
     resolve('apps/web/src/component-registry.ts'),
     'utf8',
+  );
+  const starter = registry.slice(
+    registry.indexOf('function starterStepForm('),
+    registry.indexOf('function refundForm('),
+  );
+  assert.deepEqual(
+    [...starter.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Preview step'],
+    'the starter app adds one button; saving and sending stay the Builder’s',
   );
   const refund = registry.slice(
     registry.indexOf('function refundForm('),

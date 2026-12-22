@@ -179,6 +179,17 @@ test('a step is shown live only when its change went live and its records are th
     'open',
     'closed',
   ]);
+  assert.deepEqual(
+    starterProgress(NS, starter, new Map(), []).steps.map((one) => one.reason),
+    [
+      undefined,
+      'Opens once Purchase orders is live.',
+      'Opens once Goods receipts and Purchase orders are live.',
+      'Opens once Supplier bills is live.',
+      undefined,
+      'Opens once Sales orders is live.',
+    ],
+  );
   assert.deepEqual(states(activeTypes(first), [change(first)]).slice(0, 3), [
     'live',
     'open',
