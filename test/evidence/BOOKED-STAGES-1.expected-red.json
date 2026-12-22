@@ -158,10 +158,10 @@
     },
     {
       "name": "bs1-signed-amount-changed",
-      "claim": "An amount the customer signed does not change once the record is contracted (silent harm: another amount in the record than on the signed document).",
+      "claim": "The server itself refuses an edit of what was approved or signed, whatever the page shows (silent harm: another amount in the record than was approved, or than stands on the signed document). Two checks refuse it, on the stored and on the changed record; the mutation opens the one function both use, for the record itself.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (!refresh)\n    requirePrecondition(request.definition.precondition, prior.values, 'prior');",
-      "replacement": "  if (!refresh && kind !== 'updateRecordEffect')\n    requirePrecondition(request.definition.precondition, prior.values, 'prior');",
+      "original": "  if (evaluation.outcome === 'refused') {\n    throw failure(\n      'MODULE_OPERATION_PRECONDITION_REFUSED',\n      `operation precondition does not hold",
+      "replacement": "  if (evaluation.outcome === 'refused' && imageLabel === 'parent') {\n    throw failure(\n      'MODULE_OPERATION_PRECONDITION_REFUSED',\n      `operation precondition does not hold",
       "test": {
         "files": ["test/postgres/booked-stages-lock.test.ts"]
       },
