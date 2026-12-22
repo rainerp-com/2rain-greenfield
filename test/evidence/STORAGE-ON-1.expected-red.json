@@ -238,7 +238,7 @@
         {
           "file": "test/postgres/staff-closed-go-live-notice.test.ts",
           "name": "an approved change the worker closed says so in plain words, and a settled go-live never switches",
-          "expected": "the owner's page does not say why \"overtaken reader\" did not go live"
+          "expected": "the list still waits for a change that never goes live"
         }
       ]
     }
