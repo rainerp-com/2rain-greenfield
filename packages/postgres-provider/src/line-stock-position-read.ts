@@ -9,7 +9,9 @@
  * It decides nothing: Take reads and checks everything again under its lock.
  */
 import {
+  decimalUnits,
   lineStockFigures,
+  unitsDecimal,
   type LineStockBinding,
   type LineStockFigures,
   type LineStockSlipLine,
@@ -28,6 +30,10 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import type { Pool } from 'pg';
+import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
+import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { withTrustedRequestRead } from './request-context.js';
 import {
   frozenLineStockBindings,
   lineStockMachines,
@@ -71,7 +77,8 @@ async function inBatches<T, R>(
 }
 
 export function lineStockPositionRead(
-  queries: Pick<SemanticQueryGateway, 'invoke'>,
+  queries: Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>,
+  pool?: Pool,
 ) {
   return async (
     view: RequestRuntimeView,
@@ -86,17 +93,35 @@ export function lineStockPositionRead(
       bindings.map(async ({ operationId, binding }) => {
         const base = { takeOperationId: operationId, noun: binding.noun };
         try {
-          return {
-            ...base,
-            status: 'ready' as const,
-            ...(await figuresOf(
+          const figures = await figuresOf(
+            queries,
+            view,
+            company,
+            record.recordId,
+            operationId,
+            binding,
+          );
+          const billed =
+            pool &&
+            (await billedQuantities(
               queries,
+              pool,
               view,
               company,
               record.recordId,
               operationId,
               binding,
-            )),
+            ));
+          return {
+            ...base,
+            status: 'ready' as const,
+            ...figures,
+            ...(billed && {
+              lines: figures.lines.map((line) => ({
+                ...line,
+                billed: unitsDecimal(billed.get(line.lineId) ?? 0n),
+              })),
+            }),
           };
         } catch {
           return { ...base, status: 'withheld' as const };
@@ -104,6 +129,80 @@ export function lineStockPositionRead(
       }),
     );
   };
+}
+
+/**
+ * What bills drafted by a button claim of each line, draft and issued, not
+ * void. Only where a released button bills what this Take took (lane
+ * BILL-TAKEN-1 declares it and stores the quantities) and only for a person
+ * who may read every bill type it bills to; otherwise null and no column.
+ */
+async function billedQuantities(
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+  hostId: string,
+  takeOperationId: string,
+  binding: LineStockBinding,
+): Promise<ReadonlyMap<string, bigint> | null> {
+  const targets = (
+    (
+      view.projections.operation.payload as {
+        documentGenerations?: readonly {
+          sourceEntityId: string;
+          target: {
+            documentEntityId?: string;
+            lines?: { kind?: string; takeOperationId?: string };
+          };
+        }[];
+      }
+    ).documentGenerations ?? []
+  ).flatMap(({ sourceEntityId, target }) =>
+    sourceEntityId === binding.host.entity &&
+    target.documentEntityId &&
+    target.lines?.kind === 'taken' &&
+    target.lines.takeOperationId === takeOperationId
+      ? [target.documentEntityId]
+      : [],
+  );
+  if (!targets.length) return null;
+  for (const entityId of new Set(targets))
+    if (
+      (await queries.previewEligibility(
+        view,
+        `${entityId.replace(':entity.', ':query.')}_get`,
+        company,
+      )) !== 'eligible'
+    )
+      return null;
+  // The key every such claim of this record starts with (`billKeyPrefix`).
+  const prefix = `${JSON.stringify([
+    '$taken',
+    binding.host.entity,
+    binding.host.lines,
+    hostId,
+  ]).slice(0, -1)},`;
+  const rows = await withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) =>
+      (
+        await client.query<{ line: string | null; quantity: string | null }>(
+          `SELECT to_jsonb(s)->>'origin_line_id' AS line,
+                  trim_scale((to_jsonb(s)->>'quantity')::numeric)::text AS quantity
+             FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
+            WHERE NOT s.released`,
+          [DOCGEN_CAPABILITY, company, prefix],
+        )
+      ).rows,
+  );
+  const billed = new Map<string, bigint>();
+  for (const { line, quantity } of rows) {
+    if (line === null || quantity === null) return null;
+    billed.set(line, (billed.get(line) ?? 0n) + decimalUnits(quantity));
+  }
+  return billed;
 }
 
 async function figuresOf(

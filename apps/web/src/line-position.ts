@@ -24,6 +24,7 @@ export function renderLinePosition(
       if (position.status === 'withheld')
         return `<section class="panel" data-line-position="withheld">${heading}<p>Not shown to you.</p></section>`;
       if (!position.lines.length && !position.strays) return '';
+      const billed = position.lines.some((line) => line.billed !== undefined);
       const rows = position.lines
         .map((line) => {
           const back = line.owed.startsWith('-');
@@ -32,12 +33,13 @@ export function renderLinePosition(
             line.taken,
             line.putBack,
             back ? `0 (${line.owed.slice(1)} to put back)` : line.owed,
+            ...(billed ? [line.billed ?? '—'] : []),
           ];
           return `<tr><th scope="row">${escapeHtml(`Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}`)}</th>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`;
         })
         .join('');
       const table = rows
-        ? `<div class="data-table-wrap"><table><thead><tr><th scope="col">Line</th>${['Ordered', 'Taken', 'Put back', 'Still owed'].map((label) => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`
+        ? `<div class="data-table-wrap"><table><thead><tr><th scope="col">Line</th>${['Ordered', 'Taken', 'Put back', 'Still owed', ...(billed ? ['Billed by button'] : [])].map((label) => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`
         : '';
       return `<section class="panel" data-line-position="ready">${heading}${table}${position.waiting === null ? '' : `<p>${escapeHtml(`${position.waiting || 'A slip'} is waiting to be confirmed and is not counted here.`)}</p>`}${position.strays ? '<p>Stock is out for a line that was removed or changed its item. Put that slip back.</p>' : ''}</section>`;
     })

@@ -1689,6 +1689,9 @@ export interface LineStockFigure {
   /** What Take prepares unless a person types another quantity. */
   readonly next: string;
   readonly limit: string | null;
+  /** Live claims of bills a button drafted; a bill typed by hand is not in
+   * it. Absent when nothing bills by quantity or the person may not read it. */
+  readonly billed?: string;
 }
 /**
  * One line table's figures. `withheld`: a read this person may not make, or

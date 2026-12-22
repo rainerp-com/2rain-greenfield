@@ -32,6 +32,7 @@ import {
   clickShipmentBill,
   issueRefund,
   minuteAfter,
+  owedOnOrder,
   prepareSlip,
   REFUND_DESIGN,
   shipNext,
@@ -57,7 +58,8 @@ import { SALE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 // prepared; each shipment is billed; the first is paid, comes back at the
 // cost it left at (not the average of that day) and is refunded from the
 // customer's own payment. After every movement the Inventory value page
-// shows quantity and cost, and at the end it equals the ledger's inventory
+// shows quantity and cost, the order page shows ordered, taken, put back and
+// still owed, and at the end it equals the ledger's inventory
 // account and the stored movements. The bills are typed by hand for what
 // each slip took: "Bill lines" bills the whole order (listed gap).
 test('an owner alone ships an order in parts, bills it and takes some back by clicking', async (t) => {
@@ -190,13 +192,14 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         );
         clock.mark('two lots');
 
-        // 10 ordered, 7 there: the order's own limit makes the slip 7.
+        // 10 ordered, 7 there: the owner types 7 on the Take page, below the
+        // order's own limit of 8 (TAKE-QUANTITY-1); 9 is refused, not cut.
         await clickOrder(o, {
           name: 'Order 1',
           quantity: '10',
           price: '5',
           total: '50',
-          perSlip: '7',
+          perSlip: '8',
         });
         const shown = (quantity: string, value: string) => [
           [
@@ -210,7 +213,19 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
             '0/1',
           ],
         ];
-        const part = await shipNext(o, 'Order 1', shown('7', 'CAD -19.75'));
+        const owes = async (cells: readonly string[], when: string) =>
+          assert.deepEqual(
+            await owedOnOrder(o, 'Order 1'),
+            [['Line 1 · Seal kit', ...cells]],
+            'the order page ' + when,
+          );
+        await owes(['10', '0', '0', '10'], 'before anything shipped');
+        const part = await shipNext(o, 'Order 1', shown('7', 'CAD -19.75'), {
+          box: 'Line 1 · Seal kit · 10 left to take, at most 8 per slip',
+          refused: ['9', /At most 8 per slip, not 9\./u],
+          quantity: '7',
+        });
+        await owes(['10', '7', '0', '3'], 'after the first shipment');
         await shows(
           { onHand: '0', owed: '3', value: '0.00', average: '—' },
           'after the first shipment, with 3 still owed',
@@ -237,6 +252,7 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
           { onHand: '2', owed: '0', value: 'CAD 6.20', average: 'CAD 3.1' },
           'after the rest shipped',
         );
+        await owes(['10', '10', '0', '0'], 'after the rest shipped');
         assert.match(
           await prepareSlip(o, 'Order 1'),
           /Nothing was taken from stock No slip was prepared: nothing is left to take/u,
@@ -299,6 +315,7 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
           },
           'after the return',
         );
+        await owes(['10', '10', '7', '7'], 'after the return');
         // The customer wants no replacement: closing drops what is owed.
         await o.sidebar('Dispatch orders');
         await o.open('Order 1');

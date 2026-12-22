@@ -186,7 +186,7 @@ export async function createPilotApplication(options: {
       {
         companyCivilDays,
         chargeSources: staffChargeSources(pool, queryGateway),
-        lineStockPosition: lineStockPositionRead(queryGateway),
+        lineStockPosition: lineStockPositionRead(queryGateway, pool),
         activationSettings: staffActivationSettings(pool),
         // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
         ...(options.drafting && {
