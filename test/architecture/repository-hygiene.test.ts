@@ -261,6 +261,7 @@ const suiteDefinitions = [
       'test/unit/signature-slot-consent-plan.test.ts',
       'test/unit/signature-slot-customize.test.ts',
       'test/unit/signature-slot-form.test.ts',
+      'test/unit/signed-move.test.ts',
       'test/unit/sole-owner-sentences.test.ts',
       'test/unit/staff-activation-failure-text.test.ts',
       'test/unit/staff-role-selection.test.ts',

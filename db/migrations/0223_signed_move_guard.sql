@@ -22,7 +22,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       AND x.company_id = scope::uuid
     FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
-  -- Read after the lock: a void that committed while we waited is seen here.
+  -- Read after the lock: a void made while we waited is seen here.
   IF NOT EXISTS (SELECT FROM platform.signature_outcomes s
       WHERE s.obligation_id = o.obligation_id AND s.pointer_revision = o.pointer_revision AND s.kind = 'signed'
         AND (s.version_id, s.digest) = (o.version_id, o.digest)
@@ -53,10 +53,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       child #>> '{legalEntity,column}', child #>> '{recordIdentity,column}')
       INTO live USING t, e, record_key, o.company_id;
     IF live IS DISTINCT FROM (SELECT coalesce(jsonb_agg(value ORDER BY value->>'recordId' COLLATE "C"), '[]'::jsonb)
-      FROM jsonb_array_elements(q->'rows')) THEN RETURN false; END IF;
-  END LOOP;
-  RETURN true;
-END $$;
+      FROM jsonb_array_elements(q->'rows')) THEN RETURN false; END IF; END LOOP;
+  RETURN true; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.transition_guard_signature(text,text,uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.transition_guard_signature(text,text,uuid,text)
   TO north_star_module_runtime;
@@ -84,8 +82,7 @@ DECLARE printed bigint := (source #>> '{queries,0,rows,0,revision}')::bigint; st
       AND d.revision > printed AND d.revision <= stored
       AND jsonb_array_length(d.changes) = 1 AND d.changes #>> '{0,fieldId}' = ANY (states);
   IF moved IS DISTINCT FROM stored - printed THEN RETURN source; END IF;
-  RETURN jsonb_set(source, '{queries,0,rows,0,revision}', to_jsonb(stored));
-END $$;
+  RETURN jsonb_set(source, '{queries,0,rows,0,revision}', to_jsonb(stored)); END $$;
 REVOKE ALL ON FUNCTION platform.signature_source_past_moves(uuid,uuid,jsonb,text,text,uuid) FROM PUBLIC;
 
 -- 0138's reader, with one change: changed_since looks past moves.

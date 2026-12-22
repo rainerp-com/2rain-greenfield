@@ -35,6 +35,12 @@ const label = z.string().trim().min(1).max(80);
 
 export const GUARD_MOVE_REQUIREMENT_KINDS = ['linkedIn', 'signed'] as const;
 
+const signedRequirement = z.strictObject({
+  kind: z.literal('signed'),
+  /** An active signature slot (field ID) of the type itself. */
+  field: canonicalId,
+});
+
 export const GuardMovePatch = z.strictObject({
   kind: z.literal('guardMove'),
   /** The record type whose move is guarded. */
@@ -49,16 +55,21 @@ export const GuardMovePatch = z.strictObject({
       /** Stage labels of the linked record type. */
       states: z.array(label).min(1).max(12),
     }),
-    z.strictObject({
-      kind: z.literal('signed'),
-      /** An active signature slot (field ID) of the type itself. */
-      field: canonicalId,
-    }),
+    signedRequirement,
   ]),
   /** The owner's own sentence; replaces the default (note §2.5). */
   message: z.string().trim().min(1).max(240).optional(),
 });
 export type GuardMovePatch = z.infer<typeof GuardMovePatch>;
+
+/**
+ * SIGNED-MOVE-1: the guard a change set may hold, so a design never goes live
+ * with its signature slot and without the rule that waits for it. A move that
+ * waits for a linked record keeps its own draft.
+ */
+export const SignedMoveMember = GuardMovePatch.extend({
+  requires: signedRequirement,
+});
 
 /** The prefix of every rule ID this member derives (runtime marker). */
 export const GUARD_MOVE_RULE_LOCAL_PREFIX = 'rule.custom_guard_';

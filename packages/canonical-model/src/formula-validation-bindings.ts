@@ -1137,8 +1137,12 @@ function bindPredicate(
   );
   // SIGNED-MOVE-1: an active signature slot of this record type is evidence
   // of its own kind, for a move guard only (`check` reads it under `guard`).
-  for (const { entityId, fieldId, lifecycle, type } of documents.documentFields ??
-    [])
+  for (const {
+    entityId,
+    fieldId,
+    lifecycle,
+    type,
+  } of documents.documentFields ?? [])
     if (
       entityId === targetId &&
       type === 'signature' &&

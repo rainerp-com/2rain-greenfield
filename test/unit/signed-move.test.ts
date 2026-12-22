@@ -166,22 +166,24 @@ function refused(change: Row, chain = [unguarded]): string {
   assert.equal(result.status, 'refused', JSON.stringify(result));
   return (result as { message: string }).message;
 }
-/** The documents refusal of a definition edited after apply, or null. */
+const normalized = (chain: readonly CustomizationPatch[]): Row =>
+  structuredClone(
+    normalizeApplicationPackage(authored(chain)),
+  ) as unknown as Row;
+/** The documents refusal of a release edited after normalizing, or null. */
 function documentsRefusal(edit: (definition: Row) => void): string | null {
-  const definition = structuredClone(authored([whole]));
+  const definition = normalized([whole]);
   edit(definition);
-  const normalized = normalizeApplicationPackage(definition as never) as {
-    definition?: unknown;
-  };
-  const result = compileDocuments(
-    (normalized.definition ?? normalized) as never,
-  ) as { message?: string } | null;
+  const result = compileDocuments(definition as never) as {
+    message?: string;
+  } | null;
   return result?.message ?? null;
 }
 
 test('a signed guard rides in the change set of its slot; other move rules keep their own draft', () => {
   assert.equal(parseCustomizationPatch(guard).status, 'parsed');
-  assert.equal(parseCustomizationPatch(whole).status, 'parsed');
+  const together = parseCustomizationPatch(whole);
+  assert.equal(together.status, 'parsed', JSON.stringify(together));
   assert.equal(
     parseCustomizationPatch({
       ...guard,
@@ -306,7 +308,7 @@ test('the compiler allows a slot in a move guard only, and only where the terms 
 });
 
 test('the binder reads a slot as signature evidence of a move guard, never of an edit or once retired', () => {
-  const definition = authored([whole]);
+  const definition = normalized([whole]);
   const rule = signedRule(definition);
   const bound = bindLiteralValidation(rule as never, definition as never);
   assert.equal(bound.status, 'bound', JSON.stringify(bound));
@@ -349,14 +351,10 @@ test('type, stages, document, slot and guard compile in one change set, above ev
     'compiled',
     JSON.stringify(compiled).slice(0, 600),
   );
-  const v6 = (chain: readonly CustomizationPatch[]) => ({
-    ...authored(chain),
-    languageVersion: 'v6',
-  });
-  assert.equal(declaresSignedMove(v6([unguarded])), false);
-  assert.equal(declaresSignedMove(v6([whole])), true);
+  assert.equal(declaresSignedMove(normalized([unguarded])), false);
+  assert.equal(declaresSignedMove(normalized([whole])), true);
   assert.ok(
-    Math.max(...postingOperationReaderFloors(v6([whole]))) >=
+    Math.max(...postingOperationReaderFloors(normalized([whole]))) >=
       SIGNED_MOVE_OPERATION_READER,
     'an older program would serve a move that waits for a signature',
   );
@@ -364,15 +362,17 @@ test('type, stages, document, slot and guard compile in one change set, above ev
 });
 
 test('the reviewer reads what waits, for whom, and that edits stop', () => {
-  const lines = renderReleaseDiff(
-    authored([unguarded]) as unknown as DiffDefinition,
-    authored([unguarded, guard as never]) as unknown as DiffDefinition,
-  );
+  const { text } = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalized([unguarded]) as unknown as DiffDefinition,
+    to: normalized([unguarded, guard as never]) as unknown as DiffDefinition,
+    storage: [],
+  });
   assert.ok(
-    JSON.stringify(lines).includes(
+    text.includes(
       'Accept and Accept at once on Order Form will be refused until “Customer signature” is signed by the customer on a document made from the record as it is then. A voided signature does not count, and a record changed after signing must be signed again. Order Form can be edited only while “Quote”, so what was signed cannot change afterwards.',
     ),
-    JSON.stringify(lines),
+    text,
   );
 });
 
