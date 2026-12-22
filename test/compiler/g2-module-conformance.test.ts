@@ -2366,9 +2366,9 @@ test('unbound-permission acknowledgement: the unchanged composed application bui
       permissionId: binding.permissionId,
       resource: binding.resourceId,
     })).sort(byPermissionId),
-    'the 13 receiving contracts must be compiler-visible and backed by the real evaluator registry',
+    'the 14 receiving contracts must be compiler-visible and backed by the real evaluator registry',
   );
-  assert.equal(receiptBindings.length, 13);
+  assert.equal(receiptBindings.length, 14);
   const withReceivingDeclarations: UnboundPermissionAcknowledgementSubject = {
     package: normalized.package,
     permissions: normalized.permissions,

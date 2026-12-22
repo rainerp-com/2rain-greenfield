@@ -111,6 +111,7 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | goods_receipt_line_restore | restoreRecord | o0/none | yes | yes | yes | yes |  |
 | goods_receipt_line_update | updateRecord | o0/none | yes | yes | yes | yes |  |
 | goods_receipt_post | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| goods_receipt_return | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | goods_receipt_restore | restoreRecord | o0/none | yes | yes | yes | yes |  |
 | goods_receipt_update | updateRecord | o0/none | yes | yes | yes | yes |  |
 | inventory_transaction_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |

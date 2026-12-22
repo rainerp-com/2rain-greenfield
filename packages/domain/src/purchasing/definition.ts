@@ -614,13 +614,19 @@ export function purchasingModuleDefinition(
       ),
       receivingOperation(definitionIds, 'goods_receipt', 'post'),
       // SUPPLIER-RETURN-1: its own capability, so no role holds it until the
-      // owner names it on one.
-      receivingOperation(
-        definitionIds,
-        'goods_receipt',
-        'return',
-        'supplier_return',
-      ),
+      // owner names it on one. Offered on a supplier return only.
+      {
+        ...receivingOperation(
+          definitionIds,
+          'goods_receipt',
+          'return',
+          'supplier_return',
+        ),
+        precondition: fieldComparison(
+          `${namespace}:field.goods_receipt_kind`,
+          `${namespace}:option.goods_receipt_kind_supplier_return`,
+        ),
+      },
       // Close, reopen and the committed cancel run through receiving, which
       // reads the order's receipts under its lock; the declared guard keeps
       // each out of the other states' commands, as on a sales order.

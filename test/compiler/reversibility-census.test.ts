@@ -79,7 +79,9 @@ test('every first-party operation carries a declaration, and the canonical reade
   // eleven capability operations, join as none/outward the same way.
   // Batch 247: FIXED-ASSETS-WIRING-1's four fixed-asset Tasks, four capability
   // operations, join as none/outward the same way.
-  assert.equal(declaration.operations.length, 194);
+  // SUPPLIER-RETURN-1: goods sent back to the supplier, one capability
+  // operation, joins as none/outward the same way.
+  assert.equal(declaration.operations.length, 195);
   const amendment = declaration.operations.find(
     (entry) =>
       local(entry.operationId) === 'purchase_order_line_apply_amendment',
@@ -96,7 +98,7 @@ test('every first-party operation carries a declaration, and the canonical reade
     'exact/internal': 37,
     'exact/record': 69,
     'none/internal': 3,
-    'none/outward': 51,
+    'none/outward': 52,
     'residue/record': 34,
   });
   // A capability declares nothing yet, so it is the worst case.

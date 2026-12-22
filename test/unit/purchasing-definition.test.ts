@@ -1788,8 +1788,8 @@ test('the module rides the adopted language version and compiles deterministical
   );
   assert.equal(definition.entities.length, 5);
   assert.equal(definition.queries.length, 20);
-  assert.equal(definition.operations.length, 23);
-  assert.equal(definition.permissions.length, 27);
+  assert.equal(definition.operations.length, 24);
+  assert.equal(definition.permissions.length, 28);
   assert.equal(definition.assertions.length, 5);
 
   const first = compile();
