@@ -1,5 +1,6 @@
 import type { StaffDrafting } from './staff-drafting.js';
-import { STARTERS } from '../../../packages/domain/src/starters/index.js';
+import { readFileSync } from 'node:fs';
+import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import {
   staffActivationSettings,
@@ -56,6 +57,17 @@ import {
   type StaffRealm,
 } from './staff-protocol.js';
 import { erpTransport, sessionCookie } from './staff-erp-transport.js';
+
+/**
+ * STARTER-INSTALL-1: the ready-made apps, as data shipped beside the
+ * application (`apps/web/scripts/generate-starters.ts` writes the file).
+ */
+const STARTERS = JSON.parse(
+  readFileSync(
+    new URL('../../web/release/starters.json', import.meta.url),
+    'utf8',
+  ),
+) as readonly StarterDefinition[];
 
 export async function createPilotApplication(options: {
   realm: StaffRealm;

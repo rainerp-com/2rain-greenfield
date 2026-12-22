@@ -150,13 +150,8 @@ import type {
   SurfaceOperationIntent,
 } from './surface-contract.js';
 import type { StaffRefundScreen } from './staff-refund-screen.js';
-import {
-  starterInputs,
-  starterPanel,
-  starterStepPanel,
-  type StarterRequest,
-  type StarterScreen,
-} from './starter-screen.js';
+import type { StarterNames } from '@north-star/customization';
+import type { StarterRequest, StarterScreen } from './starter-screen.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
 
 export interface SurfaceRelationPickerOption {
@@ -2292,6 +2287,124 @@ function renderRoleSlot(
     default:
       return undefined;
   }
+}
+
+// STARTER-INSTALL-1: the starter app's steps and the next step's form.
+const STARTER_STATES: Readonly<
+  Record<StarterScreen['steps'][number]['state'], string>
+> = {
+  closed: 'Not started',
+  open: 'Ready to preview',
+  saved: 'Draft saved, not sent for review',
+  waiting: 'Waiting',
+  decision: 'Ready on Decisions',
+  refused: 'Did not go live',
+  live: 'Live',
+};
+
+type StarterStepShown = StarterScreen['steps'][number];
+
+/** The next step in order; none once every step is live. */
+function nextStarterStep(starter: StarterScreen): StarterStepShown | undefined {
+  return starter.steps.find((step) => step.state !== 'live');
+}
+
+function starterStepForm(
+  token: string,
+  step: StarterStepShown,
+  names: StarterNames,
+): string {
+  const prefix = names.prefix;
+  return (
+    `<form method="post" data-starter-form="${escapeHtml(step.id)}"><input type="hidden" name="previewBase" value="${escapeHtml(token)}">` +
+    `<input type="hidden" name="starterStep" value="${escapeHtml(step.id)}">` +
+    `<label>Record type name<input name="previewLabel" maxlength="80" required value="${escapeHtml(names.name)}"></label>` +
+    (names.second === undefined
+      ? ''
+      : `<label>${escapeHtml(step.secondLabel ?? 'Second record type name')}<input name="starterSecond" maxlength="80" required value="${escapeHtml(names.second)}"></label>`) +
+    (prefix === undefined
+      ? ''
+      : `<label>Number prefix<input name="starterPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(prefix)}"></label>` +
+        '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>') +
+    '<button type="submit">Preview step</button></form>'
+  );
+}
+
+/** The step's whole request, as hidden inputs beside a token. */
+function starterInputs(request: StarterRequest): string {
+  return (
+    `<input type="hidden" name="starterStep" value="${escapeHtml(request.step)}">` +
+    (request.second === undefined
+      ? ''
+      : `<input type="hidden" name="starterSecond" value="${escapeHtml(request.second)}">`) +
+    (request.prefix === undefined
+      ? ''
+      : `<input type="hidden" name="starterPrefix" value="${escapeHtml(request.prefix)}">`)
+  );
+}
+
+/** The panel on a plain open: every step, and the next one's form. */
+function starterPanel(token: string, starter: StarterScreen): string {
+  const next = nextStarterStep(starter);
+  const waits =
+    next && ['waiting', 'decision', 'closed'].includes(next.state)
+      ? next
+      : undefined;
+  return (
+    `<section class="panel" data-starter="${escapeHtml(starter.id)}"><h2>Starter app: ${escapeHtml(starter.label)}</h2>` +
+    `<p>${escapeHtml(starter.description)} Each step is previewed, saved, reviewed and approved like a change you design yourself. The lists already in the menu stay beside the new ones.</p><ol>` +
+    starter.steps
+      .map(
+        (step) =>
+          `<li data-starter-step="${escapeHtml(step.id)}" data-starter-state="${step.state}"><strong>${escapeHtml(step.names.name)}</strong>: ${STARTER_STATES[step.state]}.` +
+          (step.reason && step.state !== 'live'
+            ? ' ' + escapeHtml(step.reason)
+            : '') +
+          `<br>${escapeHtml(step.about)}</li>`,
+      )
+      .join('') +
+    '</ol>' +
+    (!next
+      ? '<p>Every step is live. Set up the books on the company page before you post.</p>'
+      : waits
+        ? '<p><a href="">Check progress</a></p>'
+        : `<h3>Next step: ${escapeHtml(next.names.name)}</h3>${starterStepForm(token, next, next.names)}`) +
+    '</section>'
+  );
+}
+
+/** One requested step: its names again, and why it was refused if it was. */
+function starterStepPanel(
+  token: string,
+  starter: StarterScreen,
+  request: StarterRequest,
+  refusal: string | undefined,
+  done: boolean,
+): string {
+  const step = starter.steps.find((one) => one.id === request.step);
+  const editable =
+    !done && step && ['open', 'saved', 'refused'].includes(step.state);
+  return (
+    (refusal === undefined
+      ? ''
+      : `<p role="alert" data-starter-refusal>${escapeHtml(refusal)}</p>`) +
+    `<h2>Starter step: ${escapeHtml(request.name)}</h2>` +
+    (step ? `<p>${escapeHtml(step.about)}</p>` : '') +
+    (editable
+      ? '<p>You can change the names and the number prefix here. The rest is the starter’s own design.</p>' +
+        starterStepForm(token, step, {
+          ...step.names,
+          name: request.name,
+          ...(step.names.second !== undefined && {
+            second: request.second ?? '',
+          }),
+          ...(step.names.prefix !== undefined && {
+            prefix: request.prefix ?? '',
+          }),
+        })
+      : '') +
+    '<p><a href="">Back to the starter app</a></p>'
+  );
 }
 
 function renderFieldPreview(context: SurfaceComponentContext): string {

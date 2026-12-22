@@ -6,7 +6,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
+import {
+  DISTRIBUTION_STARTER,
+  STARTERS,
+} from '../../packages/domain/src/starters/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
@@ -262,4 +265,12 @@ test('names a step may not take are refused in plain words', () => {
     /already live as Purchase orders/u,
   );
   assert.equal(ask('goods-receipts', { name: 'Goods receipts' }), 'accepted');
+});
+
+test('the starters shipped beside the application are the declared ones', () => {
+  assert.deepEqual(
+    JSON.parse(readFileSync('apps/web/release/starters.json', 'utf8')),
+    STARTERS,
+    'run node --import tsx apps/web/scripts/generate-starters.ts',
+  );
 });
