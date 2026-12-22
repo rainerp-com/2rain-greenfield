@@ -1,4 +1,4 @@
-// postgres-suite: postgres-145 (estimate 60 s)
+// postgres-suite: postgres-193 (estimate 60 s)
 // STORAGE-DEADLOCK-1: preparing a change's storage must take a live table's
 // lock BEFORE it changes that table's grants. A grant rewrites the table's
 // catalog row without locking the table; statistics gathering (autovacuum's

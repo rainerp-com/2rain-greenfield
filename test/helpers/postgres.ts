@@ -135,9 +135,10 @@ async function printDatabaseLog(containerName: string): Promise<void> {
 }
 
 // A failed subtest does not reach `withEphemeralPostgres`: node:test records
-// it and the outer test body goes on. Only inside the test runner: a hook
-// would start one in Playwright or in a script.
-if (process.env.NODE_TEST_CONTEXT !== undefined) {
+// it and the outer test body goes on. Only where the process is a test file: in
+// Playwright, a script or a child process of a test, a hook would start a test
+// runner and change how an uncaught error ends the process.
+if (/\.test\.[cm]?[jt]s$/u.test(process.argv[1] ?? '')) {
   afterEach(async (context) => {
     if (!('passed' in context) || context.passed) return;
     for (const name of [...runningDatabases.keys()])
