@@ -83,6 +83,7 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
     );
 
     const receipts = `${ns}:dataset.purchasing_receipts`;
+    let firstReceipt = '';
     const receivedPage = async () => {
       const { html } = await w.page(w.purchasePage(order.orderId));
       const id = new RegExp(
@@ -98,6 +99,7 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
       'LOT-SERIAL-2 supplier return: only what came in on the line and is still here',
       async () => {
         const { at, receiptId } = await receivedPage();
+        firstReceipt = receiptId;
         const came = await w.movementsOf(receiptId);
         assert.equal(came.length, 8, 'five serials, two lots, one plain line');
         const open = await w.page(at);
@@ -133,41 +135,6 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
           words(done).slice(0, 800),
         );
         assert.deepEqual(await w.stock(paint), { 'P-7': '12', 'P-8': '3' });
-        // The same goods as another number: the reviewed number is the
-        // movement's own, whatever a record says.
-        const d1 = came.find((row) => row.number === 'D-1')!;
-        const header = await f.create(
-          'goods_receipt',
-          {
-            state: `${ns}:option.goods_receipt_state_draft`,
-            kind: `${ns}:option.goods_receipt_kind_supplier_return`,
-            effective_at: new Date().toISOString(),
-            location_id: f.location,
-            reason_code: 'RETURN_TO_SUPPLIER',
-            reason_narrative: 'Another number',
-          },
-          { order: order.orderId, supersedes: receiptId },
-        );
-        await f.create(
-          'goods_receipt_line',
-          {
-            line_number: '1',
-            item_id: drill,
-            quantity: '-1',
-            unit_id: 'EA',
-            cost_status: `${ns}:option.goods_receipt_line_cost_status_known`,
-            unit_cost: '40',
-            currency: 'CAD',
-            reversal_of_movement_id: d1.id,
-            tracking_number: 'D-2',
-          },
-          { receipt: header.recordId, order_line: drills },
-        );
-        await assert.rejects(
-          w.operate('goods_receipt_return', header, 'manager'),
-          trackingRefusal('INVENTORY_TRACKING_NUMBER_NOT_THE_SAME'),
-          'another number went back in place of the one that came in',
-        );
       },
     );
 
@@ -259,106 +226,59 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
         assert.doesNotMatch(other.form, /~D-3/u);
         assert.match(other.form, /~D-4/u);
         assert.match(words(other.review), /D-3 is not on hand here/u);
-        // Nor by a door that offers nothing: the kernel keeps it too.
-        const adjustmentId = randomUUID();
-        const adjustment = await f.create(
-          'inventory_transaction',
-          {
-            type: `${ns}:option.inventory_transaction_type_adjustment`,
-            state: `${ns}:option.inventory_transaction_state_draft`,
-            reason_code: 'SCRAP',
-            reason_narrative: 'Taken from under a hold',
-            source_type: 'inventoryTransaction',
-            source_id: adjustmentId,
-            effective_at: new Date().toISOString(),
-            recorded_at: new Date().toISOString(),
-            actor_id: 'fixture',
-          },
-          {},
-          true,
-          adjustmentId,
-        );
-        await f.create(
-          'inventory_transaction_line',
-          {
-            line_number: '1',
-            item_id: drill,
-            from_location_id: f.location,
-            quantity: '-1',
-            unit_id: 'EA',
-            tracking_number: 'D-3',
-          },
-          { transaction: adjustment.recordId },
-        );
-        await assert.rejects(
-          w.operate('inventory_transaction_post', adjustment),
-          trackingRefusal('FULFILLMENT_RESERVATION_SHORTAGE'),
-          'a held serial was taken for something else',
-        );
       },
     );
+
+    const corrections = async () => {
+      const shipped = await w.lastShipment(sale.orderId);
+      const left = await w.movementsOf(shipped.shipmentId);
+      const correction = async (
+        kind: 'correction' | 'reversal',
+        from: { id: string; line: string },
+        number: string | null,
+        item: string,
+        quantity: string,
+        orderLine: string,
+      ) => {
+        const header = await f.create(
+          'shipment',
+          {
+            state: `${ns}:option.shipment_state_draft`,
+            kind: `${ns}:option.shipment_kind_${kind}`,
+            effective_at: new Date().toISOString(),
+            location_id: f.location,
+            reason_code: 'CORRECT',
+            reason_narrative: 'Came back',
+          },
+          { order: sale.orderId, supersedes: shipped.shipmentId },
+        );
+        await f.create(
+          'shipment_line',
+          {
+            line_number: '1',
+            item_id: item,
+            quantity,
+            unit_id: 'EA',
+            reversal_of_movement_id: from.id,
+            ...(number === null ? {} : { tracking_number: number }),
+          },
+          {
+            shipment: header.recordId,
+            order_line: orderLine,
+            reservation: shipped.reservations.get(from.line)!,
+          },
+        );
+        return header;
+      };
+      return { left, correction };
+    };
 
     await t.test(
       'LOT-SERIAL-2 shipment correction: only the number that left comes back',
       async () => {
-        const shipped = await w.lastShipment(sale.orderId);
-        const left = await w.movementsOf(shipped.shipmentId);
-        const correction = async (
-          kind: 'correction' | 'reversal',
-          from: { id: string; line: string },
-          number: string | null,
-          item: string,
-          quantity: string,
-          orderLine: string,
-        ) => {
-          const header = await f.create(
-            'shipment',
-            {
-              state: `${ns}:option.shipment_state_draft`,
-              kind: `${ns}:option.shipment_kind_${kind}`,
-              effective_at: new Date().toISOString(),
-              location_id: f.location,
-              reason_code: 'CORRECT',
-              reason_narrative: 'Came back',
-            },
-            { order: sale.orderId, supersedes: shipped.shipmentId },
-          );
-          await f.create(
-            'shipment_line',
-            {
-              line_number: '1',
-              item_id: item,
-              quantity,
-              unit_id: 'EA',
-              reversal_of_movement_id: from.id,
-              ...(number === null ? {} : { tracking_number: number }),
-            },
-            {
-              shipment: header.recordId,
-              order_line: orderLine,
-              reservation: shipped.reservations.get(from.line)!,
-            },
-          );
-          return header;
-        };
+        const { left, correction } = await corrections();
         const d1 = left.find((row) => row.number === 'D-1')!;
         const p7 = left.find((row) => row.number === 'P-7')!;
-        await assert.rejects(
-          w.operate(
-            'shipment_post',
-            await correction('correction', d1, 'D-9', drill, '1', sold),
-          ),
-          trackingRefusal('INVENTORY_TRACKING_NUMBER_NOT_THE_SAME'),
-          'a serial that never left came back',
-        );
-        await assert.rejects(
-          w.operate(
-            'shipment_post',
-            await correction('correction', d1, null, drill, '1', sold),
-          ),
-          trackingRefusal('INVENTORY_TRACKING_NUMBER_NOT_THE_SAME'),
-          'a serial came back without its number',
-        );
         await w.operate(
           'shipment_post',
           await correction('correction', d1, 'd-1', drill, '1', sold),
@@ -519,6 +439,116 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
           whole.found[0]!.movements.flatMap((m) =>
             m.party ? [['a record you cannot open', false]] : [],
           ),
+        );
+      },
+    );
+
+    // The refusals come last, each a step of its own: a number that got past
+    // one would change what every later step finds.
+    await t.test(
+      'LOT-SERIAL-2 supplier return: another number never goes back in its place',
+      async () => {
+        const came = await w.movementsOf(firstReceipt);
+        // The same goods as another number: the reviewed number is the
+        // movement's own, whatever a record says.
+        const d4 = came.find((row) => row.number === 'D-4')!;
+        const header = await f.create(
+          'goods_receipt',
+          {
+            state: `${ns}:option.goods_receipt_state_draft`,
+            kind: `${ns}:option.goods_receipt_kind_supplier_return`,
+            effective_at: new Date().toISOString(),
+            location_id: f.location,
+            reason_code: 'RETURN_TO_SUPPLIER',
+            reason_narrative: 'Another number',
+          },
+          { order: order.orderId, supersedes: firstReceipt },
+        );
+        await f.create(
+          'goods_receipt_line',
+          {
+            line_number: '1',
+            item_id: drill,
+            quantity: '-1',
+            unit_id: 'EA',
+            cost_status: `${ns}:option.goods_receipt_line_cost_status_known`,
+            unit_cost: '40',
+            currency: 'CAD',
+            reversal_of_movement_id: d4.id,
+            tracking_number: 'D-1',
+          },
+          { receipt: header.recordId, order_line: drills },
+        );
+        await assert.rejects(
+          w.operate('goods_receipt_return', header, 'manager'),
+          trackingRefusal('INVENTORY_TRACKING_NUMBER_NOT_THE_SAME'),
+          'another number went back in place of the one that came in',
+        );
+      },
+    );
+
+    await t.test(
+      'LOT-SERIAL-2 shipment correction: a number that never left never comes back',
+      async () => {
+        const { left, correction } = await corrections();
+        const d2 = left.find((row) => row.number === 'D-2')!;
+        await assert.rejects(
+          w.operate(
+            'shipment_post',
+            await correction('correction', d2, 'D-9', drill, '1', sold),
+          ),
+          trackingRefusal('INVENTORY_TRACKING_NUMBER_NOT_THE_SAME'),
+          'a serial that never left came back',
+        );
+        await assert.rejects(
+          w.operate(
+            'shipment_post',
+            await correction('correction', d2, null, drill, '1', sold),
+          ),
+          trackingRefusal('INVENTORY_TRACKING_NUMBER_NOT_THE_SAME'),
+          'a serial came back without its number',
+        );
+      },
+    );
+
+    await t.test(
+      'LOT-SERIAL-2 hold: a held number is not taken by a door that offers nothing',
+      async () => {
+        // The kernel keeps it, whatever a form offered.
+        const adjustmentId = randomUUID();
+        const adjustment = await f.create(
+          'inventory_transaction',
+          {
+            type: `${ns}:option.inventory_transaction_type_adjustment`,
+            state: `${ns}:option.inventory_transaction_state_draft`,
+            reason_code: 'SCRAP',
+            reason_narrative: 'Taken from under a hold',
+            source_type: 'inventoryTransaction',
+            source_id: adjustmentId,
+            effective_at: new Date().toISOString(),
+            recorded_at: new Date().toISOString(),
+            actor_id: 'fixture',
+          },
+          {},
+          true,
+          adjustmentId,
+        );
+        await f.create(
+          'inventory_transaction_line',
+          {
+            line_number: '1',
+            item_id: drill,
+            from_location_id: f.location,
+            quantity: '-1',
+            unit_id: 'EA',
+            tracking_number: 'D-3',
+          },
+          { transaction: adjustment.recordId },
+        );
+        await assert.rejects(
+          w.operate('inventory_transaction_post', adjustment),
+          trackingRefusal('FULFILLMENT_RESERVATION_SHORTAGE'),
+          'a held serial was taken for something else',
         );
       },
     );

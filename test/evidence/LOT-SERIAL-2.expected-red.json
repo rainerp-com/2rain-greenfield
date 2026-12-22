@@ -146,12 +146,12 @@
       "kills": [
         {
           "file": "test/postgres/stock-tracking-trade.test.ts",
-          "name": "LOT-SERIAL-2 supplier return: only what came in on the line and is still here",
+          "name": "LOT-SERIAL-2 supplier return: another number never goes back in its place",
           "expected": "Missing expected rejection"
         },
         {
           "file": "test/postgres/stock-tracking-trade.test.ts",
-          "name": "LOT-SERIAL-2 shipment correction: only the number that left comes back",
+          "name": "LOT-SERIAL-2 shipment correction: a number that never left never comes back",
           "expected": "Missing expected rejection"
         }
       ]
@@ -169,7 +169,7 @@
       "kills": [
         {
           "file": "test/postgres/stock-tracking-trade.test.ts",
-          "name": "LOT-SERIAL-2 hold: a held number is not shipped or taken by another",
+          "name": "LOT-SERIAL-2 hold: a held number is not taken by a door that offers nothing",
           "expected": "Missing expected rejection"
         }
       ]
