@@ -563,12 +563,21 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             reply = (request) => [
               value(request, 'Fee', '75.50', { snippet: 'Fee 75.50' }),
             ];
+            const saves: string[] = [];
+            tab.on('request', (sent) => {
+              if (sent.method() === 'POST' && !sent.url().includes('formFill='))
+                saves.push(sent.url());
+            });
+            const read = tab.waitForResponse(/formFill=read/u);
             const status = tab.locator('[data-fill-status]');
             await tab.locator('[data-fill-input]').setInputFiles({
               name: 'visit.pdf',
               mimeType: 'application/pdf',
               buffer: textPdf(['Fee 75.50']),
             });
+            await read;
+            await tab.waitForTimeout(500);
+            assert.deepEqual(saves, [], 'the page saved without the person');
             await status.filter({ hasText: 'Filled 1 field' }).waitFor();
             await tab.locator('[data-record-form-save]').click();
             await tab.locator('[data-operation-intent="update"]').waitFor();
