@@ -7,3 +7,4 @@ JOIN NOTES for whoever finishes packet/BATCH-252 (each point comes from an accep
 6. packet/BATCH-251L is now b242149d0 (accepted): merge it. Its "review" sentence and BILLING-FOLLOWUPS-1 are a later batch.
 7. packet/TEST-PROXY-1 9ec943f14: merge it (the test proxy no longer reuses a closed connection; the 502 on a stylesheet and on a font). Rerun `distribution-request-beside-browser` on the joined tree.
 8. Still coming, merge only when their fix round says done and their second read says ACCEPT: OWNER-REPAIR-1, STORAGE-ON-1.
+9. OWNER-REPAIR-1 160379982 (round 2 ACCEPT): merge it now, following points 1 to 6 of its "merging into BATCH-252" part in reviews/OWNER-REPAIR-1.md: this packet's wording of the "Time entries" paragraph but keep the batch's "Time is not posted."; the repair journey keeps 37cf91e5b; read the three automatic merges it names; rerun owner-clicks-repair and the five other files; never re-record the "Jobs" replay digest; correct the batch record.
