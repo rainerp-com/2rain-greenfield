@@ -364,7 +364,6 @@ async function draftTake(
   const names = namesOf(binding);
   const noun = binding.noun;
   const host = storage.entity(binding.host.entity);
-  const line = storage.entity(binding.host.lineEntity);
   const slip = storage.entity(machines.slip.entityId);
   const back = storage.entity(machines.back.entityId);
   const issue = (

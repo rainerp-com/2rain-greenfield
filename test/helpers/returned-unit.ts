@@ -3,7 +3,6 @@
  * with one kind of unit and its questions, one unit of it in stock, and an
  * agreed rental of it that is out with a customer.
  */
-import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 
 import type { OwnerClicks } from './owner-clicks.js';

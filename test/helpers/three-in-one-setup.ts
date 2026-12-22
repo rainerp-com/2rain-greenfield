@@ -116,7 +116,10 @@ export interface Step {
   readonly name: string;
   readonly draft: (authored: Row) => unknown;
 }
-export const set = (patches: readonly unknown[]) => ({ kind: 'changeSet', patches });
+export const set = (patches: readonly unknown[]) => ({
+  kind: 'changeSet',
+  patches,
+});
 export const normalized = (authored: Row) =>
   normalizeApplicationPackage(structuredClone(authored) as never);
 

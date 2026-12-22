@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/GREEN-TAG-1` from `packet/BATCH-253`, with `claude/older-controls-254`, `packet/THREE-IN-ONE-1` (2c352ce08) and `packet/BOOKING-EDGES-1` (55432987d). Critical by path: migration 0238, the inventory posting service's connection, the booking executor's transaction. No permission, grant, table, dependency or AI exception added.
+Branch `packet/GREEN-TAG-1` from `packet/BATCH-253`, with `claude/older-controls-254`, `packet/THREE-IN-ONE-1` (2c352ce08) and `packet/BOOKING-EDGES-1` (4e435dfe6). Critical by path: migration 0238, the inventory posting service's connection, the booking executor's transaction. No permission, grant, table, dependency or AI exception added.
 
 ## Start
 - **Exists, reused:** a unit's stages that block booking; `addLinkedStep` (a move also moves the linked record); the hold of a record between its "take in" and "give back" moves (`record-holds.ts`); `guardMove` with refuse or warn; line stages (LINE-ROWS-1); parts from stock at cost (`line-stock*`); the clock on a record.
