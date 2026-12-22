@@ -12,8 +12,11 @@ export type WalkTarget = Omit<NarrowScreensWorld, 'world' | 'admin'>;
 export async function walkNarrowScreens(
   page: Page,
   w: WalkTarget,
+  walk: number,
   see: (name: string) => Promise<void>,
 ): Promise<void> {
+  const repair = w.repairs[walk]!;
+  const visit = w.visits[walk]!;
   const button = (name: string | RegExp, within: Page | Locator = page) =>
     within
       .getByRole('button', { name, exact: true })
@@ -64,25 +67,28 @@ export async function walkNarrowScreens(
   await finish('receiving stock', /^Receive 10$/u);
 
   // Parts for a job: clock in, take them, clock out.
-  await page.goto(w.detail('custom_repair_order', w.repair));
+  await page.goto(w.detail('custom_repair_order', repair));
   await see('job with lines');
   await run(/^Clock in\b/u, 'clocking in');
-  await page.goto(w.detail('custom_repair_order', w.repair));
+  await page.goto(w.detail('custom_repair_order', repair));
   await see('job, clocked in');
-  await run(/^Clock out\b/u, 'clocking out');
-  await page.goto(w.detail('custom_repair_order', w.repair));
+  // Clocking out is one tap: the page answers at once.
+  await button(/^Clock out\b/u).tap();
+  await expect(button(/^Clock out\b/u)).toBeHidden();
+  await see('clocking out, done');
+  await page.goto(w.detail('custom_repair_order', repair));
   await run(/^Take parts from stock$/u, 'preparing parts');
-  await page.goto(w.detail('custom_repair_order', w.repair));
+  await page.goto(w.detail('custom_repair_order', repair));
   await button(/Open parts slip/u).tap();
   await see('parts slip');
   await run(/^Take from stock$/u, 'taking stock');
 
   // A unit goes out and comes back.
-  await page.goto(w.detail('custom_visit', w.visit));
+  await page.goto(w.detail('custom_visit', visit));
   await see('booking');
   await run(/^Hand over Rental unit$/u, 'handing over');
-  await page.goto(w.detail('custom_visit', w.visit));
-  await run('Return Rental unit', 'returning');
+  await page.goto(w.detail('custom_visit', visit));
+  await run(/^Return Rental unit$/u, 'returning');
 
   /** Open a Task by its button, wherever the page keeps it, and finish it. */
   async function run(name: string | RegExp, step: string): Promise<void> {
@@ -90,7 +96,9 @@ export async function walkNarrowScreens(
     if (!(await opener.isVisible()))
       await page.getByLabel('More record actions', { exact: true }).tap();
     await opener.tap();
-    await page.waitForLoadState('networkidle');
+    await expect(
+      button(/^Confirm\b/u).or(button(/^Review\b/u)).first(),
+    ).toBeVisible();
     await see(step);
     await finish(step);
   }
@@ -107,7 +115,7 @@ export async function walkNarrowScreens(
     }).toPass({ timeout: 20_000 });
     if (reviewed) await see(`${step}, confirmation`);
     await confirms.tap();
-    await page.waitForLoadState('networkidle');
+    await expect(confirms).toBeHidden();
     await see(`${step}, done`);
   }
 }

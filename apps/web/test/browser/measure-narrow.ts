@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test';
+
 /**
  * NARROW-SCREENS-1: what makes a page hard to use on a phone or a small
  * tablet, measured on the rendered page, one line per finding. It knows no
@@ -18,6 +20,7 @@ export function measureNarrow(): string[] {
   const scope =
     document.querySelector('dialog:modal') ??
     document.querySelector('.app-shell:has(.shell-menu[open]) .sidebar') ??
+    document.querySelector('.shell-account[open] > .shell-account__menu') ??
     document.body;
   /** Kept for a screen reader only: clipped to nothing, or inside such a box. */
   const spoken = (element: Element) => {
@@ -119,6 +122,20 @@ export function measureNarrow(): string[] {
           `small: ${describe(control)} is ${wide.toFixed(0)}x${high.toFixed(0)}`,
         );
     }
+    // The words on it stay on it.
+    if (!control.matches('input,select,textarea') && !inline) {
+      const range = document.createRange();
+      range.selectNodeContents(control);
+      const words = range.getBoundingClientRect();
+      const box = control.getBoundingClientRect();
+      const kept = [control, ...control.querySelectorAll('*')].some(
+        (part) => getComputedStyle(part).textOverflow === 'ellipsis',
+      );
+      if (!kept && (words.right > box.right + 1 || words.left < box.left - 1))
+        findings.push(
+          `cut off: the words of ${describe(control)} are ${words.width.toFixed(0)} wide in ${box.width.toFixed(0)}`,
+        );
+    }
     // 4. A name a screen reader can say.
     const by = control
       .getAttribute('aria-labelledby')
@@ -188,4 +205,43 @@ export function measureNarrow(): string[] {
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
   return [...new Set(findings)];
+}
+
+/** The two widths, as a touch device reports them. */
+export const NARROW_DEVICES = [
+  { width: 390, height: 844 },
+  { width: 768, height: 1024 },
+].map((viewport) => ({ viewport, hasTouch: true, isMobile: true }));
+
+/** Measure; a page that moves on meanwhile is measured where it arrives. */
+async function settled(page: Page, tries = 3): Promise<string[]> {
+  try {
+    // tsx keeps function names through a helper the page does not have.
+    await page.evaluate('globalThis.__name ??= (value) => value');
+    return await page.evaluate(measureNarrow);
+  } catch (error) {
+    if (tries === 0 || !/context was destroyed/u.test(String(error)))
+      throw error;
+    await page.waitForLoadState('networkidle');
+    return settled(page, tries - 1);
+  }
+}
+
+/**
+ * Measure a page once it has settled, collecting `<step> at <width>: <what>`.
+ * With NARROW_SCREENS_OUT set, each step's picture is written there.
+ */
+export function narrowObserver(page: Page, findings: string[]) {
+  let step = 0;
+  return async (name: string): Promise<void> => {
+    const width = page.viewportSize()!.width;
+    await page.waitForLoadState('networkidle');
+    if (process.env.NARROW_SCREENS_OUT)
+      await page.screenshot({
+        path: `${process.env.NARROW_SCREENS_OUT}/${String(width)}-${String(++step).padStart(2, '0')}-${name.replaceAll(/[^a-z]+/giu, '-')}.png`,
+        fullPage: true,
+      });
+    for (const finding of await settled(page))
+      findings.push(`${name} at ${String(width)}: ${finding}`);
+  };
 }

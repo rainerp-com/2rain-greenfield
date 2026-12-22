@@ -17,11 +17,7 @@ import {
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import { ent, hostChange, lineStockMember, parse } from './line-stock-fixture.js';
-import {
-  linkedStepChain,
-  pickupPatches,
-  returnStep,
-} from './linked-step-fixture.js';
+import { linkedStepChain } from './linked-step-fixture.js';
 
 type Row = Record<string, unknown>;
 
@@ -38,12 +34,9 @@ export function narrowScreensRelease() {
     );
     return (result as { authored: Row }).authored;
   };
-  const { before, step } = linkedStepChain(base);
+  const { before } = linkedStepChain(base);
   const chain = [
     ...before,
-    step,
-    ...pickupPatches(),
-    returnStep(),
     parse(hostChange()),
     parse(lineStockMember({ noun: 'parts' })),
   ];

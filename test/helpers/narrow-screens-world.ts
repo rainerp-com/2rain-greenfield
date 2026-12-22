@@ -1,8 +1,8 @@
 /**
  * NARROW-SCREENS-1: the running application the phone walk opens. One fresh
  * tenant on `narrowScreensRelease`, one person linked to a worker so they can
- * clock in, a unit held and confirmed for a visit so it can be handed over,
- * and one record waiting at each end of that. Everything else the walk needs
+ * clock in, a unit held and confirmed for a visit so it can be handed over, and
+ * a job with lines. Everything else the walk needs
  * it does itself, on the screen.
  */
 import assert from 'node:assert/strict';
@@ -32,19 +32,17 @@ export interface NarrowScreensWorld {
   readonly baseUrl: string;
   readonly world: ReturnType<typeof worldOver>;
   readonly admin: pg.Pool;
-  /** A visit whose unit is confirmed and due out, and its two errands. */
-  readonly visit: string;
-  readonly delivery: string;
-  readonly pickup: string;
-  readonly unit: string;
-  /** A record with two lines of the item the walk receives, to take parts for. */
-  readonly repair: string;
+  /** A visit whose unit is confirmed and due out, one for each walk. */
+  readonly visits: readonly string[];
+  /** A record with two lines of the item the walk receives, one for each walk. */
+  readonly repairs: readonly string[];
   /** The page of one record, in its company. */
   detail(local: string, recordId: string): string;
   list(local: string): string;
 }
 
 export async function withNarrowScreensWorld(
+  walks: number,
   run: (w: NarrowScreensWorld) => Promise<void>,
 ): Promise<void> {
   await withEphemeralPostgres(
@@ -68,56 +66,34 @@ export async function withNarrowScreensWorld(
           'narrow-screens',
         );
         await linkWorker(world, admin);
-        const unit = await world.create('custom_equipment', {
-          name: 'Unit 12',
-          status: statusValue('ready'),
-          zone: 'East',
-        });
-        const visit = await world.create('custom_visit', { name: 'Visit 41' });
-        const book = async (
-          verb: string,
-          args: Record<string, ImmutableJsonValue>,
-        ) =>
-          (
-            await world.invoke(`custom_visit_rental_${verb}`, {
-              recordId: visit.recordId,
-              expectedRevision: (
-                await world.read('custom_visit', visit.recordId)
-              ).revision,
-              arguments: args,
-            })
-          ).capabilityResult as { bookingId: string; revision: number };
-        const start = new Date(Date.now() - 3_600_000);
-        const wall = (at: Date) => at.toISOString().slice(0, 16);
-        const held = await book('hold', {
-          resourceId: unit.recordId,
-          quantity: '1',
-          interval: {
-            kind: 'time',
-            start: wall(start),
-            end: wall(new Date(start.getTime() + 48 * 3_600_000)),
-          },
-        });
-        await book('confirm', {
-          bookingId: held.bookingId,
-          bookingRevision: held.revision,
-        });
-        const errand = (local: string, name: string) =>
-          world.create(local, { name }, { visit: visit.recordId });
-        const delivery = await errand('custom_delivery', 'Delivery 41');
-        const pickup = await errand('custom_pickup', 'Pickup 41');
-        const repair = await repairOrder(world);
+        // The booking engine's clock, as linked-step-return moves it: before
+        // the bookings while they are made, inside them for the walk.
+        await admin.query(
+          `CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL);
+           INSERT INTO public.booking_test_clock VALUES ('2031-03-04T00:00:00Z');
+           CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz
+             LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp
+             AS $$ SELECT instant FROM public.booking_test_clock $$`,
+        );
+        const visits: string[] = [];
+        const repairs: string[] = [];
+        for (let walk = 1; walk <= walks; walk++) {
+          visits.push(await bookedVisit(world, walk));
+          repairs.push(await repairOrder(world, walk));
+        }
+        await admin.query(
+          `UPDATE public.booking_test_clock SET instant =
+             (SELECT min(lower(agreed_interval)) + interval '30 minutes'
+                FROM platform.booking_commitments)`,
+        );
         const query = (surface: string) =>
           `${app.baseUrl}/?surface=${encodeURIComponent(`${NS}:surface.${surface}`)}`;
         await run({
           baseUrl: app.baseUrl,
           world,
           admin,
-          unit: unit.recordId,
-          visit: visit.recordId,
-          delivery: delivery.recordId,
-          pickup: pickup.recordId,
-          repair,
+          visits,
+          repairs,
           detail: (local, recordId) =>
             `${query(`${local}_detail`)}&record=${recordId}&${encodeURIComponent(`${NS}:parameter.${local}_get_legal_entity_scope`)}=${COMPANY}`,
           list: (local) => query(`${local}_list`),
@@ -131,9 +107,48 @@ export async function withNarrowScreensWorld(
   );
 }
 
+/** A visit with its own unit, held and confirmed for the same hours. */
+async function bookedVisit(
+  world: ReturnType<typeof worldOver>,
+  walk: number,
+): Promise<string> {
+  const unit = await world.create('custom_equipment', {
+    name: `Unit ${String(walk)}`,
+    status: statusValue('ready'),
+    zone: 'East',
+  });
+  const visit = await world.create('custom_visit', {
+    name: `Visit ${String(walk)}`,
+  });
+  const book = async (verb: string, args: Record<string, ImmutableJsonValue>) =>
+    (
+      await world.invoke(`custom_visit_rental_${verb}`, {
+        recordId: visit.recordId,
+        expectedRevision: (await world.read('custom_visit', visit.recordId))
+          .revision,
+        arguments: args,
+      })
+    ).capabilityResult as { bookingId: string; revision: number };
+  const held = await book('hold', {
+    resourceId: unit.recordId,
+    quantity: '1',
+    interval: {
+      kind: 'time',
+      start: '2031-03-04T09:00',
+      end: '2031-03-04T17:00',
+    },
+  });
+  await book('confirm', {
+    bookingId: held.bookingId,
+    bookingRevision: held.revision,
+  });
+  return visit.recordId;
+}
+
 /** A repair order whose lines come from where the walk receives its goods. */
 async function repairOrder(
   world: ReturnType<typeof worldOver>,
+  walk: number,
 ): Promise<string> {
   // The demo seed is already in the tenant (startComposedApplication seeds it).
   const seeded = (value: string) => {
@@ -149,7 +164,7 @@ async function repairOrder(
   const location = seeded(WALK_GOODS.location);
   const order = await world.create(
     'custom_repair_order',
-    { name: 'RP-4' },
+    { name: `RP-${String(walk)}` },
     { take_from: location },
   );
   for (const [index, qty] of ['2', '1.5'].entries())
