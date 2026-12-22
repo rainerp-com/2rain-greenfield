@@ -1,7 +1,8 @@
 Verdict: ACCEPT
-478edb93760f4f1f15329e7aa8a5181cc32be325
+c12649b26bd76caa963f00e351e92be5220d24a7
 
-Round 2. Read: the three commits after 6eb7d0592, by reading only; nothing was run.
+Round 2. Read: the four commits after 6eb7d0592, by reading only; nothing was run. The last one
+(c12649b26) changes three lines of the record and no code.
 Both blocking defects of round 1 are closed at the cause. No new blocking defect was found.
 
 ## Defect 1, a cost shown to a person who may not read that receipt: closed
@@ -49,8 +50,8 @@ Both blocking defects of round 1 are closed at the cause. No new blocking defect
 - An item with stored costs and a bill charge that cannot be allocated shows "Unstated", although the
   charge would not be in its figure. This is loud and errs on the safe side.
 - The comment "by the same comparison as 0166" should mention the stricter line.
-- `value-page-loses-owner-cost` was moved to the new line and not run again, as the record says. By
-  reading, it still removes the read and fails with the declared message.
+- `value-page-loses-owner-cost` was moved to the new line; by reading, it still removes the read and fails
+  with the declared message. The record now says it was run again.
 
 ## Controls
 
@@ -75,6 +76,6 @@ Both blocking defects of round 1 are closed at the cause. No new blocking defect
 ## Not verified
 
 - No test, control, type check or CI run was made. The gate results are the record's claims.
-- The record says the clicked journey's first round 1 run was red (a font file answered 502) and its second
-  was still running. Three snapshot comparisons in `migrations` are red in the lane's sandbox, blamed on
+- The record says the clicked journey's first round 1 run was red (a font file answered 502) and its second,
+  run alone, was green. Three snapshot comparisons in `migrations` are red in the lane's sandbox, blamed on
   sort order. A green full CI run must settle both before merge.
