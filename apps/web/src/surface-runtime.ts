@@ -3,6 +3,7 @@ import type {
   RecordAdditionOffers,
   StaffRecordAdditions,
 } from '../../../packages/customization/src/record-additions.js';
+import type { LineStockPositionGateway } from './line-position.js';
 import {
   distinctStaffReferences,
   isStaffStockPlan,
@@ -621,6 +622,8 @@ interface RatePriceRow {
 }
 
 export interface SurfaceRuntimeGateways {
+  /** LINE-OWED-1: what a record's stock lines took and are still owed. */
+  readonly lineStockPosition?: LineStockPositionGateway;
   readonly chargeSources?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
@@ -1955,6 +1958,17 @@ async function renderSurfaceRuntimeWithDataInContext(
             gateways,
           ),
         };
+        if (
+          gateways.lineStockPosition &&
+          compositionScope &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const linePosition = await gateways
+            .lineStockPosition(view, compositionScope, data.records[0]!)
+            .catch(() => []);
+          if (linePosition.length) data = { ...data, linePosition };
+        }
         if (
           reads &&
           gateways.chargeSources &&

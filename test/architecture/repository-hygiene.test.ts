@@ -282,6 +282,7 @@ const suiteDefinitions = [
       'test/unit/structure.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
+      'test/unit/take-quantity.test.ts',
       'test/unit/task-dismiss-edit.test.ts',
       'test/unit/task-journal-refused-missing.test.ts',
       'test/unit/task-refusal-certainty.test.ts',

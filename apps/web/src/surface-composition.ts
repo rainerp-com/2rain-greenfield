@@ -98,6 +98,14 @@ import {
 } from './booking-task.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import {
+  asksTakeQuantities,
+  offerTakeQuantities,
+  takeQuantities,
+  takeQuantityProblems,
+} from './take-quantities.js';
+import type { LineStockPositionGateway } from './line-position.js';
+import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
+import {
   duration,
   entityWords,
   hours,
@@ -4171,6 +4179,18 @@ async function submitTaskStage(
       committedWithheld: false,
     };
     await applyTaskDefaults(view, gateways, session);
+    // TAKE-QUANTITY-1: one box per line that is still owed stock.
+    const boxes = await offerTakeQuantities(
+      view,
+      gateways.lineStockPosition,
+      action,
+      scope,
+      data.record,
+    );
+    if (boxes) {
+      session.action = boxes.action;
+      session.inputs = boxes.inputs;
+    }
     sessions.set(token, session);
   }
   const current = session;
@@ -4689,6 +4709,15 @@ async function submitTaskStage(
       else if (includedRows.length > MAXIMUM_TASK_ROWS)
         rowsError = `Enter at most ${String(MAXIMUM_TASK_ROWS)} lines at a time.`;
     }
+    for (const [inputId, problem] of await takeQuantityProblems(
+      view,
+      gateways.lineStockPosition,
+      current.action,
+      current.data.scope,
+      current.data.record,
+      collected,
+    ))
+      if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
     const inputs = Object.freeze(collected);
     const referenceLabels: Record<string, string> = { ...inputs };
     if (fieldErrors.size || rowErrors.size || rowsError || whenProblem)
@@ -5028,6 +5057,8 @@ async function submitTaskStage(
           ...(object.arguments as Record<string, ImmutableJsonValue>),
           effectiveAt: statedAt,
         };
+      const quantities = takeQuantities(current.action, values);
+      if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,
@@ -5524,8 +5555,17 @@ async function submitTaskStage(
               returnsToEntry: true,
             }
           : null;
+      // TAKE-QUANTITY-1: the Take step refused before it wrote anything; its
+      // sentence names only lines and slips of this record. Back to the boxes.
+      const takeRefused =
+        asksTakeQuantities(current.action) &&
+        failure instanceof Error &&
+        failure.name === 'LineStockDraftRefusal'
+          ? { sentence: failure.message, returnsToEntry: true }
+          : null;
       const refusal =
         reviewChanged ??
+        takeRefused ??
         logRefusal ??
         (code && slot
           ? bookingRefusal(
@@ -6141,6 +6181,8 @@ export function journalReadBack(record: SemanticRecordDto): ImmutableJsonValue {
 }
 
 interface CompositionGateways {
+  /** LINE-OWED-1: what a record's stock lines took and are still owed. */
+  readonly lineStockPosition?: LineStockPositionGateway;
   readonly taskInputReview?: TaskInputReviewGateway;
   readonly taskJournal?: TaskJournalGateway;
   readonly recordApprovals?: RecordApprovalGateway;

@@ -307,7 +307,7 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
           await doTask('Clock out as Pilot owner', 'Fitted');
           assert.match(
             await o.text(),
-            /Hours Status Marks Pilot owner .* Closed/u,
+            /Hours Status Marks Note Pilot owner .* Closed/u,
             'the job does not show the time',
           );
           const taken = await take(made.address);

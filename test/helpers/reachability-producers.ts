@@ -220,6 +220,7 @@ export const reachabilityProducers = [
     'test/unit/task-sections.test.ts',
     'test/unit/discovery-step.test.ts',
     'test/unit/new-record-proposal.test.ts',
+    'test/unit/take-quantity.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

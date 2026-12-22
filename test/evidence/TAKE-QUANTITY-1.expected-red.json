@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "TAKE-QUANTITY-1",
+  "entries": [
+    {
+      "name": "take-over-owed",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "A typed quantity above what the line is still owed is refused (more taken than ordered): were the check gone, 8 would be taken of 7 owed.",
+      "original": "  if (units > owed)\n",
+      "replacement": "  if (units > owed && owed <= 0n)\n",
+      "test": {
+        "files": ["test/unit/take-quantity.test.ts"],
+        "namePattern": "^a typed quantity is taken exactly or refused, never shortened$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/take-quantity.test.ts",
+          "name": "a typed quantity is taken exactly or refused, never shortened",
+          "expected": "8 was taken of 7 owed"
+        }
+      ]
+    },
+    {
+      "name": "take-never-shortened",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "A typed quantity is never silently cut to what fits (a slip that is not what the person typed): were 8 of 7 owed cut to 7, nobody would be told.",
+      "original": "  const owed = decimalUnits(bounds.owed);\n",
+      "replacement": "  const owed = decimalUnits(bounds.owed);\n  if (units > owed && owed > 0n) return { quantity: unitsDecimal(owed) };\n",
+      "test": {
+        "files": ["test/unit/take-quantity.test.ts"],
+        "namePattern": "^a typed quantity is taken exactly or refused, never shortened$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/take-quantity.test.ts",
+          "name": "a typed quantity is taken exactly or refused, never shortened",
+          "expected": "8 was taken of 7 owed"
+        }
+      ]
+    },
+    {
+      "name": "take-past-the-limit",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "A line's own most per slip binds a typed quantity too (the owner's limit passed by typing): were it not checked, 4 would go on a slip limited to 3.",
+      "original": "    if (units > limit)\n",
+      "replacement": "    if (units > limit && limit <= 0n)\n",
+      "test": {
+        "files": ["test/unit/take-quantity.test.ts"],
+        "namePattern": "^a typed quantity is taken exactly or refused, never shortened$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/take-quantity.test.ts",
+          "name": "a typed quantity is taken exactly or refused, never shortened",
+          "expected": "the per-slip limit was passed"
+        }
+      ]
+    },
+    {
+      "name": "owed-hidden-not-zero",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "claim": "A person who may not read the slips is told so and never reads that nothing was taken (a wrong quantity): were a refused read taken for an empty one, the page would show no slip and no figure as fact.",
+      "original": "          return { ...base, status: 'withheld' as const };\n",
+      "replacement": "          return {\n            ...base,\n            status: 'ready' as const,\n            lines: [],\n            waiting: null,\n            strays: false,\n          };\n",
+      "test": {
+        "files": ["test/postgres/take-quantity.test.ts"],
+        "namePattern": "^TAKE-QUANTITY-1: a person takes a chosen quantity and reads what is still owed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/take-quantity.test.ts",
+          "name": "a person without one of the reads is told so and never reads a number",
+          "expected": "hidden slips were shown as nothing taken"
+        }
+      ]
+    }
+  ]
+}

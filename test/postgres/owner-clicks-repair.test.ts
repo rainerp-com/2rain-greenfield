@@ -358,12 +358,18 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await doTask(w, 'Clock in as Terry Tech');
         assert.ok(!(await w.offers('Clock in as Terry Tech')));
         await doTask(w, 'Clock out as Terry Tech', STORY);
-        // The job's Time list shows who and when. It has no column for the
-        // note, which is read in storage below (gap, in the packet record).
+        // The job's Time list shows who, when and the note (TIME-NOTES-1).
+        const listed = await w.text();
         assert.match(
-          await w.text(),
-          /Time Who Day From To Hours Status Marks Terry Tech .* Closed/u,
+          listed,
+          /Time Who Day From To Hours Status Marks Note Terry Tech .* Closed/u,
           'the job does not show the technician’s time',
+        );
+        assert.ok(
+          listed
+            .slice(listed.indexOf('Hours Status Marks Note'))
+            .includes(STORY),
+          'the job does not show the note beside the time',
         );
         clock.mark('clocked time');
 
@@ -423,7 +429,7 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         );
         assert.match(
           await o.text(),
-          /Hours Status Marks Terry Tech .* Closed/u,
+          /Hours Status Marks Note Terry Tech .* Closed/u,
           'the owner does not see the technician’s time',
         );
 
