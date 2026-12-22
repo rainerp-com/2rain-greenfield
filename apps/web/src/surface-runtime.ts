@@ -1,4 +1,4 @@
-import type { CreditsWaiting } from '../../../packages/postgres-provider/src/supplier-credits-waiting.js';
+import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RecordAdditionOffers,

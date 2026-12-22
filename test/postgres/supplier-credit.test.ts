@@ -104,11 +104,15 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
         );
         assert.deepEqual(await waits(sent), { units: '0', cents: '0' });
       });
-      assert.deepEqual(change, {
-        inventory_asset: -2000,
-        payable: 1800,
-        purchase_price_variance: 200,
-      });
+      assert.deepEqual(
+        change,
+        {
+          inventory_asset: -2000,
+          payable: 1800,
+          purchase_price_variance: 200,
+        },
+        'the difference was booked elsewhere',
+      );
       await w.agree('after the credit');
     });
 
@@ -166,7 +170,11 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
         assert.deepEqual(await waits(sent), { units: '2', cents: '667' });
         await w.agree('after two voids');
         // Two thirds of 10.00 are due with the first again: 6.67 less 3.33.
-        assert.equal(await cleared(await credit(sent, '1', '3')), -334);
+        assert.equal(
+          await cleared(await credit(sent, '1', '3')),
+          -334,
+          'the cents of a voided credit were lost',
+        );
         assert.equal(await cleared(await credit(sent, '1', '3')), -333);
         assert.deepEqual(await waits(sent), { units: '0', cents: '0' });
         await w.agree('credited again');
@@ -200,6 +208,7 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
       await assert.rejects(
         w.review(await credit(sent, '5', '25'), op.issueCredit),
         /Only 4 of one return line still waits for a credit, and this credit takes 5/u,
+        'more was credited than went back',
       );
       await w.confirm(await credit(sent, '3', '15'), op.issueCredit);
       await assert.rejects(
@@ -218,6 +227,7 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
       await assert.rejects(
         w.review(twice, op.issueCredit),
         /on this credit twice/u,
+        'one return line was credited twice on one credit',
       );
     });
 
@@ -305,6 +315,7 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
         await assert.rejects(
           w.voidIt(T.bill, bill),
           /Goods of this bill went back to the supplier, so the bill stays/u,
+          'a bill was voided under a return',
         );
         const said = await w.confirm(again, op.takeBack);
         assert.match(

@@ -129,6 +129,30 @@ test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', as
     );
 
     await t.test(
+      'an ordinary bill at another price than the goods came in at stays refused',
+      async () => {
+        const lot = await w.buy(supplier, await w.item('DEARER'), [
+          { quantity: '10', cost: '5' },
+        ]);
+        const before = await w.balances();
+        for (const [price, amount] of [
+          ['4.5', '45'],
+          ['5.1', '51'],
+        ] as const) {
+          const bill = await w.draftBill(lot, [
+            { quantity: '10', price, amount },
+          ]);
+          await assert.rejects(
+            w.confirm(bill, op.issueBill),
+            /stockLineExpense/u,
+            'an ordinary bill booked a difference',
+          );
+        }
+        assert.deepEqual(await w.balances(), before);
+      },
+    );
+
+    await t.test(
       'one confirmation sent twice, also after a later return, moves once',
       async () => {
         const { lot } = await billed(await w.item('TWICE'), '10', '5');

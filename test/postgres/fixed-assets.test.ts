@@ -1187,23 +1187,27 @@ test('fixed assets and depreciation', async (t) => {
         },
       );
 
+      const withDifference = async () => {
+        const c = await company();
+        const difference = randomUUID();
+        await admin.query(
+          'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
+          [
+            c.id,
+            difference,
+            '5100',
+            role('purchase_price_variance'),
+            'Price difference',
+          ],
+        );
+        return { c, difference };
+      };
+
       await t.test(
-        'SUPPLIER-CREDIT-1: neither depreciation nor an opening entry reaches Price difference',
+        'SUPPLIER-CREDIT-1: depreciation never reaches Price difference',
         async () => {
-          const c = await company();
-          const difference = randomUUID();
-          await admin.query(
-            'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
-            [
-              c.id,
-              difference,
-              '5100',
-              role('purchase_price_variance'),
-              'Price difference',
-            ],
-          );
+          const { c, difference } = await withDifference();
           const cost = await newPurchase(c, '2026-03-10', 30_000);
-          const before = await entryCount(c);
           // An asset cannot even be set up to depreciate there.
           await assert.rejects(
             register(
@@ -1214,6 +1218,14 @@ test('fixed assets and depreciation', async (t) => {
             /fixedAsset\.accountRefused/u,
             'depreciation may reach Price difference',
           );
+        },
+      );
+
+      await t.test(
+        'SUPPLIER-CREDIT-1: an opening entry never reaches Price difference',
+        async () => {
+          const { c, difference } = await withDifference();
+          const before = await entryCount(c);
           await assert.rejects(
             admin.query(
               "SELECT north_star_internal.ledger_write_entry($1,$2,'opening',$3,'CAD',$4,$5,NULL)",

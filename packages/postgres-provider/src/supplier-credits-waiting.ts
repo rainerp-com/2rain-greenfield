@@ -1,3 +1,4 @@
+import type { CreditsWaiting } from '../../canonical-model/src/credits-waiting.js';
 import type { Pool } from 'pg';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
@@ -6,24 +7,6 @@ import { display, fraction } from './inventory-valuation.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { withTrustedRequestTransaction } from './request-context.js';
-
-/**
- * SUPPLIER-CREDIT-1: "Returned, credit expected" on the page of a return, of
- * the arrival it is of, of that arrival's order and of the supplier: each
- * returned line the supplier had billed and not credited yet. The database
- * answers only a person who may read all that the return itself reads (0240).
- */
-export interface CreditsWaiting {
-  readonly rows: readonly {
-    readonly name: string;
-    readonly quantity: string;
-    readonly sentBack: string;
-    readonly unit: string;
-    readonly amount: string;
-  }[];
-  /** One total for each currency. */
-  readonly totals: readonly string[];
-}
 
 interface Waiting {
   readonly entity: string;

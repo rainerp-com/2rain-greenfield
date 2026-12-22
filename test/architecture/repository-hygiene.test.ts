@@ -290,6 +290,7 @@ const suiteDefinitions = [
       'test/unit/stock-action-meaning.test.ts',
       'test/unit/stock-issue-cost-object.test.ts',
       'test/unit/structure.test.ts',
+      'test/unit/supplier-credit.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
       'test/unit/take-quantity.test.ts',
