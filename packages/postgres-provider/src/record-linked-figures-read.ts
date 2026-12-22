@@ -142,7 +142,7 @@ export function recordLinkedFiguresRead(
       definition.legalEntityScope?.cardinality !== 'exactlyOne'
     )
       return unavailable();
-    const ids = new Set<string>();
+    const ids: string[] = [];
     for (const relationId of type.relationIds) {
       let cursor: string | null = null;
       do {
@@ -176,8 +176,10 @@ export function recordLinkedFiguresRead(
           read.records.some((row) => row.entityId !== type.entityId)
         )
           return unavailable();
-        for (const row of read.records) ids.add(row.recordId);
-        if (ids.size > MAXIMUM_LINKED_RECORDS) return null;
+        // Two links of one record to this one are still one record.
+        for (const { recordId: linkedId } of read.records)
+          if (!ids.includes(linkedId)) ids.push(linkedId);
+        if (ids.length > MAXIMUM_LINKED_RECORDS) return null;
         const next = read.listCoverage.nextCursor;
         if (
           read.listCoverage.hasMore &&
@@ -187,7 +189,7 @@ export function recordLinkedFiguresRead(
         cursor = next;
       } while (cursor !== null);
     }
-    return [...ids];
+    return ids;
   };
 
   const figuresOf = async (

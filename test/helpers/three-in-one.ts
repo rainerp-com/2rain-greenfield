@@ -40,7 +40,7 @@ import {
   signIn,
 } from './staff-browser-sign-in.js';
 import { startStaffWorkerProcess } from './staff-worker-process.js';
-import { threeInOneInitial } from './three-in-one-setup.js';
+import { COST_STEPS, threeInOneInitial } from './three-in-one-setup.js';
 
 export { ownList };
 
@@ -64,7 +64,7 @@ export interface Shop {
 export async function withThreeInOne(
   t: TestContext,
   run: (shop: Shop) => Promise<void>,
-  options: { readonly worker?: true } = {},
+  options: { readonly worker?: true; readonly costs?: true } = {},
 ) {
   const clock = phaseClock();
   const debts = new DebtLedger();
@@ -72,7 +72,7 @@ export async function withThreeInOne(
   const people: OwnerClicks[] = [];
   let recording = false;
   let output = () => '';
-  const initial = threeInOneInitial();
+  const initial = threeInOneInitial(options.costs ? COST_STEPS : []);
   clock.mark('configuration compiled');
   // The deployment's own setting: the installed application is this
   // company's, so the worker does not stage the shipped one over it.
@@ -171,6 +171,8 @@ const TAKES = {
   sale: 'Take from stock (Sales orders order lines slip)',
   saleBack: 'Put back in stock (Sales orders order lines return)',
   job: 'Take from stock (Jobs work lines slip)',
+  /** Only with `costs`: a rental's supplies. */
+  rental: 'Take from stock (Rental orders supplies slip)',
 } as const;
 
 /** The first warehouse, the books, one cash account and the stock accounts. */

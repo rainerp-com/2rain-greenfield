@@ -13,6 +13,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import {
   composeThreeInOne,
+  COST_STEPS,
   STEPS,
   TECHNICIAN_ROLE,
   TYPES,
@@ -99,7 +100,21 @@ test('the technician holds no permission on money, prices or approvals', () => {
       assert.ok(!held.includes(word), `the technician holds ${word}`);
 });
 
-test('gap R5: once jobs collect cost, no second record type can', () => {
+test('gap R5: rentals and units collect cost beside the jobs, and no type loses its place', () => {
   assert.ok(recordCostJournal(base), 'the shipped application offers it');
-  assert.ok(!recordCostJournal(authored), 'a rental could collect cost too');
+  assert.deepEqual(authored.costObjects, [
+    { entityId: `${NS}:entity.${TYPES.job}` },
+  ]);
+  const more = composeThreeInOne(COST_STEPS).authored;
+  assert.deepEqual(
+    (more.costObjects as Row[]).map((type) => type.entityId),
+    [TYPES.job, TYPES.rental, TYPES.unit].map((type) => `${NS}:entity.${type}`),
+  );
+  // The manual journal still names the type it named.
+  const journal = (of: Row) =>
+    list(of, 'operations').filter(
+      (o) => (o.documentPosting as Row | undefined)?.costObject,
+    );
+  assert.equal(journal(more).length, 1);
+  assert.deepEqual(journal(more), journal(authored));
 });

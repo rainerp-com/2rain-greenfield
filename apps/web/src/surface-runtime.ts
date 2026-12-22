@@ -997,6 +997,28 @@ export function renderSurfaceRuntime(
   );
 }
 
+/**
+ * What stands beside a record's margin: what was invoiced from it, and the
+ * figures of the records linked to it. Only where the margin panel is this
+ * person's to see; nothing is asked where it is not.
+ */
+async function besideMargin(
+  gateways: SurfaceRuntimeGateways,
+  view: RuntimeViewContract.RequestRuntimeView,
+  company: string,
+  page: SemanticRecordDto,
+) {
+  if (!page.costObjectProfitAndLoss) return {};
+  const invoiced = await gateways
+    .recordInvoiced?.(view, company, page)
+    .catch(() => ({ status: 'withheld' }) as const);
+  const linkedFigures = await gateways.linkedFigures?.(view, company, page);
+  return {
+    ...(invoiced && { invoiced }),
+    ...(linkedFigures?.length && { linkedFigures }),
+  };
+}
+
 async function documentEditorPage(
   view: RuntimeViewContract.RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -2015,27 +2037,17 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.records[0]!;
-          const [invoiced, raisedFrom] = await Promise.all([
-            // Only where the margin panel is this person's to see.
-            page.costObjectProfitAndLoss
-              ? gateways
-                  .recordInvoiced?.(view, compositionScope, page)
-                  .catch(() => ({ status: 'withheld' }) as const)
-              : undefined,
+          const [margin, raisedFrom] = await Promise.all([
+            besideMargin(gateways, view, compositionScope, page),
             gateways
               .raisedFrom?.(view, compositionScope, page)
               .catch(() => undefined),
           ]);
           data = {
             ...data,
-            ...(invoiced && { invoiced }),
+            ...margin,
             ...(raisedFrom?.records.length && { raisedFrom }),
           };
-          // COST-MANY-1: the same person's panel; nothing where it is not.
-          const linkedFigures = page.costObjectProfitAndLoss
-            ? await gateways.linkedFigures?.(view, compositionScope, page)
-            : undefined;
-          if (linkedFigures?.length) data = { ...data, linkedFigures };
         }
         if (
           reads &&
@@ -2099,7 +2111,24 @@ async function renderSurfaceRuntimeWithDataInContext(
             printed.complete ? 200 : 422,
           );
         }
-      }
+      } else if (
+        // COST-MANY-1: a plain page (a type with fields only) has the same
+        // margin panel, so it says the same beside it.
+        data.status === 'READY' &&
+        data.records[0] &&
+        compositionScope &&
+        selection.selected.surfaceRole === 'record' &&
+        !url.searchParams.has('print')
+      )
+        data = {
+          ...data,
+          ...(await besideMargin(
+            gateways,
+            view,
+            compositionScope,
+            data.records[0],
+          )),
+        };
       if (
         data.status === 'READY' &&
         data.records[0] &&
