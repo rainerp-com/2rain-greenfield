@@ -234,22 +234,23 @@ test('an owner alone holds a deposit, books, bills the time once and gives the r
         // ---- Booked, out and back. Hours that start before the record are
         // said to be unbillable at the review, before anybody records them.
         const opens = wall(2);
+        await open();
+        await o.press('Hold Tool');
+        await o.fill('Start', wall(-30));
+        await o.fill('End', wall(2 * 24 * 60));
+        await o.fill('Which Tool', UNIT);
+        await o.press('Review Hold Tool');
+        assert.match(
+          await o.text(),
+          /The record starts at .*\. These hours can be billed only after the record is changed: press “Change the contract” once it is back\./u,
+          'hours that cannot be billed are not said',
+        );
         await task('Hold Tool', [
           ['Start', opens],
           ['End', wall(2 * 24 * 60)],
           ['Which Tool', UNIT],
         ]);
         await task('Confirm Tool');
-        await open();
-        await o.press('Change hours for Tool');
-        await o.fill('Start', wall(-30));
-        await o.fill('End', wall(2 * 24 * 60));
-        await o.press('Review Change hours for Tool');
-        assert.match(
-          await o.text(),
-          /The record starts at .*\. These hours can be billed only after the record is changed: press “Change the contract” once it is back\./u,
-          'hours that cannot be billed are not said',
-        );
         while (wall(0) < opens)
           await new Promise((resolve) => setTimeout(resolve, 1000));
         assert.doesNotMatch(

@@ -4638,7 +4638,7 @@ async function submitTaskStage(
       return (chosen && current.labels?.[chosen.inputId]) || 'The unit';
     }
   };
-  /** The sentence for Change hours and Hand over, or null. */
+  /** The sentence for Hold, Change hours and Hand over, or null. */
   const warnOfHours = (
     entered: Readonly<Record<string, string>>,
     statedAt: string | null,
@@ -4650,7 +4650,8 @@ async function submitTaskStage(
       ) as { booking?: { operation?: string } } | undefined
     )?.booking?.operation;
     const slot = actionBookingSlot(current.action);
-    if (!slot || (operation !== 'changeInterval' && operation !== 'start'))
+    // Hold is where a page takes the hours; Change hours has no Task yet.
+    if (!slot || !['hold', 'changeInterval', 'start'].includes(operation ?? ''))
       return null;
     const bookings = current.data.bookings;
     const zone = bookingZone(current.data);

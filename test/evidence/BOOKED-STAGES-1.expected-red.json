@@ -366,7 +366,7 @@
         {
           "file": "test/postgres/booked-stages-billing.test.ts",
           "name": "extended, and charged until the agreed end: refused, changed, then billed once",
-          "expected": "no action makes that possible in its present stage"
+          "expected": "the contract is changed while the unit is out"
         }
       ]
     },

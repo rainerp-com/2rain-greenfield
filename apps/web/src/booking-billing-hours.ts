@@ -31,7 +31,7 @@ function hasSignature(view: RequestRuntimeView, entityId: string): boolean {
 }
 
 /**
- * BOOKED-STAGES-1: what a person reads BEFORE Change hours or Hand over when
+ * BOOKED-STAGES-1: what a person reads BEFORE Hold, Change hours or Hand over when
  * the hours would fall outside what the record's own dates let it bill, and
  * the record cannot be edited in its stage. Billing refuses use before the
  * record starts, and, where an early return is billed to the agreed end, a
