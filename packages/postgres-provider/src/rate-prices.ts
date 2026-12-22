@@ -22,7 +22,7 @@ import {
 import {
   selectTable,
   type ListAssignment,
-} from '../../domain/src/billing/terms.js';
+} from '../../canonical-model/src/billing-selection.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
