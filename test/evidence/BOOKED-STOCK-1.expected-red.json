@@ -81,10 +81,10 @@
     },
     {
       "name": "bs1-exchange-billed-twice",
-      "claim": "An exchange ends the first unit's time and starts the second's at one instant. Started an hour earlier, both units are out, and billed, for the same hour.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
-      "original": "      PERFORM north_star_internal.booking_check_use(f,dest,NULL,effective,decision,f.out_quantity);\n      PERFORM north_star_internal.booking_open_use(f,effective,decision); END IF;",
-      "replacement": "      PERFORM north_star_internal.booking_check_use(f,dest,NULL,effective,decision,f.out_quantity);\n      PERFORM north_star_internal.booking_open_use(f,effective-interval '1 hour',decision); END IF;",
+      "claim": "An exchange never bills both units for the same hour. With the first unit's time not ended at the exchange, the days after it are billed for both units.",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "bands: [{ id: bandId, quantity: bandQuantity, intervals }],",
+      "replacement": "bands: legs.map((leg) => ({\n      id: leg.id,\n      quantity: bandQuantity,\n      intervals: [{ ...interval(leg), end: legs.at(-1)!.end }],\n    })),",
       "test": {
         "files": ["test/postgres/billing-exchange.test.ts"],
         "namePattern": "^(?:a\\ unit\\ exchanged\\ in\\ one\\ booking\\ is\\ billed\\ as\\ one\\ run\\ of\\ time\\;\\ on\\ two\\ records\\ the\\ day\\ of\\ the\\ change\\ is\\ on\\ both)$"
@@ -93,7 +93,7 @@
         {
           "file": "test/postgres/billing-exchange.test.ts",
           "name": "a unit exchanged in one booking is billed as one run of time; on two records the day of the change is on both",
-          "expected": "Expected values to be strictly equal"
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }
