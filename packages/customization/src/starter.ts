@@ -1,0 +1,340 @@
+/**
+ * STARTER-INSTALL-1: a starter is data, an ordered list of the choices a
+ * person makes on the Builder's own forms. This module turns one step into
+ * exactly those choices, and reads a saved change back as the step it is.
+ * It drafts nothing and grants nothing: the choices go through the same
+ * preview, save, review and approval as any other the Builder makes.
+ */
+import { slug, lineTableEntityId, recordTypeEntityId } from './apply/shared.js';
+import type {
+  StaffChargeChoice,
+  draftLinkedDocument,
+} from './linked-document-draft.js';
+import type { StaffLineColumn } from '../../canonical-model/src/record-members.js';
+
+/** An installed record type, or one an earlier step of the starter creates. */
+export type StarterTarget =
+  | { readonly type: string }
+  | { readonly step: string; readonly part?: 'invoice' };
+
+interface StarterStepBase {
+  readonly id: string;
+  /** One plain sentence on what the step adds. */
+  readonly about: string;
+  /** The record type's name; a person may change it. */
+  readonly name: string;
+}
+
+export type StarterStep = StarterStepBase &
+  (
+    | {
+        readonly kind: 'record';
+        readonly header: StarterTarget & { readonly label: string };
+        readonly lines: string;
+        readonly quantity: string;
+        readonly columns?: readonly StaffLineColumn[];
+        /** The name of each line's link to an item. */
+        readonly item: string;
+        readonly stock:
+          'supply' | 'receiveAgainstSupplyWithCost' | 'demandAndTakeWithCost';
+        readonly invoice?: {
+          readonly name: string;
+          readonly amount: string;
+          readonly prefix: string;
+        };
+      }
+    | {
+        readonly kind: 'bill';
+        readonly prefix: string;
+        /** The step whose lines are billed. */
+        readonly receipt: string;
+        /** Installed record types: who bills, and what each line names. */
+        readonly account: string;
+        readonly item: string;
+        /** Where the agreed price and its supplier are read. */
+        readonly compare: {
+          readonly step: string;
+          readonly account: string;
+          readonly price: string;
+        };
+      }
+    | {
+        readonly kind: 'settlement';
+        /** The record that applies a payment to a document. */
+        readonly second: string;
+        readonly prefix: string;
+        readonly settles: StarterTarget;
+      }
+  );
+
+export interface StarterDefinition {
+  readonly id: string;
+  readonly label: string;
+  readonly description: string;
+  /** The installed record type whose Builder installs it. */
+  readonly on: string;
+  readonly steps: readonly StarterStep[];
+}
+
+/** What a person may change in a step: its names and its number prefix. */
+export interface StarterNames {
+  readonly name: string;
+  /** The second record type a step creates (an invoice, a payment's use). */
+  readonly second?: string;
+  readonly prefix?: string;
+}
+
+/** The record types each live step created, in the order it created them. */
+export type StarterLive = ReadonlyMap<string, readonly string[]>;
+
+/** The Builder's own choices for one step (its form, already filled in). */
+export interface StarterChoices {
+  readonly label: string;
+  readonly fieldType: 'text' | 'exactDecimal';
+  readonly document?: Parameters<typeof draftLinkedDocument>[4];
+  readonly charge?: StaffChargeChoice;
+  readonly receipt?: {
+    readonly target: string;
+    readonly prefix: string;
+    readonly applicationLabel: string;
+  };
+}
+
+export function starterNames(step: StarterStep): StarterNames {
+  if (step.kind === 'record')
+    return step.invoice
+      ? {
+          name: step.name,
+          second: step.invoice.name,
+          prefix: step.invoice.prefix,
+        }
+      : { name: step.name };
+  return step.kind === 'bill'
+    ? { name: step.name, prefix: step.prefix }
+    : { name: step.name, second: step.second, prefix: step.prefix };
+}
+
+/** The steps a step links to; it opens once every one of them is live. */
+export function starterLinks(step: StarterStep): readonly string[] {
+  const targets =
+    step.kind === 'record'
+      ? [step.header]
+      : step.kind === 'settlement'
+        ? [step.settles]
+        : [{ step: step.receipt }, { step: step.compare.step }];
+  return [
+    ...new Set(targets.flatMap((one) => ('step' in one ? [one.step] : []))),
+  ];
+}
+
+const memberId = (entity: string, kind: 'field' | 'relation', label: string) =>
+  entity.replace(':entity.', `:${kind}.`) + '_' + slug(label);
+
+/**
+ * The Builder choices of a step under the names a person gave it, or null
+ * while a step it links to is not live. Nothing else can be varied here.
+ */
+export function starterChoices(
+  namespace: string,
+  step: StarterStep,
+  names: StarterNames,
+  live: StarterLive,
+): StarterChoices | null {
+  const installed = (type: string) => `${namespace}:entity.${type}`;
+  const resolve = (target: StarterTarget) =>
+    'type' in target
+      ? installed(target.type)
+      : live.get(target.step)?.[target.part === 'invoice' ? 1 : 0];
+  const label = names.name.trim();
+  const second = names.second?.trim() ?? '';
+  const prefix = names.prefix?.trim() ?? '';
+  if (step.kind === 'settlement') {
+    const target = resolve(step.settles);
+    return target
+      ? {
+          label,
+          fieldType: 'text',
+          receipt: { target, prefix, applicationLabel: second },
+        }
+      : null;
+  }
+  if (step.kind === 'bill') {
+    const receipt = resolve({ step: step.receipt });
+    const order = resolve({ step: step.compare.step });
+    if (!receipt || !order) return null;
+    return {
+      label,
+      fieldType: 'text',
+      charge: {
+        target: lineTableEntityId(receipt),
+        account: installed(step.account),
+        product: installed(step.item),
+        prefix,
+        comparison: {
+          orderAccountRelationId: memberId(
+            order,
+            'relation',
+            step.compare.account,
+          ),
+          orderUnitPriceFieldId: memberId(
+            lineTableEntityId(order),
+            'field',
+            step.compare.price,
+          ),
+        },
+      },
+    };
+  }
+  const header = resolve(step.header);
+  if (!header) return null;
+  return {
+    label,
+    fieldType: 'exactDecimal',
+    document: {
+      linesLabel: step.lines,
+      valueLabel: step.quantity,
+      ...(step.columns && { columns: step.columns }),
+      headerReference: { target: header, label: step.header.label },
+      reference: { target: installed('item'), label: step.item },
+      stock: step.stock,
+      ...(step.invoice && {
+        invoice: {
+          label: second,
+          amountLabel: step.invoice.amount,
+          prefix,
+        },
+      }),
+    },
+  };
+}
+
+type Member = Readonly<Record<string, unknown>>;
+
+/** The record types a saved change creates, by the IDs it gives them. */
+export function createdRecordTypes(
+  namespace: string,
+  change: unknown,
+): readonly { readonly entityId: string; readonly label: string }[] {
+  return membersOf(change).flatMap((member) =>
+    member.kind === 'addRecordType' && typeof member.label === 'string'
+      ? [
+          {
+            label: member.label,
+            // A recorded change may carry the identity chosen when it was
+            // drafted (FIELD-ID-CHOICE-1); it is the one that goes live.
+            entityId: recordTypeEntityId(
+              namespace,
+              member.label,
+              typeof member.key === 'string' ? member.key : undefined,
+            ),
+          },
+        ]
+      : [],
+  );
+}
+
+function membersOf(change: unknown): readonly Member[] {
+  const set = change as { kind?: unknown; patches?: unknown } | null;
+  return set?.kind === 'changeSet' && Array.isArray(set.patches)
+    ? set.patches.filter((m): m is Member => typeof m === 'object' && !!m)
+    : [];
+}
+
+/**
+ * The names a saved change gives `step`, or null when it is not that step
+ * under any names: every choice the step fixes (its links, line fields,
+ * stock action, billing and settlement targets) must be read back from the
+ * saved change as the step has it.
+ */
+export function savedStarterStep(
+  namespace: string,
+  step: StarterStep,
+  change: unknown,
+  live: StarterLive,
+): StarterNames | null {
+  const members = membersOf(change);
+  const created = createdRecordTypes(namespace, change);
+  const expected = starterNames(step);
+  if (created.length !== (expected.second === undefined ? 1 : 2)) return null;
+  const items = members.filter((m) => m.kind === 'declareOpenItem');
+  const prefix = (items[0]?.numbering as { prefix?: unknown } | undefined)
+    ?.prefix;
+  if (
+    items.length !== (expected.prefix === undefined ? 0 : 1) ||
+    (expected.prefix !== undefined && typeof prefix !== 'string')
+  )
+    return null;
+  const names: StarterNames = {
+    name: created[0]!.label,
+    ...(expected.second !== undefined && { second: created[1]!.label }),
+    ...(typeof prefix === 'string' && { prefix }),
+  };
+  const choices = starterChoices(namespace, step, names, live);
+  if (!choices) return null;
+  const entity = created[0]!.entityId;
+  const line = lineTableEntityId(entity);
+  const link = (from: string, target: string, label?: string) =>
+    members.some(
+      (m) =>
+        m.kind === 'addLink' &&
+        m.entity === from &&
+        m.target === target &&
+        (label === undefined || m.label === label),
+    );
+  const { document, charge, receipt } = choices;
+  if (receipt)
+    return link(created[1]!.entityId, entity) &&
+      link(created[1]!.entityId, receipt.target)
+      ? names
+      : null;
+  if (charge) {
+    const posting = members.find((m) => m.kind === 'declareOpenItemPosting');
+    const compared = posting?.receiptComparison as
+      StaffChargeChoice['comparison'] | undefined;
+    return link(entity, charge.account) &&
+      link(line, charge.target) &&
+      link(line, charge.product!) &&
+      compared?.orderAccountRelationId ===
+        charge.comparison!.orderAccountRelationId &&
+      compared.orderUnitPriceFieldId ===
+        charge.comparison!.orderUnitPriceFieldId
+      ? names
+      : null;
+  }
+  if (!document) return null;
+  const table = members.find(
+    (m) => m.kind === 'addLineTable' && m.entity === entity,
+  );
+  const fields = Array.isArray(table?.fields)
+    ? (table.fields as Member[]).map((f) => f.label)
+    : [];
+  const flow = members.find((m) => m.kind === 'declareItemFlow');
+  const received = members.find(
+    (m) => m.kind === 'declareLifecycle' && m.receiveStock,
+  )?.receiveStock as Member | undefined;
+  const taken = members.find((m) => m.kind === 'declareLineStock');
+  const billed = members.some((m) => m.kind === 'declareDocumentGeneration');
+  const stock =
+    document.stock === 'supply'
+      ? flow?.direction === 'supply' && !received && !taken
+      : document.stock === 'demandAndTakeWithCost'
+        ? flow?.direction === 'demand' && taken?.costing === 'withCost'
+        : flow?.direction === 'supply' &&
+          flow.recordType === document.headerReference!.target &&
+          received?.unitCost !== undefined;
+  return stock &&
+    billed === !!document.invoice &&
+    table?.label === document.linesLabel &&
+    [
+      document.valueLabel,
+      ...(document.columns ?? []).map((column) => column.label),
+    ].every((label, index) => fields[index + 1] === label) &&
+    link(
+      entity,
+      document.headerReference!.target,
+      document.headerReference!.label,
+    ) &&
+    link(line, document.reference!.target, document.reference!.label)
+    ? names
+    : null;
+}
