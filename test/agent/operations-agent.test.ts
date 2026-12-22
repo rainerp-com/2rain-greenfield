@@ -237,7 +237,8 @@ const EDMONTON = {
 };
 
 test('the business date is the day in the tenant time zone, not UTC', () => {
-  // 05:30Z is 22:30 the evening before in Edmonton (UTC-7 in November).
+  // 05:30Z is 23:30 the evening before in Edmonton (UTC-6 all year since
+  // IANA 2026c; it was 22:30 at the old UTC-7).
   assert.equal(
     businessDayAt(new Date('2026-11-17T05:30:00Z'), EDMONTON).date,
     '2026-11-16',

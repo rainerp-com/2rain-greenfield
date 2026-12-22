@@ -14,6 +14,10 @@ import {
   reconcileHostedLink,
   settleNextHostedCapture,
 } from '../../../packages/postgres-provider/src/hosted-card-service.js';
+import {
+  refuseStaleNodeZoneData,
+  refuseStaleZoneDataAt,
+} from '../../../packages/postgres-provider/src/zone-data-guard.js';
 
 function setting(name: string) {
   const value = process.env[name];
@@ -24,6 +28,8 @@ function setting(name: string) {
 // Each command requires a single purpose-specific database login. The fake
 // payer signs a synthetic event and crosses the same verifier as redelivery.
 async function main() {
+  // TIME-ZONE-DATA-1 (R1): refuse old Node zone data before anything else.
+  refuseStaleNodeZoneData();
   const mode = process.argv[2];
   if (!['dispatch', 'reconcile', 'checkout', 'settle'].includes(mode ?? ''))
     throw new Error('card.command');
@@ -33,6 +39,7 @@ async function main() {
     company: setting('FAKE_CARD_COMPANY'),
     installation: setting('FAKE_CARD_INSTALLATION'),
   };
+  await refuseStaleZoneDataAt(setting('FAKE_CARD_DATABASE_URL'));
   const pool = new pg.Pool({
     connectionString: setting('FAKE_CARD_DATABASE_URL'),
     max: 2,

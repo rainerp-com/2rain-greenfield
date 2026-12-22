@@ -1,0 +1,249 @@
+/**
+ * FIELD-ID-CHOICE-1: the one authoring rule that gives an added field or
+ * record type a fresh identity when the identity its label gives is taken by
+ * storage of another shape that no live item of this application holds (a
+ * change that was abandoned, refused, or another company's). The identity is
+ * decided here once, when the change is drafted, and stored in the change as
+ * its `key`; replay, the worker, an upgrade and a second author read the
+ * stored key and never decide again. The label stays what the owner typed.
+ *
+ * Shape is the physical column's PostgreSQL type, in the catalog's spelling
+ * (the caller normalises the compiled plan with the materializer's own
+ * `catalogType`). An abandoned item of the same shape keeps its identity (its
+ * column is reused, as before); a numbered identity of the same shape is
+ * shared the same way. Nothing of another type is ever chosen, so nothing
+ * that ever held a record is reused for another type.
+ */
+import {
+  physicalNameFor,
+  type StorageTargetPayloadV1,
+} from '@north-star/compiler';
+import {
+  LABEL_KEY_MAXIMUM_SUFFIX,
+  labelKeyFor,
+} from '../../canonical-model/src/record-members.js';
+import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
+import {
+  TENANT_LOCAL_PREFIX,
+  isTenantId,
+  localOf,
+  recordTypeEntityId,
+  slug,
+} from './apply/shared.js';
+
+type StorageEntity = StorageTargetPayloadV1['entities'][number];
+
+/** The field ID `addField` gives a label (or key) on a record type. */
+export function addedFieldId(
+  namespace: string,
+  entityId: string,
+  identity: string,
+): string {
+  const entityLocal = localOf(entityId);
+  return `${namespace}:field.${isTenantId(entityId) ? '' : TENANT_LOCAL_PREFIX}${entityLocal}_${identity}`;
+}
+
+/** Physical tables, by name, whose columns the rule reads: every table the
+ *  change's added fields and record types would use, and every table a
+ *  numbered record-type identity could take. */
+export function labelKeyTables(
+  change: CustomizationPatch,
+  namespace: string,
+  candidate: readonly StorageEntity[],
+): string[] {
+  const tables = new Set<string>();
+  for (const member of membersOf(change)) {
+    if (member.kind === 'addField' && member.key === undefined) {
+      const entity = candidate.find((e) => e.entityId === member.entity);
+      if (entity) tables.add(entity.physicalTableName);
+    }
+    if (member.kind === 'addRecordType' && member.key === undefined) {
+      tables.add(
+        physicalNameFor('table', recordTypeEntityId(namespace, member.label)),
+      );
+      for (let n = 2; n <= LABEL_KEY_MAXIMUM_SUFFIX; n += 1)
+        tables.add(
+          physicalNameFor(
+            'table',
+            recordTypeEntityId(
+              namespace,
+              member.label,
+              labelKeyFor(member.label, n),
+            ),
+          ),
+        );
+    }
+  }
+  return [...tables].sort();
+}
+
+export interface LabelKeyInput {
+  readonly change: CustomizationPatch;
+  readonly namespace: string;
+  /** the drafted candidate's storage target, compiled without keys; column
+   *  types in PostgreSQL's catalog spelling (the caller normalises them) */
+  readonly candidate: readonly StorageEntity[];
+  /** the storage target of the release the change is drafted on */
+  readonly live: readonly StorageEntity[];
+  /** every entity and field ID the candidate definition declares */
+  readonly declaredIds: ReadonlySet<string>;
+  /** what exists physically: table -> column -> PostgreSQL type */
+  readonly physical: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  /** record types compiled under a numbered key, by entity ID (same
+   *  spelling as `candidate`); a numbered table that exists is compared with
+   *  the record type compiled under that number */
+  readonly numbered?: ReadonlyMap<string, StorageEntity>;
+}
+
+export type LabelKeyOutcome =
+  | { readonly status: 'unchanged' }
+  | { readonly status: 'keyed'; readonly change: CustomizationPatch }
+  | { readonly status: 'exhausted'; readonly label: string }
+  /** a member needs a fresh identity but other members of the same change
+   *  name it by its label's identity: refused plainly, never compiled */
+  | { readonly status: 'twoSteps'; readonly label: string }
+  /** compile `change` (the record type under the number to compare) and ask
+   *  again with its storage in `numbered` */
+  | {
+      readonly status: 'compile';
+      readonly change: CustomizationPatch;
+      readonly entityId: string;
+    };
+
+type StorageColumn = StorageEntity['columns'][number];
+
+/** A column the catalog holds under the same name with another type. */
+function otherType(
+  present: ReadonlyMap<string, string>,
+  columns: readonly StorageColumn[],
+): boolean {
+  return columns.some(
+    (c) =>
+      present.has(c.physicalName) &&
+      present.get(c.physicalName) !== c.postgresqlType,
+  );
+}
+
+/**
+ * The change with a key on each added field or record type whose label's
+ * identity is taken by physical storage of another shape that the release it
+ * is drafted on does not hold. The number is the first whose storage does not
+ * exist or exists with the same shape (review F2: shared like the unnumbered
+ * identity). Members that already carry a key, and every other member, are
+ * returned byte for byte.
+ */
+export function chooseLabelKeys(input: LabelKeyInput): LabelKeyOutcome {
+  const { namespace, candidate, live, declaredIds, physical } = input;
+  const members = membersOf(input.change);
+  const chosen = new Set<string>();
+  let keyed = false;
+  let stop: Exclude<LabelKeyOutcome, { status: 'unchanged' | 'keyed' }> | null =
+    null;
+  const next = members.map((member): SingleCustomizationPatch => {
+    if (stop !== null) return member;
+    if (member.kind === 'addField' && member.key === undefined) {
+      if ('legacy' in member) return member;
+      const fieldId = addedFieldId(
+        namespace,
+        member.entity,
+        slug(member.field.label),
+      );
+      const entity = candidate.find((e) => e.entityId === member.entity);
+      const columns =
+        entity?.columns.filter((c) => c.canonicalFieldId === fieldId) ?? [];
+      const held = live
+        .find((e) => e.entityId === member.entity)
+        ?.columns.some((c) => c.canonicalFieldId === fieldId);
+      const present = entity ? physical.get(entity.physicalTableName) : null;
+      if (!entity || held || !present || !otherType(present, columns))
+        return member;
+      // Review F4: other members name the field by its label's identity.
+      if (members.length > 1) {
+        stop = { status: 'twoSteps', label: member.field.label };
+        return member;
+      }
+      for (let n = 2; n <= LABEL_KEY_MAXIMUM_SUFFIX; n += 1) {
+        const key = labelKeyFor(member.field.label, n);
+        const id = addedFieldId(namespace, member.entity, key);
+        if (declaredIds.has(id) || chosen.has(id)) continue;
+        // Review F2: a numbered column of the same type is taken (the same
+        // identity, as for the unnumbered one); one of another type never.
+        const physicalName = physicalNameFor('column', id);
+        if (
+          present.has(physicalName) &&
+          columns.some((c) => present.get(physicalName) !== c.postgresqlType)
+        )
+          continue;
+        chosen.add(id);
+        keyed = true;
+        return { ...member, key };
+      }
+      stop = { status: 'exhausted', label: member.field.label };
+      return member;
+    }
+    if (member.kind === 'addRecordType' && member.key === undefined) {
+      const entityId = recordTypeEntityId(namespace, member.label);
+      const entity = candidate.find((e) => e.entityId === entityId);
+      const present = entity ? physical.get(entity.physicalTableName) : null;
+      if (
+        !entity ||
+        live.some((e) => e.entityId === entityId) ||
+        !present ||
+        !otherType(present, entity.columns)
+      )
+        return member;
+      // Review F4: lines, links and sets name the record type by its label.
+      if (members.length > 1) {
+        stop = { status: 'twoSteps', label: member.label };
+        return member;
+      }
+      for (let n = 2; n <= LABEL_KEY_MAXIMUM_SUFFIX; n += 1) {
+        const key = labelKeyFor(member.label, n);
+        const id = recordTypeEntityId(namespace, member.label, key);
+        if (declaredIds.has(id) || chosen.has(id)) continue;
+        // Review F2: a numbered table is taken when it has no column of
+        // another type than the record type compiled under that number.
+        const table = physical.get(physicalNameFor('table', id));
+        if (table) {
+          const compiled = input.numbered?.get(id);
+          if (!compiled) {
+            stop = {
+              status: 'compile',
+              change: rebuilt(input.change, [{ ...member, key }]),
+              entityId: id,
+            };
+            return member;
+          }
+          if (otherType(table, compiled.columns)) continue;
+        }
+        chosen.add(id);
+        keyed = true;
+        return { ...member, key };
+      }
+      stop = { status: 'exhausted', label: member.label };
+      return member;
+    }
+    return member;
+  });
+  if (stop !== null) return stop;
+  if (!keyed) return { status: 'unchanged' };
+  return { status: 'keyed', change: rebuilt(input.change, next) };
+}
+
+/** `members` in the shape of `change` (a set stays a set). */
+function rebuilt(
+  change: CustomizationPatch,
+  members: readonly SingleCustomizationPatch[],
+): CustomizationPatch {
+  return change.kind === 'changeSet'
+    ? { ...change, patches: members as never }
+    : members[0]!;
+}
+
+function membersOf(
+  change: CustomizationPatch,
+): readonly SingleCustomizationPatch[] {
+  return change.kind === 'changeSet'
+    ? (change.patches as readonly SingleCustomizationPatch[])
+    : [change];
+}

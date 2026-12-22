@@ -528,7 +528,13 @@ test('the staff worker recovers a killed pass, never trusts a forged admission, 
         lines.get(resumed.patchId)!.label,
         'Staff role recovery resumed',
       );
-      assert.equal(lines.get(killed.patchId)?.status, 'APPROVED');
+      // OWNER-JOURNEYS-5 (merged in BATCH-250B): an approved request whose
+      // activation verified reads LIVE; the recovered field went live above.
+      assert.equal(lines.get(killed.patchId)?.status, 'LIVE');
+      assert.equal(
+        lines.get(killed.patchId)!.sentence,
+        'Live: approved and made live by the staff worker.',
+      );
       assert.equal(
         lines.get(killed.patchId)!.label,
         'New field Killed dock note',

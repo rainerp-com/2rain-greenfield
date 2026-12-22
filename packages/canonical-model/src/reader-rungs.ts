@@ -161,6 +161,7 @@ import {
   DOCUMENT_POSTING_OPERATION_READER,
   STOCK_COST_OBJECT_OPERATION_READER,
 } from './document-posting.js';
+import { PERMISSION_BY_NAME_OPERATION_READER } from './permission-by-name.js';
 import { DOCUMENT_TAX_OPERATION_READER } from './document-tax.js';
 import {
   CUSTOMER_DECISION_SURFACE_READER,
@@ -263,9 +264,23 @@ import {
   WORKFLOW_SURFACE_FLOOR,
 } from './workflows.js';
 
-function rungTable<Name extends string>(
+/**
+ * One family's rungs. LABOUR-COST-1 (owner ruling 6): two entries with the
+ * same rung are refused, so a runtime that reads one feature and not the
+ * other can never pass the floor of both.
+ */
+export function rungTable<Name extends string>(
   table: Record<Name, number>,
 ): Readonly<Record<Name, number>> {
+  const seen = new Map<number, string>();
+  for (const [name, rung] of Object.entries(table) as [string, number][]) {
+    const other = seen.get(rung);
+    if (other !== undefined)
+      throw new Error(
+        `reader rung ${rung} is taken twice in one family: ${other} and ${name}`,
+      );
+    seen.set(rung, name);
+  }
   return Object.freeze(table);
 }
 
@@ -393,6 +408,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   TARGET_ISSUE_OPERATION_READER,
   LINE_COST_OBJECT_OPERATION_READER,
   STOCK_COST_OBJECT_OPERATION_READER,
+  PERMISSION_BY_NAME_OPERATION_READER,
   RECOGNITION_OPERATION_READER,
   LINE_FILL_OPERATION_READER,
   LINE_FILL_APPEND_OPERATION_READER,

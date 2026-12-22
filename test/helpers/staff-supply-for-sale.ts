@@ -7,6 +7,13 @@ import { staffDocumentGateway } from './staff-document-stock.js';
 import { publishInflowDesign } from './staff-fresh-inflow.js';
 import type { planningSession } from './staff-planning-session.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
+import { linesOf, yesterdayNoon } from './from-blank-journey.js';
+import {
+  assertColumns,
+  assertShownRows,
+  RECEIVE_PREVIEW_COLUMNS,
+  type StaffPages,
+} from './staff-record-pages.js';
 
 const ns = 'northstar.app:';
 const order = 'custom_source_requests';
@@ -57,8 +64,10 @@ export async function publishSupplyForSale(
     books: Awaited<ReturnType<typeof enrolBuilderBooks>>,
     item: string,
     check: Check,
+    // OWNER-JOURNEYS-3: every entry, step and the receipt on the signed-in
+    // pages, its preview read from the page.
+    pages?: StaffPages,
   ) => {
-    const { create, invoke } = await staffStockCommands(f, handle);
     const scope = [tenantId, environmentId, f.company];
     const movements = async () =>
       (
@@ -76,6 +85,79 @@ export async function publishSupplyForSale(
       [],
       'stock existed before the first receipt',
     );
+    const operationId = ns + 'operation.' + receive;
+    const confirmedMovement = async (
+      id: string,
+      line: string,
+      request: string,
+    ) => {
+      const stored = await movements();
+      assert.equal(
+        stored.length,
+        1,
+        'expected exactly one confirmed incoming movement',
+      );
+      const movement = stored[0]!.movement_id as string;
+      assert.deepEqual(
+        stored,
+        [
+          {
+            movement_id: movement,
+            operation_id: operationId,
+            source_entity_id: ns + 'entity.' + receipt,
+            source_record_id: id,
+            source_line_id: line,
+            cost_object_entity_id: ns + 'entity.' + order,
+            cost_object_record_id: request,
+            item_id: item,
+            location_id: f.locationId,
+            base_unit_id: 'EA',
+            effect: 'receive',
+            quantity: '10',
+          },
+        ],
+        'the opening stock came from another route',
+      );
+      await check(0, 0, 10);
+      return movement;
+    };
+    if (pages) {
+      const { request, id, line } = await enterSupplyOnPages(
+        f,
+        pages,
+        item,
+        check,
+      );
+      await books.enable(operationId);
+      await pages.record('Arrivals', id);
+      const received = await pages.command('Receive stock', operationId);
+      assert.ok(received.preview, 'Receive stock showed no preview');
+      // OWNER-JOURNEYS-4: each value under its heading; records by the label a person reads.
+      assertColumns(received.preview.columns, RECEIVE_PREVIEW_COLUMNS);
+      assertShownRows(
+        received.preview.rows,
+        [
+          [
+            'Seal kit (PART-AX19)',
+            'North depot (NORTH)',
+            '10',
+            'EA',
+            'Purchase 1',
+            'CAD 2.5',
+            'complete',
+            'CAD 25.00',
+            '0/1',
+          ],
+        ],
+        'the receipt page did not show the value of the actual price',
+      );
+      await check(10, 0, 0);
+      assert.deepEqual(await movements(), [], 'the preview moved stock');
+      await received.confirm();
+      await received.retry();
+      return confirmedMovement(id, line, request);
+    }
+    const { create, invoke } = await staffStockCommands(f, handle);
     const supplier = await create('party', {
       number: 'S-01',
       name: 'Supplier A',
@@ -141,7 +223,6 @@ export async function publishSupplyForSale(
       recordId: id,
       expectedRevision: 1,
     });
-    const operationId = ns + 'operation.' + receive;
     await books.enable(operationId);
     const { entry, operationGateway, operationMediation } =
       await staffDocumentGateway(f, handle);
@@ -196,34 +277,84 @@ export async function publishSupplyForSale(
       posted.trust,
       'receipt posted twice',
     );
-    const stored = await movements();
-    assert.equal(
-      stored.length,
-      1,
-      'expected exactly one confirmed incoming movement',
-    );
-    const movement = stored[0]!.movement_id as string;
-    assert.deepEqual(
-      stored,
-      [
-        {
-          movement_id: movement,
-          operation_id: operationId,
-          source_entity_id: ns + 'entity.' + receipt,
-          source_record_id: id,
-          source_line_id: line,
-          cost_object_entity_id: ns + 'entity.' + order,
-          cost_object_record_id: request,
-          item_id: item,
-          location_id: f.locationId,
-          base_unit_id: 'EA',
-          effect: 'receive',
-          quantity: '10',
-        },
-      ],
-      'the opening stock came from another route',
-    );
-    await check(0, 0, 10);
-    return movement;
+    return confirmedMovement(id, line, request);
   };
+}
+
+/** OWNER-JOURNEYS-3: the supplier, the request and the delivery on pages. */
+async function enterSupplyOnPages(
+  f: BrowserStaffFixture,
+  pages: StaffPages,
+  item: string,
+  check: Check,
+) {
+  const supplier = await pages.createRecord('Customers and suppliers', {
+    party_number: 'S-01',
+    party_name: 'Supplier A',
+  });
+  const here = { search: 'North depot', id: f.locationId };
+  const product = { search: 'Seal kit', id: item };
+  const request = await pages.enterDocument(
+    'Source requests',
+    order,
+    {
+      values: { name: 'Purchase 1', currency: 'CAD' },
+      links: {
+        location: here,
+        supplier: { search: 'Supplier A', id: supplier },
+      },
+    },
+    [
+      {
+        values: {
+          description: 'Ten pieces',
+          requested: '10',
+          unit: 'EA',
+          unit_rate: '3',
+          amount: '30',
+        },
+        links: { product },
+      },
+    ],
+  );
+  const [requestLine] = await linesOf(f, order, request);
+  assert.ok(requestLine, 'the request line was not saved');
+  await pages.record('Source requests', request);
+  await pages.step('Open', ns + 'operation.' + order + '_action_open');
+  await check(10, 0, 0);
+  const id = await pages.enterDocument(
+    'Arrivals',
+    receipt,
+    {
+      values: {
+        name: 'Delivery 1',
+        currency: 'CAD',
+        received_at: yesterdayNoon(),
+      },
+      links: { location: here, source: { search: 'Purchase 1', id: request } },
+    },
+    [
+      {
+        values: {
+          description: 'Ten pieces',
+          arrived: '10',
+          unit_cost: '2.5',
+          unit: 'EA',
+        },
+        links: {
+          product,
+          stock_location: here,
+          origin: { search: 'Ten pieces', id: requestLine },
+        },
+      },
+    ],
+  );
+  const [line] = await linesOf(f, receipt, id);
+  assert.ok(line, 'the delivery line was not saved');
+  await pages.record('Arrivals', id);
+  await pages.step(
+    'Mark ready',
+    ns + 'operation.' + receipt + '_action_mark_ready',
+  );
+  return { request, id, line };
 }

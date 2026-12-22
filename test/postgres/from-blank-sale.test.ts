@@ -1,10 +1,8 @@
 // postgres-suite: postgres-10 (estimate 694 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { enrolBuilderBooks } from '../helpers/builder-stock-books.js';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
 import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';
@@ -12,18 +10,20 @@ import { staffAppliedReceipt } from '../helpers/staff-applied-receipt.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { publishThroughReview } from '../helpers/staff-customer-credit.js';
 import { grantStock, stockList } from '../helpers/staff-fulfilled-sale.js';
-import {
-  staffBillingCommands,
-  staffIssuedInvoice,
-} from '../helpers/staff-issued-invoice.js';
+import { issueInvoiceOnPages } from '../helpers/staff-issued-invoice.js';
 import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import {
   assertEnrolledAuthor,
   ownerOnlySession,
   planGrant,
 } from '../helpers/staff-planning-session.js';
-import { createMaterial, field } from '../helpers/staff-preview-client.js';
-import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+import { field } from '../helpers/staff-preview-client.js';
+import {
+  assertColumns,
+  assertShownRows,
+  staffPages,
+  TAKE_PREVIEW_COLUMNS,
+} from '../helpers/staff-record-pages.js';
 import {
   checkStockChoices,
   prepareStockAccounts,
@@ -36,8 +36,16 @@ import { publishSupplyForSale } from '../helpers/staff-supply-for-sale.js';
 // the customer receipt, then the supply plan and priced receipt that bring
 // the stock in, each approved by an invited second person. The owner receives
 // 10 units at CAD 2.50, ships 6, invoices CAD 33.06, receives the payment and
-// applies it. Every step that is not a signed-in request is a named debt; the
-// exact set is asserted at the end.
+// applies it. OWNER-JOURNEYS-3/4: the documents, their steps, both Tasks,
+// the product and each Issue are pressed on pages of the deployed ERP
+// (staff-record-pages.ts, scripts off), each preview read from its page; the
+// first location, payment entry, open balances and the company-page tasks
+// are signed-in form posts the test assembles from a served form
+// (owner-clicks-sale clicks them all, the first location since the
+// review round of OWNER-JOURNEYS-4). The designs posted by the test, the
+// ids it reads from storage for the reviewer and each design, and the
+// operator and fixture steps are named debts; the exact set and count of
+// each is asserted at the end.
 test('from a blank company, a signed-in owner sets up and runs a sale', async (t) => {
   const clock = phaseClock();
   const ns = 'northstar.app:';
@@ -50,6 +58,8 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
       await assertEnrolledAuthor(session);
       const { handle, visit, builder, actor, pool, tenantId, environmentId } =
         session;
+      const pages = await staffPages(f, visit);
+      t.after(() => pages.close());
 
       clock.mark('sign-in and invitation');
       // Order with stock issue and invoice, approved and activated.
@@ -170,50 +180,63 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
 
       clock.mark('books setup');
       // Receive 10 units at CAD 2.50.
-      const item = await createMaterial(f, handle);
+      const item = await pages.createItem();
       const check = stockList(f, visit, item);
-      await books.check('receipt', await incoming(books, item, check));
+      await books.check('receipt', await incoming(books, item, check, pages));
 
       clock.mark('receive');
       // Order 6 for CAD 33.06 and ship them.
-      const { create, invoke } = await staffStockCommands(f, handle);
-      const customer = await create('party', {
-        number: 'C-01',
-        name: 'Customer A',
+      const customer = await pages.createRecord('Customers and suppliers', {
+        party_number: 'C-01',
+        party_name: 'Customer A',
       });
-      const order = await create(
+      const order = await pages.enterDocument(
+        'Dispatch orders',
         local,
-        { name: 'Order 1', currency: 'CAD' },
-        { location: f.locationId, customer },
-      );
-      await create(
-        local + '_lines',
         {
-          description: 'Six pieces',
-          line_number: '1',
-          requested: '6',
-          quote: '1.23',
-          charge: '33.06',
-          batch_size: '8',
+          values: { name: 'Order 1', currency: 'CAD' },
+          links: {
+            location: { search: 'North depot', id: f.locationId },
+            customer: { search: 'Customer A', id: customer },
+          },
         },
-        { parent: order, product: item },
+        [
+          {
+            values: {
+              description: 'Six pieces',
+              requested: '6',
+              quote: '1.23',
+              charge: '33.06',
+              batch_size: '8',
+            },
+            links: { product: { search: 'Seal kit', id: item } },
+          },
+        ],
       );
-      await invoke(local + '_action_open', {
-        recordId: order,
-        expectedRevision: 1,
-      });
+      await pages.record('Dispatch orders', order);
+      await pages.step('Open', ns + 'operation.' + local + '_action_open');
       await check(0, 6, 10);
-      const gateway = await staffBillingCommands(f, handle);
-      const slip = (
-        await gateway.invoke({
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          operationId: stock.takeOperationId,
-          input: { recordId: order },
-          confirmationGrant: null,
-          idempotencyKey: randomUUID(),
-        })
-      ).readBack?.recordId;
+      // "Take entries from stock" prepares the slip; nothing moves yet.
+      const take = await pages.task(
+        'Take entries from stock',
+        ns + 'action.' + local + '_lines_stock_draft_take',
+      );
+      // OWNER-JOURNEYS-4 (review M3): the review page is read before it is
+      // confirmed, and the last page says the Task is done.
+      assert.match(
+        take.shown[1] ?? '',
+        /Prepare a slip of the entries on these lines\. Nothing leaves stock until a person confirms the slip\./u,
+        'the Take entries review page did not say what it prepares',
+      );
+      assert.match(take.shown.at(-1) ?? '', /Take entries from stock: done/u);
+      await pages.record('Dispatch orders', order);
+      await pages.follow('Open entries slip', 'main');
+      const slip = new URL(
+        pages.here(),
+        'https://erp.invalid',
+      ).searchParams.get('record');
       assert.ok(slip, 'the owner could not prepare the shipment');
+      await check(0, 6, 10);
       await books.enable(stock.issueOperationId);
       // The owner named cost of sales when enabling the sale action; every
       // sale slot is now fixed.
@@ -225,22 +248,37 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
         accounts,
         'assigned',
       );
-      const { review, grant: shipment } = await gateway.entry.run({}, (view) =>
-        gateway.operationGateway.prepareIssueConfirmation(
-          view,
-          stock.issueOperationId,
-          slip,
-          f.company,
-        ),
+      await pages.open(pages.here(), 'the slip');
+      const shipment = await pages.command(
+        'Take from stock',
+        stock.issueOperationId,
       );
-      assert.match(review.summary, /Debit cost of sales and credit inventory/u);
-      await gateway.invoke({
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId: stock.issueOperationId,
-        input: review.input,
-        confirmationGrant: shipment,
-        idempotencyKey: randomUUID(),
-      });
+      assert.ok(shipment.preview, 'Take from stock showed no preview');
+      // OWNER-JOURNEYS-4: the headings a person reads above each value.
+      assertColumns(shipment.preview.columns, TAKE_PREVIEW_COLUMNS);
+      assert.match(
+        shipment.preview.summary,
+        /Debit cost of sales and credit inventory/u,
+      );
+      // Six of the ten received at CAD 2.50: CAD 15.00 leaves inventory.
+      assertShownRows(
+        shipment.preview.rows,
+        [
+          [
+            'Seal kit (PART-AX19)',
+            'North depot (NORTH)',
+            '6',
+            'EA',
+            'Order 1',
+            'complete',
+            'CAD -15.00',
+            '0/1',
+          ],
+        ],
+        'the shipment page did not show six units at their received value',
+      );
+      await check(0, 6, 10);
+      await shipment.confirm();
       const shipped = await pool.query<{ movement_id: string }>(
         `SELECT movement_id FROM platform.inventory_movement_facts
          WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3
@@ -253,14 +291,22 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
 
       clock.mark('order and ship');
       // Invoice CAD 33.06, then receive and apply the customer's payment.
-      const invoice = await staffIssuedInvoice(f, handle, order, customer);
+      const invoice = await issueInvoiceOnPages(
+        f,
+        session,
+        pages,
+        order,
+        customer,
+      );
       await staffAppliedReceipt(
         f,
         session,
         invoice,
         customer,
         accounts,
-        'form',
+        'page',
+        undefined,
+        pages,
       );
       assert.deepEqual(
         await netByRole(f),
@@ -283,10 +329,20 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
   );
   t.diagnostic(JSON.stringify(clock.seconds));
   // The scoreboard. Delete a line here when its step becomes signed-in.
-  assertDebts(debts, [
-    'operatorInstallsTenantWithCompany',
-    'operatorInvitesFirstOwner',
-    'serviceSendsOwnerCommand',
-    'fixtureHostsStaffDraftWriter',
-  ]);
+  t.diagnostic('debts: ' + JSON.stringify(debts.counts()));
+  // OWNER-JOURNEYS-4 (ruling 3): every step not done by the owner on a
+  // page, by name and counted. The first two are the hosting company's.
+  // fixtureHostsStaffDraftWriter: save and Send for review run on the
+  // production drafting service inside the test's own ERP listener, and the
+  // fixture runs the worker's request step (one save and one submit per
+  // design); as deployed by default (no-storage) these designs could not be
+  // sent for review at all (from-blank-debts.ts).
+  assertDebts(debts, {
+    operatorInstallsTenantWithCompany: 1,
+    operatorInvitesFirstOwner: 1,
+    fixtureHostsStaffDraftWriter: 8,
+    designsPostedNotClicked: 4,
+    reviewerIdReadFromStorage: 1,
+    designChosenByStoredId: 4,
+  });
 });

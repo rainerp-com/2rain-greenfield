@@ -4,36 +4,36 @@
   "entries": [
     {
       "name": "repo-move-owner-rainerp-com-dropped",
-      "claim": "A CI tier run URL under the former rainerp-com owner is still accepted.",
+      "claim": "A CI tier run URL under the current repository, rainerp-com/2rain-greenfield, is accepted.",
       "file": "scripts/check-record-ci-tier.mjs",
       "original": "/^CI tier: (?:quick|full) https:\\/\\/github\\.com\\/(?:arpabove\\/arp|(?:AnserBeg|rainerp-com)\\/2rain-greenfield)",
       "replacement": "/^CI tier: (?:quick|full) https:\\/\\/github\\.com\\/(?:arpabove\\/arp|AnserBeg\\/2rain-greenfield)",
       "test": {
         "files": ["test/architecture/ci-tiers.test.ts"],
-        "namePattern": "a CI tier run URL names arpabove/arp or a former address and no other"
+        "namePattern": "a CI tier run URL names the current repository or a former address and no other"
       },
       "kills": [
         {
           "file": "test/architecture/ci-tiers.test.ts",
-          "name": "a CI tier run URL names arpabove/arp or a former address and no other (REPO-MOVE)",
+          "name": "a CI tier run URL names the current repository or a former address and no other (REPO-MOVE)",
           "expected": "1 !== 0"
         }
       ]
     },
     {
       "name": "repo-move-arpabove-dropped",
-      "claim": "A CI tier run URL under the current repository, arpabove/arp, is accepted.",
+      "claim": "A CI tier run URL under the former address arpabove/arp is still accepted.",
       "file": "scripts/check-record-ci-tier.mjs",
       "original": "/^CI tier: (?:quick|full) https:\\/\\/github\\.com\\/(?:arpabove\\/arp|(?:AnserBeg|rainerp-com)\\/2rain-greenfield)",
       "replacement": "/^CI tier: (?:quick|full) https:\\/\\/github\\.com\\/(?:AnserBeg|rainerp-com)\\/2rain-greenfield",
       "test": {
         "files": ["test/architecture/ci-tiers.test.ts"],
-        "namePattern": "a CI tier run URL names arpabove/arp or a former address and no other"
+        "namePattern": "a CI tier run URL names the current repository or a former address and no other"
       },
       "kills": [
         {
           "file": "test/architecture/ci-tiers.test.ts",
-          "name": "a CI tier run URL names arpabove/arp or a former address and no other (REPO-MOVE)",
+          "name": "a CI tier run URL names the current repository or a former address and no other (REPO-MOVE)",
           "expected": "1 !== 0"
         }
       ]
