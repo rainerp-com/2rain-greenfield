@@ -75,6 +75,35 @@ function recordTypeNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]!}`;
 }
 
+/** STAFF-PUBLISH-SET-1: a set's changes, design by design, or undefined. */
+function designsOf(
+  record: Record<string, unknown>,
+): Record<string, unknown>[][] | undefined {
+  if (!Array.isArray(record.designs) || !Array.isArray(record.patches))
+    return undefined;
+  const patches = record.patches as Record<string, unknown>[];
+  let at = 0;
+  return record.designs.map((design: unknown) => {
+    const changes = (design as { changes?: unknown } | null)?.changes;
+    const from = at;
+    at += typeof changes === 'number' ? changes : 0;
+    return patches.slice(from, at);
+  });
+}
+
+/**
+ * STAFF-PUBLISH-SET-1: the title of every design a set holds, in order, as
+ * its author ticked them; undefined for any other change.
+ */
+export function designSetTitles(change: unknown): string[] | undefined {
+  if (typeof change !== 'object' || change === null) return undefined;
+  return designsOf(change as Record<string, unknown>)?.map((patches) =>
+    customizeChangeTitle(
+      patches.length === 1 ? patches[0] : { kind: 'changeSet', patches },
+    ),
+  );
+}
+
 /** The title of one change, from its parsed payload. */
 export function customizeChangeTitle(change: unknown): string {
   if (typeof change !== 'object' || change === null)
@@ -82,22 +111,15 @@ export function customizeChangeTitle(change: unknown): string {
   const record = change as Record<string, unknown>;
   if (record.kind === 'changeSet' && Array.isArray(record.patches)) {
     // STAFF-PUBLISH-SET-1: a set of saved designs is named by its designs.
-    if (Array.isArray(record.designs)) {
-      let at = 0;
-      const names = record.designs.map((design: unknown) => {
-        const changes = (design as { changes?: unknown } | null)?.changes;
-        const from = at;
-        at += typeof changes === 'number' ? changes : 0;
-        const first = (record.patches as unknown[])[from] as
-          Record<string, unknown> | undefined;
-        return (
-          (first?.kind === 'addRecordType' && text(first.label)) ||
-          (first && memberTitle(first)) ||
-          'Unnamed'
-        );
-      });
-      return `${names.join(', ')}: ${String(names.length)} designs in one review`;
-    }
+    const designs = designsOf(record);
+    if (designs)
+      return `${designs
+        .map(([first]) =>
+          first?.kind === 'addRecordType'
+            ? (text(first.label) ?? 'Unnamed')
+            : ((first && memberTitle(first)) ?? 'Unnamed'),
+        )
+        .join(', ')}: ${String(designs.length)} designs in one review`;
     const members = record.patches.filter(
       (member): member is Record<string, unknown> =>
         typeof member === 'object' && member !== null,

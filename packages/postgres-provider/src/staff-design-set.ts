@@ -38,6 +38,7 @@ import {
   callStaffReviewFunction,
   isStaffRequest,
   withTrustedRequestRead,
+  withTrustedRequestTransaction,
 } from './request-context.js';
 
 type Context = ReturnType<typeof trustedContextForRequestRuntimeView>;
@@ -210,11 +211,14 @@ export async function designSetRefusal(
   const refused = designSetProblem(parent.authored, parts);
   return refused === null
     ? null
-    : {
-        kind: 'notAdmitted',
-        message: `“${customizeChangeTitle(parts[refused]!.change)}” cannot be sent for review by itself, so it cannot be sent in a set. Nothing was sent.`,
-      };
+    : { kind: 'notAdmitted', message: notInASet(parts[refused]!) };
 }
+
+/** The one sentence for a design no set may hold. */
+const notInASet = ({ change }: DesignPart) =>
+  change.kind === 'saveStaffRole'
+    ? `“${customizeChangeTitle(change)}” is a staff role. A role is always reviewed by itself; send it on its own.`
+    : `“${customizeChangeTitle(change)}” cannot be sent for review by itself, so it cannot be sent in a set. Nothing was sent.`;
 
 /**
  * A design saved again makes every set that holds its earlier version stale.
@@ -264,6 +268,21 @@ const SAVED_DESIGNS_SHOWN = 12;
  * for review: the newest of each name, never a set of others or a role.
  */
 export async function staffSavedDesigns(
+  pool: Pool,
+  context: Context,
+  releaseId: string,
+): Promise<readonly StaffSavedDesign[]> {
+  return withTrustedRequestTransaction(pool, context, async (client) => {
+    const { rows } = await client.query<{ revision: string }>(
+      `SELECT app_package_revision_id AS revision FROM platform.tenant_releases
+        WHERE tenant_id = $1 AND environment_id = $2 AND release_id = $3`,
+      [context.tenantId, context.environmentId, releaseId],
+    );
+    return rows[0] ? listSavedDesigns(client, context, rows[0].revision) : [];
+  });
+}
+
+async function listSavedDesigns(
   client: PoolClient,
   context: Context,
   parentRevisionId: string,
@@ -478,6 +497,10 @@ export function staffDesignSet(
     const authored = canonicalAuthoredProjection(
       parseNormalizedApplicationPackageJson(source.definition),
     );
+    // Asked again when the set is saved, sent and prepared; asked here so
+    // nothing is saved for a set that could never be sent.
+    const problem = designSetProblem(authored, parts);
+    if (problem !== null) return refused(notInASet(parts[problem]!));
     if (!(await designSetReadable(queries, view, authored, parts)))
       return refused(
         'You can no longer open a record type one of these designs names, so the set cannot be sent.',

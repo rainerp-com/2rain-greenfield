@@ -4425,7 +4425,21 @@ export function renderStaffDesignSet(
     form,
     result.status === 'preview' ? changeSetEffects(result.effects) : '',
   );
-  return renderPage(stylesheetHref, page.title, page.body, '', page.status);
+  const shown = renderPage(
+    stylesheetHref,
+    page.title,
+    page.body,
+    '',
+    page.status,
+  );
+  // As the ERP's own pages do: no request for an icon that is not there.
+  return Object.freeze({
+    ...shown,
+    html: shown.html.replace(
+      '</head>',
+      '<link rel="icon" href="data:,"></head>',
+    ),
+  });
 }
 
 export function renderStaffActivationSettings(

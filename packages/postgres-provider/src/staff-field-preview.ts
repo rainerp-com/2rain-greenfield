@@ -613,17 +613,7 @@ export function staffFieldPreview(
           )),
           ...(await ownApprovedChanges(client, context)),
         ];
-        // STAFF-PUBLISH-SET-1: the author's saved designs not out for review,
-        // and the one this page builds on.
-        const { rows: live } = await client.query<{ revision: string }>(
-          `SELECT app_package_revision_id AS revision FROM platform.tenant_releases
-            WHERE tenant_id = $1 AND environment_id = $2 AND release_id = $3`,
-          [context.tenantId, context.environmentId, view.release.releaseId],
-        );
-        const designs =
-          drafts?.submit && live[0]
-            ? await staffSavedDesigns(client, context, live[0].revision)
-            : [];
+        // STAFF-PUBLISH-SET-1: the saved design this page builds on.
         const on = target.on
           ? await savedDesignBase(
               client,
@@ -634,7 +624,6 @@ export function staffFieldPreview(
           : undefined;
         if (on === null) return null;
         return {
-          designs,
           on,
           givenUp,
           definition,
@@ -778,8 +767,13 @@ export function staffFieldPreview(
             sourceLabel: pick.sourceLabel,
           });
       }
+      // Like the request lines above, read beside the page's snapshot: the
+      // status function writes the session's last activity.
+      const savedDesigns = drafts?.submit
+        ? await staffSavedDesigns(pool, context, view.release.releaseId)
+        : [];
       const choices = {
-        ...(source.designs.length && { savedDesigns: source.designs }),
+        ...(savedDesigns.length && { savedDesigns }),
         ...(onParts.length && {
           builtOn: onParts.map(({ change }) => customizeChangeTitle(change)),
         }),

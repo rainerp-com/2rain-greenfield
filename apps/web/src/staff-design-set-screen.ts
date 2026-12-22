@@ -108,7 +108,7 @@ export function designSetPage(
     title: 'Review together',
     status: 200,
     body:
-      `<h1>Review ${count} designs together</h1><section class="panel"><h2>In this order</h2>${list(result.titles)}</section>` +
+      `<h1>Review ${count} designs together</h1><section class="panel"><p>This review holds ${count} designs. They go live together or not at all, in this order:</p>${list(result.titles)}</section>` +
       effects +
       `<section class="panel" data-design-set-text><h2>What the reviewer reads</h2><pre>${escapeHtml(result.text)}</pre></section>` +
       (result.token

@@ -24,7 +24,10 @@ import {
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import type pg from 'pg';
-import { customizeChangeTitle } from '@north-star/postgres-provider/change-title';
+import {
+  customizeChangeTitle,
+  designSetTitles,
+} from '@north-star/postgres-provider/change-title';
 
 function field(value: unknown, limit: number): string {
   check(
@@ -50,6 +53,22 @@ export function customizeDecisionTitle(terms: unknown): string | undefined {
   return customizeChangeTitle(
     changes.length === 1 ? changes[0] : { kind: 'changeSet', patches: changes },
   );
+}
+/**
+ * STAFF-PUBLISH-SET-1: for each reviewed target the designs its one change
+ * holds, in order, read from the terms the reviewer signs; null for a target
+ * that is no set of designs.
+ */
+export function decisionDesigns(terms: unknown): (string[] | null)[] {
+  const targets = (terms as { targets?: unknown } | null)?.targets;
+  if (!Array.isArray(targets)) return [];
+  return targets.map((target: unknown) => {
+    const patches = (target as { patches?: unknown } | null)?.patches;
+    return Array.isArray(patches) && patches.length === 1
+      ? (designSetTitles((patches[0] as { change?: unknown } | null)?.change) ??
+          null)
+      : null;
+  });
 }
 /**
  * BATCH-250B (OWNER-JOURNEYS-5 review R9): how many pending Customize rows one
@@ -639,7 +658,8 @@ export class StaffIdentity {
         ],
       );
       check(rows[0]);
-      return rows[0];
+      const designs = decisionDesigns(rows[0].terms);
+      return designs.some(Boolean) ? { ...rows[0], designs } : rows[0];
     });
   }
   async begin(

@@ -261,11 +261,3 @@ export function designSetReads(
   }
   return [...reads];
 }
-
-/** What the author and the reviewer read above a set's changes. */
-export function designSetText(titles: readonly string[]): string {
-  return [
-    `This review holds ${String(titles.length)} designs. They go live together or not at all, in this order:`,
-    ...titles.map((title, index) => `${String(index + 1)}. ${title}`),
-  ].join('\n');
-}

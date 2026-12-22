@@ -67,6 +67,13 @@ export const designTitlePattern = (name: string) =>
  */
 const PREPARE_WAIT = 180_000;
 
+/** Save draft on the previewed design. */
+async function save(o: OwnerClicks, name: string) {
+  await o.press('Save draft', COMPILE_WAIT);
+  const saved = await o.text();
+  assert.match(saved, /Draft saved for review/u, name + ' not saved: ' + saved);
+}
+
 /**
  * Save draft, then Send for review, on the previewed design; then wait on
  * the design's request line, which changes by itself (review round, ruling
@@ -78,9 +85,7 @@ const PREPARE_WAIT = 180_000;
  */
 async function saveAndSend(o: OwnerClicks, name: string, title: string) {
   assert.match(title, designTitlePattern(name), 'a malformed expected title');
-  await o.press('Save draft', COMPILE_WAIT);
-  const saved = await o.text();
-  assert.match(saved, /Draft saved for review/u, name + ' not saved: ' + saved);
+  await save(o, name);
   await o.press('Send for review');
   const sent = await o.text();
   assert.match(sent, /Sent for review/u, name + ' not sent: ' + sent);
@@ -91,6 +96,11 @@ async function saveAndSend(o: OwnerClicks, name: string, title: string) {
     /The change you just sent appears here in a moment; this list changes by itself\./u,
     name + ': the sent page does not say the list fills itself in: ' + sent,
   );
+  return untilReady(o, name, title);
+}
+
+/** Watches the request line on Customize until it is ready on Decisions. */
+async function untilReady(o: OwnerClicks, name: string, title: string) {
   let line: string | undefined;
   const sentAt = Date.now();
   for (const deadline = sentAt + PREPARE_WAIT; ;) {
@@ -145,8 +155,14 @@ async function saveAndSend(o: OwnerClicks, name: string, title: string) {
 export async function clickRecordDesign(
   o: OwnerClicks,
   design: ClickedRecordDesign,
+  /** STAFF-PUBLISH-SET-1: saved only, maybe built on a saved design. */
+  keep?: { readonly on?: string },
 ) {
   await openBuilder(o);
+  if (keep?.on) {
+    await o.press('Build on ' + keep.on);
+    assert.match(await o.text(), /Building on your saved designs/u);
+  }
   const form = () => o.form('Preview record');
   await o.reveal('New record with lines');
   await o.fill('Record type name', design.name, form());
@@ -191,7 +207,48 @@ export async function clickRecordDesign(
     }
     await o.press('Preview record');
   }
+  if (keep) {
+    await save(o, design.name);
+    return design.title;
+  }
   return saveAndSend(o, design.name, design.title);
+}
+
+/**
+ * STAFF-PUBLISH-SET-1: on Customize the owner ticks these saved designs,
+ * reads them in order with the text the reviewer reads, and sends them as
+ * one review; then waits on its one request line as for a single design.
+ */
+export async function clickTogether(
+  o: OwnerClicks,
+  designs: readonly { readonly name: string; readonly title: string }[],
+) {
+  await openBuilder(o);
+  const panel = o.form('Review together');
+  for (const { title } of designs) await o.tick(title, panel);
+  await o.press('Review together', COMPILE_WAIT);
+  const count = String(designs.length);
+  assert.equal(await o.heading(), 'Review ' + count + ' designs together');
+  assert.ok(
+    (await o.text()).includes(
+      'This review holds ' +
+        count +
+        ' designs. They go live together or not at all, in this order: ' +
+        designs.map(({ title }) => title).join(' '),
+    ),
+    'the review page does not list the designs in order: ' + (await o.text()),
+  );
+  await o.press('Send these ' + count + ' designs as one review');
+  assert.equal(await o.heading(), 'Sent for review');
+  await o.press('Back to Customize');
+  return untilReady(
+    o,
+    designs[0]!.name,
+    designs.map(({ name }) => name).join(', ') +
+      ': ' +
+      count +
+      ' designs in one review',
+  );
 }
 
 /** A supplier bill against a priced receipt (the Builder's charge form). */
@@ -342,6 +399,8 @@ export async function approveOnDecisions(
   page: Page,
   title: string,
   own: boolean,
+  /** STAFF-PUBLISH-SET-1: the designs the review must list, in order. */
+  designs: readonly string[] = [],
 ) {
   const pick = await pendingRow(page, title);
   await pick.click();
@@ -350,6 +409,11 @@ export async function approveOnDecisions(
     .locator('#terms')
     .getByText('Proposed changes', { exact: true })
     .waitFor();
+  assert.deepEqual(
+    await page.locator('#terms [data-designs] li').allInnerTexts(),
+    designs,
+    'the review does not list the designs it is about',
+  );
   if (own) {
     const note = page.locator('#terms [data-own-approval]');
     await note.waitFor();

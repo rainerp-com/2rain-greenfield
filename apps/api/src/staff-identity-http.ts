@@ -176,7 +176,7 @@ form.addEventListener('submit',async event=>{
         paragraph(scope,'Tenant',terms.tenant);paragraph(scope,'Environment',terms.environment);
         paragraph(scope,'Company',terms.company||'All companies');paragraph(scope,'Outcome',terms.outcome);preview.append(scope);
         let own=0;
-        for(const item of terms.targets){
+        for(const [index,item] of terms.targets.entries()){
           const heading=document.createElement('h2'),facts=document.createElement('dl');
           heading.textContent=selected.textContent;
           preview.append(heading);
@@ -194,6 +194,12 @@ form.addEventListener('submit',async event=>{
               line.textContent=' In the last 30 days '+(gone.name||gone.person)+' was '+gone.how+' by '+(gone.byName||gone.by||'an operator')+' at '+gone.at+'.';help.append(line);}
             if(item.ownApproval.draftedBy==='assistant')note.append(document.createTextNode(' The assistant drafted this change for you; it counts as your own.'));
             preview.append(note,help);}
+          // STAFF-PUBLISH-SET-1: the designs this one decision is about.
+          const designs=result.designs?.[index];
+          if(designs){const held=document.createElement('p'),list=document.createElement('ol');list.setAttribute('data-designs','');
+            held.textContent='This review holds '+designs.length+' designs. They go live together or not at all, in this order:';
+            for(const title of designs){const line=document.createElement('li');line.textContent=title;list.append(line);}
+            preview.append(held,list);}
           preview.append(facts);
           if(item.diff)paragraph(facts,'Proposed changes',item.diff);
           for(const [key,value] of Object.entries(item)){

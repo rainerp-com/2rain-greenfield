@@ -6,10 +6,7 @@ import {
 } from './verification-leftovers.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
-import {
-  customizeChangeTitle,
-  customizeChangeTitleFromPayload,
-} from './change-title.js';
+import { customizeChangeTitleFromPayload } from './change-title.js';
 import { projectionBinding } from './serving-gateways.js';
 import { chooseLabelKeysFromCatalog } from './label-key-choice.js';
 import { AuthenticatedRequestEntryAdapter } from '../../runtime/src/request-context.js';
@@ -104,8 +101,6 @@ import {
   type GuideAudience,
   staffLineReferenceTargets,
   draftedRoleMissingRead,
-  designParts,
-  designSetText,
   isDesignSet,
 } from '@north-star/customization';
 import {
@@ -3630,10 +3625,7 @@ export class PostgresCustomizationService {
     });
     if (recorded.status === 'refused') return recorded;
     const rendered = withReuseReport(
-      withDesignList(
-        withWorkflowReview(step.rendered.text, workflowReview).renderedText,
-        patch,
-      ),
+      withWorkflowReview(step.rendered.text, workflowReview).renderedText,
       reuse,
     );
     return Object.freeze({
@@ -7462,31 +7454,12 @@ export function staffReviewNotReproducible(
 export function withStoredSharingReport<
   B extends { readonly renderedText: string; readonly renderedDigest: string },
 >(binding: B, patch: CustomizationPatch | undefined): B {
-  if (patch && isDesignSet(patch)) {
-    const renderedText = withDesignList(binding.renderedText, patch);
-    return {
-      ...binding,
-      renderedText,
-      renderedDigest: renderedDiffDigest(renderedText),
-    };
-  }
   return patch?.kind === 'changeSet' && patch.reuseReport?.length
     ? {
         ...binding,
         ...withReuseReport(binding.renderedText, patch.reuseReport),
       }
     : binding;
-}
-
-/** STAFF-PUBLISH-SET-1: a set's designs, in order, above what they change. */
-function withDesignList(diff: string, patch: CustomizationPatch): string {
-  const parts = isDesignSet(patch) ? designParts(patch) : null;
-  return parts
-    ? [
-        designSetText(parts.map((part) => customizeChangeTitle(part.change))),
-        diff,
-      ].join('\n\n')
-    : diff;
 }
 
 function withReuseReport(diff: string, report?: readonly ReuseReport[]) {
