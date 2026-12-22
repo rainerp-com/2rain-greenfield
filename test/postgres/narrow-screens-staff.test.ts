@@ -57,7 +57,9 @@ test(
           await both(path);
         }
         const listed = page.waitForResponse(`${identityOrigin}/choices`);
-        await page.getByRole('button', { name: 'Find pending decisions' }).tap();
+        await page
+          .getByRole('button', { name: 'Find pending decisions' })
+          .tap();
         assert.equal((await listed).status(), 200);
         await both('decisions, listed');
       } finally {

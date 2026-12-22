@@ -16,7 +16,12 @@ import {
 } from '../../packages/customization/src/index.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
-import { ent, hostChange, lineStockMember, parse } from './line-stock-fixture.js';
+import {
+  ent,
+  hostChange,
+  lineStockMember,
+  parse,
+} from './line-stock-fixture.js';
 import { linkedStepChain } from './linked-step-fixture.js';
 
 type Row = Record<string, unknown>;

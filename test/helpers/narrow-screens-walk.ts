@@ -97,7 +97,9 @@ export async function walkNarrowScreens(
       await page.getByLabel('More record actions', { exact: true }).tap();
     await opener.tap();
     await expect(
-      button(/^Confirm\b/u).or(button(/^Review\b/u)).first(),
+      button(/^Confirm\b/u)
+        .or(button(/^Review\b/u))
+        .first(),
     ).toBeVisible();
     await see(step);
     await finish(step);

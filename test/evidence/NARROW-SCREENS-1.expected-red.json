@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "NARROW-SCREENS-1",
+  "entries": [
+    {
+      "name": "narrow-confirm-words-cut-off",
+      "file": "apps/web/src/ledger-styles.ts",
+      "claim": "On a phone the whole of what a person is about to confirm is on the button.",
+      "original": "main .composition-task-footer{flex-wrap:wrap}\nmain .composition-task-footer :is(button,a){flex:1 1 auto;max-width:100%}\n",
+      "replacement": "main .composition-task-footer button{white-space:nowrap}\n",
+      "test": {
+        "files": ["test/postgres/narrow-screens.test.ts"],
+        "namePattern": "the pages people use standing up work on a phone and a small tablet"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/narrow-screens.test.ts",
+          "name": "the pages people use standing up work on a phone and a small tablet",
+          "expected": "cut off: the words of button"
+        }
+      ]
+    },
+    {
+      "name": "narrow-sign-in-unstyled",
+      "file": "apps/api/src/staff-erp-transport.ts",
+      "claim": "The first sign-in page carries the staff stylesheet, so its one button is a finger's height.",
+      "original": "<title>Staff sign-in</title><link rel=\"stylesheet\" href=\"/auth/staff.css\">",
+      "replacement": "<title>Staff sign-in</title>",
+      "test": {
+        "files": ["test/postgres/narrow-screens-staff.test.ts"],
+        "namePattern": "signing in, staff and Decisions work on a phone and a small tablet"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/narrow-screens-staff.test.ts",
+          "name": "signing in, staff and Decisions work on a phone and a small tablet",
+          "expected": "sign-in, first page at 390: small"
+        }
+      ]
+    }
+  ]
+}

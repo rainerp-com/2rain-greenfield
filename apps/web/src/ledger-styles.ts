@@ -1316,7 +1316,7 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 main details>summary:not(.sr-only){min-width:44px;min-height:44px;align-content:center}
 main :is(button,.button,.primary-action,.secondary-action,.link-action):not(.sr-only){min-width:44px;min-height:44px}
 main :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea){min-height:44px;font-size:16px}
-main :is(.record-breadcrumb,.panel__heading,[data-composition-task],.data-table-wrap,[data-composition-dataset]) a:not(.record-link),main .composition-collection td[data-cell-role=actions] a,main a:is(.button,.composition-back,.secondary-action){display:inline-flex;align-items:center;min-width:44px;min-height:44px}
+main :is(.record-breadcrumb,.panel__heading,[data-composition-task],.data-table-wrap,[data-composition-dataset]) a:not(.record-link),main .composition-collection td[data-cell-role=actions] :is(a,button,a.button),main a:is(.button,.composition-back,.secondary-action){display:inline-flex;align-items:center;min-width:44px;min-height:44px}
 main .composition-task-header button{width:44px}
 main :is(button,.button,.primary-action,.secondary-action):not(.sr-only){height:auto;white-space:normal;overflow-wrap:anywhere}
 main .composition-task-footer{flex-wrap:wrap}
@@ -1326,7 +1326,7 @@ main .composition-task-footer :is(button,a){flex:1 1 auto;max-width:100%}
 .standalone__card>:is(table,form>table){display:block;overflow-x:auto}
 .standalone__card>table :is(th,td){padding:6px 12px 6px 0;text-align:left;vertical-align:top}
 .demo-identity :is(select,button){min-width:44px;height:44px;min-height:44px;font-size:16px}
-main .composition-task-rows button[value=fill]{min-height:44px}
+main .composition-task-rows>button[type]{min-height:44px}
 }
 @media(max-width:900px){html:not(:has([data-page-header])){scroll-padding-top:108px}}
 `;
