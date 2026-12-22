@@ -688,6 +688,26 @@ test(
           );
 
           await t.test(
+            'a list given after the review makes an older page review again',
+            async () => {
+              const quay = await clientOf('Quay West');
+              const one = await orderOf('Quay one', quay);
+              const two = await orderOf('Quay two', quay);
+              const older = await review(one, 'assign', { list: 'GOLD' });
+              assert.equal(older.status, 200, words(older.html));
+              await publish(two, 'assign', { list: 'SILVER' });
+              const before = await given();
+              const answer = await confirm(one, older.html);
+              assert.equal(answer.status, 422);
+              assert.match(
+                words(answer.html),
+                /published since this review.*Nothing was published/u,
+              );
+              assert.deepEqual(await given(), before);
+            },
+          );
+
+          await t.test(
             'a person without the price permission is offered none of the forms, and posted ones change nothing',
             async () => {
               const revision = async () =>

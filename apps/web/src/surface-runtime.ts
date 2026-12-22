@@ -544,6 +544,7 @@ interface CustomerRatePrices {
   readonly lists: readonly string[];
   readonly nextPriority: number;
   readonly now: string;
+  published(proposalText: string): boolean;
   after(proposalText: string): {
     readonly words: string;
     readonly lastDay: string | null;
@@ -7551,6 +7552,12 @@ export function customerPriceReview(
   };
 }
 
+/** What a review said, with the standing a list was given, to compare. */
+const shownDigest = (shown: unknown, own: CustomerRatePrices) =>
+  createHash('sha256')
+    .update(JSON.stringify([shown, own.nextPriority]))
+    .digest('hex');
+
 async function submitRatePrice(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
@@ -7574,6 +7581,7 @@ async function submitRatePrice(
     priceUntil,
     priceList,
     priceKind,
+    priceShown,
     expectedRevision: revision,
     confirmationGrant: grant,
     idempotencyKey,
@@ -7588,7 +7596,11 @@ async function submitRatePrice(
     'expectedRevision',
     ...(kind === 'base' ? [] : ['priceKind']),
     ...(confirm
-      ? ['confirmationGrant', 'idempotencyKey']
+      ? [
+          'confirmationGrant',
+          'idempotencyKey',
+          ...(kind === 'base' ? [] : ['priceShown']),
+        ]
       : [
           'priceFrom',
           ...(kind === 'base' ? [] : ['priceUntil']),
@@ -7646,6 +7658,19 @@ async function submitRatePrice(
       return refusedPage(
         'This record does not belong to the company in this address. Open the record again and enter the price there.',
       );
+    const customerPrices = () =>
+      gateway
+        .forCustomer(
+          view,
+          gateways.queryGateway,
+          route.get.queryId,
+          plan.planId,
+          recordId,
+          company,
+        )
+        .catch(() => 'unread' as const);
+    const storedFor = (as: Exclude<PriceKind, 'base'>, text: unknown) =>
+      gateway.storedScoped(view, route.get.queryId, plan.planId, as, text);
     if (confirm) {
       if (!grant || !idempotencyKey || !UUID_PATTERN.test(idempotencyKey))
         return invalid();
@@ -7657,6 +7682,35 @@ async function submitRatePrice(
         input,
         grant,
       );
+      // What this price would do was worked out from the prices published by
+      // then. When another one came in between, it is said again first.
+      const [held] = read.records;
+      const text = held?.values[plan.termsFieldId];
+      if (
+        kind !== 'base' &&
+        held?.revision === input.expectedRevision &&
+        typeof text === 'string'
+      ) {
+        const now = await customerPrices();
+        if (now === 'unread' || !now)
+          return refusedPage(UNREAD_CUSTOMER_PRICES);
+        if (
+          !now.published(text) &&
+          shownDigest(
+            customerPriceReview(
+              plan.planId,
+              kind,
+              storedFor(kind, text),
+              now,
+              text,
+            ),
+            now,
+          ) !== priceShown
+        )
+          return refusedPage(
+            'Another price or price list was published since this review, so what it said may no longer hold. Nothing was published. Enter it again and review it.',
+          );
+      }
       const result = await gateways.operationGateway.invoke(
         view,
         semanticOperationRequestFor(publish, input, grant, idempotencyKey),
@@ -7667,19 +7721,7 @@ async function submitRatePrice(
       return { statusCode: 303, location: path, html: '' };
     }
     // The customer is this record's own, read now; it is never posted.
-    const customer =
-      kind === 'base'
-        ? null
-        : await gateway
-            .forCustomer(
-              view,
-              gateways.queryGateway,
-              route.get.queryId,
-              plan.planId,
-              recordId,
-              company,
-            )
-            .catch(() => 'unread' as const);
+    const customer = kind === 'base' ? null : await customerPrices();
     if (customer === 'unread') return refusedPage(UNREAD_CUSTOMER_PRICES);
     const own = customer;
     if (kind !== 'base' && !own)
@@ -7745,13 +7787,7 @@ async function submitRatePrice(
         : customerPriceReview(
             plan.planId,
             kind,
-            gateway.storedScoped(
-              view,
-              route.get.queryId,
-              plan.planId,
-              kind,
-              stored,
-            ),
+            storedFor(kind, stored),
             own!,
             stored,
           );
@@ -7772,7 +7808,10 @@ async function submitRatePrice(
       {
         priceAction: 'publish',
         pricePlan: plan.planId,
-        ...(kind !== 'base' && { priceKind: kind }),
+        ...(kind !== 'base' && {
+          priceKind: kind,
+          priceShown: shownDigest(shown, own!),
+        }),
         expectedRevision: String(record.revision),
         idempotencyKey: randomUUID(),
       },

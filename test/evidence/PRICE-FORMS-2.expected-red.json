@@ -111,6 +111,11 @@
           "file": "test/unit/rate-prices.test.ts",
           "name": "PRICE-FORMS-2: a price stored for one customer is never charged to another",
           "expected": "'40'"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal stored for another customer than the record’s is never confirmed, and its words say so",
+          "expected": "Harbour Clinic"
         }
       ]
     },
@@ -250,6 +255,23 @@
           "file": "test/unit/rate-prices.test.ts",
           "name": "PRICE-FORMS-2: a proposal stored for another customer than the record’s is never confirmed, and its words say so",
           "expected": "reads as this one"
+        }
+      ]
+    },
+    {
+      "name": "pf2-older-review-confirmed",
+      "claim": "A price or list reviewed before another one was published is reviewed again (silent harm: “the list given last comes first” was read, and another list comes first).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "          ) !== priceShown\n",
+      "replacement": "          ) === undefined\n",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a list given after the review makes an older page review again",
+          "expected": "422"
         }
       ]
     }

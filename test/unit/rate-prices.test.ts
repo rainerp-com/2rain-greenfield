@@ -462,6 +462,7 @@ test('PRICE-FORMS-2: a proposal stored for another customer than the record’s 
     lists: [],
     nextPriority: 1,
     now: '',
+    published: () => false,
     after: () => ({ words: 'It applies.', lastDay: null }),
   });
   for (const kind of ['own', 'assign'] as const) {
