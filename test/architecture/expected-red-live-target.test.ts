@@ -821,6 +821,7 @@ const CLASSIFIED = 1544;
  * 1 UNIQUE).
  */
 const PINNED_UNCLASSIFIED = [
+  'account-choice-explicit-only', // DO-block UPDATE (0223 account map engine grant row explicit-only; the newest migration, nothing later rewrites it)
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
