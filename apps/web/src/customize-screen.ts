@@ -1,3 +1,4 @@
+import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
 import {
   duplicateKindsSentence,
   duplicateWorkLogKinds,
@@ -3608,7 +3609,7 @@ function renderFailure(
   );
 }
 
-export function pageHeading(title: string, status?: string): string {
+function pageHeading(title: string, status?: string): string {
   return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div>${status ? `<p class="eyebrow">${escapeHtml(status)}</p>` : ''}<h1>${escapeHtml(title)}</h1></div></header>`;
 }
 
@@ -3619,7 +3620,7 @@ type RenderPage = (
   statusCode?: number,
 ) => CustomizeScreenResponse;
 
-export function renderPage(
+function renderPage(
   stylesheetHref: string,
   title: string,
   body: string,
@@ -4435,6 +4436,59 @@ export function renderStaffActivationSettings(
         : '<p>Only an owner can change this.</p>') +
       '</form>',
     `data-activation-upgrades="${settings.upgrades}"`,
+  );
+}
+
+/** STAFF-PICKERS-1: each name links back to Staff or Decisions, vouched for. */
+export async function renderStaffNames(
+  listed: StaffNameList,
+  identityOrigin: string,
+  seal: NonNullable<StaffTransport['sealNames']>,
+  stylesheetHref: string,
+) {
+  const { kind, rows } = listed;
+  const h = escapeHtml;
+  const sealed = rows.length
+    ? await seal(
+        rows.map(({ id, name, detail }) => ({ kind, id, name, detail })),
+      )
+    : [];
+  const page = identityOrigin + (kind === 'contact' ? '/staff' : '/decisions');
+  const title =
+    kind === 'contact'
+      ? 'Choose the contact a sign-in belongs to'
+      : 'Choose the company for a staff role';
+  const items = rows.map((row, index) => {
+    const words = `${h(row.name)}${row.detail ? ' · ' + h(row.detail) : ''}`;
+    const state =
+      row.state === null
+        ? ''
+        : row.state === 'Not linked'
+          ? ' · No sign-in linked'
+          : row.state === 'Not eligible'
+            ? ' · Cannot be linked: this contact does not have the active role a sign-in needs'
+            : ` · Linked to ${h(row.state)}`;
+    const id = ` <small>ID ${h(row.id)}</small>`;
+    return row.state === 'Not eligible'
+      ? `<li data-staff-name="${h(row.id)}">${words}${state}${id}</li>`
+      : `<li data-staff-name="${h(row.id)}"><a href="${h(
+          page +
+            '#' +
+            new URLSearchParams({ chosen: sealed[index]! }).toString(),
+        )}">${words}</a>${state}${id}</li>`;
+  });
+  return renderPage(
+    stylesheetHref,
+    title,
+    pageHeading(title) +
+      `<form class="panel" method="get"><input type="hidden" name="staff-names" value="${kind}"><label>Search by name<input name="search" maxlength="64" value="${h(listed.search)}"></label><button class="primary-action">Search</button></form>` +
+      (items.length
+        ? `<ul class="panel">${items.join('')}</ul>`
+        : '<p class="panel">Nothing you may read matches.</p>') +
+      (listed.more
+        ? '<p>More names match. Type part of the name to find the others.</p>'
+        : '') +
+      `<p><a href="${h(page)}">Back without choosing</a></p>`,
   );
 }
 

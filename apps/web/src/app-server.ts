@@ -63,17 +63,14 @@ import {
   type AssistantMount,
 } from './assistant-panel.js';
 import { staticAsset, type StaticAsset } from './surface-assets.js';
-import {
-  loadStaffNames,
-  renderStaffNames,
-  type StaffTransport,
-} from './staff-names-screen.js';
+import type { StaffTransport } from './staff-names-screen.js';
 import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
 import { CSRF_REQUEST_HEADER, mountDocumentHttp } from './document-http.js';
 
 import {
   renderCustomizeScreen,
   renderStaffActivationSettings,
+  renderStaffNames,
   renderStaffReviewWithdrawn,
   type CustomizeScreenService,
 } from './customize-screen.js';
@@ -87,6 +84,7 @@ import {
 import {
   FRAGMENT_REQUEST_HEADER,
   renderApplicationDiagnostic,
+  loadStaffNames,
   renderSurfaceRuntime,
   renderRecordApprovals,
   renderGuideTourBanner,

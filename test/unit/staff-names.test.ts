@@ -10,7 +10,7 @@ import {
   waitSentence,
   type VouchedName,
 } from '../../apps/api/src/staff-names.js';
-import { renderStaffNames } from '../../apps/web/src/staff-names-screen.js';
+import { renderStaffNames } from '../../apps/web/src/customize-screen.js';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
