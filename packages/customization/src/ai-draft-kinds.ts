@@ -62,6 +62,7 @@ import {
   DocumentTemplateDraftSchema,
   DocumentTemplateRetireDraftSchema,
 } from './document-template-draft.js';
+import { PRICING_WINDOW_WORDS } from './pricing-window-words.js';
 
 /**
  * What the AI drafter accepts for each patch kind, and the description of it
@@ -323,7 +324,9 @@ export const DRAFTER_KINDS = {
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
     guidance:
-      'Declare reusable period or usage pricing structure with named price slots. Choose a stable plan ID and version. Prices are published separately. Source attachment, invoice generation and issuing require their own capabilities. With more than one time rate, state the combination the business uses: prorate charges the longest rate that fits pro rata (10 days at a weekly rate is 10/7 weeks), ladder charges whole longer blocks then shorter ones (capAtNextTier: never more than one more longer block), bestPrice the cheapest cover (three weeks at the month price when that costs less). When the business asks for hourly, daily, weekly and monthly prices and names no other way, put all of them in one time component, each with its own slot named hour, day, week, fourWeek or month, and leave combination out: that is the cheapest cover. A cap can be a multiple of a rate ({rate, times}). A fee charged per seat, desk or unit sets perQuantity.',
+      'Declare reusable period or usage pricing structure with named price slots. Choose a stable plan ID and version. Prices are published separately. Source attachment, invoice generation and issuing require their own capabilities. With more than one time rate, state the combination the business uses: prorate charges the longest rate that fits pro rata (10 days at a weekly rate is 10/7 weeks), ladder charges whole longer blocks then shorter ones (capAtNextTier: never more than one more longer block), bestPrice the cheapest cover (three weeks at the month price when that costs less). When the business asks for hourly, daily, weekly and monthly prices and names no other way, put all of them in one time component, each with its own slot named hour, day, week, fourWeek or month, and leave combination out: that is the cheapest cover. Without a month price among several, set pricingWindow to fourWeek. With one, leave it out and tell the person: ' +
+      PRICING_WINDOW_WORDS.month +
+      ' A cap can be a multiple of a rate ({rate, times}). A fee charged per seat, desk or unit sets perQuantity.',
   },
   addRecordType: {
     input: member('addRecordType'),

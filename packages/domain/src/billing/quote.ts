@@ -250,10 +250,16 @@ export interface RatedWindow {
   readonly cents: string;
   /** The same time on the rates shorter than the longest one used: what the
    * engine itself would have charged without that rate. Null without one. */
-  readonly instead: {
-    readonly blocks: readonly RatedBlock[];
-    readonly cents: string;
-  } | null;
+  readonly instead: RatedCover | null;
+  /** The part of this window before the time now reviewed, on all rates:
+   * what the bills before it charged for it. Null without such a part. */
+  readonly billed: RatedCover | null;
+  /** Every price this window chose from, by its period. */
+  readonly rates: Readonly<Partial<Record<BillingPeriod, string>>>;
+}
+export interface RatedCover {
+  readonly blocks: readonly RatedBlock[];
+  readonly cents: string;
 }
 export interface RatedBlock {
   readonly period: BillingPeriod;
@@ -269,6 +275,7 @@ function ratedWindow(
   component: TimeComponent,
   band: { readonly id: string; readonly quantity: Fraction },
   segments: ReturnType<typeof timeline>,
+  before: ReturnType<typeof timeline>,
   monthDays: number,
   values: Readonly<Record<string, string>>,
   cover: ReturnType<typeof priceCover>,
@@ -286,15 +293,21 @@ function ratedWindow(
       ([period]) => billingPeriods.indexOf(period as BillingPeriod) < longest,
     ),
   );
-  const instead = Object.keys(shorter).length
-    ? priceCover(
-        segments,
-        monthDays,
-        { ...component, rates: shorter },
-        values,
-        { remaining: 100000 },
-      )
-    : null;
+  const covered = (
+    part: ReturnType<typeof timeline>,
+    rates: TimeComponent['rates'],
+  ): RatedCover | null => {
+    if (!part.length || !Object.keys(rates).length) return null;
+    const { blocks, price } = priceCover(
+      part,
+      monthDays,
+      { ...component, rates },
+      values,
+      { remaining: 100000 },
+    );
+    return { blocks: priced(blocks), cents: String(price.cents()) };
+  };
+  const instead = covered(segments, shorter);
   let days = zero,
     from = zero,
     dayLength = one;
@@ -315,10 +328,14 @@ function ratedWindow(
     monthDays,
     blocks: priced(cover.blocks),
     cents: String(cover.price.cents()),
-    instead: instead && {
-      blocks: priced(instead.blocks),
-      cents: String(instead.price.cents()),
-    },
+    instead,
+    billed: covered(before, component.rates),
+    rates: Object.fromEntries(
+      Object.entries(component.rates).map(([period, slot]) => [
+        period,
+        values[slot]!,
+      ]),
+    ),
   };
 }
 /** Several rates under the cheapest combination and no other term: only then
@@ -740,7 +757,27 @@ function calculate(
         const cover = priceCover(segments, w.monthDays, c, values, budget);
         if (choosesRates(c))
           ratedWindows.push(
-            ratedWindow(c, band, segments, w.monthDays, values, cover),
+            ratedWindow(
+              c,
+              band,
+              segments,
+              w.start < periodStart && periodStart < w.end
+                ? timeline(
+                    calendar,
+                    w.day,
+                    w.next,
+                    active
+                      .filter((span) => span.start < periodStart)
+                      .map((span) => ({
+                        ...span,
+                        end: Math.min(span.end, periodStart),
+                      })),
+                  )
+                : [],
+              w.monthDays,
+              values,
+              cover,
+            ),
           );
         const cap = capValue(c, values);
         const floor: Fraction =

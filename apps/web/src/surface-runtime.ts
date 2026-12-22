@@ -8479,6 +8479,9 @@ async function ratePricePanel(
     const ownForms = own
       ? (allowed.has('own')
           ? `<h4>A price for ${who} only</h4>` +
+            (plan.slots.length > 1
+              ? '<p>Enter every price of the rule, also the ones that stay the same: this customer’s prices replace the whole set.</p>'
+              : '') +
             form(
               'own',
               amounts('customer price ') +

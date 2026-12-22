@@ -22,6 +22,10 @@ import {
   type CustomizationPatch,
 } from './patch.js';
 import { catalogDefinition } from './document-generation-draft.js';
+import {
+  PRICE_LENGTH_WORDS,
+  PRICING_WINDOW_WORDS,
+} from './pricing-window-words.js';
 
 /**
  * RENTAL-FORMS-1: two choices a signed-in owner makes by clicking, each
@@ -382,9 +386,13 @@ export function priceRuleUnits(
   return units;
 }
 
+const pricesFourWeeks = (units: readonly PriceUnit[]) =>
+  units.length > 1 && !units.includes('month');
+
 /** The rate plan of a rule: one component, one money slot for each price.
  * Several time prices state no way to combine them, which is the engine's
- * cheapest combination. */
+ * cheapest combination. Without a month price among them the engine prices
+ * 4 weeks at a time, which no week is cut by, instead of a calendar month. */
 export function pricePlan(
   choice: Pick<
     PriceRuleChoice,
@@ -403,6 +411,7 @@ export function pricePlan(
     currency: choice.currency,
     // The unit a booking of a named record counts.
     serviceUnit: 'each',
+    ...(pricesFourWeeks(units) && { pricingWindow: 'fourWeek' as const }),
     schedule: SCHEDULES[choice.schedule],
     slots: units.map((unit) => ({
       kind: 'money',
@@ -764,7 +773,8 @@ export function priceRuleSentences(
   const record = entityLabel(authored, choice.record);
   const labelOf = (id: string) => memberLabel(authored, id);
   const fee = choice.unit === 'atStart' || choice.unit === 'atEnd';
-  const units = priceRuleUnits(choice).map((unit) => PRICE_UNIT_WORDS[unit]);
+  const prices = priceRuleUnits(choice);
+  const units = prices.map((unit) => PRICE_UNIT_WORDS[unit]);
   const slot = choice.slot
     ? priceRuleTargets(authored, everyEntity(authored))
         .find((t) => t.record === choice.record)
@@ -782,6 +792,8 @@ export function priceRuleSentences(
       : [
           `${choice.name.trim()} holds ${String(units.length)} ${choice.currency} prices for the time of each of the ${record}: ${units.slice(0, -1).join(', ')} and ${units.at(-1)!}.`,
           'The cheapest combination of them is charged, so a longer price is used as soon as it costs less than the shorter ones. A started hour, day, week or month counts as a whole one.',
+          PRICING_WINDOW_WORDS[pricesFourWeeks(prices) ? 'fourWeek' : 'month'],
+          PRICE_LENGTH_WORDS,
         ]),
     fee
       ? `It counts the ${choice.unit === 'atStart' ? 'start' : 'end'} of ${slot ? `the time ${slot} was out, from hand-over to return` : `the agreed time, ${labelOf(choice.start)} to ${labelOf(choice.end)}`}.`
@@ -798,15 +810,29 @@ export function priceRuleSentences(
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,
     `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`,
-    ...(units.length > 1
-      ? [
-          'The page that person confirms says which prices were used and why, and so does the invoice line when its lines have a text field.',
-        ]
-      : []),
+    ...(units.length > 1 ? [reasonSentence(authored, choice, invoice)] : []),
     units.length === 1
       ? 'This sets no price. After it is live, publish the price on one of the records.'
       : 'This sets no price. After it is live, publish all its prices together on one of the records.',
   ];
+}
+
+/** Where the reason of an amount is written, by the field's own name. */
+function reasonSentence(
+  authored: unknown,
+  choice: PriceRuleChoice,
+  invoice: string,
+): string {
+  const change = draftPriceRule(authored, choice);
+  const bind = change.kind === 'changeSet' ? change.patches.at(-1) : undefined;
+  const field =
+    bind?.kind === 'bindRatePlan' ? bind.drafts?.wordsField : undefined;
+  return (
+    'The page that person confirms says which prices were used and why. ' +
+    (field
+      ? `The same words are written into “${memberLabel(applied(authored, [change]).authored, field)}” on each line of the ${invoice}.`
+      : `The lines of the ${invoice} have no text field for them.`)
+  );
 }
 
 const everyEntity = (authored: unknown) =>
