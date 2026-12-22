@@ -400,6 +400,53 @@ test('approve, activate and roll back each act once and say what happened', asyn
   ]);
 });
 
+test('a database conflict on Approve or Activate says pressing it again is safe, never the database words', async () => {
+  // STORAGE-DEADLOCK-1: raw, and wrapped by another error.
+  const raw = Object.assign(new Error('deadlock detected'), { code: '40P01' });
+  for (const error of [raw, new Error('storage failed', { cause: raw })])
+    for (const [action, label, says] of [
+      ['approve', 'Approve', /Nothing was changed\. Pressing Approve again/u],
+      ['activate', 'Activate', /Pressing Activate again is safe/u],
+    ] as const) {
+      const response = await renderCustomizeScreen(
+        { ...fakeService([]), [action]: () => Promise.reject(error) },
+        'http://local/?customize',
+        {
+          action,
+          patchId,
+          ...(action === 'approve' && { reviewedDigest: 'seen' }),
+        } as never,
+      );
+      assert.equal(response.statusCode, 409);
+      assert.match(response.html, says);
+      assert.doesNotMatch(response.html, /deadlock|storage failed/u);
+      assert.match(
+        response.html,
+        new RegExp(
+          `data-customize-action="${action}".*>${label}</button>`,
+          'u',
+        ),
+      );
+      if (action === 'approve')
+        assert.match(response.html, /name="reviewedDigest" value="seen"/u);
+    }
+  // A refusal of the change itself still speaks for itself.
+  const refused = await renderCustomizeScreen(
+    {
+      ...fakeService([]),
+      approve: () =>
+        Promise.reject(
+          Object.assign(new Error('Pick another label.'), {
+            code: 'CUSTOMIZE_REFUSED',
+          }),
+        ),
+    },
+    'http://local/?customize',
+    { action: 'approve', patchId } as never,
+  );
+  assert.match(refused.html, /Pick another label\./u);
+});
+
 test('an unsupported request is named and nothing is recorded', async () => {
   const response = await renderCustomizeScreen(
     fakeService([]),

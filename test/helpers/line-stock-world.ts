@@ -21,6 +21,7 @@ import {
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { closingOnFailure } from './closing-on-failure.js';
 import {
   ent,
   fld,
@@ -44,33 +45,75 @@ const SLIP_STATE = `${NS}derived_state_field.machine.custom_repair_order_lines_s
 
 type Started = Awaited<ReturnType<typeof startComposedApplication>>;
 
+interface LineStockConnection {
+  user?: unknown;
+  host?: unknown;
+  port?: unknown;
+  database?: unknown;
+}
+
+interface LineStockOptions {
+  port?: number;
+  lineStock?: boolean;
+  /** CUSTOM-RESERVATION-SOURCE-1: hold stock on these moves. */
+  hold?: { on: string[]; releaseOn?: string[] };
+  /** APPROVAL-COMPOSES-1: changes shipped after the host, before line stock. */
+  before?: readonly unknown[];
+  /** APPROVAL-COMPOSES-1: more keys on the line-stock member. */
+  member?: Record<string, unknown>;
+}
+
+/** The caller closes the world it gets. When the set-up itself fails nobody
+ *  gets one, so the web server and its database pools are closed here. */
 export async function prepareLineStockWorld(
-  connection: {
-    user?: unknown;
-    host?: unknown;
-    port?: unknown;
-    database?: unknown;
-  },
+  connection: LineStockConnection,
   pool: Pool,
   slug: string,
-  options: {
-    port?: number;
-    lineStock?: boolean;
-    /** CUSTOM-RESERVATION-SOURCE-1: hold stock on these moves. */
-    hold?: { on: string[]; releaseOn?: string[] };
-    /** APPROVAL-COMPOSES-1: changes shipped after the host, before line stock. */
-    before?: readonly unknown[];
-    /** APPROVAL-COMPOSES-1: more keys on the line-stock member. */
-    member?: Record<string, unknown>;
-  } = {},
+  options: LineStockOptions = {},
 ) {
   const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
-  const app: Started = await startComposedApplication({
+  const app = await startComposedApplication({
     databaseUrl,
     tenantSlug: slug,
     port: options.port ?? 0,
   });
-  const opened = await openCustomizeService({ databaseUrl, tenantSlug: slug });
+  return closingOnFailure(
+    () => app.close(),
+    async () => {
+      const opened = await openCustomizeService({
+        databaseUrl,
+        tenantSlug: slug,
+      });
+      return closingOnFailure(
+        () => opened.close(),
+        () =>
+          furnishLineStockWorld(
+            { app, opened, databaseUrl },
+            connection,
+            pool,
+            slug,
+            options,
+          ),
+      );
+    },
+  );
+}
+
+async function furnishLineStockWorld(
+  {
+    app,
+    opened,
+    databaseUrl,
+  }: {
+    app: Started;
+    opened: Awaited<ReturnType<typeof openCustomizeService>>;
+    databaseUrl: string;
+  },
+  connection: LineStockConnection,
+  pool: Pool,
+  slug: string,
+  options: LineStockOptions,
+) {
   const ship = async (change: unknown) => {
     const drafted = await opened.service.draft(change, 'visualBuilder');
     assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));

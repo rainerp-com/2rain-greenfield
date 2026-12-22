@@ -85,7 +85,6 @@ async function meetsStatistics(
 ): Promise<void> {
   const staged = await stage(harness, changed(change), live.compiled);
   const table = `north_star_module."${tableOf(live, lockedEntity)}"`;
-  const before = await deadlocks(harness.admin);
   const statistics = await harness.admin.connect();
   let preparing: Promise<string> | undefined;
   try {
@@ -111,7 +110,6 @@ async function meetsStatistics(
     await preparing;
   }
   assert.equal(await preparing, 'prepared');
-  assert.equal(await deadlocks(harness.admin, before), before);
 }
 
 test('a storage preparation and statistics gathering on the same live table both finish', async (t) => {
@@ -143,6 +141,7 @@ test('a storage preparation and statistics gathering on the same live table both
       ),
     );
 
+    const before = await deadlocks(harness.admin);
     await t.test('a new record type that belongs to a company', () =>
       meetsStatistics(
         harness,
@@ -182,5 +181,6 @@ test('a storage preparation and statistics gathering on the same live table both
         `${NS}:entity.location`,
       ),
     );
+    assert.equal(await deadlocks(harness.admin, before), before);
   });
 });
