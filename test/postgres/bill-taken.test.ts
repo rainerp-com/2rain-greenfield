@@ -956,6 +956,10 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
               'Check a draft bill (12.50 typed by hand) of the same customer before you issue the new draft: this button cannot tell what a typed line charges for, and the same goods could be billed twice.',
             ];
             const { review, result } = await pressPage(sold.id);
+            assert.ok(
+              !review.includes('99.00'),
+              'a bill of another order was named',
+            );
             for (const sentence of said('this record'))
               assert.ok(
                 review.includes(sentence),
@@ -968,8 +972,8 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
                 'the typed bills were not named by the press',
               );
             assert.ok(
-              !`${review}${done}`.includes('99.00'),
-              'a bill of another order was named',
+              !done.includes('99.00'),
+              'the press named a bill of another order',
             );
             // Nothing left to bill: nothing to warn about.
             assert.equal(
