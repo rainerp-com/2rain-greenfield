@@ -449,6 +449,11 @@
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
           "name": "a backfill cut after a committed batch counts as having entered go-live (S2)",
           "expected": "a go-live cut inside its backfill was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a failed go-live that tightened a live table inside its attempt is named, never accounted (item 3)",
+          "expected": "a go-live that tightened a live table and failed was accounted as refused storage"
         }
       ]
     },
