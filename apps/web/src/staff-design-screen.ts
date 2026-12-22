@@ -1,5 +1,6 @@
 import { CanonicalIdSchema } from '@north-star/canonical-model';
 import {
+  isEarlyReturn,
   isPriceCurrency,
   isPriceSchedule,
   isPriceUnit,
@@ -107,6 +108,7 @@ const CONTROLS = {
     'designEnd',
     'designZone',
     'designSource',
+    'designEarly',
     'designInvoice',
     'designInvoiceLabel',
     'designInvoicePrefix',
@@ -163,6 +165,7 @@ export function staffDesignChoice(
   const schedule = value('designSchedule');
   const currency = value('designCurrency');
   const slot = value('designSource');
+  const early = value('designEarly');
   const [invoice = '', roleId, extra] = value('designInvoice').split(' ');
   if (
     !id(form.designRecord, 'entity') ||
@@ -171,6 +174,7 @@ export function staffDesignChoice(
     !isPriceCurrency(currency) ||
     !id(form.designCustomer, 'relation') ||
     (slot && !id(slot, 'slot')) ||
+    !isEarlyReturn(early) ||
     (invoice && !id(invoice, 'entity')) ||
     (roleId !== undefined && !id(roleId, 'role')) ||
     extra !== undefined
@@ -188,7 +192,7 @@ export function staffDesignChoice(
     start: value('designStart'),
     end: value('designEnd'),
     zone: value('designZone'),
-    ...(slot && { slot }),
+    ...(slot && { slot, early }),
     invoice: invoice
       ? { target: invoice, ...(roleId && { roleId }) }
       : {
@@ -228,6 +232,7 @@ export function staffDesignControls(
     ['designEnd', choice.end],
     ['designZone', choice.zone],
     ['designSource', choice.slot ?? ''],
+    ['designEarly', choice.early ?? 'actualEnd'],
     ['designInvoice', 'target' in invoice ? invoiceKey(invoice) : ''],
     ['designInvoiceLabel', 'newLabel' in invoice ? invoice.newLabel : ''],
     ['designInvoicePrefix', 'newLabel' in invoice ? invoice.prefix : ''],

@@ -47,6 +47,11 @@ function memberTitle(change: Record<string, unknown>): string | undefined {
     const role = labelOf(change.role);
     return role ? 'Staff role ' + role : undefined;
   }
+  // RENTAL-FORMS-1: a price rule is named by its rate plan.
+  if (kind === 'addRatePlanVersion') {
+    const plan = text((change.ratePlan as { id?: unknown } | undefined)?.id);
+    return plan ? plan + ': new price rule' : undefined;
+  }
   if (typeof kind !== 'string') return undefined;
   const words = CHANGE_WORDS[kind];
   const label = text(change.label);

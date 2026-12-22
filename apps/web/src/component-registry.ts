@@ -158,6 +158,8 @@ import {
   type StaffDesignScreen,
 } from './staff-design-screen.js';
 import {
+  EARLY_RETURNS,
+  EARLY_RETURN_WORDS,
   PRICE_CURRENCIES,
   PRICE_SCHEDULES,
   PRICE_SCHEDULE_WORDS,
@@ -2381,6 +2383,12 @@ function priceRuleForm(
       ]),
       values.designSource,
     )}</select></label>` +
+    (rule.slots.length
+      ? `<label>If it comes back early (actual time only)<select name="designEarly">${designOptions(
+          EARLY_RETURNS.map((key) => [key, EARLY_RETURN_WORDS[key]]),
+          values.designEarly,
+        )}</select></label>`
+      : '<input type="hidden" name="designEarly" value="actualEnd">') +
     `<label>When it is billed<select name="designSchedule">${designOptions(
       PRICE_SCHEDULES.map((key) => [key, PRICE_SCHEDULE_WORDS[key]]),
       values.designSchedule,

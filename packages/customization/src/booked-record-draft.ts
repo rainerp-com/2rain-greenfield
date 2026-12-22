@@ -90,6 +90,15 @@ const SCHEDULES = {
   month: { kind: 'anniversary', months: 1 },
 } as const satisfies Record<PriceSchedule, object>;
 
+export const EARLY_RETURNS = ['actualEnd', 'agreedEnd'] as const;
+export type EarlyReturn = (typeof EARLY_RETURNS)[number];
+export const isEarlyReturn = (value: unknown): value is EarlyReturn =>
+  EARLY_RETURNS.some((early) => early === value);
+export const EARLY_RETURN_WORDS: Record<EarlyReturn, string> = {
+  actualEnd: 'Charge only until it is returned',
+  agreedEnd: 'Charge until the agreed end',
+};
+
 export const PRICE_CURRENCIES = ['CAD', 'USD', 'EUR'] as const;
 export type PriceCurrency = (typeof PRICE_CURRENCIES)[number];
 export const isPriceCurrency = (value: unknown): value is PriceCurrency =>
@@ -111,6 +120,9 @@ export interface PriceRuleChoice {
   /** A tracked booking role whose hand-over to return is billed; absent
    * bills the agreed start to end. */
   readonly slot?: string;
+  /** With a slot: what an early return bills, to the return or to the agreed
+   * end. The binding's own two choices. */
+  readonly early?: EarlyReturn;
   readonly invoice:
     | { readonly target: string; readonly roleId?: string }
     | { readonly newLabel: string; readonly prefix: string };
@@ -144,8 +156,7 @@ const named = (value: string, what: string) => {
   return label;
 };
 
-/** The set so far, applied; a refusal is the engine's own sentence. */
-function applied(authored: unknown, patches: readonly unknown[]) {
+function parsedSet(patches: readonly unknown[]): CustomizationPatch {
   // A set holds two members or more.
   const parsed = parseCustomizationPatch(
     patches.length === 1 ? patches[0] : { kind: 'changeSet', patches },
@@ -154,14 +165,20 @@ function applied(authored: unknown, patches: readonly unknown[]) {
     return sentence(
       parsed.status === 'invalid' ? parsed.issues.join('; ') : parsed.message,
     );
+  return parsed.patch;
+}
+
+/** The set so far, applied; a refusal is the engine's own sentence. */
+function applied(authored: unknown, patches: readonly unknown[]) {
+  const patch = parsedSet(patches);
   const result = applyCustomizationPatches(
     authored as Json,
-    [parsed.patch],
+    [patch],
     undefined,
     true,
   );
   if (result.status !== 'applied') return sentence(result.message);
-  return { authored: result.authored as Json, patch: parsed.patch };
+  return { authored: result.authored as Json, patch };
 }
 
 /** Throws the sentence to show when the choices cannot be drafted. */
@@ -257,8 +274,10 @@ export function draftBookedRecord(
     },
     resource ? [resource] : [],
   );
-  return applied(authored, [...base, ...(resource ? [resource] : []), slot])
-    .patch;
+  // A type made bookable by an earlier change is known to the change chain,
+  // not to the release alone: the draft service checks that one on Save.
+  if (!resource) return parsedSet([...base, slot]);
+  return applied(authored, [...base, resource, slot]).patch;
 }
 
 /** Record types a price rule can bill, and the invoices each may use. */
@@ -442,7 +461,11 @@ export function draftPriceRule(
       zone: choice.zone.trim(),
     },
     source: choice.slot
-      ? { kind: 'bookingPossession', slotId: choice.slot }
+      ? {
+          kind: 'bookingPossession',
+          slotId: choice.slot,
+          earlyReturn: { bill: choice.early ?? 'actualEnd' },
+        }
       : { kind: 'agreedInterval' },
     drafts: {
       documentType: invoice.target,
@@ -467,6 +490,12 @@ function sameChange(
 ): boolean {
   try {
     const expected = preparePatchForRecording(rebuild());
+    // Only a set that declares postings has account maps to pin.
+    if (
+      expected.kind === 'changeSet' &&
+      !expected.patches.some((m) => m.kind === 'declareOpenItemPosting')
+    )
+      return isDeepStrictEqual(expected, patch);
     const model = applied(
       authored,
       (expected as Extract<CustomizationPatch, { kind: 'changeSet' }>).patches,
@@ -541,6 +570,9 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
       zone: bind.roles.zone,
       ...(bind.source.kind === 'bookingPossession' && {
         slot: bind.source.slotId,
+        ...(bind.source.earlyReturn && {
+          early: bind.source.earlyReturn.bill,
+        }),
       }),
       invoice:
         document?.kind === 'addRecordType' && item?.kind === 'declareOpenItem'
@@ -594,6 +626,11 @@ export function priceRuleSentences(
       : slot
         ? `It bills the actual time: each hand-over to its return of ${slot}.`
         : `It bills the agreed time: ${labelOf(choice.start)} to ${labelOf(choice.end)}.`,
+    ...(slot
+      ? [
+          `If it comes back early: ${EARLY_RETURN_WORDS[choice.early ?? 'actualEnd'].toLowerCase()}.`,
+        ]
+      : []),
     `When it is billed: ${PRICE_SCHEDULE_WORDS[choice.schedule].toLowerCase()}. Days are counted in ${choice.zone.trim()}.`,
     'newLabel' in choice.invoice
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
