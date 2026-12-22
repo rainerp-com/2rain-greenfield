@@ -40,6 +40,13 @@ The limit of one account or passkey (5) deliberately keeps the plain refusal. Sa
 - `tsc` (5120 MB) 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red validate OK (4881 entries); six controls red and restored.
 - Not verified: full CI; the whole unit and compiler suites; OWNER-REPAIR-1's journey (not on this base: its helpers type the IDs into boxes that are still there, and press the same buttons); a narrow screen.
 
+## Review round 1 (ACCEPT with notes; `claude/review-STAFF-PICKERS-1`)
+- Note 1, fixed: one link by name took four of the 30 `names` requests; it takes three. The press uses the words already on screen, and `begin` still makes them again and refuses a different digest; after any press they are asked for afresh. A wait on the way back from the ERP is said as the wait, not as "That choice can no longer be used".
+- Note 2, fixed by the same change: a link by typed IDs takes one of `names`, so the 15 links the older `source` allowance permits come first. By name it is about 10 links in 15 minutes. No limit was raised.
+- Note 3, fixed: an empty search says that the owner and full approvers are not listed and that their Staff ID can be typed.
+- Note 4, listed: the role sentence does not say that it replaces the role the person holds in that company (only "previous Role Version" below it does). Notes 5 to 12 are listed in the review and not changed.
+- Run again: `staff-names` 1/1, `staff-pickers-browser` 1/1 (106 s; now also counts the three requests, the empty search and the wait), `staff-signin` 10/10, `staff-worker-link` 2/2, `owner-clicks-second-approver` 1/1, `staff-names` unit 4/4, typecheck, eslint, prettier, `regen-shared --check`. No control was added or changed, and none was run again.
+
 ## Test it yourself
 1. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/staff-pickers-browser.test.ts` (about 75 seconds): `ok 1`.
 2. As the owner: account menu, *Manage sign-in*, *Manage staff*. *Find people by name*, press the person; *Choose the contact by name*, press the contact. Read the sentence, then *Link record*.
