@@ -65,7 +65,7 @@ test('part of an issued invoice is credited once, on its own accounts, never abo
             legalEntityId: f.company,
             values: {
               [ns + 'field.' + type + '_lines_amount']: amount,
-              [ns + 'field.' + type + '_lines_line_number']: number,
+              [ns + 'field.' + type + '_lines_line_number']: String(number),
             },
             relations: {
               [ns + 'relation.' + type + '_lines_parent']: parent,
