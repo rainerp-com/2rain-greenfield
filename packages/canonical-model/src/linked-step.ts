@@ -124,8 +124,12 @@ export const ReviewedLinkedMove = z.strictObject({
   targetRecordId: z.uuid(),
   targetRevision: z.int().min(1),
   // BOOKING-EDGES-1: `stillHeld` = another record keeps B where it is, so A
-  // lets go of its own hold and B does not move.
-  expect: z.enum(['move', 'alreadyMoved', 'stillHeld']),
+  // lets go of its own hold and B does not move. `letGo` = nobody else holds
+  // B, and it stays where it is for a press by hand.
+  expect: z.enum(['move', 'alreadyMoved', 'stillHeld', 'letGo']),
+  /** BOOKING-EDGES-1: `move` by B's own move from where it stands now, when
+   * that is not the step's; absent, the step's move. */
+  operationId: id.optional(),
 });
 export type ReviewedLinkedMove = z.infer<typeof ReviewedLinkedMove>;
 export const ReviewedLinkedSteps = z
@@ -140,7 +144,8 @@ export function isReviewedLinkedMove(
   return (
     step.expect === 'move' ||
     step.expect === 'alreadyMoved' ||
-    step.expect === 'stillHeld'
+    step.expect === 'stillHeld' ||
+    step.expect === 'letGo'
   );
 }
 

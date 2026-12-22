@@ -97,6 +97,7 @@ import {
   renderSurfaceRuntime,
   renderOpenAccounts,
   renderMyTime,
+  recordApprovalWarnings,
   renderRecordApprovals,
   renderGuideTourBanner,
   renderRoleGuidePage,
@@ -1404,10 +1405,16 @@ async function handleRequest(
                     throw error;
                   })
               : 'invalid';
+          const waiting = await approvalGateway.worklist(view);
           return renderRecordApprovals(
             view,
-            await approvalGateway.worklist(view),
+            waiting,
             outcome,
+            await recordApprovalWarnings(
+              view,
+              waiting,
+              gateways.operationGateway,
+            ),
           );
         },
       );

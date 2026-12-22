@@ -195,13 +195,90 @@ export function moveConditionProblem(
   return null;
 }
 
-/** The compiled conditions of one move; undefined when it has none. */
+/**
+ * Whether the move's own linked step brings the linked record into a wanted
+ * state: it does what the condition asks for, so it cannot wait for it. Read
+ * from the design as it stands, never when the rule is written: a step added
+ * later is seen, and a step taken off brings the condition back.
+ */
+export function doneByOwnStep(
+  revision: unknown,
+  transition: unknown,
+  condition: MoveConditionDefinition,
+): boolean {
+  if (condition.kind !== 'linkedIn') return false;
+  return rows(transition, 'linkedSteps').some((step) => {
+    if (
+      step.operationKind !== 'move' ||
+      step.relationId !== condition.relationId
+    )
+      return false;
+    const operation = rows(revision, 'operations').find(
+      (op) => op.operationId === step.operationId,
+    );
+    const moved = target((operation?.effect as Json | undefined)?.transition);
+    const to = rows(revision, 'stateMachines')
+      .filter(active)
+      .flatMap((machine) => rows(machine, 'transitions'))
+      .find((one) => one.transitionId === moved)?.toState;
+    return condition.stateIds.includes(target(to));
+  });
+}
+
+/**
+ * The link and the states a predicate asks for when the whole of it is "the
+ * record this one links to is in one of these states"; null for any other.
+ */
+export function linkedStatesOf(predicate: unknown): {
+  readonly relationId: string;
+  readonly fieldId: string;
+  readonly stateIds: string[];
+} | null {
+  const whole = predicate as Json | null | undefined;
+  if (!whole) return null;
+  const terms = whole.kind === 'any' ? rows(whole, 'terms') : [whole];
+  let path: { relationId: string; fieldId: string } | null = null;
+  const stateIds: string[] = [];
+  for (const term of terms) {
+    const left = term.left as Json | undefined;
+    const right = term.right as Json | undefined;
+    const scalar = right?.scalar as Json | undefined;
+    const relationIds = left?.relationIds as unknown[] | undefined;
+    if (
+      term.kind !== 'comparison' ||
+      term.operator !== 'equal' ||
+      left?.kind !== 'path' ||
+      relationIds?.length !== 1 ||
+      !String(left.fieldId).includes(':derived_state_field.') ||
+      right?.kind !== 'literal' ||
+      scalar?.kind !== 'text'
+    )
+      return null;
+    const here = {
+      relationId: String(relationIds[0]),
+      fieldId: String(left.fieldId),
+    };
+    if (
+      path &&
+      (path.relationId !== here.relationId || path.fieldId !== here.fieldId)
+    )
+      return null;
+    path = here;
+    stateIds.push(String(scalar.value));
+  }
+  return path && stateIds.length ? { ...path, stateIds } : null;
+}
+
+/** The compiled conditions of one move; undefined when it has none left to
+ * wait for (one its own linked step fulfils is left out). */
 export function compiledMoveConditions(
   revision: unknown,
   machine: { readonly entity: { readonly targetId: string } },
   transition: { readonly conditions?: unknown },
 ): CompiledMoveCondition[] | undefined {
-  const conditions = conditionsOf(transition as Json);
+  const conditions = conditionsOf(transition as Json).filter(
+    (condition) => !doneByOwnStep(revision, transition, condition),
+  );
   if (!conditions.length) return undefined;
   return conditions.flatMap((c): CompiledMoveCondition[] => {
     if (c.kind === 'notBooked') return [{ ...c }];

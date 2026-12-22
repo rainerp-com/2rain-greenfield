@@ -207,6 +207,7 @@ import { timeClockDeclarationProblem } from '../../canonical-model/src/time-cloc
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
 import { linkedStepProblem } from './linked-step-admission.js';
 import { guardableMachineIds } from './workflows.js';
+import { mutualWaitProblem } from '../../canonical-model/src/record-hold.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
 import {
   compileLiteralFormulaRules,
@@ -1054,6 +1055,23 @@ function compileApplicationInternal(
             conditionProblem.subject,
           ),
           rule: conditionProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BOOKING-EDGES-1: no record waits for one that waits for it.
+  const mutualWait = mutualWaitProblem(packageRevision);
+  if (mutualWait)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions',
+            mutualWait.subject,
+          ),
+          rule: mutualWait.rule,
         },
       ],
       maximumDiagnostics,

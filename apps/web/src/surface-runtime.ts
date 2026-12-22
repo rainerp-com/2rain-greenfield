@@ -5390,6 +5390,7 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         step,
         declined,
+        step === 'asked' ? undefined : await heldWarning(operation.operationId),
       );
   }
   if (
@@ -9471,6 +9472,8 @@ function renderMoveApproval(
   step: MoveApprovalStep,
   /** Why the last request was declined ('' when no reason is shown). */
   declined: string | null = null,
+  /** BOOKING-EDGES-1: what the owner wants a person warned of before it. */
+  warning?: string,
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = escapeHtml(
@@ -9506,7 +9509,7 @@ function renderMoveApproval(
     )
     .join('');
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1><p>${text}</p>${more}${step !== 'asked' ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">${step === 'waiting' ? 'Ask again' : 'Ask for approval'}</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1>${warning ? `<p role="alert" data-move-warning>${escapeHtml(warning)}</p>` : ''}<p>${text}</p>${more}${step !== 'asked' ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">${step === 'waiting' ? 'Ask again' : 'Ask for approval'}</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
     statusCode: step === 'unusable' ? 409 : 200,
   });
 }
@@ -9771,10 +9774,45 @@ async function openAccountsCompanies(
   }
 }
 
+/**
+ * BOOKING-EDGES-1: whoever is asked to approve a move reads the warning the
+ * owner put on it, for a record they may read. Nothing said is not a "yes":
+ * a warning that could not be worked out is said as that.
+ */
+export async function recordApprovalWarnings(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requests: readonly RecordApprovalRequest[],
+  gateway: Pick<SemanticOperationGateway, 'previewMoveWarnings'>,
+): Promise<ReadonlyMap<string, string>> {
+  const found = new Map<string, string>();
+  for (const request of requests) {
+    if (
+      request.kind !== 'move' ||
+      request.valuesHidden ||
+      request.status !== 'PENDING'
+    )
+      continue;
+    const said = await gateway
+      .previewMoveWarnings(
+        view,
+        request.operationId,
+        request.recordId,
+        request.companyId,
+      )
+      .catch(() => [
+        'What the business wants looked at before this could not be read just now.',
+      ]);
+    if (said.length) found.set(request.approvalId, said.join(' '));
+  }
+  return found;
+}
+
 export function renderRecordApprovals(
   view: RuntimeViewContract.RequestRuntimeView,
   requests: readonly RecordApprovalRequest[],
   outcome: string | { readonly receivedQuantity: string } | null,
+  /** BOOKING-EDGES-1: the warnings of a waiting move, by approval. */
+  warnings: ReadonlyMap<string, string> = new Map(),
 ): SurfaceRuntimeResponse {
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
@@ -9828,7 +9866,7 @@ export function renderRecordApprovals(
         request.approver && !request.viewerMayDecide
           ? ''
           : recordApprovalForm(operations, request);
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${recordApprovalDecider(request)}${form}</article>`;
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${warnings.has(request.approvalId) ? `<p role="alert" data-move-warning>${escapeHtml(warnings.get(request.approvalId)!)}</p>` : ''}${recordApprovalDecider(request)}${form}</article>`;
     })
     .join('');
   const message =

@@ -90,6 +90,7 @@ import {
 } from './apply/shared.js';
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
+import { mutualWaitProblem } from '../../canonical-model/src/record-hold.js';
 import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
 import {
   applyDescribed,
@@ -292,6 +293,16 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_TARGET_NOT_FOUND' as const,
         message: headerReads.message,
+        patchIndex: patches.length - 1,
+      });
+    // BOOKING-EDGES-1: two records that would wait for each other for good,
+    // whichever of the two changes came last; the compiler asks it again.
+    const waiting = mutualWaitProblem(authored);
+    if (waiting)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_GUARD_MOVE_INVALID' as const,
+        message: waiting.rule,
         patchIndex: patches.length - 1,
       });
   }

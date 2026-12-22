@@ -9,6 +9,10 @@
  */
 import type { PoolClient } from 'pg';
 
+import {
+  blockedStatesOf,
+  holdStates,
+} from '../../canonical-model/src/record-hold.js';
 import type {
   RegisteredOperationDefinition,
   RegisteredTransitionOperationDefinition,
@@ -37,41 +41,29 @@ const moveOf = (operation: RegisteredOperationDefinition): Move[] =>
     ? [operation as Move]
     : [];
 
-/** The states of a type's lifecycle in which it cannot be booked. */
-function blockedStates(
+/**
+ * The blocked states of the record this move brings back to a state in which
+ * it can be booked; null when the move gives nothing back.
+ */
+export function givesBack(
   catalog: readonly RegisteredOperationDefinition[],
-  entityId: string,
-  stateFieldId: string,
-): ReadonlySet<string> {
-  const blocked = new Set<string>();
-  for (const operation of catalog) {
-    const b = (
-      operation as {
-        booking?: {
-          resourceEntity?: string;
-          resourceBlocks?: { fieldId: string; values: readonly string[] };
-          memberEntity?: string;
-          memberBlocks?: { fieldId: string; values: readonly string[] };
-        };
-      }
-    ).booking;
-    if (operation.lifecycle === 'retired' || !b) continue;
-    for (const [entity, block] of [
-      [b.resourceEntity, b.resourceBlocks],
-      [b.memberEntity, b.memberBlocks],
-    ] as const)
-      if (entity === entityId && block?.fieldId === stateFieldId)
-        for (const value of block.values) blocked.add(value);
-  }
-  return blocked;
+  effect: RegisteredOperationDefinition['effect'],
+): ReadonlySet<string> | null {
+  if (effect.kind !== 'transitionStateEffect') return null;
+  const blocked = blockedStatesOf(
+    catalog,
+    effect.entity.targetId,
+    effect.stateFieldId,
+  );
+  return blocked.has(effect.fromStateId) && !blocked.has(effect.toStateId)
+    ? blocked
+    : null;
 }
 
 /**
  * The record types that may hold the record this move would let go, and the
  * states they hold it in; empty when the move does not take a bookable record
- * out of its blocked states. A state holds when a taking move leads to it and
- * a letting-go move can still be reached from it, so a type that has no move
- * to let go never holds anything for good.
+ * out of its blocked states (`holdStates`).
  */
 export function holdersOfMove(
   catalog: readonly RegisteredOperationDefinition[],
@@ -79,9 +71,8 @@ export function holdersOfMove(
 ): readonly HolderType[] {
   if (effect.kind !== 'transitionStateEffect') return [];
   const entityId = effect.entity.targetId;
-  const blocked = blockedStates(catalog, entityId, effect.stateFieldId);
-  if (!blocked.has(effect.fromStateId) || blocked.has(effect.toStateId))
-    return [];
+  const blocked = givesBack(catalog, effect);
+  if (!blocked) return [];
   const moves = catalog.flatMap(moveOf);
   const byLink = new Map<string, { takes: Move[]; gives: Move[] }>();
   for (const move of moves)
@@ -103,30 +94,12 @@ export function holdersOfMove(
         m.effect.entity.targetId === first.effect.entity.targetId &&
         m.effect.stateFieldId === first.effect.stateFieldId,
     );
-    const outside = new Set([
-      ...takes.map((m) => m.effect.fromStateId),
-      ...gives.map((m) => m.effect.toStateId),
-    ]);
-    const grow = (from: readonly string[], back: boolean) => {
-      const seen = new Set(from.filter((state) => !outside.has(state)));
-      for (const state of seen)
-        for (const m of own) {
-          const [here, next] = back
-            ? [m.effect.toStateId, m.effect.fromStateId]
-            : [m.effect.fromStateId, m.effect.toStateId];
-          if (here === state && !outside.has(next)) seen.add(next);
-        }
-      return seen;
-    };
-    const taken = grow(
-      takes.map((m) => m.effect.toStateId),
-      false,
-    );
-    const canGive = grow(
-      gives.map((m) => m.effect.fromStateId),
-      true,
-    );
-    const states = [...taken].filter((state) => canGive.has(state));
+    const edge = ({ effect: { fromStateId, toStateId, cancels } }: Move) => ({
+      from: fromStateId,
+      to: toStateId,
+      cancels: cancels === true,
+    });
+    const states = holdStates(takes.map(edge), gives.map(edge), own.map(edge));
     return states.length
       ? [
           {

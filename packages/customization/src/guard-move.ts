@@ -16,7 +16,9 @@
  * prefix and only then names the blocking record (note §2.5, A8).
  */
 import {
+  doneByOwnStep,
   isBookedType,
+  linkedStatesOf,
   MAX_MOVE_CONDITIONS,
   type MoveConditionDefinition,
 } from '../../canonical-model/src/move-condition.js';
@@ -676,8 +678,9 @@ export function signedGuardField(rule: {
 
 /**
  * BOOKING-EDGES-1: writes the condition on every move into the same stage, as
- * the guard rule does, except a move whose own linked step brings the linked
- * record into a wanted stage: it does what the condition asks for.
+ * the guard rule does. A move whose own linked step brings the linked record
+ * into a wanted stage does not wait: the compiler decides that from the design
+ * as it stands (`doneByOwnStep`), so the order of two changes never matters.
  */
 function addMoveCondition(
   source: Source,
@@ -688,18 +691,15 @@ function addMoveCondition(
 ): Outcome | null {
   const entityId = ref(machine.entity);
   const typeLabel = entityLabel(source, entityId);
-  const action = String(transition.label);
   if (message !== undefined)
     return invalid(
       'This rule says what it found by itself; leave your own sentence empty.',
     );
   if (condition.kind === 'notBooked' && !isBookedType(source, entityId))
     return invalid(`No record books a ${typeLabel}, so it is never booked.`);
-  const moves = conditionMoves(source, machine, transition, condition);
-  if (!moves.length)
-    return invalid(
-      `"${action}" on ${typeLabel} already brings the linked record there by its own linked step.`,
-    );
+  const moves = ((machine.transitions ?? []) as Row[]).filter(
+    (move) => ref(move.toState) === ref(transition.toState),
+  );
   for (const move of moves) {
     const had = (move.conditions ?? []) as MoveConditionDefinition[];
     if (
@@ -723,50 +723,21 @@ function addMoveCondition(
   return null;
 }
 
-/** The moves a condition is written on. */
-function conditionMoves(
-  source: Source,
-  machine: Row,
-  transition: Row,
-  condition: Pick<MoveConditionDefinition, 'kind'> & {
-    readonly relationId?: string;
-    readonly stateIds?: readonly string[];
-  },
-): Row[] {
-  const reaches = (move: Row) =>
-    ((move.linkedSteps ?? []) as Row[]).some((step) => {
-      if (step.relationId !== condition.relationId) return false;
-      const operation = (source.operations ?? []).find(
-        (o) => o.operationId === step.operationId,
-      );
-      const target = (source.stateMachines ?? [])
-        .flatMap((m) => (m.transitions ?? []) as Row[])
-        .find(
-          (t) =>
-            t.transitionId ===
-            ref((operation?.effect as Row | undefined)?.transition),
-        );
-      return condition.stateIds?.includes(ref(target?.toState)) === true;
-    });
-  return ((machine.transitions ?? []) as Row[]).filter(
-    (move) =>
-      ref(move.toState) === ref(transition.toState) &&
-      (condition.kind === 'notBooked' || !reaches(move)),
-  );
-}
-
 /** The sentence the form, the assistant and the approver read. */
 export function moveConditionSentence(
   source: Source,
   entityId: string,
   actions: readonly string[],
   condition: MoveConditionDefinition,
+  /** Actions that bring the linked record there with their own step. */
+  itself: readonly string[] = [],
 ): string {
   const type = entityLabel(source, entityId);
-  const moves =
-    actions.length <= 1
-      ? (actions[0] ?? '')
-      : `${actions.slice(0, -1).join(', ')} and ${actions.at(-1)!}`;
+  const both = (labels: readonly string[]) =>
+    labels.length <= 1
+      ? (labels[0] ?? '')
+      : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)!}`;
+  const moves = both(actions);
   const ends =
     condition.otherwise === 'warn'
       ? 'warns the person, who may still confirm,'
@@ -778,11 +749,24 @@ export function moveConditionSentence(
   );
   const targetId = ref(relation?.targetEntity);
   const states = (activeMachine(source, targetId)?.states ?? []) as Row[];
-  return `${moves} on ${type} ${ends} while the linked ${entityLabel(source, targetId)} is not ${stagesInWords(
+  const linked = entityLabel(source, targetId);
+  const wanted = stagesInWords(
     condition.stateIds.map((id) =>
       String(states.find((s) => s.stateId === id)?.label ?? id),
     ),
-  )}. A ${type} that links to none is not affected.`;
+  );
+  return [
+    ...(actions.length
+      ? [
+          `${moves} on ${type} ${ends} while the linked ${linked} is not ${wanted}. A ${type} that links to none is not affected.`,
+        ]
+      : []),
+    ...(itself.length
+      ? [
+          `${both(itself)} on ${type} does not wait: its own linked step makes the ${linked} ${wanted}. If that step is taken off, it waits too.`,
+        ]
+      : []),
+  ].join(' ');
 }
 
 /** The conditions a change adds or takes off, in words (render.ts). */
@@ -793,6 +777,7 @@ export function moveConditionLines(from: Source, to: Source): string[] {
       {
         entityId: string;
         actions: string[];
+        itself: string[];
         condition: MoveConditionDefinition;
       }
     >();
@@ -807,17 +792,35 @@ export function moveConditionLines(from: Source, to: Source): string[] {
               ref(move.toState),
               condition,
             ]);
-            const one = found.get(key) ?? { entityId, actions: [], condition };
-            one.actions.push(String(move.label));
+            const one = found.get(key) ?? {
+              entityId,
+              actions: [],
+              itself: [],
+              condition,
+            };
+            (doneByOwnStep(source, move, condition)
+              ? one.itself
+              : one.actions
+            ).push(String(move.label));
             found.set(key, one);
           }
     return found;
   };
   const before = listed(from);
+  const said = (one: { actions: string[]; itself: string[] } | undefined) =>
+    JSON.stringify([one?.actions, one?.itself]);
   return [...listed(to)].flatMap(([key, one]) =>
-    JSON.stringify(before.get(key)?.actions) === JSON.stringify(one.actions)
+    said(before.get(key)) === said(one)
       ? []
-      : [moveConditionSentence(to, one.entityId, one.actions, one.condition)],
+      : [
+          moveConditionSentence(
+            to,
+            one.entityId,
+            one.actions,
+            one.condition,
+            one.itself,
+          ),
+        ],
   );
 }
 
@@ -832,38 +835,7 @@ export function linkedInGuardShape(rule: {
 }): { relationId: string; fieldId: string; stateIds: string[] } | null {
   if (!String(rule.ruleId).includes(`:${GUARD_MOVE_RULE_LOCAL_PREFIX}`))
     return null;
-  const predicate = rule.predicate as Row;
-  const terms =
-    predicate.kind === 'any' ? (predicate.terms as Row[]) : [predicate];
-  let path: { relationId: string; fieldId: string } | null = null;
-  const stateIds: string[] = [];
-  for (const term of terms) {
-    const left = term.left as Row | undefined;
-    const right = term.right as Row | undefined;
-    const relationIds = left?.relationIds as unknown[] | undefined;
-    if (
-      term.kind !== 'comparison' ||
-      term.operator !== 'equal' ||
-      left?.kind !== 'path' ||
-      relationIds?.length !== 1 ||
-      !String(left.fieldId).includes(':derived_state_field.') ||
-      right?.kind !== 'literal' ||
-      (right.scalar as Row | undefined)?.kind !== 'text'
-    )
-      return null;
-    const here = {
-      relationId: String(relationIds[0]),
-      fieldId: String(left.fieldId),
-    };
-    if (
-      path &&
-      (path.relationId !== here.relationId || path.fieldId !== here.fieldId)
-    )
-      return null;
-    path = here;
-    stateIds.push(String((right.scalar as Row).value));
-  }
-  return path && stateIds.length ? { ...path, stateIds } : null;
+  return linkedStatesOf(rule.predicate);
 }
 
 /** The labels of the moves a rule holds, in the order of the lifecycle. */

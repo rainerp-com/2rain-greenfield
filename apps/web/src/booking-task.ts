@@ -550,12 +550,18 @@ export function bookingNotices(
       .filter((a) => actionBookingSlot(a) === b.slotId)
       .flatMap((a) => a.inputs)
       .find((i) => i.periodFrom)?.periodFrom;
-    const says = from && recordPeriod(from, value, bookings.zone);
-    if (!says || samePeriod(says, b.agreed)) return [];
+    if (!from) return [];
+    const { period, problem } = recordHours(from, value, bookings.zone);
+    if (period && samePeriod(period, b.agreed)) return [];
+    const said = problem ?? `says ${periodWords(period!, bookings.zone)}`;
+    const next =
+      b.state === 'inUse'
+        ? 'It is handed over already and keeps its hours.'
+        : `To book other hours, ${problem ? `correct the dates of this ${owner}, ` : ''}cancel the booking and hold again.`;
     return [
       {
         kind: 'period',
-        sentence: `${role} is booked for ${periodWords(b.agreed, bookings.zone)}, but this ${owner} says ${periodWords(says, bookings.zone)}. The booking was not moved. ${b.state === 'inUse' ? 'It is handed over already and keeps its hours.' : `To book the ${owner}'s hours, cancel the booking and hold again.`}`,
+        sentence: `${role} is booked for ${periodWords(b.agreed, bookings.zone)}, but this ${owner} ${said}. The booking was not moved. ${next}`,
       },
     ];
   });
@@ -567,28 +573,61 @@ export interface Period {
   readonly start: string;
   readonly end: string;
 }
-/** The record's two dates as the hours of a booking, with the wall times the
- * form shows; null while either is empty, unreadable or not in order. */
+/** The record's two dates as instants, to the minute, and in words why they
+ * are no period; the words follow "this order". Never silent: a date that was
+ * emptied, turned round or cannot be read is a difference like any other. */
+export function recordHours(
+  from: Period,
+  value: (fieldId: string) => unknown,
+  zone: string | null,
+): { readonly period: Period | null; readonly problem: string | null } {
+  const read = (fieldId: string): number | 'empty' | 'unreadable' => {
+    try {
+      // A date-and-time value is one saved object; its instant is what counts.
+      const stored = value(fieldId) as { instant?: unknown } | string | null;
+      const instant =
+        stored && typeof stored === 'object' ? stored.instant : stored;
+      if (instant === null || instant === undefined || instant === '')
+        return 'empty';
+      const at = typeof instant === 'string' ? Date.parse(instant) : Number.NaN;
+      return Number.isNaN(at) ? 'unreadable' : at - (at % 60_000);
+    } catch {
+      return 'unreadable';
+    }
+  };
+  const [start, end] = [read(from.start), read(from.end)];
+  const none = (problem: string) => ({ period: null, problem });
+  if (start === 'unreadable' || end === 'unreadable')
+    return none('has dates that cannot be read here');
+  const at = (one: number) => zoned(new Date(one).toISOString(), zone);
+  if (start === 'empty')
+    return none(
+      end === 'empty'
+        ? 'has no start and no end'
+        : `has no start (its end is ${at(end)})`,
+    );
+  if (end === 'empty') return none(`has no end (its start is ${at(start)})`);
+  if (end <= start)
+    return none(
+      `${end === start ? 'starts and ends at the same time' : 'ends before it starts'}: ${at(start)} to ${at(end)}`,
+    );
+  return {
+    period: {
+      start: new Date(start).toISOString(),
+      end: new Date(end).toISOString(),
+    },
+    problem: null,
+  };
+}
+/** The record's hours with the wall times the form shows; null while they are
+ * no period. */
 export function recordPeriod(
   from: Period,
   value: (fieldId: string) => unknown,
   zone: string | null,
 ): (Period & { readonly entry: IntervalEntry }) | null {
-  if (!zone) return null;
-  const read = (fieldId: string) => {
-    try {
-      // A date-and-time value is one saved object; its instant is what counts.
-      const stored = value(fieldId) as { instant?: unknown } | string | null;
-      const at = Date.parse(
-        String(stored && typeof stored === 'object' ? stored.instant : stored),
-      );
-      return Number.isNaN(at) ? null : at - (at % 60_000);
-    } catch {
-      return null;
-    }
-  };
-  const [start, end] = [read(from.start), read(from.end)];
-  if (start === null || end === null || end <= start) return null;
+  const { period } = recordHours(from, value, zone);
+  if (!zone || !period) return null;
   const typed = (at: number) => {
     const offset = zoneOffsetSeconds(zone, at);
     const civil = new Date(at + offset * 1000).toISOString().slice(0, 16);
@@ -597,10 +636,12 @@ export function recordPeriod(
       offset: repeatedOffsets(civil, zone).length ? String(offset) : '',
     };
   };
-  const [s, e] = [typed(start), typed(end)];
+  const [s, e] = [
+    typed(Date.parse(period.start)),
+    typed(Date.parse(period.end)),
+  ];
   return {
-    start: new Date(start).toISOString(),
-    end: new Date(end).toISOString(),
+    ...period,
     entry: {
       start: s.civil,
       end: e.civil,
@@ -616,8 +657,8 @@ export const samePeriod = (a: Period, b: Period): boolean =>
 export const periodWords = (p: Period, zone: string | null): string =>
   `${zoned(p.start, zone)} to ${zoned(p.end, zone)}`;
 
-/** What the review says when the person chose other hours than the record's;
- * null when they are the same or the record says none. */
+/** What the review says when the person chose other hours than the record's,
+ * or the record's dates are no period; null when they are the same. */
 export function periodCompared(
   from: Period | undefined,
   value: (fieldId: string) => unknown,
@@ -625,17 +666,17 @@ export function periodCompared(
   zone: string | null,
   owner: string,
 ): string | null {
-  const says = from && recordPeriod(from, value, zone);
   const typed = intervalValue(chosen);
-  if (!says || !typed || !zone) return null;
+  if (!from || !typed || !zone) return null;
+  const { period: says, problem } = recordHours(from, value, zone);
   const at = (civil: string, offset?: number) => {
     const read = resolveTypedEntry(civil, zone, offset);
     return read.status === 'resolved' ? read.instant : null;
   };
   const start = at(typed.start, typed.startOffsetSeconds);
   const end = at(typed.end, typed.endOffsetSeconds);
-  if (!start || !end || samePeriod(says, { start, end })) return null;
-  return `This ${owner} says ${periodWords(says, zone)}. You chose ${periodWords({ start, end }, zone)}. The ${owner}'s own dates are not changed.`;
+  if (!start || !end || (says && samePeriod(says, { start, end }))) return null;
+  return `This ${owner} ${problem ?? `says ${periodWords(says!, zone)}`}. You chose ${periodWords({ start, end }, zone)}. The ${owner}'s own dates are not changed.`;
 }
 
 // ---- T1: the interval input ----

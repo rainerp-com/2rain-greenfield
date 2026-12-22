@@ -142,6 +142,8 @@ export interface PlanForApproval {
     readonly fieldKinds?: Readonly<Record<string, string>>;
     readonly review?: Pick<OperationReview, 'columns' | 'rows'>;
     readonly effect: string;
+    /** BOOKING-EDGES-1: the owner's warnings before this move. */
+    readonly warnings?: readonly string[];
     readonly target: string;
     /** The target's number or name as the host read it at planning. */
     readonly targetLabel: string | null;
@@ -276,6 +278,9 @@ interface PlanStep {
   /** For an update of an existing record: the patched fields' values before. */
   readonly prior?: Readonly<Record<string, ImmutableJsonValue>>;
   readonly risk: OperationRisk;
+  /** BOOKING-EDGES-1: what the owner wants a person warned of before this
+   * move, as it was when the plan was shown; empty when there is nothing. */
+  readonly warnings?: readonly string[];
   /**
    * The record as the person knows it ("customer", "sales order"), from the
    * release's declared labels (X16); null when it has no business word.
@@ -1746,6 +1751,20 @@ export class OperationsAgentSession {
     return { noun: roleNoun(words, kinds) };
   }
 
+  /** The owner's warnings for one move now, under this person's own reads. */
+  #moveWarnings(
+    view: RequestRuntimeView,
+    operation: RegisteredOperationDefinition,
+    recordId: string,
+  ): Promise<readonly string[]> {
+    return this.#options.runtime.operationGateway.previewMoveWarnings(
+      view,
+      operation.operationId,
+      recordId,
+      this.#options.companyId,
+    );
+  }
+
   // -------------------------------------------------------------------- plan
 
   #plan(
@@ -1909,6 +1928,19 @@ export class OperationsAgentSession {
           );
         steps[index] = { ...step, issue };
       }
+      // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
+      // record an earlier step makes is not there to look at yet: that move is
+      // looked at when it runs, and stops there if it must be warned of.
+      for (const [index, step] of steps.entries())
+        if (warnsBeforeMove(step.operation))
+          steps[index] = {
+            ...step,
+            warnings:
+              typeof step.recordId === 'string'
+                ? await this.#moveWarnings(view, step.operation, step.recordId)
+                : [],
+          };
+      const warned = steps.flatMap((step) => step.warnings ?? []);
       const release = releaseOf(view);
       const digest = planDigest(steps, release, this.#options.companyId);
       const only = steps.length === 1 ? steps[0] : undefined;
@@ -1920,11 +1952,12 @@ export class OperationsAgentSession {
           ? 'reversible'
           : 'needsYes';
       const reasons = [
-        ...new Set(
-          steps
+        ...new Set([
+          ...warned,
+          ...steps
             .filter((step) => step.risk.riskClass !== 'reversible')
             .map((step) => step.risk.reason),
-        ),
+        ]),
       ];
       if (only?.risk.riskClass === 'reversible' && !only.prior)
         reasons.push(
@@ -1972,6 +2005,7 @@ export class OperationsAgentSession {
                 step.noun ?? null,
                 step.values ?? {},
               ),
+          ...(step.warnings?.length ? { warnings: step.warnings } : {}),
           target: refText(step.recordId),
           targetLabel: step.targetLabel ?? null,
           confirmation: step.operation.confirmation,
@@ -2007,6 +2041,8 @@ export class OperationsAgentSession {
       const bySetting =
         ai !== undefined &&
         !personsUndo &&
+        // A warning is for a person: no setting confirms past it.
+        !warned.length &&
         !steps.some((step) => targetIssueOf(step.operation)) &&
         settingsRunPlan(await ai.confirmation(), stepClasses);
       const approved =
@@ -2594,6 +2630,7 @@ export class OperationsAgentSession {
         // between two steps stops the plan before the next one runs.
         let changedTo: PlanRelease | null = null;
         let linesChanged: string | null = null;
+        let notWarned: string | null = null;
         const result = await this.#run(async (view) => {
           if (!sameRelease(releaseOf(view), plan.release)) {
             changedTo = releaseOf(view);
@@ -2641,6 +2678,16 @@ export class OperationsAgentSession {
               return null;
             }
           }
+          // BOOKING-EDGES-1: a warning nobody has read stops the move.
+          if (warnsBeforeMove(step.operation)) {
+            const unread = (
+              await this.#moveWarnings(view, step.operation, recordId)
+            ).filter((one) => !step.warnings?.includes(one));
+            if (unread.length) {
+              notWarned = `${unread.join(' ')} The person has not read this, so the step did not run. Plan again and ask them.`;
+              return null;
+            }
+          }
           signal?.throwIfAborted();
           return this.#options.runtime.operationGateway.invoke(
             view,
@@ -2670,7 +2717,7 @@ export class OperationsAgentSession {
             ),
           );
         }, plan.approvedByPerson);
-        if (changedTo || linesChanged || !result) {
+        if (changedTo || linesChanged || notWarned || !result) {
           stopped = true;
           releaseChanged = changedTo;
           results.push({
@@ -2681,6 +2728,7 @@ export class OperationsAgentSession {
             revision: null,
             error:
               linesChanged ??
+              notWarned ??
               'the active release changed before this step; it did not run',
           });
           continue;
@@ -3150,6 +3198,13 @@ function relationIds(catalog: PinnedCatalog): readonly string[] {
  * An execution's receipt. Values are the execution's own read-back, or, for a
  * replay, `fresh` reads made now (a step missing from it shows no values).
  */
+/** Does the owner want a person warned of something before this move? */
+const warnsBeforeMove = (operation: RegisteredOperationDefinition): boolean =>
+  operation.effect.kind === 'transitionStateEffect' &&
+  operation.effect.conditions?.some((c) => c.otherwise === 'warn') === true;
+const warningsOf = (step: PlanStep | undefined) =>
+  step?.warnings?.length ? { warnings: step.warnings } : {};
+
 function executionReport(
   plan: StoredPlan,
   fresh?: ReadonlyMap<number, Record<string, ImmutableJsonValue>>,
@@ -3162,6 +3217,8 @@ function executionReport(
       step: result.step,
       operationId: result.operationId,
       outcome: result.outcome,
+      // BOOKING-EDGES-1: the receipt keeps what the person was warned of.
+      ...warningsOf(plan.steps[result.step - 1]),
       ...(result.recordId ? { recordId: result.recordId } : {}),
       ...(result.error ? { error: result.error } : {}),
       ...(fresh
@@ -3449,6 +3506,7 @@ function planDigest(
                 grant: step.issue.grant,
               }
             : {}),
+          ...(step.warnings ? { warnings: step.warnings } : {}),
           values: step.values ?? null,
           relations: step.relations ?? null,
           patch: step.patch ?? null,

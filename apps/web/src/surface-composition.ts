@@ -1,3 +1,4 @@
+import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
@@ -5251,6 +5252,47 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${back}`,
         );
+      // BOOKING-EDGES-1 (N8): a move among the steps is warned of here too,
+      // for every record it is asked to move that is known by now.
+      const looked: string[] = [];
+      const moves = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).filter(
+        ({ effect }) =>
+          effect.kind === 'transitionStateEffect' &&
+          (effect.conditions !== undefined || effect.linkedSteps !== undefined),
+      );
+      for (const step of current.action.steps) {
+        if (!moves.some((m) => m.operationId === step.operation.targetId))
+          continue;
+        const bound = step.bindings.find(
+          (binding) =>
+            binding.path.length === 1 && binding.path[0] === 'recordId',
+        )?.value;
+        const ids =
+          step.each && bound?.source === 'selected'
+            ? includedRows
+            : bound?.source === 'record' || bound?.source === 'input'
+              ? [resolveValue(bound, current.data, inputs, {}, {})]
+              : [];
+        for (const id of ids)
+          if (typeof id === 'string' && id)
+            looked.push(
+              ...(await gateways.operationGateway.previewMoveWarnings(
+                view as never,
+                step.operation.targetId,
+                id,
+                current.data.scope,
+              )),
+            );
+      }
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      const warned = looked.length
+        ? `<p role="alert" data-move-warning>${h(MOVE_CONDITION_SENTENCES.warned([...new Set(looked)].join(' ')))}</p>`
+        : '';
       const stepHtml = stepPreview
         ? `${reviewAgain ? '<div role="alert" data-task-review-changed><p>What this would do has changed since you reviewed it. Nothing was done. Review it again and confirm.</p></div>' : ''}<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
             stepPreview.rows.length
@@ -5300,7 +5342,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );

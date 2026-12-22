@@ -2020,9 +2020,15 @@ export class PostgresModuleRuntimeInterpreter
             (await withModuleRuntimeRole(client, () =>
               readMoveTarget(client, storage, target, linked.target!, false),
             ));
-          if (now && now.state === target.definition.effect.fromStateId)
+          // BOOKING-EDGES-1: or by its own move from where it stands.
+          const moved =
+            now &&
+            [target, ...(target.elsewhere ?? [])].find(
+              ({ definition }) => definition.effect.fromStateId === now.state,
+            );
+          if (moved)
             looked.push({
-              definition: target.definition,
+              definition: moved.definition,
               recordId: linked.target!,
             });
         }

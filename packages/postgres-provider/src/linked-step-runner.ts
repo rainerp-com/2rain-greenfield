@@ -13,6 +13,7 @@ import type { AcceptedMutationCommand } from '../../platform-runtime/src/trust/c
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type {
+  LinkedMoveElsewhere,
   LinkedMoveReviewLine,
   LinkedMoveTarget,
   LinkedStepPreview,
@@ -24,7 +25,9 @@ import type {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
 import { buildBookingCommand } from './booking-capability-executor.js';
+import { linkedMoveBypassesRule } from './posting-rule-step.js';
 import {
+  givesBack,
   holdersOfMove,
   readRecordHolders,
   RECORD_STILL_HELD,
@@ -442,6 +445,70 @@ async function otherHolders(
 }
 
 /**
+ * What A's step does to B as B stands. A step that gives B back always lets go
+ * of A's own hold: B moves when nobody else holds it and its design has a move
+ * from where it stands, and stays where it is otherwise. It is never refused
+ * because B is in another state than the step's move starts from; only a step
+ * that takes B, or does an unrelated move, still is.
+ */
+async function moveStepOutcome(
+  client: PoolClient,
+  storage: StorageLike,
+  view: LinkedStepPreviewRequest['view'],
+  target: LinkedMoveTarget,
+  targetId: string,
+  b: { readonly state: string | null; readonly company: string | null },
+  sourceId: string,
+): Promise<{
+  readonly outcome:
+    'move' | 'alreadyMoved' | 'wrongState' | 'stillHeld' | 'letGo';
+  readonly heldBy?: readonly RecordHolder[];
+  readonly stays?: LinkedMoveReviewLine['stays'];
+  /** B's move from where it stands, when it is not the step's own. */
+  readonly other?: LinkedMoveElsewhere;
+}> {
+  const reached = linkedMoveOutcome(target, b.state);
+  const blocked = givesBack(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    target.definition.effect,
+  );
+  if (reached === 'alreadyMoved' || !blocked || b.state === null)
+    return { outcome: reached };
+  if (!blocked.has(b.state)) return { outcome: 'letGo', stays: 'free' };
+  const heldBy = await otherHolders(
+    client,
+    storage,
+    view,
+    target,
+    targetId,
+    b.company,
+    sourceId,
+  );
+  if (heldBy.length) return { outcome: 'stillHeld', heldBy };
+  if (reached === 'move') return { outcome: 'move' };
+  const ways = (target.elsewhere ?? []).filter(
+    ({ definition }) => definition.effect.fromStateId === b.state,
+  );
+  const other = ways.find(
+    ({ definition: { effect }, usable }) =>
+      usable &&
+      !linkedMoveBypassesRule(
+        view.projections.query.payload,
+        effect.entity.targetId,
+        {
+          transitionId: effect.transition.targetId,
+          fromStateId: effect.fromStateId,
+          toStateId: effect.toStateId,
+        },
+      ),
+  );
+  if (other) return { outcome: 'move', other };
+  return ways[0]
+    ? { outcome: 'letGo', stays: 'byHand', other: ways[0] }
+    : { outcome: 'letGo', stays: 'noMove' };
+}
+
+/**
  * LINKED-STEP-MOVE (note §4, amendments 11-12; fix round 1 item 1): B's
  * declared by-hand refusals, by code, to the step's reason. Only these are a
  * business refusal; anything else (a deadlock or serialization failure, a
@@ -557,44 +624,46 @@ export async function previewLinkedSteps(
         moveLines.push(moveLine('unavailable'));
         continue;
       }
-      const reached = linkedMoveOutcome(target, b.state);
-      const heldBy =
-        reached === 'move'
-          ? await withModuleRole(() =>
-              otherHolders(
-                client,
-                storage,
-                request.view,
-                target,
-                a.target!,
-                b.company,
-                request.recordId,
-              ),
-            )
-          : [];
-      if (heldBy.length) {
-        moveLines.push({ ...moveLine('stillHeld', b.state), heldBy });
-        reviewed.push({
-          stepId: step.stepId,
-          targetRecordId: a.target,
-          targetRevision: b.revision,
-          expect: 'stillHeld',
-        });
-        continue;
-      }
+      const done = await withModuleRole(() =>
+        moveStepOutcome(
+          client,
+          storage,
+          request.view,
+          target,
+          a.target!,
+          b,
+          request.recordId,
+        ),
+      );
       const outcome =
-        reached === 'move' &&
+        done.outcome === 'move' &&
+        !done.other &&
         target.definition.effect.approval &&
         !(await approvalStands(target, a.target, b.revision, b.company))
           ? ('needsApproval' as const)
-          : reached;
-      moveLines.push(moveLine(outcome, b.state));
-      if (outcome === 'move' || outcome === 'alreadyMoved')
+          : done.outcome;
+      moveLines.push({
+        ...moveLine(outcome, b.state),
+        ...(done.heldBy ? { heldBy: done.heldBy } : {}),
+        ...(done.stays ? { stays: done.stays } : {}),
+        // The move a person reads about is the one that runs, or that they
+        // press by hand, from where B stands.
+        ...(done.other
+          ? {
+              operationId: done.other.definition.operationId,
+              fromStateId: done.other.definition.effect.fromStateId,
+            }
+          : {}),
+      });
+      if (outcome !== 'wrongState' && outcome !== 'needsApproval')
         reviewed.push({
           stepId: step.stepId,
           targetRecordId: a.target,
           targetRevision: b.revision,
           expect: outcome,
+          ...(outcome === 'move' && done.other
+            ? { operationId: done.other.definition.operationId }
+            : {}),
         });
       continue;
     }
@@ -819,7 +888,7 @@ export interface LinkedStepRun {
 export interface LinkedMoveRun {
   readonly stepId: string;
   readonly targetRecordId: string;
-  readonly outcome: 'moved' | 'alreadyMoved' | 'stillHeld';
+  readonly outcome: 'moved' | 'alreadyMoved' | 'stillHeld' | 'letGo';
   /** B's accepted command (moved only): its child invocation's evidence. */
   readonly command: AcceptedMutationCommand | null;
 }
@@ -906,7 +975,7 @@ export async function runLinkedMove(
       storage,
       target,
       a.target!,
-      reviewed.expect === 'stillHeld'
+      reviewed.expect === 'stillHeld' || reviewed.expect === 'letGo'
         ? 'update'
         : reviewed.expect === 'alreadyMoved',
     ),
@@ -924,26 +993,36 @@ export async function runLinkedMove(
   // item 8), so a change after this read refuses there too.
   const expectedRevision = reviewed.targetRevision;
   if (b.revision !== expectedRevision) throw refuse('stale');
-  // BOOKING-EDGES-1: B stays only while another record really holds it, read
-  // again under B's lock; when the last one let go meanwhile, review again.
-  const stays = reviewed.expect === 'stillHeld';
-  if (linkedMoveOutcome(target, b.state) !== (stays ? 'move' : reviewed.expect))
-    throw refuse('stale');
+  // BOOKING-EDGES-1: read again as B stands now, under B's lock where it
+  // stays: when the last one let go meanwhile, or another took hold, review
+  // again. B left for a press by hand stays so, also where this person's own
+  // rights, which the review asked, are all that keeps it from moving.
+  const now = await withModuleRole(() =>
+    moveStepOutcome(
+      client,
+      storage,
+      request.view,
+      target,
+      a.target!,
+      b,
+      recordId,
+    ),
+  );
+  const moves =
+    reviewed.operationId === undefined
+      ? target
+      : target.elsewhere?.find(
+          ({ definition: d, usable }) =>
+            usable &&
+            d.operationId === reviewed.operationId &&
+            d.effect.fromStateId === b.state,
+        );
   if (
-    stays &&
-    !(
-      await withModuleRole(() =>
-        otherHolders(
-          client,
-          storage,
-          request.view,
-          target,
-          a.target!,
-          b.company,
-          recordId,
-        ),
-      )
-    ).length
+    !moves ||
+    (now.outcome === reviewed.expect
+      ? reviewed.expect === 'move' &&
+        (now.other === undefined) !== (reviewed.operationId === undefined)
+      : !(reviewed.expect === 'letGo' && now.outcome === 'move' && now.other))
   )
     throw refuse('stale');
   // Amendment 8a: the epoch is locked here and must be A's decision epoch.
@@ -955,15 +1034,32 @@ export async function runLinkedMove(
   const authorize = request.authorizeLinkedMove;
   const decision = authorize
     ? await hooks.onWriteClient(() =>
-        authorize(operationId, input, b.company!, policyVersion),
+        authorize(
+          moves.definition.operationId,
+          input,
+          b.company!,
+          policyVersion,
+        ),
       )
     : 'deny';
-  if (decision === 'deny') throw refuse('permission');
-  if (decision === 'epoch') throw refuse('tryAgain');
+  // Letting go moves nothing on B, so it needs no right there.
+  if (reviewed.expect !== 'letGo') {
+    if (decision === 'deny') throw refuse('permission');
+    if (decision === 'epoch') throw refuse('tryAgain');
+  }
   let command: AcceptedMutationCommand | null = null;
   if (reviewed.expect === 'move') {
     try {
-      command = await hooks.run(target, a.target, expectedRevision, b.company);
+      command = await hooks.run(
+        {
+          stepId: step.stepId,
+          definition: moves.definition,
+          readBackDefinition: moves.readBackDefinition,
+        },
+        a.target,
+        expectedRevision,
+        b.company,
+      );
     } catch (error) {
       if (error instanceof LinkedStepRefusalError) throw error;
       // Note §4 (fix round 1 item 1): only B's declared by-hand refusals are
