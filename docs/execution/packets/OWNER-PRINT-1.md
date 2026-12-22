@@ -44,7 +44,7 @@ Issuing also needs the hosting company to run the existing file scanner (`staff 
 ## Controls
 New, `test/evidence/OWNER-PRINT-1.expected-red.json` (3): design-totals-exact, issued-copy-immutable, design-hidden-field-printed.
 Re-pointed in `customization-service.ts`, same mutation: storage-change-prepared-without-storage. Moved from 0217 to 0223 because that function is replaced (9): second-approver-replayed-patch-authored, lcr3-unmark-terms-author-holds, role-reviewable-after-author-lost-permission, lapsed-review-leaves-decisions, builder-review-direct-alias, builder-review-upgrade, withdrawn-review-offered; with new text: staff-review-without-storage-any-kind, role-without-storage-not-reviewable.
-Run red as declared, then restored green: the three new ones. staff-review-without-storage-any-kind and storage-change-prepared-without-storage: still running when this was pushed. The other eight were not run here.
+Run red as declared, then restored green: the three new ones. staff-review-without-storage-any-kind and storage-change-prepared-without-storage: red as declared, then restored green. The other eight were not run here.
 
 ## Gates
 Sandbox, Node 22.22.2, PostgreSQL 16 through fake-docker, vendored zone data. No workflow dispatched.
