@@ -153,15 +153,11 @@ async function liveInV6(harness: Harness): Promise<Staged> {
  * itself. (A rule with a column NO live design names, and an index that is not
  * unique, are accepted: module-storage-failed-leftovers.test.ts.)
  */
-async function badgeLiveInOther(
-  harness: Harness,
-  liveThere?: Staged,
-): Promise<void> {
+async function badgeLiveInOther(harness: Harness, v1: Staged): Promise<void> {
   const other = harness.otherCompany!;
   const definition = plainBadge();
   (definition.fields as Array<Record<string, unknown>>).at(-1)!.collation =
     'binary';
-  const v1 = liveThere ?? (await liveInV6(other));
   await goLive(other, await stage(other, inV6(definition), v1.compiled));
 }
 
@@ -430,6 +426,7 @@ test('a failed go-live that tightened a live table inside its attempt is named, 
 test('a failed go-live that added an index over a live column inside its attempt is named, never accounted (item 3)', async () => {
   await withHarness('in-flight-choice-attempt', async (harness) => {
     const v1 = await liveInV6(harness);
+    const v1B = await liveInV6(harness.otherCompany!);
     const choice = await stage(harness, inV6(uniqueBadge()), v1.compiled);
     const { generationId } = await goLiveThroughAttempt(
       harness,
@@ -443,7 +440,7 @@ test('a failed go-live that added an index over a live column inside its attempt
       `the attempt ran no tightening: ${JSON.stringify(steps)}`,
     );
     await failedForGood(harness, generationId);
-    await badgeLiveInOther(harness);
+    await badgeLiveInOther(harness, v1B);
     assert.match(
       await liveCheck(harness),
       /changed stored tables before it failed/u,
@@ -455,6 +452,7 @@ test('a failed go-live that added an index over a live column inside its attempt
 test('a sibling generation that never entered go-live does not account a failed go-live of its release (S1)', async () => {
   await withHarness('in-flight-sibling-attempt', async (harness) => {
     const v1 = await liveInV6(harness);
+    const v1B = await liveInV6(harness.otherCompany!);
     const choice = await stage(harness, inV6(uniqueBadge()), v1.compiled);
     // G1: staged and expired without an approval (a worker pass cut after
     // staging, or a review that lapsed and is sent again unchanged).
@@ -473,7 +471,7 @@ test('a sibling generation that never entered go-live does not account a failed 
       `the attempt ran no tightening: ${JSON.stringify(steps)}`,
     );
     await failedForGood(harness, generationId);
-    await badgeLiveInOther(harness);
+    await badgeLiveInOther(harness, v1B);
     assert.match(
       await liveCheck(harness),
       /changed stored tables before it failed/u,
@@ -628,10 +626,11 @@ async function failedBadge(harness: Harness, live: Staged): Promise<Staged> {
 test('another refused release with the same field, prepared first, does not account a failed go-live (D1)', async () => {
   await withHarness('in-flight-sibling-release', async (harness) => {
     const v1 = await liveInV6(harness);
+    const v1B = await liveInV6(harness.otherCompany!);
     const lapsed = await stage(harness, inV6(uniqueBadge(memo)), v1.compiled);
     await expire(harness, await prepare(harness, lapsed));
     await failedBadge(harness, v1);
-    await badgeLiveInOther(harness);
+    await badgeLiveInOther(harness, v1B);
     assert.match(
       await liveCheck(harness),
       /changed stored tables before it failed/u,
@@ -643,11 +642,12 @@ test('another refused release with the same field, prepared first, does not acco
 test('another refused release with the same field, prepared after the failure, does not account it (D1)', async () => {
   await withHarness('in-flight-later-release', async (harness) => {
     const v1 = await liveInV6(harness);
+    const v1B = await liveInV6(harness.otherCompany!);
     await failedBadge(harness, v1);
     // The later design declares the index itself, so it is prepared.
     const later = await stage(harness, inV6(uniqueBadge(memo)), v1.compiled);
     await expire(harness, await prepare(harness, later));
-    await badgeLiveInOther(harness);
+    await badgeLiveInOther(harness, v1B);
     assert.match(
       await liveCheck(harness),
       /changed stored tables before it failed/u,
