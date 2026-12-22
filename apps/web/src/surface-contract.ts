@@ -1,5 +1,6 @@
 import {
-  HELD_MONEY_ROLE,
+  heldForRelationId,
+  holdsMoney,
   isOpenItemTargetIssue,
   type OpenItemOperationBinding,
   type OpenItemTypeBinding,
@@ -794,7 +795,9 @@ function bindSurfaceData(
       for (const relation of operation.relationInputs ?? [])
         if (
           relation.targetEntityId === query.sourceEntityId &&
-          relation.relationId !== hold.counterpartyRelationId
+          // Only the hold's own "Held for": another link is not a second hold.
+          relation.relationId === heldForRelationId(hold.entityId) &&
+          !heldMoney.some(({ item }) => item.entityId === hold.entityId)
         )
           heldMoney.push({ item: hold, relationId: relation.relationId });
     const paymentApplication =
@@ -939,20 +942,6 @@ function bindSurfaceData(
         ? Object.freeze({ status: 'unavailable' as const })
         : Object.freeze({ relationInputs, status: 'known' as const }),
   });
-}
-
-/** DEPOSIT-HOLD-1: a target issue whose only counter is a liability. */
-function holdsMoney(
-  binding: Extract<
-    OpenItemOperationBinding,
-    { bindingVersion: 'openItem.issueApply/v2' }
-  >,
-): boolean {
-  const role = binding.issue.item.posting?.counterRole;
-  return (
-    role?.allowedRoleIds.length === 1 &&
-    role.allowedRoleIds[0] === HELD_MONEY_ROLE
-  );
 }
 
 /**

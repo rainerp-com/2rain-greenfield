@@ -4,6 +4,7 @@ import {
   bindOpenItems,
   COMPANY_ACCESS_INDEX,
   HELD_MONEY_ROLE,
+  heldForRelationId,
   normalizeApplicationPackage,
   type OpenItemOperationBinding,
   type V6AuthoredApplicationPackage,
@@ -567,8 +568,7 @@ export function checkCustomerCreditRefund(
   const heldFor = held
     ? model.relations.find(
         (r) =>
-          r.relationId ===
-            refund.replace(':entity.', ':relation.') + '_' + slug(HELD_FOR) &&
+          r.relationId === heldForRelationId(refund) &&
           r.sourceEntity.targetId === refund &&
           r.lifecycle === 'active' &&
           r.required,

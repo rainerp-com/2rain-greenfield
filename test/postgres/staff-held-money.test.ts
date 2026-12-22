@@ -138,6 +138,34 @@ test('money held for a record is owed back, used in parts, and never lost or dou
       const [line] = await b.applied(HOLD_LINE);
       await b.release(receipt.id, line!.id);
       assert.equal((await b.header(RECEIPT, receipt.id)).balance, '300');
+      // Released, not voided: the books still owe this money back, so the
+      // receipt cannot fund anything else until the hold is voided.
+      const notVoided = /booked as held[\s\S]*Void that hold first/u;
+      const twice = await b.draftUse(HOLD, customer, '300', order);
+      await assert.rejects(
+        b.review(HOLD, twice, receipt.id),
+        notVoided,
+        'the same money was held twice',
+      );
+      const unowed = await b.draftUse(REFUND, customer, '300');
+      await assert.rejects(
+        b.review(REFUND, unowed, receipt.id),
+        notVoided,
+        'money still booked as held was paid back',
+      );
+      await assert.rejects(
+        b.apply(receipt.id, invoice.id, '80.05'),
+        notVoided,
+        'money still booked as held paid an invoice',
+      );
+      assert.equal(await b.agree(), 30000, 'a refused use moved the books');
+      // The record says so on its own line, never as money still held.
+      const between = (await page()) ?? '';
+      assert.match(
+        between,
+        /CAD 300\.00 was released but is still booked as held\.[\s\S]*Void the hold/u,
+      );
+      assert.doesNotMatch(between, /still held for this record/u);
       await b.voidHold(held.id);
       assert.equal(await b.agree(), 0);
       assert.equal(
@@ -193,6 +221,22 @@ test('money held for a record is owed back, used in parts, and never lost or dou
       const spent = await b.header(RECEIPT, receipt.id);
       assert.deepEqual([spent.applied, spent.balance], ['300', '0']);
       assert.deepEqual(await b.header(RECEIPT, theirs.id), theirs);
+
+      // ---- the one liability account, once set aside for another company, is
+      // no longer picked by itself; chosen in the account map, it is used.
+      const aside = await b.setAside('2350');
+      const later = await b.draftUse(HOLD, other, '10', order);
+      await assert.rejects(
+        b.review(HOLD, later, theirs.id),
+        /ledger\.unmappedRole: northstar\.ledger:role\.other_current_liability/u,
+        'held money was booked to an intercompany account nobody chose',
+      );
+      await aside.choose();
+      const { review } = await b.review(HOLD, later, theirs.id);
+      assert.match(
+        JSON.stringify(review.rows),
+        /2350 Money held for customers/u,
+      );
     },
     { drafts: true },
   );

@@ -3,6 +3,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import {
+  readCompiledSurfaceDataBinding,
+  readCompiledSurfaceManifest,
+} from '../../apps/web/src/surface-contract.js';
 import { heldMoneyRows } from '../../apps/web/src/surface-runtime.js';
 import {
   bindOpenItems,
@@ -31,8 +37,21 @@ import {
   preparePatchForRecording,
   staffLineReferenceTargets,
   staffReceiptTargets,
+  compileInSandbox,
+  parseSerializedRelease,
+  serializeRelease,
+  type CustomizationPatch,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  CURRENT_POLICY_DECISION_VERSION,
+  REQUEST_RUNTIME_PROJECTION_FAMILIES,
+  type LoadedRequestRuntimeDefinition,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
 
 // DEPOSIT-HOLD-1: the refund block holds a customer credit for a record. The
 // hold credits a liability, never income or cash, names its record and issues
@@ -57,37 +76,31 @@ function apply(base: Json, input: unknown): Json {
   assert.ok(result.status === 'applied', JSON.stringify(result).slice(0, 600));
   return result.authored as Json;
 }
-const base = (() => {
-  const authored = JSON.parse(
-    readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-  ) as Json;
-  const invoiced = apply(
-    authored,
-    draftLinkedDocument(
-      authored,
-      ns + 'entity.location',
-      'Dispatch orders',
-      'exactDecimal',
-      {
-        linesLabel: 'Entries',
-        valueLabel: 'Requested',
-        stock: 'demandAndTake',
-        reference: { label: 'Goods', target: ns + 'entity.item' },
-        headerReference: { label: 'Buyer', target: party },
-        columns: [{ label: 'Gross', format: 'money' }],
-        invoice: { label: 'Customer bill', prefix: 'CB', amountLabel: 'Gross' },
-      },
-    ),
-  );
-  return apply(
-    invoiced,
-    draftCustomerReceipt(invoiced, 'Customer receipt', {
-      target: ns + 'entity.custom_customer_bill',
-      prefix: 'RC',
-      applicationLabel: 'Payment allocation',
-    }),
-  );
-})();
+const shipped = JSON.parse(
+  readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+) as Json;
+const invoicing = draftLinkedDocument(
+  shipped,
+  ns + 'entity.location',
+  'Dispatch orders',
+  'exactDecimal',
+  {
+    linesLabel: 'Entries',
+    valueLabel: 'Requested',
+    stock: 'demandAndTake',
+    reference: { label: 'Goods', target: ns + 'entity.item' },
+    headerReference: { label: 'Buyer', target: party },
+    columns: [{ label: 'Gross', format: 'money' }],
+    invoice: { label: 'Customer bill', prefix: 'CB', amountLabel: 'Gross' },
+  },
+);
+const invoiced = apply(shipped, invoicing);
+const receiving = draftCustomerReceipt(invoiced, 'Customer receipt', {
+  target: ns + 'entity.custom_customer_bill',
+  prefix: 'RC',
+  applicationLabel: 'Payment allocation',
+});
+const base = apply(invoiced, receiving);
 const readable = staffLineReferenceTargets(base);
 const intent = {
   label: 'Held money',
@@ -378,11 +391,127 @@ test('the record shows issued holds only, and nothing when a figure is missing',
     ])?.map(({ units, held, funded }) => [units, held, funded]),
     [
       [30005n, true, true],
-      [30005n, true, false],
+      // Released, not voided: its own line, not money still held.
+      [30005n, false, false],
       [30005n, false, true],
     ],
     'a released hold still counts, or a draft does',
   );
+  // Released in part: each part is counted once, as what it is.
+  assert.deepEqual(
+    heldMoneyRows(item, [row(item.states.partiallySettled, '100.05')])?.map(
+      ({ units, held, funded }) => [units, held, funded],
+    ),
+    [
+      [20000n, true, true],
+      [10005n, false, false],
+    ],
+  );
   assert.equal(heldMoneyRows(item, [row(settled, null)]), null);
   assert.equal(heldMoneyRows(item, [row('other', '0')]), null);
+});
+
+/** A view over the release the owner's changes compile to (no database). */
+async function releasedView(
+  chain: readonly CustomizationPatch[],
+): Promise<RequestRuntimeView> {
+  const path = resolve('apps/web/release/app.authored.json');
+  const result = await compileInSandbox({
+    acknowledgement: readUnboundPermissionAcknowledgementFor(
+      path,
+      'northstar.app:package.application',
+    ),
+    base: shipped,
+    chain,
+    tip: serializeRelease(
+      parseCompiledApplication(
+        readCompiledRelease(resolve('apps/web/release/app.compiled')),
+      ).application,
+    ),
+  });
+  assert.ok(result.status === 'compiled', JSON.stringify(result).slice(0, 600));
+  const { bundle } = parseSerializedRelease(
+    result.steps.at(-1)!.release,
+  ).compiled;
+  const parsed = (hash: string) =>
+    JSON.parse(
+      Buffer.from(
+        bundle.artifacts.find((a) => a.contentHash === hash)!.canonicalBytes,
+      ).toString('utf8'),
+    ) as { chunks: { contentHash: string }[] };
+  const projection = (familyId: string) => {
+    const reference = bundle.releaseManifest.projections.find(
+      (p) => p.familyId === familyId,
+    )!;
+    const chunk = parsed(reference.artifactRoot).chunks[0]!.contentHash;
+    return { ...reference, payload: parsed(chunk) };
+  };
+  const identity = Object.freeze({
+    environmentId: 'c2000000-0000-4000-8000-000000000002',
+    principalId: 'c3000000-0000-4000-8000-000000000003',
+    tenantId: 'c1000000-0000-4000-8000-000000000001',
+  });
+  const definition = {
+    environmentId: identity.environmentId,
+    pointer: { fence: 1, pointerId: 'c7000000-0000-4000-8000-000000000007' },
+    projections: Object.fromEntries(
+      (['agent', 'catalog', 'operation', 'query', 'surface'] as const).map(
+        (key) => [key, projection(REQUEST_RUNTIME_PROJECTION_FAMILIES[key])],
+      ),
+    ),
+    release: {
+      contentHash: 'b'.repeat(64),
+      releaseId: 'c8000000-0000-4000-8000-000000000008',
+    },
+    tenantId: identity.tenantId,
+  } as unknown as LoadedRequestRuntimeDefinition;
+  let issued: RequestRuntimeView | undefined;
+  await new AuthenticatedRequestRuntimeEntryAdapter(
+    new AuthenticatedRequestEntryAdapter(async () => identity),
+    { load: async () => definition },
+    {
+      authorize: async () => ({
+        decision: 'DENY' as const,
+        decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+        policyVersion: 'v',
+      }),
+      readCurrentVersion: async () => ({ policyVersion: 'v' }),
+    },
+  ).run({}, (view) => {
+    issued = view;
+  });
+  return issued!;
+}
+
+test('a second link on the hold type never counts the same hold again', async () => {
+  const drafted = draftCustomerCreditRefund(base, 'Held money', choice);
+  assert.ok(drafted.status === 'drafted');
+  const related = {
+    kind: 'addLink',
+    entity: hold,
+    label: 'Related order',
+    target: order,
+    required: false,
+  };
+  const linked = apply(apply(base, drafted.change), related);
+  const links = (linked.relations as Json[]).filter(
+    (r) =>
+      (r.sourceEntity as Json).targetId === hold &&
+      (r.targetEntity as Json).targetId === order,
+  );
+  assert.equal(links.length, 2);
+  const view = await releasedView(
+    [invoicing, receiving, drafted.change, related].map(recorded),
+  );
+  const page = readCompiledSurfaceManifest(view).surfaces.find(
+    (s) => s.surfaceId === ns + 'surface.custom_dispatch_orders_detail',
+  );
+  assert.ok(page);
+  assert.deepEqual(
+    readCompiledSurfaceDataBinding(view, page).heldMoney?.map(
+      ({ item, relationId }) => [item.entityId, relationId],
+    ),
+    [[hold, ns + 'relation.custom_held_money_held_for']],
+    'one hold is counted once per link',
+  );
 });
