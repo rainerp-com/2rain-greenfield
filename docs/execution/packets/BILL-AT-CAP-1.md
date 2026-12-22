@@ -50,5 +50,5 @@ GATES_HERE
 
 ## Test it yourself
 1. Customize, "Price rule for ...": "per hour", tick day, week and "per 4 weeks (28 days)", leave "When it is billed". The preview says when. Send, approve, wait for Live, enter 25, 100, 400, 1000.
-2. Hand something over 16 days ago, leave it out, open the list, "Ready to bill": 1,000.00, "the 28-day price was reached on ...". Press; the draft invoice can be issued today.
+2. Hand something over and say it was two days ago (a hand-over can be recorded a few days late). With a 4-week price of 150 instead of 1000 its 28 days cost 150.00 already. Open the list, "Ready to bill": the amount, why and since when. Press; the draft invoice can be issued today.
 3. Or run it (5 minutes), after `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`: `node --import tsx --test test/postgres/bill-at-cap.test.ts test/postgres/ready-to-bill.test.ts`.

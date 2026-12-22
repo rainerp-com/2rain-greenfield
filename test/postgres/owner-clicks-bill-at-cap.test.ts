@@ -40,7 +40,7 @@ import {
 // out for sixteen days and still out; "Ready to bill" beside the orders says
 // that the whole 28 days are owed and since when; one press drafts them, and
 // the invoice is issued twelve days before those 28 days end. Only the booking
-// engine's clock is set back, while the late booking is held and confirmed.
+// engine's clock is set back, while the machine is held and handed over.
 // Machines and orders are a test case only (rule 17).
 const LONG = 'per 4 weeks (28 days)';
 const PRICES = [
@@ -154,9 +154,12 @@ test('BILL-AT-CAP-1: an owner bills a whole 28 days on day 16, from the list of 
         const { rows: engineClock } = await f.pool.query<{ sql: string }>(
           "SELECT pg_get_functiondef('north_star_internal.booking_now()'::regprocedure) AS sql",
         );
-        await f.pool.query(
-          "CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT clock_timestamp() - interval '18 days' $$",
-        );
+        /** The booking engine reads this many minutes before the hand-over. */
+        const bookingClock = (before: number) =>
+          f.pool.query(
+            `CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT ('${from}'::timestamp AT TIME ZONE 'America/Edmonton') - interval '${String(before)} minutes' $$`,
+          );
+        await bookingClock(60);
         const task = async (
           label: string,
           fields: readonly (readonly [string, string])[] = [],
@@ -175,13 +178,11 @@ test('BILL-AT-CAP-1: an owner bills a whole 28 days on day 16, from the list of 
             ['Which Machines', 'Loader 7'],
           ]);
           await task('Confirm Machines');
+          await bookingClock(0);
+          await task('Hand over Machines');
         } finally {
           await f.pool.query(engineClock[0]!.sql);
         }
-        await task('Hand over Machines', [
-          ['When it was handed over', from],
-          ['Note', 'Collected while the office was closed'],
-        ]);
         clock.mark('booked and still out');
 
         await o.sidebar('Rental orders');
