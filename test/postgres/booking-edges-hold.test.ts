@@ -15,7 +15,7 @@ import { edgesWorld, pageOf } from '../helpers/booking-edges-world.js';
 let opened: ReturnType<typeof edgesWorld> | undefined;
 const shared = () => (opened ??= edgesWorld('booking-edges-hold'));
 after(async () => {
-  await (await opened)?.world.close();
+  await (await opened)?.world.close().catch(() => undefined);
 });
 const DAY = 86_400_000;
 const at = (days: number, time = '09:00') =>

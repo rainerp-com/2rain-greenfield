@@ -12,7 +12,7 @@ import { edgesWorld } from '../helpers/booking-edges-world.js';
 let opened: ReturnType<typeof edgesWorld> | undefined;
 const shared = () => (opened ??= edgesWorld('booking-edges-holds'));
 after(async () => {
-  await (await opened)?.world.close();
+  await (await opened)?.world.close().catch(() => undefined);
 });
 type Edges = Awaited<ReturnType<typeof edgesWorld>>;
 
