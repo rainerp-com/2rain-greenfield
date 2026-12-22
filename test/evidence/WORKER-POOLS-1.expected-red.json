@@ -51,11 +51,6 @@
           "file": "test/postgres/contract-signatures.test.ts",
           "name": "a sealer whose database connection ends, idle or busy, stays up and seals each signature once",
           "expected": "the service process ended"
-        },
-        {
-          "file": "test/postgres/contract-signatures.test.ts",
-          "name": "a named contact signs the exact issued version",
-          "expected": "subtest"
         }
       ]
     },
@@ -74,11 +69,6 @@
           "file": "test/postgres/contract-signatures.test.ts",
           "name": "a sealer whose database connection ends, idle or busy, stays up and seals each signature once",
           "expected": "the service process ended"
-        },
-        {
-          "file": "test/postgres/contract-signatures.test.ts",
-          "name": "a named contact signs the exact issued version",
-          "expected": "subtest"
         }
       ]
     },
@@ -97,11 +87,6 @@
           "file": "test/postgres/contract-signatures.test.ts",
           "name": "a sealer whose database connection ends, idle or busy, stays up and seals each signature once",
           "expected": "timed out waiting for a seal"
-        },
-        {
-          "file": "test/postgres/contract-signatures.test.ts",
-          "name": "a named contact signs the exact issued version",
-          "expected": "subtest"
         }
       ]
     }
