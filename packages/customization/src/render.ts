@@ -120,6 +120,17 @@ export const RENDERED_DIFF_VERSION =
 type Json = Record<string, unknown>;
 
 export interface DiffDefinition extends LayoutDefinition {
+  readonly openItems?:
+    | readonly {
+        readonly entityId: string;
+        readonly returned?:
+          | {
+              readonly returnRelationId: string;
+              readonly quantityFieldId: string;
+            }
+          | undefined;
+      }[]
+    | undefined;
   readonly resolvedValues?:
     | readonly {
         readonly entityId: string;
@@ -772,6 +783,15 @@ export function renderReleaseDiff(input: {
       lines.push(
         `${entityLabel(to, rule.openItemEntityId)} uses "${label(stock.itemFieldId)}" for the product, "${label(stock.receiptLink)}" for the receipt and "${fieldLabel(to, stock.quantityFieldId)}" for the quantity.`,
         'The default account is Expense. Companies using stock accounting cannot post stock lines to Expense.',
+      );
+      continue;
+    }
+    const goods = to.openItems?.find(
+      (i) => i.entityId === rule.openItemEntityId,
+    )?.returned;
+    if (goods) {
+      lines.push(
+        `${entityLabel(to, rule.openItemEntityId)} credits goods that went back after the supplier billed them. Each credit names one return through "${relationLabel(to, goods.returnRelationId)}", each line one of its lines and a "${fieldLabel(to, goods.quantityFieldId)}", never more than went back. Issuing it debits payables with the amount credited and clears what the goods were booked at; what is between them goes to Price difference. No other document can use that account.`,
       );
       continue;
     }
@@ -3291,11 +3311,22 @@ function lineStockSentences(
         String(
           to.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
         );
-      const arrival = (to.operations ?? []).find(
-        (o) => o.operationId === block.receiveOperation,
-      )?.documentPosting as Json | undefined;
+      const byName =
+        ' The right to confirm it is given by name only: the owner holds it, and a role with every permission gets it only when it is given to that role by name.';
+      const blockOf = (id: unknown) =>
+        (to.operations ?? []).find((o) => o.operationId === id)
+          ?.documentPosting as Json | undefined;
+      const document = named((block.header as Json).entity);
+      if (block.effect === 'takeBack') {
+        const sent = blockOf(block.sendBackOperation);
+        out.push(
+          `A person confirms "${String(operation.label)}" on "${document}" to take goods of one "${named((sent?.header as Json | undefined)?.entity)}" in again, never more than still waits for the supplier's credit, at the cents they went back at. Confirmation debits inventory and credits the liability for goods received but not yet billed. Closed books refuse it.${byName}`,
+        );
+        continue;
+      }
+      const arrival = blockOf(block.receiveOperation);
       out.push(
-        `A person confirms "${String(operation.label)}" on "${named((block.header as Json).entity)}" to send goods of one "${named((arrival?.header as Json | undefined)?.entity)}" back to the supplier: the lines chosen, never more than is left of each, at the cost they were received at. It works only with stock accounting, after an administrator enables this action once. Confirmation credits inventory and debits the liability for goods received but not yet billed. Goods the supplier has already billed then wait for the supplier's credit, and that bill can no longer be voided. It creates no credit and changes no bill. Closed books refuse it.`,
+        `A person confirms "${String(operation.label)}" on "${document}" to send goods of one "${named((arrival?.header as Json | undefined)?.entity)}" back to the supplier: the lines chosen, never more than is left of each, at the cost they were received at. With stock accounting, an administrator must enable this action once. Confirmation credits inventory and debits the liability for goods received but not yet billed. Goods the supplier has already billed then wait for the supplier's credit, and that bill can no longer be voided. It creates no credit and changes no bill. Closed books refuse it.${byName}`,
       );
       continue;
     }

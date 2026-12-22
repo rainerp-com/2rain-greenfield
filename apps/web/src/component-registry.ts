@@ -39,6 +39,7 @@ import { calendarRecordDates } from '../../../packages/runtime/src/calendar-wind
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
+import { PRICE_DIFFERENCE_ROLE } from '../../../packages/canonical-model/src/open-item-returned-goods.js';
 import {
   STAFF_FIELD_TYPES,
   STAFF_LINE_VALUE_TYPES,
@@ -384,6 +385,8 @@ export interface StaffReceiptTarget {
   readonly stock?: boolean;
   /** OWNER-PURCHASE-2: its revenue is recognized over months. */
   readonly recognized?: true;
+  /** SUPPLIER-CREDIT-1: its goods can go back and be credited. */
+  readonly goods?: true;
   readonly target: string;
   readonly label: string;
   readonly customerLabel: string;
@@ -2577,7 +2580,19 @@ function recordAdditionTerms(
   additions: RecordAdditions,
 ): string {
   const type = `<strong>${escapeHtml(offers.label)}</strong>`;
-  const { invoice } = additions;
+  const { invoice, goodsBack } = additions;
+  if (goodsBack) {
+    const out = escapeHtml(goodsBack.label);
+    const back = escapeHtml(goodsBack.againLabel);
+    return (
+      `<p>${type} gets the button <strong>Send goods back</strong>. It makes a draft <strong>${out}</strong> with every received line; keep the lines and quantities that go back. Marking it ready opens those quantities on the order again. Confirming it takes the goods out of stock at the cost they were received at.</p>` +
+      `<p>Goods the supplier has not billed: the bill to come covers only what stays. Goods the supplier has billed wait as <strong>Returned, credit expected</strong> until the supplier’s credit is entered: use New credit note, against The goods sent back.</p>` +
+      `<p><strong>${out}</strong> gets the button <strong>Take goods in again</strong>. It makes a draft <strong>${back}</strong> for goods of a billed return that come in again before they are credited. Goods that were not billed come in as a new ${type}.</p>` +
+      '<p>With stock accounting, an administrator must enable both actions once on the company page. Closed books refuse them.</p>' +
+      '<p>The rights to confirm <strong>Send goods back</strong> and <strong>Take goods in again</strong> are given by name only. The owner holds them. A role that holds every permission does not get them until you give them to it by name. The rights to see and draft these records reach roles that hold every permission.</p>' +
+      `<p>Nothing already stored on a record of ${type} changes when this goes live. The button works on goods received before too.</p>`
+    );
+  }
   const picked = offers.invoice.choices.find(
     (c) => c.amount === invoice?.amount && c.customer === invoice.customer,
   );
@@ -2616,7 +2631,12 @@ function recordAdditionForm(
   offers: RecordAdditionOffers,
   given?: RecordAdditions,
 ): string {
-  const { timeEntries: time, recordCost: cost, invoice: bill } = offers;
+  const {
+    timeEntries: time,
+    recordCost: cost,
+    invoice: bill,
+    goodsBack: goods,
+  } = offers;
   const box = (
     offer: RecordAdditionOffers['timeEntries'],
     name: string,
@@ -2640,6 +2660,7 @@ function recordAdditionForm(
     ...(time.state === 'present' ? ['clocked time'] : []),
     ...(cost.state === 'present' ? ['the cost of taken stock'] : []),
     ...(bill.state === 'present' ? ['billing of its lines'] : []),
+    ...(goods?.state === 'present' ? ['goods that can go back'] : []),
   ];
   return (
     (present.length
@@ -2701,7 +2722,27 @@ function recordAdditionForm(
         : `<p data-addition-unavailable><strong>Customer invoice for its lines:</strong> not possible. ${escapeHtml(bill.why ?? '')}</p>`) +
     ([time, cost, bill].some((offer) => offer.state === 'offered')
       ? '<button type="submit">Preview additions</button></form>'
-      : '</div>')
+      : '</div>') +
+    goodsBackForm(base, offers, given?.goodsBack)
+  );
+}
+
+/** SUPPLIER-CREDIT-1: a change of its own, so a form of its own. */
+function goodsBackForm(
+  base: string,
+  offers: RecordAdditionOffers,
+  given: RecordAdditions['goodsBack'],
+): string {
+  const { goodsBack } = offers;
+  if (!goodsBack || goodsBack.state === 'present') return '';
+  if (goodsBack.state !== 'offered')
+    return `<p data-addition-unavailable><strong>Goods can go back to the supplier:</strong> not possible. ${escapeHtml(goodsBack.why ?? '')}</p>`;
+  return (
+    '<h3>Goods can go back to the supplier</h3><p>Two new record types: one sends goods of an arrival back, one takes goods of a billed return in again.</p>' +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="${escapeHtml(offers.entityId)}">` +
+    `<label>Record of goods sent back<input name="previewAddGoodsBack" maxlength="80" required value="${escapeHtml(given?.label ?? 'Sent back to supplier')}"></label>` +
+    `<label>Record of goods taken in again<input name="previewAddGoodsAgain" maxlength="80" required value="${escapeHtml(given?.againLabel ?? 'Taken in again')}"></label>` +
+    '<button type="submit">Preview goods back</button></form>'
   );
 }
 
@@ -2712,6 +2753,8 @@ function recordAdditionControls(additions: RecordAdditions): string {
   return Object.entries({
     previewAddTime: additions.timeEntries && 'yes',
     previewAddCost: additions.recordCost && 'yes',
+    previewAddGoodsBack: additions.goodsBack?.label,
+    previewAddGoodsAgain: additions.goodsBack?.againLabel,
     previewAddBill: invoice?.label,
     previewAddBillPrefix: invoice?.prefix,
     previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,
@@ -3171,14 +3214,20 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     receipt?.creditRole,
   );
   const creditTerms =
-    invoiceTarget && creditAccount
-      ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
-        (payingSupplier
-          ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
-          : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
-        `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
-        '<p>A credit moves no stock and no money, does not change what stock cost and calculates no tax. Enter the agreed amount.</p>'
-      : '';
+    invoiceTarget &&
+    creditAccount &&
+    receipt?.creditRole === PRICE_DIFFERENCE_ROLE
+      ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Each credit names one return, and each of its lines one line of that return, a quantity and the amount the supplier credits. It may credit a part; what is left keeps waiting.</p>` +
+        '<p>Issuing a credit debits payables with what the supplier credits and clears what those goods were booked at. What is between them goes to <strong>Price difference</strong>, an account the company must have. Never more is credited than went back. A credit with sales tax is not possible.</p>' +
+        `<p>Voiding a credit lets its goods wait again. Use the credit on an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> with <strong>${applicationName}</strong>. A credit moves no stock and no money.</p>`
+      : invoiceTarget && creditAccount
+        ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
+          (payingSupplier
+            ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
+            : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
+          `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
+          '<p>A credit moves no stock and no money, does not change what stock cost and calculates no tax. Enter the agreed amount.</p>'
+        : '';
   const settlementTitle =
     receipt?.creditRole !== undefined
       ? 'New credit note'
@@ -3924,7 +3973,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   (direction === 'payable'),
               ),
             )
-            .flatMap((direction) => [...STAFF_CREDIT_ROLES[direction]])
+            .flatMap((direction) =>
+              STAFF_CREDIT_ROLES[direction].filter(
+                (choice) =>
+                  choice.role !== PRICE_DIFFERENCE_ROLE ||
+                  creditable.some((one) => one.goods),
+              ),
+            )
             .map(
               (choice) =>
                 `<option value="${escapeHtml(choice.role)}"${choice.role === receipt?.creditRole ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
@@ -3935,6 +3990,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           (creditable.some((choice) => choice.direction === 'payable') &&
           creditable.some((choice) => choice.direction !== 'payable')
             ? '<p>A supplier credit goes against Expense or Other expense. A customer credit goes against Revenue or Discounts given.</p>'
+            : '') +
+          (creditable.some((choice) => choice.goods)
+            ? '<p>For goods that went back after the supplier billed them, choose The goods sent back. Any other account would leave those goods waiting for their credit.</p>'
             : '') +
           `<label>Credit number prefix<input name="previewReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${receiptPrefix}"></label>` +
           `<label>Credit application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +

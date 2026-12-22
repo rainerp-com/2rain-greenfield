@@ -65,6 +65,11 @@ import {
 } from './record-creation-occurrences.js';
 import { serviceUseFence } from './service-use-fence.js';
 import {
+  creditedGoodsSummary,
+  supplierCreditRefusal,
+  type CreditedGoods,
+} from './supplier-credit-words.js';
+import {
   isStaffRequest,
   withTrustedRequestTransaction,
 } from './request-context.js';
@@ -1472,6 +1477,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       sourceRevision: reviewedSource.sourceRevision,
     };
     const item = this.#storage.item(binding.item);
+    // SUPPLIER-CREDIT-1: said after the review's own transaction, as the reader.
+    let creditedGoods:
+      { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
     const review = withTrustedRequestTransaction(
       this.context.pool,
       context,
@@ -1522,6 +1530,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 mapVersion: number;
                 disposition: string;
                 postingDigest: string;
+                returnedGoods?: CreditedGoods;
                 recognition?: {
                   lines: {
                     amount: string;
@@ -1546,6 +1555,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           ).rows[0]!;
           total = decimal(units(plan.total, scale)!, scale);
           postingDigest = plan.postingDigest;
+          if (plan.returnedGoods)
+            creditedGoods = {
+              goods: plan.returnedGoods,
+              currency,
+              minorUnit: plan.minorUnit,
+            };
           if (target && (units(total, scale) ?? 0n) <= 0n)
             return refused('openItem.amountInvalid');
           if (target && plan.disposition !== 'posted')
@@ -1712,8 +1727,23 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Only after the original posting refusal rolled back. No privileged
     // comparison runs on a record GET and no result can reach grant issuance.
     try {
-      return await review;
+      const reviewed = await review;
+      return reviewed && creditedGoods
+        ? {
+            ...reviewed,
+            summary: `${reviewed.summary} ${await creditedGoodsSummary(
+              this.context.queryGateway,
+              view,
+              company,
+              creditedGoods.goods,
+              creditedGoods.currency,
+              creditedGoods.minorUnit,
+            )}`,
+          }
+        : reviewed;
     } catch (error) {
+      const goods = supplierCreditRefusal(error);
+      if (goods) return refused(goods);
       if (
         !isStaffRequest(context) ||
         !(error instanceof Error) ||
@@ -1786,6 +1816,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )
         )
           return refused(error.message);
+        const goods = supplierCreditRefusal(error);
+        if (goods) return refused(goods);
         throw error;
       });
   }

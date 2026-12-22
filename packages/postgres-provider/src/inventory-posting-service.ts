@@ -11795,6 +11795,8 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
   'stockAccounting.returnValue': RETURN_VALUE_SENTENCE,
   'stockAccounting.returnBeforeBooks':
     'This arrival was received before stock was kept in the books.',
+  'stockAccounting.returnOrderLine':
+    'A line names another order line than its goods arrived for. Reopen this document, choose the order line of the arrival, and mark it ready again.',
   'stockAccounting.returnReview':
     'Something about these goods changed since you looked, for example the supplier billed them. Review the document again.',
   'stockAccounting.takeBackUnbilled':

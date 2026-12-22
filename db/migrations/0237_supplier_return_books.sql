@@ -150,13 +150,16 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 $$;
 
 -- A bill whose goods went back stays: voiding it would open the whole receipt
--- for billing again, goods included that are no longer here.
+-- for billing again, goods included that are no longer here. Goods that all came
+-- in again no longer hold it.
 CREATE FUNCTION north_star_internal.bill_goods_returned() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   IF EXISTS (SELECT FROM platform.bill_clearing_settlements s JOIN platform.stock_return_credits_due d
       ON (d.tenant_id,d.environment_id,d.company_id,d.receipt_movement_id,d.bill_claim_id)=
          (s.tenant_id,s.environment_id,s.company_id,s.movement_id,s.claim_id)
-      WHERE (s.tenant_id,s.environment_id,s.company_id,s.settlement_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.reversal_of))
+      WHERE (s.tenant_id,s.environment_id,s.company_id,s.settlement_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.reversal_of)
+        AND d.quantity>coalesce((SELECT sum(u.quantity) FROM platform.stock_return_credit_uses u
+          WHERE (u.tenant_id,u.environment_id,u.company_id,u.movement_id,u.kind)=(d.tenant_id,d.environment_id,d.company_id,d.movement_id,'takeBack')),0))
     THEN RAISE EXCEPTION 'billClaim.goodsReturned'; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER bill_goods_returned BEFORE INSERT ON platform.bill_clearing_settlements

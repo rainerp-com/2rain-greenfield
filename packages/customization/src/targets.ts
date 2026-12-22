@@ -268,6 +268,8 @@ export interface CustomizationTargets {
     readonly target: string;
     readonly label: string;
     readonly direction: 'receivable' | 'payable';
+    /** SUPPLIER-CREDIT-1: its goods can be sent back and credited. */
+    readonly goods?: true;
   }[];
   /**
    * BUILDER-EXISTING-1: record types the signed-in author can read that can

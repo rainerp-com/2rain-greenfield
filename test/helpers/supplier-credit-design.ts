@@ -36,6 +36,9 @@ export const NAMES = {
   again: 'Taken in again',
   credit: 'Supplier credit',
   use: 'Use supplier credit',
+  /** An ordinary credit: an amount against Expense, knowing no goods. */
+  plain: 'Agreed credit',
+  usePlain: 'Use agreed credit',
 } as const;
 
 export function supplierCreditDesign(upTo?: 'starter' | 'goodsBack') {
@@ -125,7 +128,16 @@ export function supplierCreditDesign(upTo?: 'starter' | 'goodsBack') {
         goodsBack: { label: NAMES.sent, againLabel: NAMES.again },
       }),
     );
-  if (!upTo)
+  if (!upTo) {
+    add(
+      'an agreed credit',
+      draftSettlement(authored, NAMES.plain, {
+        target: bills,
+        applicationLabel: NAMES.usePlain,
+        prefix: 'AC',
+        creditRole: 'northstar.ledger:role.expense',
+      }),
+    );
     add(
       'the goods sent back',
       draftSettlement(authored, NAMES.credit, {
@@ -135,6 +147,7 @@ export function supplierCreditDesign(upTo?: 'starter' | 'goodsBack') {
         creditRole: PRICE_DIFFERENCE,
       }),
     );
+  }
   return { base, authored, patches, types, arrivals, bills };
 }
 
