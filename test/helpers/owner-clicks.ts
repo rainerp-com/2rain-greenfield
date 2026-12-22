@@ -439,6 +439,47 @@ export function ownerClicks(
       });
     },
 
+    /**
+     * OWNER-REPAIR-1: an address a person was handed (as an invitation link
+     * is handed over), typed into the address bar of this page.
+     */
+    async visit(address: string) {
+      note('visit ' + address);
+      assert.equal(new URL(address).origin, origin, 'not this ERP: ' + address);
+      await navigation(() => {
+        addressed++;
+        return page.goto(address);
+      });
+    },
+
+    /** OWNER-REPAIR-1: the account menu's link named `name`. */
+    async account(name: string) {
+      note('account menu ' + name);
+      await settled();
+      await page
+        .getByLabel('Account and diagnostics', { exact: true })
+        .click();
+      const link = await one(
+        page.getByRole('link', { name, exact: true }),
+        'account menu entry ' + name,
+      );
+      await navigation(() => link.click());
+    },
+
+    /** OWNER-REPAIR-1: whether the main region has a button or link `name`. */
+    async offers(name: string) {
+      await settled();
+      return (
+        (await main
+          .locator('button, a')
+          .filter({ hasText: exactly(name) })
+          .count()) > 0
+      );
+    },
+
+    /** The address of this page, as a person copies it. */
+    address: () => page.url(),
+
     /** OWNER-JOURNEYS-5: open the same page again (the browser's reload). */
     async reload() {
       note('reload');

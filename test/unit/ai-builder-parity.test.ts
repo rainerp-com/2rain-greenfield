@@ -157,6 +157,10 @@ const DOCUMENT_ADDONS = [
   'invoice',
   'stockLimitLabel',
   'progressLabel',
+  // OWNER-REPAIR-1: the three boxes of a new record with lines.
+  'openApproval',
+  'recordCost',
+  'timeEntries',
 ] as const;
 function expectedKeys(): string[] {
   const keys: string[] = [];
@@ -960,6 +964,21 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'staff document · progressLabel': {
     kind: 'changeSet',
     status: { gap: GAP_STAFF_DOCUMENT },
+  },
+  // OWNER-REPAIR-1: each box adds a member the drafter already has its own
+  // input for (time entries: one of the frozen exceptions); the document it
+  // sits in stays the gap counted above.
+  'staff document · openApproval': {
+    kind: 'requireApproval',
+    status: { member: true },
+  },
+  'staff document · recordCost': {
+    kind: 'declareJournalCostObject',
+    status: { member: true },
+  },
+  'staff document · timeEntries': {
+    kind: 'addTimeEntries',
+    status: { exception: true },
   },
   'staff charge': {
     kind: 'declareDocumentMatch',
