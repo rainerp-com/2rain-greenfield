@@ -72,6 +72,7 @@ import {
 } from './record-creation-occurrences.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
+import { lineStockStepRefusal } from './line-stock-step-words.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -280,9 +281,7 @@ async function draftTake(
   // needs an approval ran only with a decision, so an unapproved record
   // never gets here; while the slip waits, no move takes the record out.
   if (takeIn && !takeIn.states.includes(String(record.state)))
-    return refuse(
-      `${sentence(noun)} can be taken from stock only at a later step of this record.`,
-    );
+    return refuse(lineStockStepRefusal(input.view, binding, 'taken'));
 
   // 2. Stale slips and returns: discarded only from Ready (N8).
   const discarded: string[] = [];
@@ -696,9 +695,7 @@ async function draftPutBack(
   );
   if (held.rowCount !== 1) return refuse('Unavailable');
   if (takeIn && !takeIn.states.includes(String(held.rows[0]!.state)))
-    return refuse(
-      `${sentence(binding.noun)} can be put back only at a step where they can be taken.`,
-    );
+    return refuse(lineStockStepRefusal(input.view, binding, 'put back'));
   const source = await client.query<{ name: string }>(
     `SELECT ${storage.column(slip, machines.slip.nameFieldId)}::text AS name
        FROM ${storage.table(slip)}

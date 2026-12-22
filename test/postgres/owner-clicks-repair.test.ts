@@ -264,22 +264,16 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
           'the technician was offered their own request to decide',
         );
 
-        // Nothing leaves stock before the approval: the owner presses Take
-        // on the draft job and is refused, with no slip prepared.
+        // Nothing leaves stock before the approval: the draft job offers no
+        // Take, and no slip is on it (TAKE-OFFER-1; a direct request is
+        // refused, see line-stock-offer and approval-composes).
         await o.home();
         await o.sidebar('Jobs');
         await o.open('Job 1');
-        await o.press('Take work lines from stock');
-        await o.press('Review Take work lines from stock');
-        await o.press('Confirm Take work lines from stock');
-        // TAKE-QUANTITY-1 (batch 253): refused beside the boxes, in words.
-        assert.match(
-          await o.text(),
-          /Work lines can be taken from stock only at a later step of this record\./u,
-          'parts were taken for a job nobody had approved',
+        assert.ok(
+          !(await o.offers('Take work lines from stock')),
+          'the draft job offers to take parts',
         );
-        await o.sidebar('Jobs');
-        await o.open('Job 1');
         assert.ok(
           !(await o.offers('Open work lines slip')),
           'a slip was prepared for a job nobody had approved',

@@ -9,6 +9,7 @@ import {
   cancelledOnlyStates,
   compiledStateField,
 } from '../../../packages/canonical-model/src/cancel-effects.js';
+import { LINE_STOCK_DRAFT_CAPABILITY } from '../../../packages/canonical-model/src/line-stock.js';
 import { calculatedDisplaysForQuery } from '../../../packages/runtime/src/calculated-display.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -641,9 +642,16 @@ export function firstStepGuardHolds(
     view.projections.operation.payload,
   ).find((candidate) => candidate.operationId === step.operation.targetId);
   const entityId = surfaceSourceEntityId(view, surface);
+  if (!operation || entityId === null) return true;
+  // TAKE-OFFER-1: Take reads back its slip, so its declared record steps are
+  // asked here, before the read-back test below would pass it unasked.
   if (
-    !operation ||
-    entityId === null ||
+    'lineStock' in operation &&
+    operation.lineStock?.host.entity === entityId &&
+    !takeStepAllows(operation.lineStock.host.takeIn, record)
+  )
+    return false;
+  if (
     registeredSemanticQueryFromPinnedView(
       view as never,
       operation.readBackQueryId,
@@ -672,6 +680,106 @@ export function firstStepGuardHolds(
       { absentUnknown: true },
     ).outcome !== 'refused'
   );
+}
+
+/**
+ * TAKE-OFFER-1: withheld only when the record's stored state is known and is
+ * not a declared take step. No steps declared, or a state this page cannot
+ * read, keeps the offer: the draft step refuses under the record's lock.
+ */
+function takeStepAllows(
+  takeIn:
+    { readonly field: string; readonly states: readonly string[] } | undefined,
+  record: SemanticRecordDto,
+): boolean {
+  const state = takeIn && record.values[takeIn.field];
+  return typeof state !== 'string' || takeIn!.states.includes(state);
+}
+
+/**
+ * TAKE-OFFER-1: Put back is pressed on the slip's page and waits for the same
+ * steps of the record the slip was taken for. The record is reached through
+ * the slip's own link and read with its own get, under the viewer's policy;
+ * anything that cannot be read keeps the offer.
+ */
+export async function putBackStepHolds(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  slip: SemanticRecordDto,
+  action: SurfaceComposition['actions'][number],
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<boolean> {
+  try {
+    const catalog = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    const byId = (id: string) =>
+      catalog.find((candidate) => candidate.operationId === id);
+    const put = byId(action.steps[0]?.operation.targetId ?? '');
+    if (
+      !put ||
+      'lineStock' in put ||
+      put.effect.kind !== 'registeredCapabilityEffect' ||
+      put.effect.capability.targetId !== LINE_STOCK_DRAFT_CAPABILITY
+    )
+      return true;
+    const made = registeredSemanticQueryFromPinnedView(
+      view as never,
+      put.readBackQueryId,
+    )?.sourceEntityId;
+    const page = surfaceSourceEntityId(view, surface);
+    const headerOf = (operationId: string) =>
+      (
+        byId(operationId) as
+          { documentPosting?: { header?: { entity?: string } } } | undefined
+      )?.documentPosting?.header?.entity;
+    const takes = catalog.flatMap((candidate) => {
+      const lineStock =
+        'lineStock' in candidate ? candidate.lineStock : undefined;
+      return lineStock &&
+        headerOf(lineStock.return.returnOperation) === made &&
+        headerOf(lineStock.slip.issueOperation) === page
+        ? [lineStock]
+        : [];
+    });
+    const binding = takes.length === 1 ? takes[0]! : null;
+    if (!binding?.host.takeIn) return true;
+    // The slip's own get, asked to state its link to the record.
+    const linked = await query(
+      view,
+      gateways,
+      surface.dataSourceQueryId,
+      scope,
+      {
+        recordId: slip.recordId,
+        includeArchived: false,
+        relationTargets: [binding.slip.host],
+      },
+    );
+    const recordId =
+      linked.outcome === 'exact' && linked.records.length === 1
+        ? linked.records[0]!.relationLabels?.[binding.slip.host]?.recordId
+        : null;
+    if (!recordId) return true;
+    const read = await query(
+      view,
+      gateways,
+      `${binding.host.entity.replace(':entity.', ':query.')}_get`,
+      scope,
+      { recordId, includeArchived: false },
+    );
+    const host =
+      read.outcome === 'exact' && read.records.length === 1
+        ? read.records[0]!
+        : null;
+    return (
+      host?.entityId !== binding.host.entity ||
+      takeStepAllows(binding.host.takeIn, host)
+    );
+  } catch {
+    return true;
+  }
 }
 
 export async function loadSurfaceComposition(
@@ -711,7 +819,15 @@ export async function loadSurfaceComposition(
               view,
               action.steps.map((step) => step.operation.targetId),
               scope,
-            )) === 'eligible'
+            )) === 'eligible' &&
+            (await putBackStepHolds(
+              view,
+              surface,
+              record,
+              action,
+              scope,
+              gateways,
+            ))
           )
             offeredActionIds.add(action.actionId);
         } catch {
