@@ -50,6 +50,7 @@ Run red as declared, then restored green: the three new ones. staff-review-witho
 Sandbox, Node 22.22.2, PostgreSQL 16 through fake-docker, vendored zone data. No workflow dispatched.
 - PostgreSQL, pass/fail: owner-clicks-document 1/0, document-design-issue 1/0, document-templates 9/0 (1 skipped: needs `pnpm build`), document-attachments 24/0, customer-statements 11/0, staff-published-assignment-part-3 1/0, staff-review-requests 1/0, migrations 10/0.
 - Unit and integration: 83/0 and 164/0 over the 13 files that reach the changed code; document-design 5/0. Typecheck, eslint, prettier, `regen-shared --check`: clean.
+- After merging the base at `b242149d0` (billing files only), on `b6eee8506`: owner-clicks-document 1/0, document-design-issue 1/0, typecheck and `regen-shared --check` clean, 43/0 over three unit and architecture files. The other PostgreSQL files and the controls ran before that merge.
 - Architecture: preflight 11/0, test-reachability 25/0. Red in this sandbox only: three container-guard cases (`fake-docker` has no `ps`) and the matrix-lock deadline case, both on other lanes' lists.
 - `db/schema.snapshot.json` regenerated; the fresh-tenant replay snapshot was regenerated and did not change.
 - Not verified: full CI, browser specs, the compiled production launcher, the real file scanner, a second person downloading (the STOP), and an issued PDF for a signed-in owner (issued copies were tested on the composed application, whose demo people hold the file permissions).
