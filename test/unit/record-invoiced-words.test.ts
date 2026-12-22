@@ -180,7 +180,11 @@ test('COST-MANY-1: the page always says which records count', () => {
     notes,
     /Lets: counts only records whose Rented unit names this record\./u,
   );
-  assert.match(notes, /only books this one, names it on a line, or links to/u);
+  assert.match(
+    notes,
+    /only books this one, names it on a line, or links to/u,
+    'the page does not say what it leaves out',
+  );
   assert.match(notes, /an invoice typed by hand is not counted/u);
 });
 

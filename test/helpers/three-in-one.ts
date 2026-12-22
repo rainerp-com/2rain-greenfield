@@ -498,6 +498,7 @@ export async function buyTogether(
   await o.choose('Location', 'North', 'North depot');
   await o.choose('Supplier', 'Supplier', 'Supplier A');
   for (const line of lines) {
+    if (line !== lines[0]) await o.press('Add line');
     await o.fill(`${line.at} description`, line.description);
     await o.fill(`${line.at} ordered`, line.quantity);
     await o.fill(`${line.at} unit`, 'EA');
@@ -527,6 +528,7 @@ export async function buyTogether(
   await o.choose('Location', 'North', 'North depot');
   await o.choose('Purchase order', 'Lot', name);
   for (const line of lines) {
+    if (line !== lines[0]) await o.press('Add line');
     await o.fill(`${line.at} description`, line.description);
     await o.fill(`${line.at} received`, line.quantity);
     await o.fill(`${line.at} unit cost`, line.cost);

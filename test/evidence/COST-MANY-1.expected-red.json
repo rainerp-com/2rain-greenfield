@@ -137,9 +137,9 @@
     },
     {
       "name": "cost-many-rule-not-said",
-      "claim": "The page says which records count. The mutant drops the sentences.",
+      "claim": "The page always says that a record that only books this one, names it on a line or links to a linked record is not counted. The mutant drops the sentence.",
       "file": "apps/web/src/record-invoiced.ts",
-      "original": "      ...countedWords(figures, label, linkLabel),\n",
+      "original": "    'A record that only books this one, names it on a line, or links to one of these records is not counted.',\n",
       "replacement": "",
       "test": {
         "files": [
@@ -150,7 +150,7 @@
         {
           "file": "test/unit/record-invoiced-words.test.ts",
           "name": "COST-MANY-1: the page always says which records count",
-          "expected": "the page does not say which records it counts"
+          "expected": "the page does not say what it leaves out"
         }
       ]
     },
