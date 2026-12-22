@@ -36,10 +36,11 @@ function issuedItem(
 
 /**
  * Documents we give to a customer. A supplier's bill is the supplier's own
- * paper: nobody here sends it, and "Not sent yet" on it would be false.
+ * paper: nobody here sends it, and "Not sent yet" on it would be false. A
+ * design may say otherwise, either way (`sending`).
  */
 const isSentByUs = (item: OpenItemTypeBinding) =>
-  item.direction === 'receivable';
+  item.sending ? item.sending === 'marked' : item.direction === 'receivable';
 
 export function documentSendOperations(
   operations: readonly RegisteredOperationDefinition[],
@@ -116,9 +117,11 @@ export function documentSendOf(
   operations: readonly RegisteredOperationDefinition[],
   entityId: string,
   action: DocumentSendAction = 'sent',
-): (RegisteredCapabilityOperationDefinition & {
-  readonly documentSend: DocumentSendOperationBinding;
-}) | null {
+):
+  | (RegisteredCapabilityOperationDefinition & {
+      readonly documentSend: DocumentSendOperationBinding;
+    })
+  | null {
   for (const operation of operations)
     if (
       'documentSend' in operation &&

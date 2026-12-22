@@ -26,17 +26,28 @@ import type {
   TimeClockPageGateway,
 } from './time-clock.js';
 import type { ViewerPageGateway } from './work-log.js';
-import { DOCUMENT_SEND_REFUSALS } from '../../../packages/canonical-model/src/document-send.js';
+import {
+  DOCUMENT_SEND_LABEL,
+  DOCUMENT_SEND_REASON_MAXIMUM,
+  DOCUMENT_SEND_REFUSALS,
+  DOCUMENT_SEND_TO_MAXIMUM,
+  DOCUMENT_SEND_WAYS,
+  type DocumentSend,
+  type DocumentSendAction,
+} from '../../../packages/canonical-model/src/document-send.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
 import {
-  documentSendPanel,
+  howSent,
   NOT_SENT_STATE,
   readSendForm,
+  recordedBy,
   sendOperation,
   sendingState,
   sentTexts,
+  standingSend,
   type DocumentSendGateway,
   type ListSending,
+  type SendingState,
 } from './document-send.js';
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
@@ -3918,6 +3929,73 @@ async function listSending(
   };
 }
 
+export function documentSendPanel(input: {
+  readonly state: SendingState;
+  /** Null: what was recorded could not be read. */
+  readonly sends: readonly DocumentSend[] | null;
+  readonly may: Readonly<Record<DocumentSendAction, boolean>>;
+  readonly path: string;
+  readonly revision: number;
+  /** The company's own day, offered as the day it was sent. */
+  readonly today: string;
+  readonly print: { readonly href: string; readonly label: string } | null;
+}): string {
+  const { sends, state } = input;
+  const section = (body: string) =>
+    `<section class="panel" aria-label="Sent" data-document-sent="${escapeHtml(state)}"><h2>Sent</h2>${body}</section>`;
+  if (state === 'draft' || state === 'unknown') return '';
+  if (sends === null)
+    return section(
+      '<p>Whether this document was sent cannot be shown now. Try again.</p>',
+    );
+  const now = standingSend(sends);
+  if (state === 'void' && !sends.length) return '';
+  const hidden = (action: DocumentSendAction) =>
+    `<input type="hidden" name="sendAction" value="review"><input type="hidden" name="sendKind" value="${action}"><input type="hidden" name="expectedRevision" value="${String(input.revision)}">`;
+  const fact = now
+    ? `<p data-sent-fact>Sent on ${escapeHtml(now.sentOn)}, ${escapeHtml(howSent(now))}, to ${escapeHtml(now.sentTo)}. Recorded by ${escapeHtml(recordedBy(now.recordedBy))} on ${escapeHtml(now.recordedOn)}.</p>`
+    : state === 'issued'
+      ? '<p data-not-sent><strong>Not sent yet.</strong> The app does not send it for you. Send it, then record it here.</p>'
+      : '<p>Not sent.</p>';
+  const voided =
+    state === 'void' && now
+      ? '<p data-void-after-send><strong>This document was voided after it was sent.</strong> Tell whoever received it.</p>'
+      : '';
+  const print =
+    input.print && state === 'issued'
+      ? `<p><a class="secondary-action" href="${escapeHtml(input.print.href)}">${escapeHtml(input.print.label)}</a></p>`
+      : '';
+  const mark =
+    state === 'issued' && !now
+      ? input.may.sent
+        ? `<form method="post" action="${escapeHtml(input.path)}">${hidden('sent')}<label>Sent on<input type="date" name="sentOn" value="${escapeHtml(input.today)}" max="${escapeHtml(input.today)}" required></label><label>How it was sent<select name="way" required><option value="">Choose</option>${Object.entries(
+            DOCUMENT_SEND_WAYS,
+          )
+            .map(
+              ([way, label]) =>
+                `<option value="${way}">${escapeHtml(label)}</option>`,
+            )
+            .join(
+              '',
+            )}</select></label><label>Sent to<input name="sentTo" maxlength="${String(DOCUMENT_SEND_TO_MAXIMUM)}" autocomplete="off" required></label><button type="submit">${DOCUMENT_SEND_LABEL.sent}</button></form>`
+        : '<p>Only somebody who may issue this document can record that it was sent.</p>'
+      : '';
+  const undo =
+    now && input.may.notSent
+      ? `<details><summary>${DOCUMENT_SEND_LABEL.notSent}</summary><form method="post" action="${escapeHtml(input.path)}">${hidden('notSent')}<label>Why it was not sent<input name="reason" maxlength="${String(DOCUMENT_SEND_REASON_MAXIMUM)}" autocomplete="off" required></label><button type="submit">Review ${DOCUMENT_SEND_LABEL.notSent.toLowerCase()}</button></form></details>`
+      : '';
+  const earlier = sends.filter((send) => send.withdrawn !== null);
+  const history = earlier.length
+    ? `<details><summary>Recorded earlier and taken back</summary><ul>${earlier
+        .map(
+          (send) =>
+            `<li>${escapeHtml(`Sent on ${send.sentOn}, ${howSent(send)}, to ${send.sentTo}, recorded by ${recordedBy(send.recordedBy)} on ${send.recordedOn}. Taken back by ${recordedBy(send.withdrawn!.recordedBy)} on ${send.withdrawn!.recordedOn}: ${send.withdrawn!.reason}`)}</li>`,
+        )
+        .join('')}</ul></details>`
+    : '';
+  return section(voided + fact + print + mark + undo + history);
+}
+
 /** MARK-SENT-1: "Sent" on the page of an issued document. */
 async function documentSentPanel(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -3969,8 +4047,7 @@ const sentPath = (
   scope: string,
   company: string,
 ) =>
-  '/?' +
-  new URLSearchParams({ surface, record, [scope]: company }).toString();
+  '/?' + new URLSearchParams({ surface, record, [scope]: company }).toString();
 
 /** The company's own day; without its calendar, the UTC day. */
 async function sendingToday(
