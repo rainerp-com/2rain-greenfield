@@ -124,14 +124,27 @@ test('a duplicate part is merged with its stock and the books keep every cent', 
       cost_of_sales: '1871',
       inventory_asset: '0',
     });
-    const { rows } = await f.pool.query<{ difference: string }>(
-      `SELECT set_config('north_star.tenant_id',tenant_id::text,true),set_config('north_star.environment_id',environment_id::text,true),
-         (SELECT coalesce(sum(abs(r.difference)),0)::text FROM north_star_internal.stock_books_reconcile(company_id) r) AS difference
-         FROM platform.stock_accounting_companies`,
-    );
-    assert.deepEqual(
-      rows.map((r) => r.difference),
-      ['0'],
-    );
+    // The stored costs and the journal agree, checked by the database's own
+    // reconciliation, in the company the owner enrolled.
+    const db = await f.pool.connect();
+    try {
+      await db.query('BEGIN');
+      await db.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+        [f.realm.tenantId, f.realm.environmentId],
+      );
+      const { rows } = await db.query<{
+        code: string;
+        fact: string;
+        difference: string;
+      }>(
+        'SELECT currency_code AS code,fact_minor::text AS fact,difference::text FROM north_star_internal.stock_books_reconcile($1)',
+        [f.company],
+      );
+      assert.deepEqual(rows, [{ code: 'CAD', fact: '0', difference: '0' }]);
+    } finally {
+      await db.query('ROLLBACK');
+      db.release();
+    }
   });
 });

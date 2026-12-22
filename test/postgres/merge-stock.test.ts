@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
+import { Pool } from 'pg';
+
 import type {
   MergePair,
   RecordMergeAnswer,
@@ -374,7 +376,7 @@ test('every location keeps its quantity, and stock without a cost arrives withou
     values: {
       [w.ns + 'field.location_code']: 'MS-LOC',
       [w.ns + 'field.location_name']: 'Second shelf',
-      [w.ns + 'field.location_type']: w.ns + 'option.location_type_warehouse',
+      [w.ns + 'field.location_type']: w.ns + 'option.location_type_storage',
       [w.ns + 'field.location_status']: w.ns + 'option.location_status_usable',
     },
     relations: {},
@@ -431,9 +433,16 @@ test('what a merge moved is valued only for a person who may read every cost beh
     [kept],
   );
   const moved = rows[0]!.id;
+  const address = new URL(w.databaseUrl);
+  const login = new Pool({
+    database: address.pathname.slice(1),
+    host: address.hostname,
+    port: Number(address.port),
+    user: 'north_star_runtime',
+  });
   const costOf = () =>
     w.runtime.entry.run(w.manager, async (view) => {
-      const book = await readFrozenCostBook(w.pool, view, COMPANY, [
+      const book = await readFrozenCostBook(login, view, COMPANY, [
         {
           id: moved,
           item: kept,
@@ -468,5 +477,6 @@ test('what a merge moved is valued only for a person who may read every cost beh
     assert.deepEqual(await costOf(), { stored: false, hidden: true });
   } finally {
     await set('NULL');
+    await login.end();
   }
 });
