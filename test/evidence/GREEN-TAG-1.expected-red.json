@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "GREEN-TAG-1",
+  "entries": [
+    {
+      "name": "gt-opened-without-its-first-move",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "The unit leaves booking in the return's own confirmation: were the opened check left in its first stage, the unit would be bookable while its check is open.",
+      "original": "        if (opens.moves)\n",
+      "replacement": "        if (opens.moves && !result)\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-rules.test.ts"],
+        "namePattern": "a return opens one check with the questions of the kind and puts the unit out of booking, once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-rules.test.ts",
+          "name": "a return opens one check with the questions of the kind and puts the unit out of booking, once",
+          "expected": "in_repair"
+        }
+      ]
+    },
+    {
+      "name": "gt-failed-line-lets-go",
+      "file": "packages/postgres-provider/src/move-conditions.ts",
+      "claim": "A line that must pass and has no good answer stops the release: were only its presence asked, the unit would be hired out past a failed line.",
+      "original": "  const unmet = rows.filter((row) => !row.met);",
+      "replacement": "  const unmet = rows.filter((row) => !row.met && row.answer === null);",
+      "test": {
+        "files": ["test/postgres/returned-unit-rules.test.ts"],
+        "namePattern": "a check releases the unit only when every question that must pass has a good answer"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-rules.test.ts",
+          "name": "a check releases the unit only when every question that must pass has a good answer",
+          "expected": "Ready is not possible now"
+        }
+      ]
+    },
+    {
+      "name": "gt-key-not-from-the-step",
+      "file": "packages/runtime/src/opened-record-run.ts",
+      "claim": "One return opens one check, also when the same confirmation arrives twice: the opened record's key comes from the step's own.",
+      "original": "    .update(`northstar.opened-record/v1\\u0000${requestKey}\\u0000${part}`)",
+      "replacement": "    .update(`northstar.opened-record/v1\\u0000${String(process.hrtime.bigint())}\\u0000${part}`)",
+      "test": {
+        "files": ["test/postgres/returned-unit-rules.test.ts"],
+        "namePattern": "a return opens one check with the questions of the kind and puts the unit out of booking, once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-rules.test.ts",
+          "name": "a return opens one check with the questions of the kind and puts the unit out of booking, once",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "gt-refused-part-left-out",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "All or nothing: were the refusal of the opened record passed over, the unit would come back bookable with no check and nobody told.",
+      "original": "            throw partRefusal(step, plan.label, kind, error) ?? error;",
+      "replacement": "            if (!partRefusal(step, plan.label, kind, error)) throw error;",
+      "test": {
+        "files": ["test/postgres/returned-unit-rules.test.ts"],
+        "namePattern": "a return whose check cannot be opened is refused in words and changes nothing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-rules.test.ts",
+          "name": "a return whose check cannot be opened is refused in words and changes nothing",
+          "expected": "was not recorded, because it also opens"
+        }
+      ]
+    },
+    {
+      "name": "gt-repair-lets-go-for-another",
+      "file": "packages/postgres-provider/src/record-holds.ts",
+      "claim": "A repair lets go of its own hold only: were no other holder found, finishing it would make a unit bookable that another record still has.",
+      "original": "      [recordId, holder.states, except, company],",
+      "replacement": "      [recordId, [], except, company],",
+      "test": {
+        "files": ["test/postgres/returned-unit-rules.test.ts"],
+        "namePattern": "not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-rules.test.ts",
+          "name": "not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only",
+          "expected": "the repair let go of what another record holds"
+        }
+      ]
+    },
+    {
+      "name": "gt-parts-not-asked",
+      "file": "packages/postgres-provider/src/move-conditions.ts",
+      "claim": "A repair does not finish while parts it asked for are not taken: the cost would be missing and the work unfinished.",
+      "original": "      (one.status.kind === 'toTake' || one.status.kind === 'toPutBack')",
+      "replacement": "      one.status.kind === 'toPutBack'",
+      "test": {
+        "files": ["test/postgres/returned-unit-rules.test.ts"],
+        "namePattern": "not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-rules.test.ts",
+          "name": "not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only",
+          "expected": "has 2 not taken from stock"
+        }
+      ]
+    },
+    {
+      "name": "gt-running-clock-let-through",
+      "file": "packages/postgres-provider/src/move-conditions.ts",
+      "claim": "A repair does not finish while somebody is clocked in on it.",
+      "original": "      if (clocks > 0)\n",
+      "replacement": "      if (clocks > 1)\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-repair.test.ts"],
+        "namePattern": "a unit that is not usable is repaired, and the repair lets it go when its own work is settled"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-repair.test.ts",
+          "name": "a unit that is not usable is repaired, and the repair lets it go when its own work is settled",
+          "expected": "Someone is still clocked in"
+        }
+      ]
+    }
+  ]
+}

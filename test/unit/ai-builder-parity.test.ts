@@ -55,6 +55,7 @@ import {
   drafterKindsOf,
   draftLineBilling,
   draftLinkedDocument,
+  draftEditStages,
   draftMoveKinds,
   draftLineStockEdit,
   draftPatchFromRequest,
@@ -1041,6 +1042,24 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
         targets.moveKinds ?? [],
         ns + 'entity.custom_repair_estimate',
         ['Turn down'],
+      );
+      return {
+        builder: parsed(builder),
+        ai: await aiPatch(targets, 'extendLifecycle', builder),
+      };
+    }),
+  },
+  // GREEN-TAG-1: "Where <record> can be edited" drafts an extendLifecycle
+  // with editableIn; the drafter proposes the same member.
+  'screen openEditStages': {
+    kind: 'extendLifecycle',
+    status: measured(async () => {
+      const targets = targetsOf(appliedOver(appBase, hostChange()));
+      const [target] = targets.editStages ?? [];
+      const builder = draftEditStages(
+        targets.editStages ?? [],
+        target!.entity,
+        target!.stages.slice(0, 1),
       );
       return {
         builder: parsed(builder),
