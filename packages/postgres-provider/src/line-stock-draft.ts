@@ -15,8 +15,11 @@
  *  5. the slip and its lines are written in Draft and moved to Ready by the
  *     declared capability move, at the server's instant (never a sent time).
  *
- * The input is exactly `{recordId}`; any other key, a time included, refuses
- * (A2). Put back names a single Taken slip instead of its host.
+ * The input is `{recordId}`, and for Take an optional `quantities` list
+ * (TAKE-QUANTITY-1); any other key, a time included, refuses (A2). Named
+ * quantities are taken exactly as typed or refused, never shortened; a line
+ * not named is left out; without the list the slip takes what is still owed.
+ * Put back names a single Taken slip instead of its host, and no quantity.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -27,6 +30,8 @@ import {
 } from '@north-star/compiler';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
+  LINE_STOCK_QUANTITIES,
+  chosenSlipQuantity,
   lineStockPosition,
   limitedSlipQuantity,
   type LineStockBinding,
@@ -67,6 +72,7 @@ import {
 } from './record-creation-occurrences.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
+import { lineStockStepRefusal } from './line-stock-step-words.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -206,6 +212,8 @@ interface DraftInput {
   readonly today: string;
   readonly tenantId: string;
   readonly environmentId: string;
+  /** TAKE-QUANTITY-1: what to take per line; absent, all that is owed. */
+  readonly quantities?: ReadonlyMap<string, string>;
 }
 
 /** Steps 1-5 inside the receipt's transaction. */
@@ -273,9 +281,7 @@ async function draftTake(
   // needs an approval ran only with a decision, so an unapproved record
   // never gets here; while the slip waits, no move takes the record out.
   if (takeIn && !takeIn.states.includes(String(record.state)))
-    return refuse(
-      `${sentence(noun)} can be taken from stock only at a later step of this record.`,
-    );
+    return refuse(lineStockStepRefusal(input.view, binding, 'taken'));
 
   // 2. Stale slips and returns: discarded only from Ready (N8).
   const discarded: string[] = [];
@@ -461,7 +467,32 @@ async function draftTake(
     quantity: row.quantity,
   }));
   const position = lineStockPosition(hostLines, slipLines);
+  const chosen = input.quantities;
+  const scale = slipLine.columns.find(
+    (c) => c.canonicalFieldId === issue.roles.quantity,
+  )?.fieldContract.bounds.scale;
+  if (chosen) {
+    for (const lineId of chosen.keys())
+      if (!lines.rows.some((row) => row.id === lineId))
+        return refuse(
+          'A quantity names a line that is not on this record. Open it again.',
+        );
+    if (typeof scale !== 'number') return malformed();
+  }
   const toTake = position.lines.flatMap((p) => {
+    const typed = chosen?.get(p.lineId);
+    if (chosen) {
+      if (typed === undefined) return [];
+      const row = lines.rows.find((r) => r.id === p.lineId)!;
+      const quantity = chosenSlipQuantity(typed, {
+        owed: p.status.kind === 'toTake' ? p.status.quantity : '0',
+        limit: binding.host.limitPerSlip ? row.limit_per_slip : null,
+        scale: scale!,
+      });
+      if ('problem' in quantity)
+        return refuse(`Line ${row.number}: ${quantity.problem}`);
+      return [{ ...row, outstanding: quantity.quantity }];
+    }
     if (p.status.kind !== 'toTake') return [];
     const row = lines.rows.find((r) => r.id === p.lineId)!;
     const quantity = binding.host.limitPerSlip
@@ -664,9 +695,7 @@ async function draftPutBack(
   );
   if (held.rowCount !== 1) return refuse('Unavailable');
   if (takeIn && !takeIn.states.includes(String(held.rows[0]!.state)))
-    return refuse(
-      `${sentence(binding.noun)} can be put back only at a step where they can be taken.`,
-    );
+    return refuse(lineStockStepRefusal(input.view, binding, 'put back'));
   const source = await client.query<{ name: string }>(
     `SELECT ${storage.column(slip, machines.slip.nameFieldId)}::text AS name
        FROM ${storage.table(slip)}
@@ -763,16 +792,42 @@ function draftExecutor(
   const target = ctx.projection(PROJECTION_FAMILY_IDS.storageTarget)
     .payload as StorageTargetPayloadV1;
   const storage = new LineStockStorage(target);
-  const sourceIdOf = (input: unknown): string => {
+  const sourceIdOf = (input: unknown, take: boolean): string => {
     if (
       !input ||
       typeof input !== 'object' ||
       Array.isArray(input) ||
-      Object.keys(input).length !== 1 ||
+      Object.keys(input).some(
+        (key) => key !== 'recordId' && !(take && key === LINE_STOCK_QUANTITIES),
+      ) ||
       typeof (input as { recordId?: unknown }).recordId !== 'string'
     )
       return refuse('Take from stock needs the record and nothing else.');
     return (input as { recordId: string }).recordId;
+  };
+  // TAKE-QUANTITY-1: an empty list never means "everything".
+  const quantitiesOf = (
+    input: unknown,
+  ): ReadonlyMap<string, string> | undefined => {
+    if (!Object.hasOwn(input as object, LINE_STOCK_QUANTITIES))
+      return undefined;
+    const list = (input as Record<string, unknown>)[LINE_STOCK_QUANTITIES];
+    if (!Array.isArray(list) || list.length === 0)
+      return refuse('Enter a quantity for at least one line.');
+    const quantities = new Map<string, string>();
+    for (const entry of list as readonly unknown[]) {
+      const { lineId, quantity } = (entry ?? {}) as Record<string, unknown>;
+      if (
+        typeof lineId !== 'string' ||
+        typeof quantity !== 'string' ||
+        Object.keys(entry as object).length !== 2
+      )
+        return refuse('Each quantity needs its line and nothing else.');
+      if (quantities.has(lineId))
+        return refuse('A line can be named only once on a slip.');
+      quantities.set(lineId, quantity);
+    }
+    return quantities;
   };
   return {
     capabilityId: LINE_STOCK_DRAFT_CAPABILITY,
@@ -784,7 +839,7 @@ function draftExecutor(
         r.definition,
         query.sourceEntityId,
       );
-      const hostId = sourceIdOf(r.input);
+      const hostId = sourceIdOf(r.input, !originalGet);
       if (
         query.queryType !== 'get' ||
         query.legalEntityScope?.cardinality !== 'exactlyOne'
@@ -862,7 +917,8 @@ function draftExecutor(
         r.definition,
         r.readBackDefinition.sourceEntityId,
       );
-      const sourceId = sourceIdOf(r.input);
+      const sourceId = sourceIdOf(r.input, !originalGet);
+      const quantities = quantitiesOf(r.input);
       const company = r.authorization.legalEntityReadScopeIds[0];
       if (!company) return malformed();
       const machines = lineStockMachines(catalog, take, binding);
@@ -950,6 +1006,7 @@ function draftExecutor(
             today,
             tenantId: r.context.tenantId,
             environmentId: r.context.environmentId,
+            ...(quantities && { quantities }),
           };
           drafted = await withModuleRuntimeRole(client, () =>
             originalGet

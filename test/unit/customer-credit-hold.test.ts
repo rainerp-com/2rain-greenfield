@@ -9,7 +9,10 @@ import {
   readCompiledSurfaceDataBinding,
   readCompiledSurfaceManifest,
 } from '../../apps/web/src/surface-contract.js';
-import { heldMoneyRows } from '../../apps/web/src/surface-runtime.js';
+import {
+  heldMoneyRows,
+  heldMoneyWarning,
+} from '../../apps/web/src/surface-runtime.js';
 import {
   bindOpenItems,
   HELD_MONEY_ROLE,
@@ -406,6 +409,26 @@ test('the record shows issued holds only, and nothing when a figure is missing',
       [20000n, true, true],
       [10005n, false, false],
     ],
+  );
+  // OWNER-DEPOSIT-1: the same rows warn on a move's confirmation page.
+  assert.match(
+    heldMoneyWarning(heldMoneyRows(item, [row(settled, '0')])) ?? '',
+    /^Still booked as held for this record and owed back: CAD 300\.05\./u,
+    'a record closes without a word about the money it holds',
+  );
+  assert.match(
+    heldMoneyWarning(null) ?? '',
+    /could not be shown/u,
+    'unreadable holds are passed over in silence',
+  );
+  assert.match(
+    heldMoneyWarning(heldMoneyRows(item, [row(open, '300.05')])) ?? '',
+    /^Still booked as held for this record and owed back: CAD 300\.05\. .* first void the hold/u,
+    'released money still booked as held is passed over in silence',
+  );
+  assert.equal(
+    heldMoneyWarning(heldMoneyRows(item, [row(item.states.void, '0')])),
+    undefined,
   );
   assert.equal(heldMoneyRows(item, [row(settled, null)]), null);
   assert.equal(heldMoneyRows(item, [row('other', '0')]), null);

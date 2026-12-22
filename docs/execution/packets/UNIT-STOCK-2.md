@@ -1,7 +1,7 @@
 # UNIT-STOCK-2 — the owner links a bookable record to stock by clicking, with or without stock accounting (gap G12, slice 2)
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51031091816
 Branch `packet/UNIT-STOCK-2` from `origin/packet/BATCH-251` df7329037, joined with it at f64ffd050 and again at 1265824f4, where its record reads BUILT (documents only since the gates). Critical: posting kernel, stock value. Migration `0224_unit_stock_books.sql`, test shards 184 to 186: provisional. No table, role, permission kind, table grant or EXECUTE grant added.
 
 ## What exists, what was missing, what this slice builds

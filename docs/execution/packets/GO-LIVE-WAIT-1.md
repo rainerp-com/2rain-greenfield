@@ -1,7 +1,7 @@
 # GO-LIVE-WAIT-1 — a shorter, honest wait between "Send for review" and "live"
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51031091816
 Branch `packet/GO-LIVE-WAIT-1` from `origin/main` `817c849c7`. No migration, permission, grant or limit changed; no Critical path edited; no AI exception.
 
 ## Start (what exists, what is missing, the slice)

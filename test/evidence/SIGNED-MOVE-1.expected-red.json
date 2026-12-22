@@ -5,7 +5,7 @@
     {
       "name": "signed-move-void-counts",
       "claim": "A voided signature never lets the move through, whether the void came before the move or beside it.",
-      "file": "db/migrations/0227_signed_move_guard.sql",
+      "file": "db/migrations/0231_signed_move_guard.sql",
       "original": "\n        AND o.status = 'complete' AND NOT EXISTS (SELECT FROM platform.signature_outcomes v WHERE v.voids = s.outcome_id)",
       "replacement": "",
       "test": {
@@ -27,7 +27,7 @@
     {
       "name": "signed-move-any-revision",
       "claim": "A signature counts only for the record as it is stored now: a record revised after signing must be signed again.",
-      "file": "db/migrations/0227_signed_move_guard.sql",
+      "file": "db/migrations/0231_signed_move_guard.sql",
       "original": "IS DISTINCT FROM (source #>> '{queries,0,rows,0,revision}')::bigint THEN",
       "replacement": "IS NULL THEN",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "signed-move-any-lines",
       "claim": "A printed line added or changed after signing needs a new signature.",
-      "file": "db/migrations/0227_signed_move_guard.sql",
+      "file": "db/migrations/0231_signed_move_guard.sql",
       "original": "IF live IS DISTINCT FROM (SELECT",
       "replacement": "IF live IS NULL AND NULL IS DISTINCT FROM (SELECT",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "signed-move-any-company",
       "claim": "The reader answers only for the company of the moved record; another company’s signature never counts.",
-      "file": "db/migrations/0227_signed_move_guard.sql",
+      "file": "db/migrations/0231_signed_move_guard.sql",
       "original": "AND x.company_id = scope::uuid",
       "replacement": "AND scope::uuid IS NOT NULL",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "signed-move-changed-terms-hidden",
       "claim": "The Signatures section still says the record changed when its terms did; only pure moves are looked past.",
-      "file": "db/migrations/0227_signed_move_guard.sql",
+      "file": "db/migrations/0231_signed_move_guard.sql",
       "original": "IF moved IS DISTINCT FROM stored - printed THEN RETURN source; END IF;",
       "replacement": "IF moved IS NULL THEN RETURN source; END IF;",
       "test": {

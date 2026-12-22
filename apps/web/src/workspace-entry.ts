@@ -159,6 +159,18 @@ export async function resolveWorkspaceEntry(
   for (const record of candidates) {
     if (record.values[policy.companyStateFieldId] !== policy.activeStateId)
       continue;
+    const label = record.values[policy.companyNameFieldId];
+    const offer = () => {
+      if (typeof label === 'string' && label.trim())
+        options.push({ recordId: record.recordId, label });
+    };
+    // SHARED-LISTS-2: a launcher reads no record of its own, and each of its
+    // tiles checks itself. The company list names only the companies the
+    // person has access to, so that list is what a launcher offers.
+    if (surface.launcher !== undefined) {
+      offer();
+      continue;
+    }
     try {
       // A Map needs the scoped read to succeed even for an empty route. Reading
       // one row proves that authority without paging through every company's stops.
@@ -185,9 +197,7 @@ export async function resolveWorkspaceEntry(
           record.recordId,
         );
       }
-      const label = record.values[policy.companyNameFieldId];
-      if (typeof label === 'string' && label.trim())
-        options.push({ recordId: record.recordId, label });
+      offer();
     } catch {
       /* Unavailable or unauthorized companies are never defaults. */
     }

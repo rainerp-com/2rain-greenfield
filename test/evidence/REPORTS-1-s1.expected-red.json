@@ -58,19 +58,19 @@
     },
     {
       "name": "reports-company-index-old",
-      "claim": "Replaying a pre-key company-owned type preserves the historical release and plans no index build.",
+      "claim": "Compiling a pre-key company-owned type with the present compiler adds no company index and plans no index build.",
       "file": "packages/compiler/src/storage.ts",
       "original": "if ('companyAccessIndex' in entity && entity.companyAccessIndex)",
       "replacement": "if (entityOwned && entity.entityId.includes(':entity.custom_'))",
       "test": {
         "files": ["test/compiler/report-company-access.test.ts"],
-        "namePattern": "an archived pre-key"
+        "namePattern": "a pre-key company-owned type compiles today"
       },
       "kills": [
         {
           "file": "test/compiler/report-company-access.test.ts",
-          "name": "an archived pre-key company-owned Inspection reproduces every release byte, root and floor and adds zero indexes on replay",
-          "expected": "Expected values to be strictly equal"
+          "name": "a pre-key company-owned type compiles today without a company index, an index build or its reader floor",
+          "expected": "a type recorded before the key gained a company index"
         }
       ]
     },
@@ -274,7 +274,7 @@
     },
     {
       "name": "reports-sql-company",
-      "claim": "Removing only the provider company predicate adds South\u2019s CAD 90 to North\u2019s CAD 12 in the rows, total and CSV.",
+      "claim": "Removing only the provider company predicate adds South’s CAD 90 to North’s CAD 12 in the rows, total and CSV.",
       "file": "packages/postgres-provider/src/grouped-report.ts",
       "original": "if (entity.legalEntity)\n    conditions.push(`legal_entity_id=${param(scope.legalEntityIds[0])}::uuid`);",
       "replacement": "",

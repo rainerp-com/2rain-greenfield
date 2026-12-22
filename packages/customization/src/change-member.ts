@@ -258,11 +258,20 @@ function slotStockPhrase(member: { readonly kind: string }): string | null {
     : 'Moves stock with a booking role';
 }
 
+/** LINKED-STEP-MOVE-2 (review N2): a member that takes a step off says so. */
+function linkedStepPhrase(member: { readonly kind: string }): string | null {
+  return member.kind === 'addLinkedStep' &&
+    (member as { readonly remove?: unknown }).remove === true
+    ? 'Takes off a linked step between records'
+    : null;
+}
+
 /** "Adds the field “Due date”", or the kind's phrase alone. */
 export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
     lifecyclePhrase(member) ??
     slotStockPhrase(member) ??
+    linkedStepPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)
       ? MEMBER_KINDS[member.kind as ChangeSetMember['kind']]
       : undefined) ??

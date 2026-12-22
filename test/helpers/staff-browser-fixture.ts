@@ -85,6 +85,10 @@ import {
   type DeployedStaffProcess,
 } from './staff-deployed-processes.js';
 import { writeFile } from 'node:fs/promises';
+import {
+  prepareCustomerSigning,
+  type CustomerSigning,
+} from './customer-signing-services.js';
 
 async function listen(server: Server) {
   await new Promise<void>((resolve, reject) => {
@@ -161,6 +165,8 @@ export interface BrowserStaffFixture {
   locationTable: string;
   /** FROM-BLANK-JOURNEYS-1: records each operator or service step used. */
   debts?: DebtLedger;
+  /** SIGN-HOSTED-PROOF-1: the running customer origin, with `signing`. */
+  signing?: CustomerSigning;
   review?: {
     beforeWriter?: (action: 'save' | 'submit') => Promise<void>;
     /**
@@ -282,6 +288,10 @@ export async function withStaffBrowser<T>(
       >;
     };
     beforeSwap?: () => void;
+    /** AI-NEW-RECORD-1: a scripted model for the Builder's assistant. */
+    assistantModel?: Parameters<
+      typeof createPilotApplication
+    >[0]['assistantModel'];
     /**
      * STORAGE-ON-1: runs once the first company is installed and before the
      * staff realm is bootstrapped, the only moment the installer can add
@@ -291,6 +301,12 @@ export async function withStaffBrowser<T>(
       compiled: unknown;
       databaseUrl: (user: string) => string;
     }) => Promise<void>;
+    /**
+     * SIGN-HOSTED-PROOF-1: with `deployed`, also run the customer origin, the
+     * document scanner and the receipt sealer as a deployment does, and give
+     * the owner's seat the permissions listed (a named debt).
+     */
+    signing?: Parameters<typeof prepareCustomerSigning>[0]['permissions'];
     /**
      * STAFF-APPROVAL-MERGE-1 (review r2 R4): false opens the ERP drafting
      * service as `staff erp` does with STAFF_ERP_DRAFTING=no-storage.
@@ -936,6 +952,7 @@ export async function withStaffBrowser<T>(
             }
           : undefined;
         let deployedErp: DeployedStaffProcess | undefined;
+        let signing: CustomerSigning | undefined;
         if (options.deployed) {
           assert.ok(review && !filtered, 'a deployed fixture drafts alone');
           assert.ok(
@@ -953,6 +970,18 @@ export async function withStaffBrowser<T>(
             STAFF_TLS_CERT_FILE: join(dir, 'cert'),
             STAFF_RATE_KEY_FILE: join(dir, 'rate'),
           };
+          signing =
+            options.signing &&
+            (await prepareCustomerSigning({
+              pool,
+              realm: r,
+              databaseUrl: db,
+              directory: dir,
+              settings,
+              permissions: options.signing,
+              debts,
+              onClose: (close) => cleanup.push(close),
+            }));
           const identityProcess = await startDeployedStaffProcess({
             mode: 'identity',
             host: 'localhost',
@@ -963,6 +992,7 @@ export async function withStaffBrowser<T>(
             env: {
               ...settings,
               STAFF_IDENTITY_DATABASE_URL: db('north_star_identity'),
+              ...signing?.settings.identity,
             },
           });
           cleanup.push(() => identityProcess.stop());
@@ -981,9 +1011,11 @@ export async function withStaffBrowser<T>(
               STAFF_IDENTITY_CA_FILE: join(dir, 'cert'),
               // STORAGE-ON-1: STAFF_ERP_DRAFTING stays unset, as deployed: the
               // default sends changes that add storage for review.
+              ...signing?.settings.erp,
             },
           });
           cleanup.push(() => deployedErp!.stop());
+          await signing?.start();
         }
         for (
           let i = 0;
@@ -1001,6 +1033,9 @@ export async function withStaffBrowser<T>(
             rateKey,
             identityCa: tls.cert,
             ...(drafting && { drafting }),
+            ...(options.assistantModel && {
+              assistantModel: options.assistantModel,
+            }),
           });
           cleanup.push(pilot.close);
           instances.push(pilot.server);
@@ -1066,6 +1101,7 @@ export async function withStaffBrowser<T>(
           locationId: options.blank ? '' : locationId,
           locationTable: location.physicalTableName,
           ...(debts ? { debts } : {}),
+          ...(signing ? { signing } : {}),
           ...(review ? { review } : {}),
         });
       } finally {

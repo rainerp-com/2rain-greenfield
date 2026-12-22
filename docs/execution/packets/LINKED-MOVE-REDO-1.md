@@ -33,7 +33,7 @@ Base `origin/claude/batch-239` `357561176`; branch `packet/LINKED-MOVE-REDO-1`. 
 ## Controls (`test/evidence/LINKED-MOVE-REDO-1.expected-red.json`)
 | Name | Claim | Mutant → red |
 |---|---|---|
-| `linked-move-atomic` | step and linked move commit together or not at all | B's refusal returns instead of raising → M-T7: delivery moved, visit not ("Missing expected rejection") |
+| `linked-move-denial-raises` (was `linked-move-atomic`; CONTROLS-MAIN-1) | a denied right on B's move is raised; it does not prove both-or-neither, `linked-move-own-transaction` and `linked-move-refusal-kept-half` do | the denial returns instead of raising → M-T7 ("Missing expected rejection") |
 | `linked-move-permission` | B's move needs B's permission, decided inside A's transaction | DENY ignored in `authorizeLinkedMove` → M-T7: visit sent out without the permission |
 | `linked-move-replay` | a replay never runs the step again | stored receipt treated as a miss → M-T9 is refused by A's revision check instead of returning the first invocation |
 
@@ -56,4 +56,4 @@ The replay control pins the first of three layers (receipt, A's revision, B's re
 
 ## Review
 
-Review: ACCEPT. The integrator added the language coverage decision `test/fixtures/g2/language-conformance/decisions/LINKED-MOVE-REDO-1.json`, marked unobserved. Follow-up: control `linked-move-atomic` does not actually remove atomicity. Reader rung after integration: linked move 127. Control tests run in PostgreSQL shard 111.
+Review: ACCEPT. The integrator added the language coverage decision `test/fixtures/g2/language-conformance/decisions/LINKED-MOVE-REDO-1.json`, marked unobserved. Follow-up: control `linked-move-atomic` does not actually remove atomicity (done by CONTROLS-MAIN-1). Reader rung after integration: linked move 127. Control tests run in PostgreSQL shard 111.

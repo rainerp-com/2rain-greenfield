@@ -6,8 +6,8 @@
       "name": "b251l-dropped-component-refused",
       "claim": "A plan ID used again for other work, bound WITH the invoice, does not account for days its earlier version billed under a component the present version lacks: Generate refuses before any \"nothing due\" (silent harm: another time plan drafts the same seven days again, a second 210.00). The mutation removes the check.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "              throw versionUnknown(plan.id);",
-      "replacement": "              void versionUnknown(plan.id);",
+      "original": "    throw versionUnknown(plan.id);",
+      "replacement": "    void versionUnknown(plan.id);",
       "test": {
         "files": ["test/postgres/billing-binding-rollback.test.ts"],
         "namePattern": "^BATCH-251L B1"
