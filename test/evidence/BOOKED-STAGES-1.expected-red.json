@@ -77,8 +77,8 @@
       "name": "bs1-no-stages-unasked",
       "claim": "A design without the new boxes is the change RENTAL-FORMS-1 drafted, byte for byte (silent harm: a saved design no longer admitted, or stages nobody chose).",
       "file": "packages/customization/src/booked-record-draft.ts",
-      "original": "    ...(choice.stages ? stageMembers(before, entity, label, slot) : []),",
-      "replacement": "    ...stageMembers(before, entity, label, slot),",
+      "original": "    ...(choice.stages\n      ? stageMembers(before, entity, label, slot, choice.approval)\n      : []),",
+      "replacement": "    ...stageMembers(before, entity, label, slot, choice.approval),",
       "test": {
         "files": ["test/unit/booked-record-draft.test.ts"]
       },
@@ -119,6 +119,91 @@
           "file": "test/unit/booked-record-draft.test.ts",
           "name": "a contract is admitted only as drafted, and needs its stages and a consent revision",
           "expected": "consent words the form cannot write"
+        }
+      ]
+    },
+    {
+      "name": "bs1-asker-decides-unasked",
+      "claim": "The person who asks may decide only when the owner chose it (silent harm: a quote approved by the person who wants it, with nobody told).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "requesterMayDecide: approval?.requesterMayDecide === true,",
+      "replacement": "requesterMayDecide: true,",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "who approves the quote is the owner’s choice, and by default never the person who asks",
+          "expected": "requesterMayDecide"
+        }
+      ]
+    },
+    {
+      "name": "bs1-handed-over-unsigned",
+      "claim": "A booked record is contracted, and its unit can so be handed over, only once the customer has signed (silent harm: a unit out with no agreement).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "'SELECT north_star_internal.transition_guard_signature($1,$2,$3,$4) AS present'",
+      "replacement": "'SELECT ($1::text,$2::text,$3::uuid,$4::text) IS NOT NULL AS present'",
+      "test": {
+        "files": ["test/postgres/booked-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-signed.test.ts",
+          "name": "contracted, and so ready to hand over, only when the customer has signed",
+          "expected": "contracted unsigned"
+        }
+      ]
+    },
+    {
+      "name": "bs1-signed-amount-changed",
+      "claim": "An amount the customer signed does not change once the record is contracted (silent harm: another amount in the record than on the signed document).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (!refresh)\n    requirePrecondition(request.definition.precondition, prior.values, 'prior');",
+      "replacement": "  if (!refresh && kind !== 'updateRecordEffect')\n    requirePrecondition(request.definition.precondition, prior.values, 'prior');",
+      "test": {
+        "files": ["test/postgres/booked-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-signed.test.ts",
+          "name": "the signed amounts do not change any more",
+          "expected": "a signed amount was changed"
+        }
+      ]
+    },
+    {
+      "name": "bs1-time-billed-twice",
+      "claim": "The time a unit was out and its fee are billed once, whoever presses again (silent harm: a customer charged twice). The mutation makes the review blind to the stored lines.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "    lines: stored.lines.map((line) => {",
+      "replacement": "    lines: stored.lines.slice(0, 0).map((line) => {",
+      "test": {
+        "files": ["test/postgres/owner-clicks-contract.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-contract.test.ts",
+          "name": "an owner alone takes one booked record from quote to signed contract, hand-over, return, bill and deposit given back",
+          "expected": "the same time was billed twice"
+        }
+      ]
+    },
+    {
+      "name": "bs1-deposit-left-on-books",
+      "claim": "A deposit given back leaves the books: voiding its hold posts the reversal (silent harm: the company still owes in its books what it paid back).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "          isOpenItemIssue(binding) ||\n          binding.bindingVersion === 'openItem.void/v1'\n        )\n          await this.#post(",
+      "replacement": "          isOpenItemIssue(binding)\n        )\n          await this.#post(",
+      "test": {
+        "files": ["test/postgres/owner-clicks-contract.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-contract.test.ts",
+          "name": "an owner alone takes one booked record from quote to signed contract, hand-over, return, bill and deposit given back",
+          "expected": "the deposit is still on the books"
         }
       ]
     }

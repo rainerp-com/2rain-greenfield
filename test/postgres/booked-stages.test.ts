@@ -8,7 +8,6 @@
  * with it; and the record is not closed or cancelled while a booking is live.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import pg from 'pg';
@@ -16,24 +15,18 @@ import pg from 'pg';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { DATE_TIME_VALUE_VERSION } from '../../packages/canonical-model/src/index.js';
 import { draftBookedRecord } from '../../packages/customization/src/index.js';
-import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
-import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
-import type {
-  ImmutableJsonValue,
-  RequestRuntimeView,
-} from '../../packages/runtime/src/request-runtime-view.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import {
-  COMPANY,
   NS,
   seededId,
   withAgentWorlds,
   type AgentWorld,
 } from '../agent/agent-world.js';
 import { NAMES } from '../agent/arrange.js';
+import { approveByAnother } from '../helpers/approve-by-another.js';
 import { unitStockWorld, type Booking } from '../helpers/unit-stock-world.js';
 
 const VISIT = 'custom_visit';
-const APPROVE = `${NS}:operation.${VISIT}_action_approve`;
 
 const outcome = async (run: () => Promise<unknown>) => {
   try {
@@ -145,7 +138,14 @@ test('a booked record with stages is booked only once contracted, moves its stoc
           login.username = 'north_star_runtime';
           const pool = new pg.Pool({ connectionString: login.href });
           try {
-            await approveByAnother(world, admin, pool, visit, await revision());
+            await approveByAnother(
+              world,
+              admin,
+              pool,
+              visit,
+              await revision(),
+              VISIT,
+            );
           } finally {
             await pool.end();
           }
@@ -213,77 +213,3 @@ test('a booked record with stages is booked only once contracted, moves its stoc
     }
   });
 });
-
-/** Somebody else, who holds the approval's own right, approves it. */
-async function approveByAnother(
-  world: AgentWorld,
-  admin: pg.Pool,
-  pool: pg.Pool,
-  recordId: string,
-  expectedRevision: number,
-) {
-  const view = <T>(run: (v: RequestRuntimeView) => Promise<T>) =>
-    world.runtime.entry.run(
-      { headers: { cookie: 'northstar-demo-actor=manager' } },
-      run,
-    );
-  const [tenantId, environmentId, managerId] = await view(async (v) => [
-    v.tenantId,
-    v.environmentId,
-    v.principalId,
-  ]);
-  const [principalId, roleId] = [randomUUID(), randomUUID()];
-  await admin.query(
-    'INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key) VALUES ($1,$2,$3,$4)',
-    [tenantId, environmentId, roleId, `bs-${roleId.slice(0, 8)}`],
-  );
-  await admin.query(
-    'INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id) VALUES ($1,$2,$3,$4,$5)',
-    [
-      tenantId,
-      environmentId,
-      roleId,
-      `${NS}:permission.${VISIT}_approve_approve`,
-      `${NS}:entity.${VISIT}`,
-    ],
-  );
-  await admin.query(
-    'INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id) VALUES ($1,$2,$3,$4,$5,$6)',
-    [tenantId, environmentId, randomUUID(), principalId, roleId, COMPANY],
-  );
-  const contextFor = (id: string) =>
-    new AuthenticatedRequestEntryAdapter(async () => ({
-      tenantId: tenantId!,
-      environmentId: environmentId!,
-      principalId: id,
-    })).enter({});
-  const approvals = new PostgresMoveApprovalService(pool);
-  const at = { operationId: APPROVE, recordId };
-  const approvalId = await view(async (v) =>
-    approvals.request(v, await contextFor(managerId!), {
-      ...at,
-      expectedRevision,
-    }),
-  );
-  assert.equal(
-    await view(async (v) =>
-      approvals.decide(v, await contextFor(managerId!), {
-        ...at,
-        approvalId,
-        decision: 'APPROVED',
-      }),
-    ),
-    'selfRefused',
-    'the person who asked approved their own request',
-  );
-  assert.equal(
-    await view(async (v) =>
-      approvals.decide(v, await contextFor(principalId), {
-        ...at,
-        approvalId,
-        decision: 'APPROVED',
-      }),
-    ),
-    'decided',
-  );
-}
