@@ -9,8 +9,8 @@ violated."
 This will complement the planned capability-support matrix (which will track
 *product capabilities*); that missing document is recorded in
 [`documentation-debt.md`](documentation-debt.md). This map tracks *doctrine
-enforcement*. Update it whenever an ADR, skill, or plan section adds or
-promotes a binding rule.
+enforcement*. **Not maintained since 2026-07-28**: read it as the G1-era record,
+and check a row against the code before relying on it.
 
 ## Status legend
 
