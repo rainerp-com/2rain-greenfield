@@ -133,6 +133,7 @@ export async function createPilotApplication(options: {
       recordTemplates,
       recordApprovals,
       viewer,
+      openAccounts,
     } = composeServingGateways(
       pool,
       evidence,
@@ -253,6 +254,7 @@ export async function createPilotApplication(options: {
         taskJournal: createTaskJournal(pool),
         // The starter's name on an unfinished Task (and the viewer value).
         viewer: viewer as never,
+        openAccounts: openAccounts as never,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

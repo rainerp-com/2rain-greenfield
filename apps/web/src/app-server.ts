@@ -34,6 +34,7 @@ import {
   withTaskCookieToken,
   withTimeClockIndicator,
 } from './surface-runtime.js';
+import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
@@ -83,6 +84,7 @@ import {
   FRAGMENT_REQUEST_HEADER,
   renderApplicationDiagnostic,
   renderSurfaceRuntime,
+  renderOpenAccounts,
   renderRecordApprovals,
   renderGuideTourBanner,
   renderRoleGuidePage,
@@ -1019,6 +1021,26 @@ async function handleRequest(
         : null;
     if (submission?.templateAction && !sameOriginRequest(request)) {
       writeHtml(response, { statusCode: 403, html: '' });
+      return;
+    }
+    if (
+      gateways?.openAccounts &&
+      request.method === 'GET' &&
+      url.searchParams.has(OPEN_ACCOUNTS_PARAMETER)
+    ) {
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderOpenAccounts(view, url, gateways),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
       return;
     }
     if (

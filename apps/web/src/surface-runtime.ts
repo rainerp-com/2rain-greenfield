@@ -52,6 +52,14 @@ import type {
   TemplateLibraryTarget,
 } from '../../../packages/runtime/src/record-template-library.js';
 import { recordInquirySection } from './record-inquiries.js';
+import {
+  askedBands,
+  OPEN_ACCOUNTS_WORDS,
+  openAccountsBody,
+  openAccountsHref,
+  readOpenAccountsAsk,
+  type OpenAccountsPageGateway,
+} from './open-accounts.js';
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
 import { reportQueryId } from '../../../packages/canonical-model/src/declared-report.js';
@@ -166,6 +174,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
+  COMPANY_LIST_QUERY,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
@@ -635,6 +644,8 @@ export interface SurfaceRuntimeGateways {
   readonly taskJournal?: TaskJournalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
   readonly timeClock?: TimeClockPageGateway;
+  /** AGEING-STATEMENTS-1: who owes what at a day, and one account. */
+  readonly openAccounts?: OpenAccountsPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
   readonly hostedCards?: HostedCardGateway;
@@ -7531,6 +7542,110 @@ export function renderWorkflowApprovals(
   };
 }
 
+/** AGEING-STATEMENTS-1: who owes what at a day, or one account's statement. */
+export async function renderOpenAccounts(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<SurfaceRuntimeGateways, 'openAccounts' | 'queryGateway'>,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readOpenAccountsAsk(url);
+  if (!ask || !gateways.openAccounts)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const company =
+    ask.company ??
+    (companies.length === 1 ? companies[0]!.recordId : null);
+  const asked = { ...ask, company };
+  const ends = askedBands(asked);
+  const answer =
+    company === null || ends === null
+      ? null
+      : await gateways.openAccounts.read(view as never, {
+          direction: ask.direction,
+          company,
+          day: ask.day ?? undefined,
+          ends,
+          partyId: ask.party ?? undefined,
+          since: ask.since ?? undefined,
+        });
+  const { title, html } = openAccountsBody(
+    asked,
+    answer,
+    companies,
+    (entityId, recordId) => {
+      const target = ask.print
+        ? undefined
+        : selection.surfaces.find(
+            (s) =>
+              s.surfaceRole === 'record' &&
+              s.lifecycle === 'active' &&
+              surfaceSourceEntityId(view, s) === entityId,
+          );
+      return target && company
+        ? surfaceHref(target, recordId, false, {
+            view,
+            legalEntitySelection: [company],
+          })
+        : null;
+    },
+  );
+  const notice =
+    ends === null
+      ? '<p role="alert">Enter up to six rising numbers of days, for example 30, 60, 90.</p>'
+      : '';
+  const statusCode =
+    ends === null
+      ? 422
+      : !answer || answer.kind === 'accounts' || answer.kind === 'undeclared'
+        ? 200
+        : answer.kind === 'unavailable'
+          ? 404
+          : 422;
+  if (ask.print && answer?.kind === 'accounts')
+    return printDocumentPage(view, title, html, statusCode);
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel open-accounts">${notice}${html}</section>`,
+      null,
+      false,
+      null,
+      title,
+    ),
+    statusCode,
+  });
+}
+
+/** The companies this person may open; none when they may not list them. */
+async function openAccountsCompanies(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateway: SemanticQueryGateway,
+): Promise<readonly { recordId: string; label: string }[]> {
+  const { queryId } = COMPANY_LIST_QUERY;
+  const field = (name: string) =>
+    COMPANY_LIST_QUERY.sourceEntityId.replace(':entity.', ':field.') +
+    '_' +
+    name;
+  try {
+    return (await workspaceList(view, gateway, queryId, null)).flatMap(
+      (record) => {
+        const label = record.values[field('name')];
+        return typeof label === 'string' &&
+          String(record.values[field('status')]).endsWith('_active')
+          ? [{ recordId: record.recordId, label }]
+          : [];
+      },
+    );
+  } catch {
+    return [];
+  }
+}
+
 export function renderRecordApprovals(
   view: RuntimeViewContract.RequestRuntimeView,
   requests: readonly RecordApprovalRequest[],
@@ -7747,6 +7862,23 @@ function shellDocument(
       'timeClock' in operation &&
       operation.timeClock !== undefined,
   );
+  // Each side is offered once the release has a document that counts on it.
+  const openAccounts = (['receivable', 'payable'] as const)
+    .filter((direction) =>
+      shellCatalog.some(
+        (operation) =>
+          operation.lifecycle === 'active' &&
+          'openItem' in operation &&
+          operation.openItem !== undefined &&
+          'item' in operation.openItem &&
+          operation.openItem.item.direction === direction,
+      ),
+    )
+    .map(
+      (direction) =>
+        `<a href="${escapeHtml(openAccountsHref({ direction, company: workspaceContext?.selectedRecordId ?? null }))}">${OPEN_ACCOUNTS_WORDS[direction].title}</a>`,
+    )
+    .join('');
   const sidebarHtml = renderSidebarNavigation(
     view,
     sidebarNavigation(navigation, launcher),
@@ -7788,6 +7920,7 @@ function shellDocument(
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
           ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}
+          ${openAccounts}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
