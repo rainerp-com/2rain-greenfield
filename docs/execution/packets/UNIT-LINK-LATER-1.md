@@ -37,7 +37,7 @@ In the first two the database still stops the harm; what turns red is the refusa
 
 ## Gates (lane, Node 22.22.2, sandbox PostgreSQL 16 through fake docker)
 Typecheck, eslint and prettier on touched files, `regen-shared --check`, manifest validation (4881 entries): green.
-Unit and architecture, the 80 files that name a touched module, plus the control manifest check: 1429 of 1430. The one red is `repository-hygiene`'s matrix-lock test, which needs a real `docker ps`, as UNIT-STOCK-1 and -2 recorded. One unit test (each empty link has words) was added after that run; `unit-stock-customize` 10/10 and `unit-stock-compile` 12/12 ran again with it.
+Unit and architecture, 80 files (those that name a touched module, and the control manifest check): 1429 of 1430. The one red is `repository-hygiene`'s matrix-lock test, which needs a real `docker ps`, as UNIT-STOCK-1 and -2 recorded. One unit test (each empty link has words) was added after that run; `unit-stock-customize` 10/10 and `unit-stock-compile` 12/12 ran again with it.
 PostgreSQL, added: `unit-link-later` 1/1 (shard 187, provisional). Neighbours: `unit-stock-custody` 17/17, `unit-stock-books` 7/7, `unit-stock-costs` 10/10, `unit-stock-publish` 1/1, `owner-clicks-unit-stock` 1/1 (real browser), `customization-boot-and-record-upgrade` 2/2.
 
 ## Not verified
