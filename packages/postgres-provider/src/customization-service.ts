@@ -62,7 +62,9 @@ import {
   type ReuseProposal,
   type ReuseReport,
   matchesCustomerCreditRefund,
+  matchesBookedRecord,
   matchesLinkedDocument,
+  matchesPriceRule,
   preparePatchForRecording,
   pinCompiledPostings,
   authoredBindingIdsProblem,
@@ -4573,7 +4575,10 @@ export class PostgresCustomizationService {
         const authored = canonicalAuthoredProjection(parentDefinition);
         if (
           !matchesCustomerCreditRefund(authored, stored) &&
-          !matchesLinkedDocument(authored, stored)
+          !matchesLinkedDocument(authored, stored) &&
+          // RENTAL-FORMS-1: the booked record and price rule forms.
+          !matchesBookedRecord(authored, stored) &&
+          !matchesPriceRule(authored, stored)
         )
           return 'KIND_NOT_ADMITTED';
       } else {

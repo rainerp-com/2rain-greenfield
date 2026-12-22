@@ -46,8 +46,7 @@ export interface BookedRecordChoice {
   readonly label: string;
   readonly customer: { readonly target: string; readonly label: string };
   /** What is booked: a listed record type, or a new one by its name. */
-  readonly booked:
-    { readonly target: string } | { readonly newLabel: string };
+  readonly booked: { readonly target: string } | { readonly newLabel: string };
 }
 
 export const PRICE_UNITS = [
@@ -153,9 +152,7 @@ function applied(authored: unknown, patches: readonly unknown[]) {
   );
   if (parsed.status !== 'parsed')
     return sentence(
-      parsed.status === 'invalid'
-        ? parsed.issues.join('; ')
-        : parsed.message,
+      parsed.status === 'invalid' ? parsed.issues.join('; ') : parsed.message,
     );
   const result = applyCustomizationPatches(
     authored as Json,
@@ -183,8 +180,7 @@ export function draftBookedRecord(
       ? named(choice.booked.newLabel, 'what is booked')
       : String(
           ((authored as Json).entities as Json[]).find(
-            (e) =>
-              e.entityId === (choice.booked as { target: string }).target,
+            (e) => e.entityId === (choice.booked as { target: string }).target,
           )?.label ?? '',
         );
   const booked =
@@ -475,10 +471,7 @@ function sameChange(
       authored,
       (expected as Extract<CustomizationPatch, { kind: 'changeSet' }>).patches,
     ).authored;
-    const pinned = pinCompiledPostings(
-      expected,
-      catalogDefinition(model),
-    );
+    const pinned = pinCompiledPostings(expected, catalogDefinition(model));
     return !!pinned && isDeepStrictEqual(pinned, patch);
   } catch {
     return false;
@@ -556,3 +549,71 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
     }),
   );
 }
+
+/** What a drafted design would do, for the person who asked for it. The
+ * labels come from the release and the choice, never from the page. */
+export function bookedRecordSentences(
+  authored: unknown,
+  choice: BookedRecordChoice,
+): readonly string[] {
+  const label = choice.label.trim();
+  const booked =
+    'newLabel' in choice.booked
+      ? choice.booked.newLabel.trim()
+      : entityLabel(authored, choice.booked.target);
+  return [
+    `Create ${label}. Each one needs a Name, a Currency, a ${choice.customer.label.trim()} (${entityLabel(authored, choice.customer.target)}), and when it Starts at and Ends at.`,
+    'newLabel' in choice.booked
+      ? `Create ${booked}, a list of what can be booked. Each one needs a Name.`
+      : `Use the existing ${booked}. Its records stay as they are.`,
+    `Each of the ${label} can hold, confirm, hand over and take back one of the ${booked}. One of them cannot be booked twice for the same time.`,
+    'This does not move stock and does not set a price.',
+  ];
+}
+
+export function priceRuleSentences(
+  authored: unknown,
+  choice: PriceRuleChoice,
+): readonly string[] {
+  const record = entityLabel(authored, choice.record);
+  const labelOf = (id: string) => memberLabel(authored, id);
+  const fee = choice.unit === 'atStart' || choice.unit === 'atEnd';
+  const slot = choice.slot
+    ? priceRuleTargets(authored, everyEntity(authored))
+        .find((t) => t.record === choice.record)
+        ?.slots.find((s) => s.id === choice.slot)?.label
+    : undefined;
+  const invoice =
+    'newLabel' in choice.invoice
+      ? choice.invoice.newLabel.trim()
+      : entityLabel(authored, choice.invoice.target);
+  return [
+    `${choice.name.trim()} charges one ${choice.currency} price ${PRICE_UNIT_WORDS[choice.unit]} on each of the ${record}.`,
+    fee
+      ? `It counts the ${choice.unit === 'atStart' ? 'start' : 'end'} of ${slot ? `the time ${slot} was out, from hand-over to return` : `the agreed time, ${labelOf(choice.start)} to ${labelOf(choice.end)}`}.`
+      : slot
+        ? `It bills the actual time: each hand-over to its return of ${slot}.`
+        : `It bills the agreed time: ${labelOf(choice.start)} to ${labelOf(choice.end)}.`,
+    `When it is billed: ${PRICE_SCHEDULE_WORDS[choice.schedule].toLowerCase()}. Days are counted in ${choice.zone.trim()}.`,
+    'newLabel' in choice.invoice
+      ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
+      : `Its charges go onto a draft ${invoice}.`,
+    `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`,
+    'This sets no price. After it is live, publish the price on one of the records.',
+  ];
+}
+
+const everyEntity = (authored: unknown) =>
+  new Set(
+    ((authored as Json).entities as Json[]).map((e) => String(e.entityId)),
+  );
+const entityLabel = (authored: unknown, id: string) =>
+  String(
+    ((authored as Json).entities as Json[]).find((e) => e.entityId === id)
+      ?.label ?? id,
+  );
+const memberLabel = (authored: unknown, id: string) =>
+  String(
+    ((authored as Json).fields as Json[]).find((f) => f.fieldId === id)
+      ?.label ?? id,
+  );
