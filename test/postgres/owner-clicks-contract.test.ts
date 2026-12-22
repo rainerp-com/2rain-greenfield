@@ -1,4 +1,4 @@
-// postgres-suite: postgres-207 (estimate 1000 s)
+// postgres-suite: postgres-206 (estimate 1000 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
@@ -73,8 +73,9 @@ import {
 // customer reads and signs in a second browser that reaches no staff page.
 //
 // Every refusal is read on a page: nothing can be booked or contracted on a
-// quote, Contract is refused before the signature, the signed amounts cannot
-// be edited after it, and Close is refused while the tool is booked.
+// quote; what was approved is changed only by going back to Quote, and an
+// edit begun before the approval is refused; Contract is refused before the
+// signature; and Close is refused while the tool is booked.
 //
 // By a fixture and not by a person: the hosting company's two steps; the
 // passkeys (a virtual device in each browser); a stand-in behind the virus
@@ -273,7 +274,7 @@ test('an owner alone takes one booked record from quote to signed contract, hand
         await o.fill('Customer', CUSTOMER);
         await o.fill('Starts at', wall(-10));
         await o.fill('Ends at', wall(2 * 24 * 60));
-        await o.fill('Agreed price', '45.00');
+        await o.fill('Agreed price', '40.00');
         await o.fill('Deposit', '300.00');
         await o.press('Save');
         await open();
@@ -293,24 +294,62 @@ test('an owner alone takes one booked record from quote to signed contract, hand
 
         // ---- Approve: a named role nobody holds, so the sole owner decides,
         // and the page says that nobody else checked it.
-        await o.press('Approve');
-        assert.equal(await o.heading(), 'Approve needs an approval');
-        await o.press('Ask for approval');
-        assert.equal(await o.heading(), 'Approval asked for');
-        await o.press('Back to record');
-        await o.account('Record approvals');
-        await o.fill('Reason', 'Alone here; price checked');
-        await o.press('Approve');
-        assert.match(await o.text(), /Decision recorded\./u);
-        await open();
-        await o.press('Approve');
-        assert.equal((await o.preview()).title, 'Confirm Approve');
-        await o.press('Confirm Approve');
+        const approve = async (reason: string) => {
+          await open();
+          await o.press('Approve');
+          assert.equal(
+            await o.heading(),
+            'Approve needs an approval',
+            'an approval given before still counts',
+          );
+          await o.press('Ask for approval');
+          assert.equal(await o.heading(), 'Approval asked for');
+          await o.press('Back to record');
+          await o.account('Record approvals');
+          await o.fill('Reason', reason);
+          await o.press('Approve');
+          assert.match(await o.text(), /Decision recorded\./u);
+          await open();
+          await o.press('Approve');
+          assert.equal((await o.preview()).title, 'Confirm Approve');
+          await o.press('Confirm Approve');
+          assert.match(
+            await o.text(),
+            /Approved by the person who asked; nobody else checked it\./u,
+          );
+        };
+        // An edit begun on the quote in another tab, saved once approved.
+        const other = await page.context().newPage();
+        other.setDefaultTimeout(15000);
+        const tab = (pages.tab = ownerClicks(
+          other,
+          realm.erpOrigin,
+          realm.identityOrigin,
+        ));
+        await tab.watch();
+        await visitOn(tab);
+        await tab.press('Edit');
+        await tab.fill('Agreed price', '10.00');
+        await approve('Alone here; price checked');
+        await tab.press('Save');
         assert.match(
-          await o.text(),
-          /Approved by the person who asked; nobody else checked it\./u,
+          await tab.text(),
+          /Operation refused/u,
+          'the approved amounts were edited',
         );
-        await withheld('Approved', [...BOOKING, 'Close']);
+        await withheld('Approved', [...BOOKING, 'Close', 'Edit']);
+        assert.match(await o.text(), /Agreed price 40\.00 CAD/u);
+
+        // ---- The price was wrong: back to Quote, changed, approved again.
+        await o.press('Revise');
+        await o.press('Confirm Revise');
+        await withheld('Quote', ['Contract']);
+        await o.press('Edit');
+        await o.fill('Agreed price', '45.00');
+        await o.press('Save');
+        await approve('New price checked');
+        await withheld('Approved', ['Edit']);
+        assert.match(await o.text(), /Agreed price 45\.00 CAD/u);
         clock.mark('quoted and approved');
 
         // ---- Contract is refused before the signature, in words.
@@ -359,30 +398,12 @@ test('an owner alone takes one booked record from quote to signed contract, hand
         );
         clock.mark('document sent and signed');
 
-        // ---- Contract works now. An edit begun before it, in another tab,
-        // is refused on its page, and no page offers one afterwards.
-        const other = await page.context().newPage();
-        other.setDefaultTimeout(15000);
-        const tab = (pages.tab = ownerClicks(
-          other,
-          realm.erpOrigin,
-          realm.identityOrigin,
-        ));
-        await tab.watch();
-        await visitOn(tab);
-        await tab.press('Edit');
-        await tab.fill('Agreed price', '40.00');
+        // ---- Contract works now, and nothing that was signed is edited.
         await open();
         assert.match(await o.text(), /Signed v1 by Customer A, /u);
         await o.press('Contract');
         await o.press('Confirm Contract');
         assert.match(await o.text(), /Contract complete\./u);
-        await tab.press('Save');
-        assert.match(
-          await tab.text(),
-          /Operation refused/u,
-          'the signed amounts were edited',
-        );
         await withheld('Contracted', ['Edit', 'Revise', 'Hand over Tool']);
         assert.match(await o.text(), /Agreed price 45\.00 CAD/u);
         clock.mark('contracted');

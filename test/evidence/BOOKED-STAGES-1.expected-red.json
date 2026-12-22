@@ -146,13 +146,13 @@
       "original": "'SELECT north_star_internal.transition_guard_signature($1,$2,$3,$4) AS present'",
       "replacement": "'SELECT ($1::text,$2::text,$3::uuid,$4::text) IS NOT NULL AS present'",
       "test": {
-        "files": ["test/postgres/booked-signed.test.ts"]
+        "files": ["test/postgres/booked-stages-lock.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/booked-signed.test.ts",
-          "name": "contracted, and so ready to hand over, only when the customer has signed",
-          "expected": "contracted unsigned"
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "a document signed before Revise no longer lets Contract through",
+          "expected": "Contract waits for the customer's signature"
         }
       ]
     },
@@ -163,13 +163,18 @@
       "original": "  if (!refresh)\n    requirePrecondition(request.definition.precondition, prior.values, 'prior');",
       "replacement": "  if (!refresh && kind !== 'updateRecordEffect')\n    requirePrecondition(request.definition.precondition, prior.values, 'prior');",
       "test": {
-        "files": ["test/postgres/booked-signed.test.ts"]
+        "files": ["test/postgres/booked-stages-lock.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/booked-signed.test.ts",
-          "name": "the signed amounts do not change any more",
-          "expected": "a signed amount was changed"
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "approved at 1,450: the page and a request refuse 1,000",
+          "expected": "a direct request"
+        },
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "Revise ends the approval: Contract and sending wait for a new one",
+          "expected": "contracted"
         }
       ]
     },
