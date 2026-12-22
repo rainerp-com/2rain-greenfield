@@ -57,3 +57,15 @@ test('the history line says an own approval for ever (rule 6)', () => {
     /^Approved by you, its author: .*nobody else checked it\./u,
   );
 });
+
+test('a review refused because stocked units are out says so, and what to press', () => {
+  assert.match(
+    staffReviewRequestSentence({
+      ...base,
+      status: 'REFUSED',
+      refusalCode: 'INTERNAL',
+      refusalDetail: 'CUSTOMIZE_STOCK_UNITS_OUT',
+    }),
+    /handed over now, and this change removes or changes the stock they move when returned; press Return on each booking/u,
+  );
+});

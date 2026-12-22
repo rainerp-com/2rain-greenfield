@@ -368,6 +368,68 @@ test('with no stated time the booking and its stock carry one instant', async ()
     { phase: 'back', same: true },
     { phase: 'out', same: true },
   ]);
+  // The database's own comparison, asked of the same two rows with the
+  // booking's instant as it is, and one second off.
+  const matches = (seconds: number) =>
+    scoped(
+      async (db) =>
+        (
+          await db.query<{ same: boolean }>(
+            `SELECT north_star_internal.booking_stock_matches(g,
+                jsonb_populate_record(h,jsonb_build_object('effective_at',h.effective_at+make_interval(secs=>$2))),'out') AS same
+               FROM platform.inventory_document_grants g JOIN platform.booking_history h
+                 ON h.booking_id::text=g.reviewed#>>'{custody,bookingId}' AND h.after_fact->>'state'='inUse'
+              WHERE g.reviewed#>>'{custody,bookingId}'=$1 AND g.reviewed#>>'{custody,phase}'='out'`,
+            [v.bookingId, seconds],
+          )
+        ).rows.map((row) => row.same),
+      false,
+    );
+  assert.deepEqual(await matches(0), [true]);
+  assert.deepEqual(
+    await matches(1),
+    [false],
+    'another instant was taken for the booking’s',
+  );
+});
+
+test('a review of a booking that is no longer live is refused, and never says that it moves no stock', async () => {
+  const s = await receivedUnit();
+  const v = await u.confirmedVisit(s.unit);
+  await v.press('cancel', {
+    bookingId: v.bookingId,
+    bookingRevision: v.revision,
+    reason: null,
+  });
+  for (const verb of ['start', 'return'] as const)
+    await assert.rejects(u.review(v.visit, verb, v.bookingId), {
+      message: 'booking.endpointUnavailable',
+    });
+});
+
+test('a hand-over dated before the books start is refused, as a location transfer is', async () => {
+  const s = await receivedUnit();
+  const v = await u.confirmedVisit(s.unit);
+  // Set behind the company's back: its own setter refuses this once it has stock.
+  const start = (day: string) =>
+    scoped(async (db) => {
+      await db.query("SET LOCAL session_replication_role='replica'");
+      await db.query(
+        'UPDATE platform.ledger_companies SET books_start=$2 WHERE company_id=$1',
+        [COMPANY, day],
+      );
+    });
+  await start('2999-01-01');
+  try {
+    await assert.rejects(v.handOver(), {
+      message: "Choose a time on or after the day this company's books start.",
+    });
+  } finally {
+    await start('2020-01-01');
+  }
+  assert.deepEqual(await s.sides(), [20, 0]);
+  await v.handOver();
+  assert.deepEqual(await s.sides(), [19, 1]);
 });
 
 // Last: it moves this database to the next release.
@@ -382,20 +444,31 @@ test('a release that changes where a linked unit sits waits until the unit is ba
       databaseUrl: world.databaseUrl,
       tenantSlug: world.tenantSlug,
     });
+    const upgrade = next.customizationUpgrade;
     await next.close();
-    return (
-      await admin.query<{ r: string }>(
-        'SELECT release_id::text AS r FROM platform.active_release_pointers',
-      )
-    ).rows[0]!.r;
+    const { rows } = await admin.query<{ r: string }>(
+      'SELECT release_id::text AS r FROM platform.active_release_pointers',
+    );
+    return { live: rows[0]!.r, upgrade };
   };
   const live = (
     await admin.query<{ r: string }>(
       'SELECT release_id::text AS r FROM platform.active_release_pointers',
     )
   ).rows[0]!.r;
-  assert.equal(await publish(), live, 'the places changed with a unit out');
+  const held = await publish();
+  assert.equal(held.live, live, 'the places changed with a unit out');
+  // The start-up that kept the old release says why, and the way out.
+  assert.deepEqual(
+    held.upgrade && 'code' in held.upgrade
+      ? [held.upgrade.code, held.upgrade.message]
+      : held.upgrade,
+    [
+      'CUSTOMIZE_STOCK_UNITS_OUT',
+      '1 record is handed over now, and this change removes or changes the stock it moves when returned, so it could not come back into stock. Press Return on its booking, then start the application again. The verified release is still live.',
+    ],
+  );
   await v.giveBack(out.revision);
   assert.deepEqual(await s.sides(), [20, 0]);
-  assert.notEqual(await publish(), live);
+  assert.notEqual((await publish()).live, live);
 });

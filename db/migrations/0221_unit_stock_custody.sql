@@ -17,7 +17,8 @@
 -- No stamp is stored: the link is read from the release that wrote the event
 -- (its booking receipt), so no writer can omit or forge it. No new grant kind,
 -- permission, table grant, role grant or EXECUTE grant. A company enrolled in
--- stock accounting is still refused by stock_check_document (unchanged).
+-- stock accounting is still refused here; the next migration of this family
+-- (unit_stock_books) lets its transfers through as neutral decisions.
 
 -- One consumed grant per booking and phase; every other document keeps one per
 -- source record. `custody` in a consumed grant means exactly a transfer

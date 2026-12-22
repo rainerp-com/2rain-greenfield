@@ -614,6 +614,9 @@ const STAFF_REVIEW_DETAIL_SENTENCES: Readonly<Record<string, string>> =
   Object.freeze({
     CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED:
       'a calculation is used where the application no longer allows it',
+    // UNIT-STOCK-2: raised three times running, so units stayed out meanwhile.
+    CUSTOMIZE_STOCK_UNITS_OUT:
+      'records are handed over now, and this change removes or changes the stock they move when returned; press Return on each booking first',
   });
 
 /** The status line's sentence for one request (ruling 4). */
@@ -4648,6 +4651,12 @@ export class PostgresCustomizationService {
           return 'STORAGE_REFUSED';
         throw error;
       }
+      // Before any storage is staged. No staff design removes a link today.
+      await this.#refuseStrandedUnits(
+        context,
+        active.releaseId,
+        record.resultingReleaseId,
+      );
       await assertExactSwapTriggerEnabled(admin);
       // The reviewers' text, bound exactly as an approval binds it.
       const binding = withStoredSharingReport(
@@ -5230,19 +5239,11 @@ export class PostgresCustomizationService {
         candidate,
         await this.#ownLeftovers(context, record.resultingReleaseId),
       ).catch(refuseOnLiveRows);
-      // UNIT-STOCK-2: said before anyone approves; the pointer write asks
-      // again for every activation and rollback (0222).
-      const stranded = await this.#full().adminPool.query<{ units: string }>(
-        'SELECT north_star_internal.booking_stock_stranded($1,$2,$3,$4)::text AS units',
-        [
-          context.tenantId,
-          context.environmentId,
-          active.releaseId,
-          record.resultingReleaseId,
-        ],
+      await this.#refuseStrandedUnits(
+        context,
+        active.releaseId,
+        record.resultingReleaseId,
       );
-      if (Number(stranded.rows[0]!.units) > 0)
-        refuseStockUnitsOut(stranded.rows[0]!.units);
       const identity = await this.#identity(context, record.resultingReleaseId);
       // Review announce item: a release whose calculation fails its own
       // examples is refused with that sentence, as a Customize refusal, not
@@ -6079,6 +6080,20 @@ export class PostgresCustomizationService {
         'the verified pointer changed during reconciliation',
       );
     return pointer;
+  }
+
+  /** UNIT-STOCK-2: said before anyone approves; the pointer write asks again
+   * for every activation and rollback (0222). */
+  async #refuseStrandedUnits(
+    context: TrustedRequestContext,
+    live: MintedUuid,
+    next: MintedUuid,
+  ) {
+    const { rows } = await this.#full().adminPool.query<{ units: string }>(
+      'SELECT north_star_internal.booking_stock_stranded($1,$2,$3,$4)::text AS units',
+      [context.tenantId, context.environmentId, live, next],
+    );
+    if (Number(rows[0]!.units) > 0) throw stockUnitsOutRefusal(rows[0]!.units);
   }
 
   /**
@@ -7416,12 +7431,26 @@ function scheduleOffsetText(offset: {
 
 /** UNIT-STOCK-2: removing or changing a role's stock link while units of it
  * are out would leave them no way back into stock. */
-function refuseStockUnitsOut(units: string): never {
+function stockUnitsOutRefusal(
+  units: string,
+  then = 'publish this change again.',
+): CustomizationServiceRefusal {
   const one = Number(units) === 1;
-  throw new CustomizationServiceRefusal(
+  return new CustomizationServiceRefusal(
     'CUSTOMIZE_STOCK_UNITS_OUT',
-    `${units} ${one ? 'record is' : 'records are'} handed over now, and this change removes or changes the stock ${one ? 'it moves' : 'they move'} when returned, so ${one ? 'it' : 'they'} could not come back into stock. Press Return on ${one ? 'its booking' : 'each booking'}, then publish this change again.`,
+    `${units} ${one ? 'record is' : 'records are'} handed over now, and this change removes or changes the stock ${one ? 'it moves' : 'they move'} when returned, so ${one ? 'it' : 'they'} could not come back into stock. Press Return on ${one ? 'its booking' : 'each booking'}, then ${then}`,
   );
+}
+
+/** The refusal the database raised inside the pointer write, in words with
+ * what to do after the return; null for any other error. */
+export function stockUnitsOut(
+  error: unknown,
+  then?: string,
+): CustomizationServiceRefusal | null {
+  return error instanceof Error && error.message === 'booking.stockUnitsOut'
+    ? stockUnitsOutRefusal(String((error as { detail?: unknown }).detail), then)
+    : null;
 }
 
 /** ADR-0094 gaps b and c: the named refusal, from any of its three sites; and
@@ -7432,7 +7461,5 @@ function refuseOnLiveRows(error: unknown): never {
       'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
       error.message,
     );
-  if (error instanceof Error && error.message === 'booking.stockUnitsOut')
-    refuseStockUnitsOut(String((error as { detail?: unknown }).detail));
-  throw error;
+  throw stockUnitsOut(error) ?? error;
 }

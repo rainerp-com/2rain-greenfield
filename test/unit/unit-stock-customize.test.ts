@@ -397,6 +397,26 @@ test('a reviewer reads what the change moves, and what it stops', () => {
   const text = JSON.stringify(said(plain, on));
   assert.match(text, /“Hand over Tool” also moves one of the Tool's “/u);
   assert.match(text, /The value of stock does not change/u);
+  // A first link waits for nothing, and says what happens to a unit already out.
+  assert.doesNotMatch(text, /cannot go live|old setting/u);
+  assert.match(
+    text,
+    /A Tool already handed over when this goes live is not moved: stock keeps counting it where it was, and its return moves no stock\./u,
+  );
+  const swapped = apply([
+    ...linked,
+    ...draftSlotStock(slotStockTargets(on), {
+      ...LINK,
+      location: away,
+      outLocation: home,
+    }),
+  ]);
+  const changed = JSON.stringify(said(on, swapped));
+  assert.match(
+    changed,
+    /This cannot go live while such a Tool is handed over under the old setting\./u,
+  );
+  assert.doesNotMatch(changed, /already handed over when this goes live/u);
   assert.match(
     JSON.stringify(said(on, plain)),
     /no longer move stock\. This cannot go live while a Tool is handed over/u,
