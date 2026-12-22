@@ -28887,7 +28887,10 @@
   ],
   "rules": [],
   "schemas": [
-    { "schema": "north_star_module", "owner": "north_star_module_materializer" }
+    {
+      "schema": "north_star_module",
+      "owner": "north_star_module_materializer"
+    }
   ],
   "schemaPrivileges": [
     {
