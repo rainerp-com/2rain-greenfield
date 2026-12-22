@@ -50,6 +50,8 @@ import {
  * works out no amount. It posts, drafts and locks nothing: the page is one
  * read-only snapshot, so the billed part and the unbilled part of a row are
  * of one moment and the same time is never in both.
+ * (A failed database read drops the snapshot; later rows then read a newer one,
+ * each still of one moment.)
  *
  * Who sees it: a person who may read every price rule's quote AND the invoice
  * its charges are drafted onto, with its lines. Anyone else gets `withheld`.

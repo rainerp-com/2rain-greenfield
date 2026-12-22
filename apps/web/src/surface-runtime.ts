@@ -2091,12 +2091,16 @@ async function renderSurfaceRuntimeWithDataInContext(
                     selection.surfaces,
                   ))
                 : '',
-            chargeSoFar: await chargeSoFarPanel(
-              view,
-              gateways,
-              data.records[0],
-              company,
-            ),
+            // One company's figure: with several chosen there is none.
+            chargeSoFar:
+              legalEntitySelection.length <= 1
+                ? await chargeSoFarPanel(
+                    view,
+                    gateways,
+                    data.records[0],
+                    company,
+                  )
+                : '',
             ratePrices:
               legalEntitySelection.length === 1
                 ? await ratePricePanel(

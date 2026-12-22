@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/RUNNING-CHARGE-2` from `packet/RENTAL-FORMS-1`, merged again at 4f929bf17. Money: Critical. One migration (0227 since batch 253), one surface reader rung (144, provisional). No permission or grant added or widened.
+Branch `packet/RUNNING-CHARGE-2` from `packet/RENTAL-FORMS-1`, merged again at 4f929bf17; `packet/BATCH-251L` 12b491d25 merged in review round 1. Money: Critical. One migration (0227 since batch 253), one surface reader rung (144, provisional). No permission or grant added or widened.
 
 ## What existed, what was missing, what this builds
 - Existed: price rules (`bindRatePlan`), Generate charges, and its review, which shows one next draft. The older branch `RUNNING-CHARGE-1` never landed; `grep -ri runningcharge` on the base finds nothing.
@@ -11,13 +11,24 @@ Branch `packet/RUNNING-CHARGE-2` from `packet/RENTAL-FORMS-1`, merged again at 4
 - From the older branch: the column in the model, the page-wide price read and its SQL, the row batching. Dropped: the plan choice (the figure is the record's, over all its rules), the "charge to date" that mixed billed and unbilled, the change to the shared query gateway.
 - **Not reachable signed in yet:** the signed-in Customize admits no `saveListView` at all, for any column. A signed-in owner sees the record page panel without doing anything; the list column needs the full Customize screen. See follow-up 1.
 
+## Review round 1 (ACCEPT; five things to fix before the join, all done)
+Each was a failing test first. The review was right on all five, with one difference, stated in (3).
+1. **Bookings permission.** Without it, one look at 25 rows wrote 25 denied audit rows. Every read a rule makes is now asked for first; the person sees no column and no panel, and nothing is recorded.
+2. **Work of one page.** 25 rows of 26 unbilled weeks took 4.9 to 7.2 s and kept other requests waiting up to 6.5 s. Now 1.1 to 1.5 s and at most 82 ms. A page follows every row's first 3 periods and 120 more, one row at a time, at most 60 a record; between two periods others are served. A row past that shows no amount and says "Open this record to see its charge." In that case 5 of the 25 rows show their figure; each record's own page shows it. Most of the time went on asking for the same wall-clock times again, so `civil-calendar.ts` now remembers them (same answers, bounded).
+3. **"No billing period is due yet."** Shown only when nothing was ever charged; a billed record says "Nothing more is due now." In the PostgreSQL case the old code did not show the false sentence (a closed service is reviewed as due with nothing left); the unit test covers the state the review names.
+4. **Billed once at the end.** Beside 0.00, list and panel say "Billed once, when it ends." (or "One part is ..." of several rules).
+5. **The join.** BATCH-251L's double-billing guard stands in `reviewChargeBinding`, so Generate, its preview and this figure all refuse. `b251l-dropped-component-refused` re-pointed.
+- Also: a cell's reason is written in the cell, not only a tooltip; with several companies chosen the record page shows no panel (note 10).
+- Listed, not changed: the list shows no "as of" (5); the unfiltered list gains the column too and the preview does not say so (6); several closed periods billed by one period's readings (8); a later period without a price hides the earlier amount and says why (9).
+- For the integrator: `pack-postgres-shards --check` wants two files of the merged branch moved (`billing-many-possession`, `named-approver`); left alone, as shard numbers are yours.
+
 ## Claims
-1. Not yet billed = every line Generate would still draft, to the cent. Generate drafts one closed period a press, so the reader follows the later presses with the same review (at most 60 periods, then the row says so).
+1. Not yet billed = every line Generate would still draft, to the cent. Generate drafts one closed period a press, so the reader follows the later presses with the same review (bounded, see round 1; past the bound the row says so and shows no amount).
 2. Billed = lines standing on an invoice, drafts included. A billed period is not counted again; a voided invoice is owed again; a draft that a later return made stale is owed once.
 3. Both parts come from one read-only snapshot, "as of" the engine's own instant. A price or record change shows at the next look.
-4. Shown only to a person who may read every rule's quote, the invoice type and its lines, in that company. Otherwise no column and no panel, never a zero. A page over several companies shows no column.
+4. Shown only to a person who may make every read behind it: each rule's quote, record, parent and bookings, the invoice type and its lines, in that company. Otherwise no column and no panel, never a zero. A page over several companies shows no column.
 5. A record that cannot be billed shows the billing engine's reason, and the other rows still show.
-6. Looking writes nothing: no coverage row, charge, draft or receipt.
+6. Looking writes nothing: no coverage row, charge, draft, receipt or denied audit row.
 7. Generate behaves as before: its code moved into functions, the same calls in the same order; outside a page every read is still made.
 
 ## Time (sandbox, 4 cores; limit in the tests 3 s)
@@ -26,20 +37,17 @@ Branch `packet/RUNNING-CHARGE-2` from `packet/RENTAL-FORMS-1`, merged again at 4
 | 25 rows, two rules, agreed dates | 530 to 730 ms; up to 1174 ms with other suites running |
 | 25 rows, hand-over to return | 921 to 1027 ms; up to 1451 ms with other suites running |
 | Whole list page over 1,000 records, charges included | 1089 ms; up to 1651 ms with other suites running |
+| 25 rows of 26 unbilled weeks | 1129 to 1467 ms with another suite running |
 
 A list with the column shows at most 25 rows a page, in all its views. At 50 rows the hand-over case took about 2 s here, and GitHub ran the older branch about four times slower than a sandbox. Half of that time is Booking's own use read, once per record.
 
-## Controls (`test/evidence/RUNNING-CHARGE-2.expected-red.json`; red and restored in lane: 8/8)
+## Controls (`test/evidence/RUNNING-CHARGE-2.expected-red.json`; red and restored in lane: 8/8, before round 1)
 `rc2-every-unbilled-period`, `rc2-billed-time-once`, `rc2-stale-draft-once`, `rc2-price-permission`, `rc2-invoice-permission`, `rc2-own-customer-price`, `rc2-company-boundary`, `rc2-reader-floor`.
+Round 1, run red and restored, 4/4: `rc2-bookings-permission` (new), `rc2-part-never-whole` (new), `rc2-price-permission` (its line changed), `b251l-dropped-component-refused` (re-pointed).
 Four older controls named text that moved; they now name it where it is, and I ran them again, red and restored, 4/4: `bb1b2-use-read-from-anchor`, `supply-seam-stale-role`, `supply-seam-stale-code`, `rf1-period-charged-again`.
 By hand, not in the file because the migration number will change: without the company check in `billing_charges_page`, "the page functions check the grants and the size themselves" fails ("Missing expected rejection."); restored after.
 
-## Gates (Node 22.22.2, sandbox PostgreSQL 16)
-- typecheck; eslint and prettier on touched files; `regen-shared --check`; `expected-red validate` (4888 entries): clean.
-- PostgreSQL, 18 files, 109 passed, 0 failed, all after the last production change: `charge-so-far` 8 (new), `charge-so-far-possession` 5 (new), `owner-clicks-rental` 1 (the signed-in order page shows 70.00 not yet billed, then 70.00 billed), `rate-price-form` 9, `rental-invoice-journey` 5, `billing-drafts` 8, `billing-many-bindings` 12, `billing-many-possession` 1, `billing-binding-button` 5, `-interval` 4, `-possession` 15, `-rollback` 7, `billing-supply-posting` 3, `-tax` 5, `billing-terms-quote-gateways` 1, `billing-terms-cycle-journeys` 6, `builder-line-billing` 4, `staff-signin` 10.
-- Unit and integration files that touch these areas: 235 passed, 0 failed; before the merge, `customization-upgrade` 111 passed.
-- Architecture, 17 files: all pass but the matrix lock and two lease cases RENTAL-FORMS-1 lists as unable to pass in this sandbox.
-- `db/schema.snapshot.json` regenerated: only the two new functions added (the sandbox's reordering of one older function left out). The fresh-tenant snapshot regenerated with no change.
+Gates of round 1: still running (see the last commit).
 
 ## Not verified
 - Full CI. The three-second limits on GitHub's machines.
@@ -47,7 +55,7 @@ By hand, not in the file because the migration number will change: without the c
 
 ## Follow-ups, not built
 1. Let the signed-in Customize save a list view, so an owner can switch the column on (`STAFF_REVIEWABLE` and a form; BUILDER-EXISTING-1's area).
-2. The running period. A rule billed "once, when it has ended" shows 0.00 and "No billing period is due yet" while the unit is out, because Generate would bill nothing. A "if it ended now" line needs its own decision on wording, and must use the same engine.
+2. The running period: an "if it ended now" line needs its own decision on wording, and must use the same engine.
 3. A blank tax code stops Generate but not this figure; the amount is still owed.
 4. A page form of Booking's use read would halve the hand-over case.
 5. Exports and queue previews leave the column out.
