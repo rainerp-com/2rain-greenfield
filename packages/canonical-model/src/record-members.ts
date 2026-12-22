@@ -461,6 +461,9 @@ export interface ChargeSourceValues {
   // The types of bill that link to this receipt line and were not counted
   // whole, by label; null for one this person may not list.
   readonly uncountedBills?: readonly (string | null)[];
+  // BATCH-254: how much of this receipt line's stock went back since, in its
+  // unit; null when this person's own reads could not tell.
+  readonly returned?: string | null;
   readonly order: {
     readonly quantity: string;
     readonly unit: string;

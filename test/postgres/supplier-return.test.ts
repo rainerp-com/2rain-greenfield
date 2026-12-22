@@ -11,6 +11,7 @@ import {
   receiptTable,
   quoteReceiptIdentifier as q,
 } from '../../packages/postgres-provider/src/goods-receipt.js';
+import { goodsSentBack } from '../../packages/postgres-provider/src/staff-charge-sources.js';
 import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
 import { PostgresInventoryReconciliationService } from '../../packages/postgres-provider/src/inventory-reconciliation-service.js';
 import { PostgresModuleStorageMaterializer } from '../../packages/postgres-provider/src/module-storage-materializer.js';
@@ -220,6 +221,27 @@ async function world(f: Fixture) {
       (name) => values[`${ns}:metric.${name}`],
     );
   };
+  /** BATCH-254: what a bill's page takes off "left to bill" for a receipt. */
+  const wentBack = async (receipt: string, unit = 'EA') => {
+    const [line] = (
+      await f.pool.query<{ id: string }>(
+        `SELECT record_id::text AS id FROM ${receiptTable(binding.line)}
+          WHERE ${q(receiptRelation(binding, binding.line, 'goods_receipt_line_receipt'))}=$1`,
+        [receipt],
+      )
+    ).rows;
+    return f.app.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      (view) =>
+        goodsSentBack(
+          f.app.runtime.queryGateway,
+          view,
+          f.scope,
+          { entityId: `${ns}:entity.goods_receipt_line`, recordId: line!.id },
+          unit,
+        ),
+    );
+  };
   const take = async (product: string, quantity: string) => {
     const taken = randomUUID();
     const out = await f.create(
@@ -352,6 +374,7 @@ async function world(f: Fixture) {
     linesTotal,
     value,
     take,
+    wentBack,
     page,
     pageOf,
     returnForm,
@@ -379,7 +402,14 @@ test(
       await t.test('receive 10, return 3, bill 7', async () => {
         const order = await w.purchase(await w.item(), '10');
         const from = await w.receive(order, '10', '4');
+        assert.equal(await w.wentBack(from.receipt), '0');
         const returned = await w.sendBack(order, from, '3');
+        assert.equal(
+          await w.wentBack(from.receipt),
+          '3',
+          'the goods that went back were not found from their receipt line',
+        );
+        assert.equal(await w.wentBack(from.receipt, 'BOX'), null);
         assert.deepEqual(
           (await w.movements(returned)).map((row) => [row.quantity, row.role]),
           [['-3', `${ns}:option.inventory_posting_role_supplier_return`]],

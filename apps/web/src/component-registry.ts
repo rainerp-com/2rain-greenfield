@@ -3753,7 +3753,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         .filter((choice) => choice.recognized)
         .map(
           (choice) =>
-            `<p><strong>${escapeHtml(choice.label)}</strong> is not offered here: its revenue is recognized over months. A credit note would lower the revenue at once and leave the remaining months as they are.</p>`,
+            `<p><strong>${escapeHtml(choice.label)}</strong> is not offered here: its lines can be recognized over months. A credit note would lower the revenue at once and leave the remaining months as they are.</p>`,
         )
         .join('');
       const creditForm = !creditable.length

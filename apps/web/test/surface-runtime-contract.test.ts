@@ -6965,7 +6965,7 @@ test('the Builder carries the chosen invoice and receipt terms through save and 
     assert.match(deferred[3]!, /custom_other/u);
     assert.match(
       deferred[3]!,
-      /<strong>Fees &amp; &lt;charges&gt;<\/strong> is not offered here: its revenue is recognized over months\./u,
+      /<strong>Fees &amp; &lt;charges&gt;<\/strong> is not offered here: its lines can be recognized over months\./u,
     );
     assert.match(deferred[2]!, /custom_fees/u, 'a payment is still offered');
     const none = render('properties', {

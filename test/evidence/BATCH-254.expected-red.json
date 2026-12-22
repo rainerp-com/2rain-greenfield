@@ -42,6 +42,60 @@
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "b254-returned-goods-left-to-bill",
+      "file": "apps/web/src/saved-charge-differences.ts",
+      "claim": "What is left to bill takes off the goods that went back (a wrong amount billed): were they still counted as received, the page would offer to bill 6 of a receipt that holds 3 unbilled.",
+      "original": "arrived > back ? arrived - back : 0n",
+      "replacement": "arrived > back ? arrived : 0n",
+      "test": {
+        "files": ["test/unit/bill-differences.test.ts"],
+        "namePattern": "^goods that went back are not left to bill$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-differences.test.ts",
+          "name": "goods that went back are not left to bill",
+          "expected": "the page offered to bill goods that went back"
+        }
+      ]
+    },
+    {
+      "name": "b254-returned-goods-not-found",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "The bill's page finds what went back from the movements that undo the receipt's own (a wrong amount billed): were they not read, a return would never lower what is left to bill.",
+      "original": "      field('reversal_of_movement_id'),\n",
+      "replacement": "      field('source_id'),\n",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"],
+        "namePattern": "^SUPPLIER-RETURN-1: received goods go back to the supplier before they are billed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "receive 10, return 3, bill 7",
+          "expected": "the goods that went back were not found from their receipt line"
+        }
+      ]
+    },
+    {
+      "name": "b254-unreadable-bill-type-dropped",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "A type of bill that could not be read is listed as not counted (a wrong amount billed): were it dropped, goods billed there would be offered as left to bill.",
+      "original": "    uncountedBills.push(label);\n",
+      "replacement": "    if (label === undefined) uncountedBills.push(label);\n",
+      "test": {
+        "files": ["test/unit/bill-differences.test.ts"],
+        "namePattern": "^a type of bill that cannot be read whole is listed as not counted$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-differences.test.ts",
+          "name": "a type of bill that cannot be read whole is listed as not counted",
+          "expected": "a type of bill that may not be listed reads as nothing billed"
+        }
+      ]
     }
   ]
 }

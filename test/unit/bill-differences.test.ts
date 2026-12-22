@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { savedChargeDifferences } from '../../apps/web/src/saved-charge-differences.js';
 import {
+  billedElsewhere,
   billTypesOfReceiptLine,
   issuedOfType,
 } from '../../packages/postgres-provider/src/staff-charge-sources.js';
@@ -82,6 +83,47 @@ test('a bill for part of what is unbilled says what it leaves', () => {
   );
   // Other bills could not be read: nothing is said about what is left.
   assert.deepEqual(savedChargeDifferences(line('2', '2.5')), []);
+});
+
+// BATCH-254: SUPPLIER-RETURN-1 sends goods back; they are not left to bill.
+test('goods that went back are not left to bill', () => {
+  const told = (
+    billed: string,
+    returned: string | null,
+    elsewhere: { number: string; quantity: string }[] = [],
+  ) =>
+    savedChargeDifferences({
+      ...line(billed, '2.5', '10', '2.5', elsewhere),
+      returned,
+    });
+  const back =
+    '3 EA of this receipt line was sent back and is not to be billed.';
+  assert.deepEqual(
+    told('2', '3', [{ number: 'SB-000001', quantity: '4' }]),
+    [
+      back,
+      'Already billed on SB-000001: 4 EA of this receipt line. 3 EA left to bill.',
+      'This charge leaves 1 EA of this receipt line unbilled.',
+    ],
+    'the page offered to bill goods that went back',
+  );
+  // 10 arrived and 3 went back: a bill for all 10 is 3 too many.
+  assert.deepEqual(told('10', '3'), [
+    back,
+    'Visible charge lines total 10 EA for this receipt line, 3 EA above what was kept of it.',
+  ]);
+  assert.deepEqual(told('7', '3'), [back]);
+  assert.deepEqual(told('10', '0'), []);
+  // Not readable: no figure for what is left, and the reason.
+  assert.deepEqual(
+    told('2', null, [{ number: 'SB-000001', quantity: '4' }]),
+    [
+      'Already billed on SB-000001: 4 EA of this receipt line.',
+      'Whether any of this receipt line was sent back could not be read, so what is left to bill is not stated.',
+    ],
+    'what is left was stated although returns could not be read',
+  );
+  assert.deepEqual(told('10', null), []);
 });
 
 test('a type of bill that was not counted leaves no claim about the rest', () => {
@@ -209,6 +251,47 @@ test('a bill still open, part paid or paid counts, a draft does not', async () =
   void _none;
   assert.equal(await count(unknown as typeof known, 'EA', 'open'), null);
   assert.deepEqual(await count(unknown as typeof known, 'EA', 'draft'), []);
+});
+
+test('a type of bill that cannot be read whole is listed as not counted', async () => {
+  const types = typesOf('custom_a')!;
+  const [readable, other] = types as [(typeof types)[0], (typeof types)[0]];
+  const bill = { number: 'B-1', quantity: '2' };
+  const counted = (
+    mayRead: (queryId: string) => boolean,
+    issuedOf: Parameters<typeof billedElsewhere>[2],
+  ) =>
+    billedElsewhere(
+      types,
+      (queryId) => Promise.resolve(mayRead(queryId)),
+      issuedOf,
+    );
+  // One this person may not list: said without its name, and never read.
+  const asked: string[] = [];
+  assert.deepEqual(
+    await counted(
+      (queryId) => !queryId.includes('custom_b_lines_list'),
+      (type) => {
+        asked.push(type.entityId);
+        return Promise.resolve([bill]);
+      },
+    ),
+    { issuedElsewhere: [bill], uncountedBills: [null] },
+    'a type of bill that may not be listed reads as nothing billed',
+  );
+  assert.deepEqual(asked, [readable.entityId]);
+  // One whose list has more pages, or whose read fails: said by name.
+  for (const issuedOf of [
+    () => Promise.resolve(null),
+    () => Promise.reject(new Error('CHARGE_SOURCE_UNAVAILABLE')),
+  ])
+    assert.deepEqual(
+      await counted(
+        () => true,
+        (type) => (type === other ? issuedOf() : Promise.resolve([bill])),
+      ),
+      { issuedElsewhere: [bill], uncountedBills: ['Type custom_b'] },
+    );
 });
 
 test('receiving more than the order has left is refused in words', () => {

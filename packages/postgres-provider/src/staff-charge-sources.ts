@@ -8,6 +8,10 @@ import {
   SHARED_LIST_QUERY_VERSION,
 } from '../../runtime/src/list-behavior/index.js';
 import { chargeSourceView } from '@north-star/customization';
+import {
+  decimalUnits,
+  unitsDecimal,
+} from '../../canonical-model/src/line-stock.js';
 import type { ChargeSourceValues } from '../../canonical-model/src/record-members.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -151,6 +155,121 @@ export async function issuedOfType(
     });
   }
   return issued;
+}
+
+/**
+ * The issued bills of every type, and the types that could not be counted
+ * whole: by label, or null for one this person may not list.
+ */
+export async function billedElsewhere(
+  types: readonly ReceiptBillType[],
+  mayRead: (queryId: string) => Promise<boolean>,
+  issuedOf: (
+    type: ReceiptBillType,
+  ) => Promise<{ number: string; quantity: string }[] | null>,
+) {
+  const issuedElsewhere: { number: string; quantity: string }[] = [];
+  const uncountedBills: (string | null)[] = [];
+  for (const type of types) {
+    let label: string | null = null;
+    try {
+      // Asked first, so a person without it leaves no denied read behind.
+      if (
+        (await mayRead(queryOf(type.lineEntityId, 'list'))) &&
+        (await mayRead(queryOf(type.lineEntityId, 'get'))) &&
+        (await mayRead(queryOf(type.entityId, 'get')))
+      ) {
+        label = type.label;
+        const issued = await issuedOf(type);
+        if (issued) {
+          issuedElsewhere.push(...issued);
+          continue;
+        }
+      }
+    } catch {
+      // Named below: what was not read is never taken for nothing billed.
+    }
+    uncountedBills.push(label);
+  }
+  return { issuedElsewhere, uncountedBills };
+}
+
+/**
+ * BATCH-254: how much of one receipt line's stock went back since, by the
+ * movements that undo the one it brought in (a return to the supplier writes
+ * such a movement, SUPPLIER-RETURN-1). Read through the person's own movement
+ * list. Null when that cannot be told; a line not in stock yet gave none back.
+ */
+export async function goodsSentBack(
+  queries: Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>,
+  view: RequestRuntimeView,
+  company: string,
+  receiptLine: { readonly entityId: string; readonly recordId: string },
+  unit: string,
+): Promise<string | null> {
+  const ns = receiptLine.entityId.split(':')[0]!;
+  const queryId = queryOf(ns + ':entity.inventory_movement', 'list');
+  const field = (name: string) => `${ns}:field.inventory_movement_${name}`;
+  const movements = async (fieldId: string, value: string) => {
+    const q = registeredSemanticQueryFromPinnedView(view, queryId);
+    if (
+      q?.queryType !== 'list' ||
+      q.legalEntityScope?.cardinality !== 'exactlyOne'
+    )
+      throw new Error('CHARGE_SOURCE_UNAVAILABLE');
+    const fieldFilters = [{ fieldId, value }];
+    const listed = requireSharedListResult<SemanticRecordDto>(
+      await queries.invoke(view, {
+        queryId,
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        arguments: {
+          [q.legalEntityScope.operand.parameterId]: company,
+          includeArchived: false,
+          list: {
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            cursor: null,
+            matchMode: 'substring',
+            pageSize: q.maximumResultCount,
+            search: '',
+            sort: [],
+            relationLabels: [],
+            fieldFilters,
+          },
+        },
+      }),
+    );
+    if (
+      listed.listCoverage.hasMore ||
+      JSON.stringify(listed.listCoverage.fieldFilters) !==
+        JSON.stringify(fieldFilters)
+    )
+      throw new Error('CHARGE_SOURCE_UNAVAILABLE');
+    return listed.records;
+  };
+  try {
+    // Asked first, so a person without it leaves no denied read behind.
+    if (
+      (await queries.previewEligibility(view, queryId, company)) !== 'eligible'
+    )
+      return null;
+    const [arrival, ...more] = await movements(
+      field('source_line'),
+      receiptLine.recordId,
+    );
+    if (more.length) return null;
+    if (!arrival) return '0';
+    let back = 0n;
+    for (const undone of await movements(
+      field('reversal_of_movement_id'),
+      arrival.recordId,
+    )) {
+      if (value(undone, field('unit_id')) !== unit) return null;
+      back -= decimalUnits(value(undone, field('quantity_delta')));
+    }
+    return unitsDecimal(back);
+  } catch {
+    return null;
+  }
 }
 
 // The page snapshot pins the definition and every governed record read.
@@ -388,43 +507,31 @@ export function staffChargeSources(
         ? null
         : listed.records;
     };
-    const elsewhere = others && {
-      issuedElsewhere: [] as { number: string; quantity: string }[],
-      uncountedBills: [] as (string | null)[],
-    };
-    for (const type of others ?? []) {
-      let label: string | null = null;
-      try {
-        // Asked first, so a person without it leaves no denied read behind.
-        if (
-          (await mayRead(queryOf(type.lineEntityId, 'list'))) &&
-          (await mayRead(queryOf(type.lineEntityId, 'get'))) &&
-          (await mayRead(queryOf(type.entityId, 'get')))
-        ) {
-          label = type.label;
-          const rows = await list(type);
-          const issued =
-            rows &&
-            (await issuedOfType(
-              type,
-              rows,
-              value(line, link.unitField),
-              header.recordId,
-              get,
-            ));
-          if (issued) {
-            elsewhere!.issuedElsewhere.push(...issued);
-            continue;
-          }
-        }
-      } catch {
-        // Named below: what was not read is never taken for nothing billed.
-      }
-      elsewhere!.uncountedBills.push(label);
-    }
+    const elsewhere =
+      others &&
+      (await billedElsewhere(others, mayRead, async (type) => {
+        const rows = await list(type);
+        return (
+          rows &&
+          (await issuedOfType(
+            type,
+            rows,
+            value(line, link.unitField),
+            header.recordId,
+            get,
+          ))
+        );
+      }));
     return {
       otherQuantities,
       ...elsewhere,
+      returned: await goodsSentBack(
+        queries,
+        view,
+        company,
+        receipt,
+        value(receipt, source.deliveryUnitFieldId),
+      ),
       order: {
         quantity: value(request, source.orderQuantityFieldId),
         unit: value(request, source.orderUnitFieldId),
