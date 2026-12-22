@@ -25,6 +25,7 @@ Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-
 9. A press names a line, a record, a person or an amount only to somebody who may read that record type; anybody else reads the same outcome without them.
 
 ## Review round 2: what changed
+Every count and claim in this record is for cd2916579. Round 3 (REVISE cd2916579) replaces how a discount is chosen; its lane finishes this record.
 - Defect 1, red first: our supplier's discount on Cost was offered for the customer's Percent off and the right button was refused. One function, `billedPricing`, now answers for the list, the AI drafter's catalog and the binder: a rule counts only when the value it prices is computed from the same entered fields the button copies into quantity and price. The invoice stores and posts 100.00; the customer's own discount beside it is the one copied.
 - Defect 2: Bill and Collect ask what the person may read when a sentence is written (receipt and refusals too) and again when a stored result is returned (`packages/runtime/src/press-notes.ts`); the Task page asks once more for an earlier step. A receipt is only ever returned to the person who pressed. A draft of another invoice type is named only to a reader of that type.
 - Notes 2 (long names shortened, Collect's refusals limited), 3 (a line taken off by hand and refused again is said), 4 ("collected here" only when it is) and 6 (fail closed) fixed. Note 1 is BILL-TAKEN-1's by ruling; 5 and 7 are follow-ups.
