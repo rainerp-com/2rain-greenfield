@@ -589,6 +589,13 @@ export function draftPriceRule(
   } else invoice = choice.invoice;
   const base = [...document, planPatch];
   const targets = ratePlanBindingTargets(applied(authored, base).authored);
+  // Several prices: the invoice line says which of them made its amount, in
+  // the first plain text field its lines have.
+  const wordsField =
+    planPatch.ratePlan.slots.length > 1
+      ? targets.invoices.find((i) => i.entityId === invoice.target)
+          ?.lineTexts?.[0]?.id
+      : undefined;
   const member = draftRatePlanBinding(targets, {
     kind: 'bindRatePlan',
     binding,
@@ -618,6 +625,7 @@ export function draftPriceRule(
           },
         ],
       }),
+      ...(wordsField && { wordsField }),
     },
   });
   return applied(authored, [...base, member]).patch;
@@ -790,6 +798,11 @@ export function priceRuleSentences(
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,
     `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`,
+    ...(units.length > 1
+      ? [
+          'The page that person confirms says which prices were used and why, and so does the invoice line when its lines have a text field.',
+        ]
+      : []),
     units.length === 1
       ? 'This sets no price. After it is live, publish the price on one of the records.'
       : 'This sets no price. After it is live, publish all its prices together on one of the records.',

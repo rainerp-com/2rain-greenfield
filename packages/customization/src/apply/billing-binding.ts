@@ -605,6 +605,9 @@ export function bindRatePlan(
         generateOperationId: sharedGenerateId ?? ids.generateOperationId!,
         documentEntityId: document.entityId,
         ...(patch.drafts.lines && { lines: patch.drafts.lines }),
+        ...(patch.drafts.wordsField && {
+          wordsFieldId: patch.drafts.wordsField,
+        }),
       },
     };
   }

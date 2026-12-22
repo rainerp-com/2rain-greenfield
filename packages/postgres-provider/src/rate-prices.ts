@@ -16,6 +16,7 @@ import {
   dayIn,
   lastDayIn,
   priceWords,
+  slotsInOrder,
   slotUnit,
   slotWords,
 } from '../../customization/src/rate-price-words.js';
@@ -348,7 +349,7 @@ export function ratePrices(pool: Pool) {
         assignmentOperationId: b.assignmentOperationId,
         termsFieldId: b.termsFieldId,
         zone,
-        slots: plan.slots.map((slot) => ({
+        slots: slotsInOrder(plan).map((slot) => ({
           id: slot.id,
           label: `${slotWords(plan, slot)} (${slotUnit(slot)})`,
         })),
@@ -433,7 +434,7 @@ export function ratePrices(pool: Pool) {
           refusal:
             'Name the price list with letters, digits, spaces, dots or dashes.',
         };
-      for (const slot of scope.kind === 'assign' ? [] : plan.slots) {
+      for (const slot of scope.kind === 'assign' ? [] : slotsInOrder(plan)) {
         const value = amounts[slot.id] ?? '';
         const places =
           slot.kind === 'money' ? Math.min(slot.scale, 2) : slot.scale;

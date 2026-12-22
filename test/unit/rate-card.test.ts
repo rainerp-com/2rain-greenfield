@@ -47,14 +47,17 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** The owner's own figures. */
 const VALUES = { hour: '25', day: '100', week: '400', month: '1000' };
-const planOf = (units = ['hour', 'day', 'week', 'month'] as const) => ({
-  ...pricePlan({
-    name: 'Time rates',
-    unit: units[0]!,
-    also: units.slice(1),
-    schedule: 'end',
-    currency: 'CAD',
-  }),
+const drafted = pricePlan({
+  name: 'Time rates',
+  unit: 'hour',
+  also: ['day', 'week', 'month'],
+  schedule: 'end',
+  currency: 'CAD',
+});
+const planOf = () => ({
+  ...drafted,
+  // As a live release keeps them: by ID, a day before an hour.
+  slots: [...drafted.slots].sort((a, b) => (a.id < b.id ? -1 : 1)),
   bindings: {
     quoteQueryId: NS + 'query.custom_visit_billing_quote',
     evidenceQueryId: TERMS,
