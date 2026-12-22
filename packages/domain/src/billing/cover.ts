@@ -207,9 +207,9 @@ export function priceCover(
     case 'prorate':
       return prorateCover(segments, monthDays, component, values, budget);
     default:
-      return typeof monthDays === 'number'
-        ? bestCover(segments, monthDays, component, values, budget)
-        : continuousCover(segments, monthDays, component, values, budget);
+      if (typeof monthDays !== 'number')
+        return continuousCover(segments, monthDays, component, values, budget);
+      return bestCover(segments, monthDays, component, values, budget);
   }
 }
 
