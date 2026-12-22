@@ -1,4 +1,4 @@
-// postgres-suite: postgres-202 (estimate 120 s)
+// postgres-suite: postgres-202 (estimate 210 s)
 /**
  * PRICED-SUPPLY-1 on PostgreSQL: Bill puts order lines onto an invoice that
  * prices its own lines, by one press through the operation gateway, and issue
@@ -871,12 +871,12 @@ test(
           assert.match(await invoke(bill, head, key), /Secret work on /u);
           await withoutRead('plain_order_lines', async () => {
             const again = await invoke(bill, head, key);
-            assert.match(again, /A line of this record was not billed\./u);
             assert.doesNotMatch(
               again,
               named,
               'a repeated press shows a stored note only to a reader',
             );
+            assert.match(again, /A line of this record was not billed\./u);
           });
           assert.match(await invoke(bill, head, key), /Secret work on /u);
         }
@@ -962,8 +962,8 @@ test(
         await withoutRead('time_entry', async () => {
           const page = words(await w.pressPage('invoice', 'collect', first));
           assert.match(page, /: done, with notes/u);
-          assert.match(page, /A record of this customer was not billed\./u);
           assert.doesNotMatch(page, person, 'the page names no hidden record');
+          assert.match(page, /A record of this customer was not billed\./u);
           assert.doesNotMatch(await stored(collect), person);
         });
         // One without a price stops the press; the refusal names nobody.
