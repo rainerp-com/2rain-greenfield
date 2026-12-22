@@ -163,7 +163,13 @@ test('one press uses held money: all of its steps, or none, and never twice', as
 
       // ---- a hold released elsewhere after the review is stale
       const stale = await b.reviewHeldUse(receipt.id, third.line);
-      await b.release(receipt.id, third.line);
+      await b.invoke(
+        await b.request(HOLD_LINE + '_archive', {
+          recordId: receipt.id,
+          expectedRevision: (await b.header(RECEIPT, receipt.id)).revision,
+          arguments: { applicationIds: [third.line] },
+        }),
+      );
       const released = await everything(...still);
       assert.notEqual((await stale.confirm()).status, 303);
       assert.deepEqual(await everything(...still), released);

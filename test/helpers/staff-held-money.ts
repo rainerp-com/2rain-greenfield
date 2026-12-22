@@ -30,6 +30,9 @@ export const PAYMENT_LINE = 'custom_payment_allocation';
 export const REFUND = 'custom_customer_refund';
 export const REFUND_LINE = 'custom_refund_application';
 export const ORDER = 'custom_dispatch_orders';
+/** CREDIT-PART-1: a credit that takes back lines of a customer bill. */
+export const CREDIT = 'custom_bill_credit';
+export const CREDIT_LINE = 'custom_use_bill_credit';
 
 /** The owner proposes a use of the receipt's credit in the Builder form:
  * held for a record type, or (none named) paid back in cash. */
@@ -84,22 +87,26 @@ export async function heldMoneyBench(
 ) {
   const { handle } = session;
   const grant = planGrant(f, permissions);
-  // A design without the refund type has nothing of it to grant.
-  const refunds = permissions.some(
-    (one) => one.permissionId === ns + 'permission.' + REFUND + '_read',
-  );
+  // A design without one of these types has nothing of it to grant.
+  const has = (type: string) =>
+    permissions.some(
+      (one) => one.permissionId === ns + 'permission.' + type + '_read',
+    );
   for (const id of [
-    ...[HOLD, ...(refunds ? [REFUND] : []), RECEIPT, BILL].flatMap((type) => [
-      type + '_read',
-      type + '_create',
-      type + '_action_issue',
-      type + '_action_void',
-    ]),
-    ...[HOLD_LINE, ...(refunds ? [REFUND_LINE] : []), PAYMENT_LINE].flatMap(
-      (type) => [type + '_read', type + '_create', type + '_archive'],
-    ),
-    BILL + '_lines_create',
-    BILL + '_lines_read',
+    ...[HOLD, REFUND, RECEIPT, BILL, CREDIT]
+      .filter(has)
+      .flatMap((type) => [
+        type + '_read',
+        type + '_create',
+        type + '_action_issue',
+        type + '_action_void',
+      ]),
+    ...[HOLD_LINE, REFUND_LINE, PAYMENT_LINE, CREDIT_LINE]
+      .filter(has)
+      .flatMap((type) => [type + '_read', type + '_create', type + '_archive']),
+    ...[BILL, CREDIT]
+      .filter(has)
+      .flatMap((type) => [type + '_lines_create', type + '_lines_read']),
     ORDER + '_create',
     ORDER + '_read',
   ])
@@ -208,7 +215,12 @@ export async function heldMoneyBench(
   ).rows[0]!.day;
   const terms = { currency: 'CAD', document_date: day };
   /** Issue a document that takes no credit, on its own page. */
-  const issue = async (type: string, id: string) => {
+  const issue = async (
+    type: string,
+    id: string,
+    /** The review's words, as the page shows them. */
+    said: (summary: string) => void = () => undefined,
+  ) => {
     const { revision } = await header(type, id);
     const confirm = await checkStaffPostingReview(
       f,
@@ -216,7 +228,7 @@ export async function heldMoneyBench(
       type,
       id,
       revision,
-      () => undefined,
+      ({ summary }) => said(summary),
     );
     const submitted = await confirm();
     await submitted.retry();
@@ -426,6 +438,8 @@ export async function heldMoneyBench(
     return shown.html;
   };
   return {
+    entry,
+    operationGateway,
     page,
     create,
     request,
@@ -436,6 +450,8 @@ export async function heldMoneyBench(
     agree,
     ledger,
     receive,
+    issue,
+    terms,
     bill,
     draftUse,
     use,

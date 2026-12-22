@@ -4820,10 +4820,20 @@ async function submitSurfaceRuntimeIntentInContext(
           company ?? '',
           application,
         );
+      const credit = await creditUse(
+        view,
+        gateways,
+        binding,
+        selection.surfaces,
+        operation.operationId,
+        company ?? '',
+        review.input,
+      );
       return renderConfirmationTransition(
         selection.selected,
         operation,
         {
+          ...credit?.fields,
           operationId: operation.operationId,
           recordId: submission.recordId ?? '',
           idempotencyKey: changed
@@ -4837,7 +4847,9 @@ async function submitSurfaceRuntimeIntentInContext(
         },
         grant,
         requestUrl,
-        review,
+        credit
+          ? { ...review, summary: `${review.summary} ${credit.words}` }
+          : review,
         changed,
         await heldWarning(),
       );
@@ -5273,16 +5285,38 @@ async function submitSurfaceRuntimeIntentInContext(
 
   let result;
   try {
-    result = await gateways.operationGateway.invoke(
-      view,
-      semanticOperationRequestFor(
-        operation,
-        input,
-        submission.confirmationGrant ?? null,
-        submission.idempotencyKey ?? '',
-      ),
-      gateways.operationMediation.issueInvocation(view, 'UI'),
-    );
+    const used =
+      issue && submission.creditApplyGrant
+        ? creditUseStep(binding, input, submission)
+        : undefined;
+    if (issue && submission.creditApplyGrant && !used)
+      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+    // CREDIT-PART-1: a credit is issued and used on its invoice together.
+    result = used
+      ? (
+          await gateways.operationGateway.invokeTogether(
+            view,
+            [
+              {
+                operationId: operation.operationId,
+                input,
+                confirmationGrant: submission.confirmationGrant!,
+              },
+              used,
+            ],
+            gateways.operationMediation.issueInvocation(view, 'UI'),
+          )
+        )[0]!
+      : await gateways.operationGateway.invoke(
+          view,
+          semanticOperationRequestFor(
+            operation,
+            input,
+            submission.confirmationGrant ?? null,
+            submission.idempotencyKey ?? '',
+          ),
+          gateways.operationMediation.issueInvocation(view, 'UI'),
+        );
   } catch (error) {
     // No approval can be used: none was given yet, or it is out of date.
     if (
@@ -5327,6 +5361,10 @@ async function submitSurfaceRuntimeIntentInContext(
         'openItemPost.previewChanged',
         'ledger.previewChanged',
         'openItem.recordChanged',
+        // The invoice was paid or used up since the review said what it owes.
+        ...(submission.creditApplyGrant
+          ? ['openItem.targetNotOpen', 'openItem.exceedsBalance']
+          : []),
       ].includes(error.message)
     )
       return showIssue(true);
@@ -9209,6 +9247,170 @@ async function submitUnapply(
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
     return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
   }
+}
+
+/**
+ * CREDIT-PART-1: what issuing a credit of invoice lines also does in the same
+ * press: it lowers what that invoice still owes, as far as it owes anything.
+ * The use is the credit's ordinary application under its own confirmation.
+ * Undefined for every other issue; words alone when nothing can be used now.
+ */
+async function creditUse(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  detail: CompiledSurfaceDataBinding,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  operationId: string,
+  company: string,
+  input: Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>,
+): Promise<
+  | { readonly words: string; readonly fields?: SurfaceRuntimeSubmission }
+  | undefined
+> {
+  const own = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((op) => op.operationId === operationId);
+  const binding = own && 'openItem' in own ? own.openItem : undefined;
+  const credits = isOpenItemIssue(binding) ? binding.item.credits : undefined;
+  if (!credits || !isOpenItemIssue(binding)) return undefined;
+  const apart = {
+    words:
+      'This does not lower an invoice by itself: use the credit from its page afterwards, or refund it.',
+  };
+  const recordId = String(input.recordId);
+  const args = input.arguments as { readonly total?: unknown };
+  const route = paymentRoute(detail);
+  const { scale, currencyFieldId } = binding.item;
+  if (
+    !route ||
+    route.item.target.entityId !== credits.invoice.entityId ||
+    typeof args.total !== 'string'
+  )
+    return apart;
+  try {
+    const access = await paymentAccess(
+      view,
+      gateways,
+      route,
+      company,
+      surfaces,
+    );
+    const read =
+      access && (await readPayment(view, gateways, route, company, recordId));
+    const linked =
+      read &&
+      (await gateways.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: route.get.queryId,
+        arguments: {
+          [route.scope]: company,
+          recordId,
+          relationTargets: [credits.invoiceRelationId],
+        },
+      }));
+    const invoice =
+      linked?.records[0]?.relationLabels?.[credits.invoiceRelationId]?.recordId;
+    const currency = read?.current.values[currencyFieldId];
+    if (!access || !read || !invoice || typeof currency !== 'string')
+      return apart;
+    const rows = await paymentTargets(
+      view,
+      gateways,
+      access,
+      route,
+      company,
+      read.party,
+      currency,
+    );
+    if (!rows) return apart;
+    const owed = rows.find((row) => row.recordId === invoice);
+    if (!owed)
+      return {
+        words:
+          'The invoice owes nothing now, so the whole credit stays the customer’s: refund it or use it on another invoice.',
+      };
+    const amount =
+      openItemUnits(owed.balance, scale) < openItemUnits(args.total, scale)
+        ? owed.balance
+        : args.total;
+    const rest =
+      openItemUnits(args.total, scale) - openItemUnits(amount, scale);
+    const fields = {
+      creditInvoice: invoice,
+      creditAmount: amount,
+      creditApplicationId: randomUUID(),
+    };
+    const step = creditUseStep(detail, input, {
+      ...fields,
+      creditApplyGrant: 'pending',
+    })!;
+    return {
+      words:
+        `It lowers what ${owed.label} owes by ${currency} ${amount}, from ${currency} ${owed.balance}.` +
+        (rest > 0n
+          ? ' The rest stays the customer’s credit: refund it or use it on another invoice.'
+          : ''),
+      fields: {
+        ...fields,
+        creditApplyGrant:
+          await gateways.operationMediation.renderConfirmationGrant(
+            view,
+            gateways.operationMediation.issueOrdinaryGrant(
+              view,
+              step.operationId,
+              step.input,
+            ),
+          ),
+      },
+    };
+  } catch (error) {
+    if (operationMessageRef(error).code === 'OPERATION_RELEASE_MOVED')
+      throw error;
+    return apart;
+  }
+}
+
+/** The application a reviewed credit's confirmation carries, rebuilt from the
+ * page's fields; its own confirmation admits exactly the reviewed one. */
+function creditUseStep(
+  detail: CompiledSurfaceDataBinding,
+  input: SurfaceOperationInput,
+  submission: SurfaceRuntimeSubmission,
+) {
+  const route = paymentRoute(detail);
+  const { creditInvoice, creditAmount, creditApplicationId, creditApplyGrant } =
+    submission;
+  const { recordId, expectedRevision } = input as {
+    readonly recordId?: unknown;
+    readonly expectedRevision?: unknown;
+  };
+  if (
+    !route ||
+    !creditInvoice ||
+    !creditAmount ||
+    !creditApplicationId ||
+    !creditApplyGrant ||
+    typeof recordId !== 'string' ||
+    typeof expectedRevision !== 'number'
+  )
+    return undefined;
+  return {
+    operationId: route.operationId,
+    input: {
+      recordId,
+      expectedRevision: expectedRevision + 1,
+      arguments: {
+        lines: [
+          {
+            applicationId: creditApplicationId,
+            target: creditInvoice,
+            amount: creditAmount,
+          },
+        ],
+      },
+    },
+    confirmationGrant: creditApplyGrant,
+  };
 }
 
 /**
