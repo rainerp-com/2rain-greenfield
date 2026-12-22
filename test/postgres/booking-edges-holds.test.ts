@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 
-import { edgesWorld, STATE } from '../helpers/booking-edges-world.js';
+import { edgesWorld } from '../helpers/booking-edges-world.js';
 
 let opened: ReturnType<typeof edgesWorld> | undefined;
 const shared = () => (opened ??= edgesWorld('booking-edges-holds'));
@@ -55,16 +55,18 @@ test('a unit two jobs hold stays in repair until both let go', async () => {
   await press(a, TAKE, 'move');
   await press(b, TAKE, 'alreadyMoved');
 
-  const first = await press(a, GIVE, 'stillHeld');
-  assert.deepEqual(first.review.moveLines?.[0]?.heldBy, [
-    { entityId: `northstar.app:entity.${w.TYPES.job}`, recordId: b },
-  ]);
-  assert.equal(await w.state(w.TYPES.job, a), 'closed');
+  const first = await w.review(w.TYPES.job, a, GIVE);
+  await w.confirm(w.TYPES.job, GIVE, first);
   assert.equal(
     await w.state(w.TYPES.unit, unit),
     'in_repair',
     'the unit was freed while another job holds it',
   );
+  assert.equal(first.review.moveLines?.[0]?.outcome, 'stillHeld');
+  assert.deepEqual(first.review.moveLines?.[0]?.heldBy, [
+    { entityId: `northstar.app:entity.${w.TYPES.job}`, recordId: b },
+  ]);
+  assert.equal(await w.state(w.TYPES.job, a), 'closed');
 
   await press(b, GIVE, 'move');
   assert.equal(await w.state(w.TYPES.unit, unit), 'available');
@@ -124,5 +126,4 @@ test('what was reviewed no longer holds at confirm: nothing moves, and the next 
     (await w.state(w.TYPES.job, a)) === 'closed' ? jobs[1]! : jobs[0]!;
   await press(left, GIVE, 'move');
   assert.equal(await w.state(w.TYPES.unit, unit), 'available');
-  assert.ok(STATE(w.TYPES.unit));
 });

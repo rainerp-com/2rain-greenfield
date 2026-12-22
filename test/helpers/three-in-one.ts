@@ -293,14 +293,21 @@ export async function newFleetUnit(o: OwnerClicks, name: string, item: string) {
 }
 
 /** A rental quote for Customer A, agreed for two days from now, on screen. */
-export async function quoteRental(o: OwnerClicks, name: string) {
+export async function quoteRental(
+  o: OwnerClicks,
+  name: string,
+  dates: { readonly starts: string; readonly ends: string } = {
+    starts: wall(-1),
+    ends: wall(2 * 24 * 60),
+  },
+) {
   await o.sidebar('Rental orders');
   await o.press('New');
   await o.fill('Name', name);
   await o.fill('Customer', 'Customer A');
   await o.fill('Currency', 'CAD');
-  await o.fill('Starts at', wall(-1));
-  await o.fill('Ends at', wall(2 * 24 * 60));
+  await o.fill('Starts at', dates.starts);
+  await o.fill('Ends at', dates.ends);
   await o.press('Save');
   await o.sidebar('Rental orders');
   await o.open(name);

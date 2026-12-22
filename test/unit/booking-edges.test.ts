@@ -1,0 +1,313 @@
+/**
+ * BOOKING-EDGES-1: the words and the choices of the packet, without a
+ * database: the billed period, the hours a record says, which records hold
+ * another, and the two settings an owner makes through Customize.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  periodCompared,
+  recordPeriod,
+} from '../../apps/web/src/booking-task.js';
+import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
+import {
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  DRAFT_CUSTOMIZATION_TOOL,
+  applyCustomizationPatches,
+  customizationTargets,
+  draftPatchFromRequest,
+  draftSlotPeriod,
+  slotPeriodTargets,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { stillHeldBy } from '../../packages/canonical-model/src/linked-step.js';
+import { MOVE_CONDITION_SENTENCES } from '../../packages/canonical-model/src/move-condition.js';
+import { billedPeriodWords } from '../../packages/domain/src/billing/billed-period.js';
+import { composeThreeInOne, TYPES } from '../helpers/three-in-one-setup.js';
+
+type Row = Record<string, unknown>;
+const NS = 'northstar.app';
+const wall = (instant: string) => instant.slice(0, 16).replace('T', ' ');
+const line = {
+  periodStart: '2026-03-02T09:00:00Z',
+  periodEnd: '2026-03-06T10:00:00Z',
+};
+
+test('a billed line says when it was out, beside the agreed time where they differ', () => {
+  const words = (use: Parameters<typeof billedPeriodWords>[1]) =>
+    billedPeriodWords(line, use, wall);
+  // Agreed Monday to Thursday; out Wednesday, back Friday (billed to it).
+  assert.deepEqual(
+    words({
+      start: '2026-03-04T08:30:00Z',
+      end: '2026-03-06T10:00:00Z',
+      agreedEnd: '2026-03-05T09:00:00Z',
+    }),
+    [
+      '2026-03-04 08:30 (agreed 2026-03-02 09:00)',
+      '2026-03-06 10:00 (agreed 2026-03-05 09:00)',
+    ],
+  );
+  // Back early and billed to the agreed end: the return is said.
+  assert.deepEqual(
+    words({
+      start: line.periodStart,
+      end: '2026-03-04T12:00:00Z',
+      agreedEnd: line.periodEnd,
+    }),
+    ['2026-03-02 09:00', '2026-03-04 12:00 (agreed 2026-03-06 10:00)'],
+  );
+  // The same times, still out, or not billed by use: nothing beside them.
+  const plain = ['2026-03-02 09:00', '2026-03-06 10:00'];
+  assert.deepEqual(
+    words({
+      start: line.periodStart,
+      end: line.periodEnd,
+      agreedEnd: line.periodEnd,
+    }),
+    plain,
+  );
+  assert.deepEqual(
+    words({ start: line.periodStart, end: null, agreedEnd: null }),
+    plain,
+  );
+  assert.deepEqual(words(undefined), plain);
+});
+
+test('the hours a record says are its own two dates, never a guess', () => {
+  const zone = 'America/Edmonton';
+  const from = { start: 's', end: 'e' };
+  const says = (s: unknown, e: unknown, where = zone) =>
+    recordPeriod(from, (id) => (id === 's' ? s : e), where);
+  const [start, end] = ['2026-06-01T15:00:00.000Z', '2026-06-03T15:00:00.000Z'];
+  assert.deepEqual(says({ instant: start }, { instant: end })?.entry, {
+    start: '2026-06-01T09:00',
+    end: '2026-06-03T09:00',
+    startOffset: '',
+    endOffset: '',
+  });
+  // A time that happens twice keeps which one it is.
+  const twice = says(
+    '2026-11-01T06:30:00Z',
+    '2026-11-02T06:30:00Z',
+    'America/New_York',
+  )!.entry;
+  assert.equal(twice.start, '2026-11-01T01:30');
+  assert.equal(twice.startOffset, '-18000');
+  assert.equal(says(start, null), null);
+  assert.equal(says(end, start), null);
+  const chosen = JSON.stringify({
+    kind: 'time',
+    start: '2026-06-01T09:00',
+    end: '2026-06-04T09:00',
+  });
+  const read = (id: string) => (id === 's' ? start : end);
+  assert.equal(
+    periodCompared(from, read, chosen, zone, 'Order'),
+    'This Order says 2026-06-01 09:00 to 2026-06-03 09:00. You chose 2026-06-01 09:00 to 2026-06-04 09:00. The Order’s own dates are not changed.',
+  );
+});
+
+test('who still holds, or booked, is named only as far as it may be seen', () => {
+  assert.equal(stillHeldBy(['Job B']), 'Job B still holds it');
+  assert.equal(
+    stillHeldBy(['Job B', null]),
+    'Job B and another record still hold it',
+  );
+  assert.equal(
+    stillHeldBy([null, null]),
+    'another record you cannot see still holds it',
+  );
+  const booking = { state: 'confirmed', start: 'a', end: 'b' } as const;
+  assert.equal(
+    MOVE_CONDITION_SENTENCES.booked('Loader 1', [{ ...booking, by: null }]),
+    'Loader 1 is booked. You cannot see which record booked it.',
+  );
+});
+
+const composed = composeThreeInOne();
+const chain = composed.changes.map((change) => change.patch);
+const apply = (...more: unknown[]) =>
+  applyCustomizationPatches(composed.base, [
+    ...chain,
+    ...(more as CustomizationPatch[]),
+  ]);
+const authored = (outcome: ReturnType<typeof apply>) => {
+  assert.equal(
+    outcome.status,
+    'applied',
+    JSON.stringify(outcome).slice(0, 400),
+  );
+  return (outcome as { authored: Row }).authored;
+};
+
+test('the dates a role books for are set, replaced and taken off through Customize', () => {
+  const [target] = slotPeriodTargets(composed.authored);
+  assert.equal(target?.role, 'Fleet unit');
+  assert.deepEqual(
+    target.dates.map((d) => d.label),
+    ['Starts at', 'Ends at'],
+  );
+  const { start, end } = target.taken!;
+  const slotId = target.slotId;
+  assert.throws(
+    () =>
+      draftSlotPeriod([target], {
+        action: 'takePeriod',
+        slotId,
+        start,
+        end: start,
+      }),
+    /two different fields/u,
+  );
+  const off = authored(
+    apply(draftSlotPeriod([target], { action: 'leavePeriod', slotId })),
+  );
+  assert.equal(slotPeriodTargets(off)[0]!.taken, undefined);
+  // The same choice again changes nothing, so it is refused.
+  const again = apply(
+    draftSlotPeriod([target], { action: 'takePeriod', slotId, start, end }),
+  );
+  assert.equal(again.status, 'refused');
+});
+
+test('a rule on an action warns or refuses, and is not put on the move that does what it asks', () => {
+  const machine = (of: Row, type: string) =>
+    (of.stateMachines as Row[]).find(
+      (m) => (m.entity as Row).targetId === `${NS}:entity.${type}`,
+    )!;
+  const conditions = (of: Row, type: string) =>
+    Object.fromEntries(
+      (machine(of, type).transitions as Row[]).map((t) => [
+        t.label,
+        (t.conditions as Row[] | undefined)?.map((c) => [c.kind, c.otherwise]),
+      ]),
+    );
+  assert.deepEqual(conditions(composed.authored, TYPES.unit), {
+    'Send to repair': [['notBooked', 'warn']],
+    'Back in service': undefined,
+  });
+  const jobs = conditions(composed.authored, TYPES.job);
+  assert.deepEqual(jobs.Close, [['linkedIn', 'refuse']]);
+  assert.equal(jobs['Return unit to service'], undefined);
+  const refused = (patch: Row) => {
+    const outcome = apply(patch);
+    assert.equal(outcome.status, 'refused', JSON.stringify(outcome));
+    return (outcome as { message: string }).message;
+  };
+  const rule = { kind: 'guardMove', entity: `${NS}:entity.${TYPES.job}` };
+  assert.match(
+    refused({ ...rule, action: 'Close', requires: { kind: 'notBooked' } }),
+    /No record books a Jobs/u,
+  );
+  assert.match(
+    refused({
+      ...rule,
+      entity: `${NS}:entity.${TYPES.unit}`,
+      action: 'Send to repair',
+      requires: { kind: 'notBooked' },
+    }),
+    /already looks at this/u,
+  );
+});
+
+test('the assistant and the form draft the same two changes from the listed choices', async () => {
+  const targets = customizationTargets(composed.authored as never);
+  const assistant = async (kind: string, input: Row) => {
+    const answers = [
+      { tool: CHOOSE_CUSTOMIZATION_KINDS_TOOL, input: { kinds: [kind] } },
+      { tool: DRAFT_CUSTOMIZATION_TOOL, input: { kind, ...input } },
+    ];
+    let turn = 0;
+    const proposal = await draftPatchFromRequest(
+      {
+        modelId: 'booking-edges-scripted',
+        next() {
+          const answer = answers[turn++];
+          return Promise.resolve({
+            text: answer ? '' : 'no tool',
+            toolCalls: answer
+              ? [
+                  {
+                    id: `c${String(turn)}`,
+                    input: answer.input,
+                    name: answer.tool,
+                  },
+                ]
+              : [],
+          });
+        },
+      },
+      'As the owner asked',
+      targets,
+    );
+    assert.equal(proposal.status, 'parsed', JSON.stringify(proposal));
+    return (proposal as { patch: Row }).patch;
+  };
+  const form = async (submission: Record<string, string>) => {
+    const drafts: Row[] = [];
+    await renderCustomizeScreen(
+      {
+        status: () =>
+          Promise.resolve({
+            rollbackAvailable: false,
+            activeChain: [],
+            activeFence: 2,
+            upgrades: [],
+            upgradeRefusal: null,
+            activeReleaseId: 'r',
+            activeReleaseRoot: 'a'.repeat(64),
+            patches: [],
+          }),
+        targets: () => Promise.resolve(targets),
+        draft: (patch: Row) => {
+          drafts.push(patch);
+          return Promise.resolve({ status: 'refused', message: 'stop here' });
+        },
+      } as unknown as Parameters<typeof renderCustomizeScreen>[0],
+      '/?customize',
+      { action: 'draft', ...submission },
+    );
+    assert.equal(drafts.length, 1);
+    return drafts[0]!;
+  };
+  const move = `${NS}:operation.${TYPES.unit}_action_back_in_service`;
+  const entity = `${NS}:entity.${TYPES.unit}`;
+  const rule = await assistant('guardMove', {
+    entity,
+    action: move,
+    notBooked: true,
+    otherwise: 'warn',
+  });
+  assert.deepEqual(rule, {
+    kind: 'guardMove',
+    entity,
+    action: 'Back in service',
+    requires: { kind: 'notBooked' },
+    otherwise: 'warn',
+  });
+  assert.deepEqual(
+    await form({
+      kind: 'guardMove',
+      entityId: entity,
+      operationId: move,
+      notBooked: 'yes',
+      otherwise: 'warn',
+    }),
+    rule,
+  );
+  const slotId = slotPeriodTargets(composed.authored)[0]!.slotId;
+  const dates = await assistant('addBookingSlotTasks', {
+    bookingSlotTasks: { action: 'leavePeriod', slotId },
+  });
+  assert.deepEqual(dates.choices, { period: null });
+  assert.deepEqual(
+    await form({
+      kind: 'addBookingSlotTasks',
+      slotId,
+      periodAction: 'leavePeriod',
+    }),
+    dates,
+  );
+});

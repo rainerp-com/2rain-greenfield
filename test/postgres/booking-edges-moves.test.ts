@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 
 import { validationRefusalForOperation } from '../../apps/web/src/validation-refusal.js';
-import { COMPANY, NS } from '../agent/agent-world.js';
+import { NS } from '../agent/agent-world.js';
 import { edgesWorld, op } from '../helpers/booking-edges-world.js';
 
 let opened: ReturnType<typeof edgesWorld> | undefined;
@@ -80,6 +80,35 @@ test('sending a booked unit to repair says who waits, on the unit and through th
   assert.equal(await w.state(w.TYPES.unit, unit), 'in_repair');
 });
 
+test('who booked it is named only to a person who may read that record', async () => {
+  const w = await shared();
+  const make = await w.setting('M4');
+  const unit = (await make.unit('Loader M4')).recordId;
+  const [starts, ends] = [at(5), at(7)];
+  const rental = await w.agreedRental(make, 'Rental M4', starts, ends);
+  await w.book(rental, unit, starts, ends);
+  const taken = () =>
+    w.takenOf(
+      unit,
+      new Date(Date.now() + 4 * DAY).toISOString(),
+      new Date(Date.now() + 8 * DAY).toISOString(),
+    );
+  assert.equal((await taken())[0]?.by?.recordId, rental);
+  await w.without(`${w.TYPES.rental}_read`, async () => {
+    assert.deepEqual(
+      await w.warnings(w.TYPES.unit, unit, 'send_to_repair'),
+      ['Loader M4 is booked. You cannot see which record booked it.'],
+      'another customer’s record was named in the warning',
+    );
+    const [booking] = await taken();
+    assert.equal(
+      booking?.by,
+      null,
+      'another customer’s record was named in the list',
+    );
+  });
+});
+
 test('a code used already is named by its field', async () => {
   const w = await shared();
   await w.item('SKU-M3');
@@ -97,5 +126,4 @@ test('a code used already is named by its field', async () => {
       ),
   );
   assert.deepEqual(shown?.fieldAnchors, [`${NS}:field.item_sku`]);
-  assert.ok(COMPANY);
 });

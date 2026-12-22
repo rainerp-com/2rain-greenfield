@@ -325,6 +325,46 @@ test(
               [Date.parse(leg!.start), Date.parse(leg!.end!)],
               [await midnight(-8), await midnight(-7)],
             );
+            // BOOKING-EDGES-1 (N5): the review says when it was out, beside
+            // the agreed days; the amount is one day's, as before.
+            const shown = await w.world.runtime.entry.run(
+              manager,
+              async (view) =>
+                w.world.runtime.operationGateway.previewTaskStep(
+                  view,
+                  'northstar.app:operation.custom_agreement_billing_generate',
+                  {
+                    recordId: s.hire.recordId,
+                    expectedRevision: Number(
+                      (
+                        await w.pool.query<{ revision: string }>(
+                          `SELECT revision::text FROM ${w.physical(AGREEMENT).table} WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+                          [w.tenant, w.environment, s.hire.recordId],
+                        )
+                      ).rows[0]!.revision,
+                    ),
+                    company: COMPANY,
+                  },
+                ),
+            );
+            const wallAt = async (days: number) =>
+              civilAt(await midnight(days)).civil.replace('T', ' ');
+            assert.ok(shown?.kind === 'preview', JSON.stringify(shown));
+            assert.deepEqual(
+              shown.rows.map((row) => row[3]),
+              ['CAD 30.00'],
+              'the words of the period changed the amount',
+            );
+            assert.deepEqual(
+              shown.rows.map((row) => row.slice(1, 3)),
+              [
+                [
+                  `${await wallAt(-8)} (agreed ${await wallAt(-9)})`,
+                  `${await wallAt(-7)} (agreed ${await wallAt(-4)})`,
+                ],
+              ],
+              'the review does not say when it was out',
+            );
             assert.equal(await w.generate(s.hire.recordId), 'succeeded');
             assert.deepEqual(
               (await s.lines()).map((l) => l.amount),

@@ -10,6 +10,11 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type LinkedStepPreview,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { BookingFreeAnswer } from '../../packages/canonical-model/src/booking-binding-schema.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import { DATE_TIME_VALUE_VERSION } from '../../packages/canonical-model/src/date-time-field.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
@@ -206,7 +211,10 @@ export function edgesOver(world: World) {
           {
             name,
             currency: 'CAD',
-            starts_at: { schemaVersion: DATE_TIME_VALUE_VERSION, civil: starts },
+            starts_at: {
+              schemaVersion: DATE_TIME_VALUE_VERSION,
+              civil: starts,
+            },
             ends_at: { schemaVersion: DATE_TIME_VALUE_VERSION, civil: ends },
           },
           { customer: customer.recordId },
@@ -304,6 +312,45 @@ export function edgesOver(world: World) {
         },
       },
     });
+  /** Runs `run` while nobody holds the permission, then gives it back. */
+  const without = async <T>(permission: string, run: () => Promise<T>) => {
+    const admin = new pg.Pool({ connectionString: world.databaseUrl });
+    const set = (value: string) =>
+      admin.query(
+        `UPDATE platform.current_policy_permission_grants SET revoked_at=${value} WHERE permission_id=$1`,
+        [`${NS}:permission.${permission}`],
+      );
+    try {
+      await set('now()');
+      return await run();
+    } finally {
+      await set('NULL');
+      await admin.end();
+    }
+  };
+  /** What takes each unit between the two instants, as the page reads it. */
+  const takenOf = (unit: string, from: string, until: string) =>
+    world.runtime.entry.run(manager, async (view) => {
+      const query = registeredSemanticQueryFromPinnedView(
+        view,
+        `${NS}:query.${TYPES.unit}_availability`,
+      )!;
+      const scope = query.legalEntityScope!;
+      const { records } = await world.runtime.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          recordId: unit,
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? COMPANY : [COMPANY],
+          availability: { from, until, taken: true },
+        },
+      });
+      const answer = Object.values(records[0]!.values).find(
+        (value) => value && typeof value === 'object' && 'taken' in value,
+      );
+      return BookingFreeAnswer.parse(answer).taken[0]!.bookings;
+    });
   const state = async (type: string, recordId: string) =>
     String((await world.read(type, recordId)).values[STATE(type)]).split(
       `state.${type}_`,
@@ -319,6 +366,8 @@ export function edgesOver(world: World) {
     agreedRental,
     book,
     setDate,
+    without,
+    takenOf,
     TYPES,
   };
 }
