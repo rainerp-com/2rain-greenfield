@@ -1065,6 +1065,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     .sort();
   assert.deepEqual(files, [
     'packages/postgres-provider/src/inventory-posting-service.ts',
+    'packages/postgres-provider/src/stock-count-route.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
     'packages/postgres-provider/src/verification-leftovers.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
@@ -1075,7 +1076,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // leftover check takes from a change document only whether it archives the
   // record (one fixed containment) and the legalEntityId it sets; the raw
   // `changes` column never comes back.
-  const verification = readFileSync(files[2]!, 'utf8');
+  const verification = readFileSync(files[3]!, 'utf8');
   assert.match(
     verification,
     /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
@@ -1109,7 +1110,26 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(3)) {
+  // OWNER-COUNT-1: a count's Review asks only which transaction last changed
+  // one declared field of a line. It returns the record and that transaction,
+  // and tests `changes` for the field's ID alone: no recorded value.
+  const counting = readFileSync(files[1]!, 'utf8');
+  assert.deepEqual(
+    counting.match(/\bd\.changes\b[^\n]*/gu),
+    ['d.changes) c'],
+    'a stock count reads a change document’s values elsewhere',
+  );
+  assert.match(
+    counting,
+    /SELECT DISTINCT ON \(d\.record_id\) d\.record_id AS line, d\.writer_xid::text AS xid\n\s+FROM platform\.trust_business_change_documents d\n[^`]*AND EXISTS \(SELECT FROM jsonb_array_elements\(d\.changes\) c\n\s+WHERE c->>'fieldId' = \$5\)\n\s+ORDER BY d\.record_id, d\.revision DESC`/u,
+    'a stock count returns more than who changed a field when',
+  );
+  assert.deepEqual(
+    counting.match(/\bc->[^\n]*/gu),
+    ["c->>'fieldId' = $5)"],
+    'a stock count reads more than a changed field’s ID',
+  );
+  for (const file of files.slice(4)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,
