@@ -282,11 +282,11 @@
       "original": "WHERE (x.reversal_of_movement_id,x.source_line_id,x.item_id,x.location_id,x.cost_object_entity_id,x.cost_object_record_id,\n          x.base_unit_id,x.quantity_delta)=(src.movement_id,src.source_line_id,src.item_id,src.location_id,src.cost_object_entity_id,\n          src.cost_object_record_id,src.base_unit_id,-src.quantity_delta)",
       "replacement": "WHERE (x.reversal_of_movement_id,x.source_line_id,x.item_id,x.location_id,x.cost_object_entity_id,x.cost_object_record_id,\n          x.base_unit_id)=(src.movement_id,src.source_line_id,src.item_id,src.location_id,src.cost_object_entity_id,\n          src.cost_object_record_id,src.base_unit_id)",
       "test": {
-        "files": ["test/postgres/document-stock-return.test.ts"]
+        "files": ["test/postgres/document-stock-valued.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/document-stock-return.test.ts",
+          "file": "test/postgres/document-stock-valued.test.ts",
           "name": "a whole return is the whole slip: the database refuses a shorter one",
           "expected": "a whole return of less than the slip was admitted"
         }
