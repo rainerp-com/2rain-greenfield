@@ -600,6 +600,8 @@ export const STEPS: readonly Step[] = [
  * no rental is missing from its unit's figures; a required link can only come
  * with the type itself. The quote's approval, which `three-in-one-rental`
  * proves, is left out with the two roles that need it: the owner agrees.
+ * BATCH-256: so are billed time and credit notes, which no such journey
+ * presses, because each step makes the install longer.
  */
 const supplies = `${TYPES.rental}_lines`;
 export const COST_STEPS: readonly Step[] = [
@@ -609,6 +611,10 @@ export const COST_STEPS: readonly Step[] = [
         `Staff role ${APPROVER_ROLE.name}`,
         `Staff role ${CLERK_ROLE.name}`,
         APPROVER_STEP,
+        'Billing rates per person',
+        'Jobs bill their clocked time',
+        'Credit notes',
+        'Credit refunds',
       ].includes(step.name),
   ).map((step) =>
     step.name === 'Rental orders'

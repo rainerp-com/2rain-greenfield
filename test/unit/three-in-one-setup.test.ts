@@ -152,8 +152,8 @@ test('gap R5: rentals and units collect cost beside the jobs, and no type loses 
     )?.required,
     true,
   );
-  // Only the approval of the quote is left out of the usual steps, with the
-  // two roles that hold the right to give it.
+  // Left out of the usual steps: the approval of the quote with the two roles
+  // that hold the right to give it, and what no such journey presses.
   assert.deepEqual(
     STEPS.map((step) => step.name).filter(
       (name) => !COST_STEPS.some((step) => step.name === name),
@@ -161,6 +161,10 @@ test('gap R5: rentals and units collect cost beside the jobs, and no type loses 
     [
       'Staff role Rental approver',
       'Staff role Rental clerk',
+      'Credit notes',
+      'Credit refunds',
+      'Billing rates per person',
+      'Jobs bill their clocked time',
       'The named role approves a rental quote',
     ],
   );

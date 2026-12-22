@@ -63,7 +63,7 @@ test('a shipment comes back at what it left at and its money goes back', async (
     });
     await o.visit(order);
     await task(o, 'Bill lines');
-    const invoice = await issueDraftInvoice(o, 'Customer A');
+    const invoice = await issueDraftInvoice(o, 'Customer A', 'Order 1, whole');
     const payment = await money(o, 'Customer payments', {
       name: 'Transfer 1',
       customer: 'Customer A',
@@ -84,15 +84,13 @@ test('a shipment comes back at what it left at and its money goes back', async (
     // is paid, so the credit is the customer's, and it is paid back from it.
     // PLACE FOR RETURN-PART-1 slice 3: a confirmed return offers this credit
     // with its lines and amounts filled in; here they are typed.
-    await o.visit(invoice.address);
-    const billed = await o.heading();
     await ownList(o, 'Credit notes');
     await o.press('New');
     await o.fill('Name', 'Kits back');
     await o.fill('Currency', 'CAD');
     await o.fill('Document date', companyToday());
     await o.choose('Customer', 'Customer', 'Customer A');
-    await o.choose('Invoice', billed.split(' ')[0]!, billed);
+    await o.choose('Invoice', 'whole', 'Order 1, whole');
     await o.fill('Line 1 item', ITEM);
     await o.fill('Line 1 amount', '35');
     await o.choose('Line 1 invoice line', 'Goods', 'Goods of Order 1');

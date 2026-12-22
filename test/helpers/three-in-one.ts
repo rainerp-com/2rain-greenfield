@@ -848,11 +848,17 @@ export async function move(o: OwnerClicks, label: string) {
 }
 
 /** Date and issue the customer's draft invoice; its record and rows. */
-export async function issueDraftInvoice(o: OwnerClicks, customer: string) {
+export async function issueDraftInvoice(
+  o: OwnerClicks,
+  customer: string,
+  /** A drafted invoice has no name, and a credit's picker shows only names. */
+  name?: string,
+) {
   await ownList(o, 'Customer invoices');
   await o.openRow(customer, 'Draft');
   const record = o.record();
   await o.press('Edit');
+  if (name) await o.fill('Name', name);
   await o.fill('Document date', companyToday());
   await o.press('Save draft');
   const address = o.address();
