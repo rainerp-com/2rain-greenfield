@@ -1,71 +1,74 @@
 Verdict: REVISE
-69b26211c4676044f7afade215165311fe6f159d
+f4e3aa9ac535f087e08374edf48627cbd950fc01
 
-Independent review, first round, by reading only. Range: the packet's own commits 49ad9d70b..69b26211c, plus the hand resolutions in the merge 49ad9d70b (lists and `change-title.ts`; both sides kept, nothing lost). Design read: designs/OLD-PRS-1.md, PRICED-SUPPLY-1 slice 1.
+Independent review, round 2, by reading only. Range: the packet's own commits after 69b26211c (ad5e2ff04, 50b67e022, f4e3aa9ac) and what its two merges (BATCH-253 3fe4ec9f6, older-controls-254 a970f63e3) changed by hand.
 
-The arithmetic is sound: I found no way for a drafted line to store a wrong discounted amount, or for a discount to be taken twice. What is wrong is around it: a refused line can disappear from an invoice while the page says "done", and the approved text promises that a discount is "never missed" on a button that can miss one.
+Both first-round defects are closed at the cause for the cases they named. A refused line now stays on its draft and the page says so; "never missed" is gone. But the fix for defect 2 went too wide: the list now builds a button that gives a customer our supplier's discount, and the binder refuses the right button. The new notes also name records to a person who may not read them.
 
 ## Blocking defects
 
-**1. A discounted line can drop off its draft invoice, and the page says "done".**
-When a press withdraws an old draft line and refuses to draft it again, the withdrawal commits (`packages/postgres-provider/src/docgen-bill.ts`, "N2") and the reason goes only into `capabilityResult.notes`. The Task page reads `result.trust` and `result.readBack` and prints "...: done" (`apps/web/src/surface-composition.ts:5051-5096`); nothing in `apps/web` shows these notes. That gap is older than this packet, but the packet adds two new refusals to it that ordinary edits reach, and one of them replaces a press that used to work.
-- Taxed invoice, worked before: an order with priced lines A 20.00 and B 100.00, billed onto one taxed draft (120.00 before tax). Then 10% off is given on B. Issue refuses because the source changed, and the approved text says "then press again". Before this packet the press re-drafted B at 90.00. Now it takes B off the draft, refuses B, commits and says "done". The invoice issues at 20.00 before tax. 90.00 is not billed and nobody was told.
-- Priced invoice: a plain order with A 20.00 and B 2 x 50.00, typed Amount 100.00, 10% off. Billed: 20.00 + 90.00. B's price is corrected to 60.00 and the typed Amount is left. Press: B is withdrawn, refused ("quantity and price give 120 before any discount"), the page says "done", and the invoice issues at 20.00.
-The record (claim 2: "refused by name") and the preview ("a line that does not is refused") promise the person is told. On a first press that is true (the refusal is thrown). On a second press it is not.
-Fix: show the committed answer's notes on the Task result, and do not head a press that drafted nothing with a plain "done". BILL-TAKEN-1's review asks for the same fix (its defect 1): one fix closes both, whichever lands first.
-Test: bill two lines, add a discount to one, press again, and find the refusal sentence in the page's HTML; add a control that removes the notes from the page. `priced-supply.test.ts` only refuses on first presses, so it cannot see this.
+**1. A discount that belongs to another amount of the order line is copied onto the customer's invoice, and the correct button is refused. New in this round.**
+`packages/customization/src/priced-bill-copies.ts:41-52` now takes "the line's own" pricing rules when the named amount has none behind it. `discountsNotCopied` (`packages/canonical-model/src/priced-supply.ts:152-176`) demands a copy of every pricing rule on the source line type. Neither asks whether that rule prices the same thing as the amount being billed.
+Scenario: an order line with a buying side and a selling side.
+- Cost = Quantity x Buying price, priced with "Buying discount %" (the only pricing rule on the line).
+- Amount = Quantity x Unit price: no discount.
+- The invoice prices its lines and has "Percent off".
+- One line: 2 x 50.00, Amount 100.00, Buying discount 10.
+What happens:
+- The list (and the AI drafter, same catalog) offers Amount only as "copying Quantity, Unit price, Buying discount %". At 69b26211c the same design left Percent off blank, which was right.
+- The press checks 100.00 against 2 x 50.00, agrees, then takes 10% off. The invoice stores and posts 90.00 with "Percent off 10". The customer is charged 10.00 too little on every such line and sees our supplier's discount. The page says "done".
+- The right button (without that copy) is refused: "Buying discount % ... is a discount this button does not copy; copy it into Percent off, or bill the amount after discount." Both suggestions are wrong here; the second bills our cost.
+- It is worse when the order line also has its own plain "Percent off" column for the customer. The rule match wins over the equal name (`byRule.get(...) ?? named`), so the customer's discount is dropped and the supplier's is used, and the binder refuses the correct pair.
+The approved text does say "copying ... “Buying discount %” into “Percent off”", but the list composed that pair itself and offers no other, and the file says "Nothing is guessed".
+Fix, smallest: a source rule counts only when the value it prices is worked out from the same entered fields that this button copies into the document's quantity and price (`enteredBehind` of the priced value against the sources of the document's gross). Use that one test in both the catalog and `discountsNotCopied`. The fixture's Mixed order (Net from the same quantity and price) is still matched and still refused when left out.
+Test: a line type with that Cost and Amount. The listed choice leaves Percent off blank and says so, a button without the copy is accepted, and the press bills 100.00. Add a line with both discounts: the customer's is the one copied. Add a control that drops the "same fields" test.
 
-**2. The approved text says a discount is "never missed", but a listed button can miss it, silently, on every press.**
-`packages/customization/src/priced-bill-copies.ts:44-55` leaves out a discount field with no field of the same name, and `pricedBillProblem` (`packages/canonical-model/src/priced-supply.ts`, `gross`/`missing`) requires only the quantity and price to be filled. So the choice IS listed. The file comment ("the binder then refuses a mapping that cannot be priced, so it is never listed") and the record ("no match or two matches means the mapping is not listed") are false for discount fields.
-Scenario: the order line has a typed Amount and a column "Discount %"; the invoice line has "Percent off". Customize and the AI drafter list "... copying Quantity, Unit price". Order: 2 x 50.00, Amount 100.00, Discount % 10. Press: the source amount equals the gross, so the check passes and the invoice says 100.00. The customer is charged 10.00 too much and the press says nothing. The same happens when the button names a gross amount of a line whose OTHER amount is priced by rules with differently named fields: there the release itself knows the discount.
-The preview does say "Nothing is copied into Percent off, so it stays blank", but directly after "a line that does not is refused, so a discount is never missed or taken twice" (`packages/customization/src/render.ts`, `pricedBillWords`). For a "before discount" amount the check cannot see a discount that was not copied.
-Fix, smallest:
-- say "never missed" only when the source amount is after its discount, or when every discount field of the document is copied. Otherwise say: "A discount on the order line is not carried over; the line is billed before discount.";
-- put the same words in the listed description, so that the form and the AI drafter see them ("Percent off stays blank"). A source with no discount column is a legitimate choice, so do not simply hide the mapping;
-- where the source line type has pricing rules of its own and the button names an amount before discount, require its discount fields to be copied, or refuse a line that has one;
-- correct the comment and the record.
-Test: rename the plain order's column, list the targets, check the description and the preview; press with 10 in that column. No test covers this today: `short_invoice` is pressed only from the priced order, whose amount is already after discount.
+**2. The notes name records to a person who may not read them.**
+The only check is that the pressed record can be read back (`surface-composition.ts:5562`, `surface-runtime.ts`, `operations-agent/src/session.ts:2732`). The sentences are about other records.
+- Collect lines (pressed on an invoice): `docgen-collect.ts:542` names each source record by its first text field. A clerk may press Collect and read invoices but not time entries (for example a type marked "given by name only", which promises "People with full roles will not see it"). The Task page needs only the invoice's own sections, so it opens. It now shows "Sam Lee - private job (time entries) comes to 0.00 and was not billed", or, as a refusal, "... has no price; fill it". Before this packet the Task page showed neither, and nothing of that record is on the invoice.
+- Bill: a role can hold the button and read the order without reading its lines (separate permissions, and the approved text asks only for "may read the record"). The Task page is safe, because it refuses while a section is unread (`taskRunsWithoutSections`). The assistant and the plain record page have no such check; they now repeat line names with amounts ("B on Order 1 is 90 after its discount, but ... gives 100").
+The money is right in both cases; this is smaller than defect 1. It must be closed here because BILL-TAKEN-1 builds on this display. `plain-refusals.ts:16-18` ("things the person was already shown") is not true for Collect.
+Fix: in the executor, before the first sentence, ask whether the person may read the line type (Bill) or each source type (Collect). If not, use words without name and amount ("A line was taken off and not billed; ask someone who may read ..."). BILL-TAKEN-1's `requireSlipRead` is the existing way to ask. Do it before the receipt is stored, so a repeat says the same.
+Test: press Collect as a person without the source type's read permission, with one zero entry and one without a price; neither name is in the HTML, the receipt or the assistant's result. One control.
 
-## Checked, no defect found
-- Which price: the source line's own stored quantity, unit price and discount fields, read in the same transaction and re-checked FOR SHARE at the same revision before commit. Nothing is looked up from a price list or by date, so there is no expired or future price here. A later change makes the draft line stale (line revision), and issue refuses it.
-- No price or quantity: refused by name, never zero. Not a number, percent over 100, discount larger than the line, too large a value: refused by name. A blank source amount is skipped, as before.
-- Unit and party: quantities copy only within one base unit; a document line that converts units is refused; the customer link is checked as before. The source amount must equal quantity x price, so a price per box times pieces cannot pass unless the order itself says so.
-- Currency: price and amount off copy only as amounts in the currency being billed; a plain number is refused in both directions. No currency rule was decided.
-- Rounding: the same evaluator as a typed line, once, half to even, from the exact gross. A typed gross may differ only by the direction of a half-cent tie. The other computed cells of the line are stored too, so page, header total and journal read the same stored amounts.
-- Twice: an amount already priced cannot be copied as the price while a discount is copied; a source that worked the discount out in its own formula, or by hand, does not agree and is refused.
-- Seen before posting: the press asks for confirmation (without amounts) and writes a draft only. The person sees price, discount and amount on the draft, and confirms the total at issue. Editing the drafted line by hand re-prices it, and issue then refuses it because its revision moved. Void and leaving the hold states work as before.
-- Who sees it: the copied unit price and discount become readable to anyone who may read the invoice; the owner approves the list of copied fields. I found no per-field read rule in the repository that this could go around. A cost field could be copied only if the owner names it so.
-- No migration, grant, permission, role, or new AI exception. The form and the drafter use the same catalog and the same key. No industry word in runtime code.
-- Collect now refuses a priced document. This is right: it wrote quantity x price itself.
-- Tax on a discount was not decided; it is refused from both sides, as the orchestrator ruled, and stands under "Owner may change".
+## First-round defects
+- **1, line dropped in silence: closed for Bill.** I followed every way a live row can go:
+  - refused and changed: kept, named with the reason, and "stays on its open invoice";
+  - source line removed, or the order left its hold states: goes, named;
+  - now 0.00 or blank: goes, named, with "its earlier line was taken off";
+  - drafted under other button rules while something is refused: goes, named (issue would have accepted it).
+  Every press that commits with nothing drafted has at least one note and is headed "nothing new was drafted". The test fails without the fix: controls `-refused-line-kept`, `-page-shows-notes`, `-nothing-drafted-not-done`.
+- **Receipt and repeat:** notes and refusals are in the stored result, so the same request key gives the same sentences. A press that changes nothing is refused, writes no receipt, and says the reason again on each press.
+- **Stale price on a kept line: cannot issue.** "Kept" needs what issue itself compares: source line revision, a fenced header value, or the drafted line's own revision (`open-item-capability-executor.ts:2264-2332`). Where none differs the line is not kept. If a header value is set back, the old line is valid again at the price it was made with.
+- **Billed twice: no.** A press with any refusal drafts nothing; a press without one withdraws every stale row before it drafts; the kept row still holds its once-only key.
+- **2, discount not copied: closed for its scenario** (a plain column with another name is said to stay blank, in the list and in the approved text). The binder refuses the known case, naming both fields. An amount after discount stays allowed. It now refuses too much: defect 1 above.
+- **3, taxed control:** present, and its mutation removes only the document's half.
+
+## Also checked, no defect
+- Older receipts and releases: no stored shape changed; an old result without notes reads "done". The new binder rule runs only for a document with pricing rules, which no released design could bill onto. No migration, grant, permission or role.
+- No tax or discount rule was chosen: a discounted line on a taxed document is refused from both sides, and it stands under "Owner may change".
+- The merges: `render.ts` keeps both functions whole; the lists are unions; the 254 merge had no hand edits in code. `docgen-bill.test.ts` D15b and the tax-code case changed meaning by the ruling, and D15c keeps the older rule. Collect names what it takes off.
 
 ## Non-blocking notes
-1. `lineDerivations` returns an empty list when it finds no create operation for the line type; the press would then bill the source amount without the rules. I found no such release, but it should fail closed: the binder knows the line is priced.
-2. Taxed drafts made before this version, from a priced order line with a discount, stay "covered" and still issue with tax on the discounted amount. Only a new press refuses. Say so under "Owner may change".
-3. `billDeclarationDigest` does not include the document's pricing rules. After a rule change an open draft keeps the old result and the press says "Nothing new to bill". The amount is what was stored, so nothing silent, but list it.
-4. The AI drafter's `billMapping` is limited to 2000 characters, and the key now holds every copy. Very long record names could pass on the screen and be refused for the drafter. It fails loudly; raise the limit or shorten the key.
-5. The catalog lists no taxed document and none with a posting role per line (as before), so "priced documents are listed" holds only for plain, untaxed ones.
-6. One line that does not agree stops the whole first press. The record's step 3 should say so.
-7. "the invoice's own pricing" is said whatever the document is called.
+1. When nothing is drafted or taken off and nothing is refused, `docgen-bill.ts:778-786` throws "Nothing new to bill" and drops the notes ("... is already on an issued invoice. Void that invoice ...", "... is 0.00"). Older than this packet, but the sentence is lost exactly when it matters; add the notes to the refusal, as Collect does with `held`.
+2. `oneSentenceEach`: one refusal with a very long record name gives "1 more like this. B stays ..." without the reason, or passes 600 characters and falls back to "could not be verified" with a Retry. Shorten names in sentences. Collect still joins refusals without the limit (`docgen-collect.ts:917`).
+3. A line archived by hand on the draft and refused again is kept without a word (`shown` false), and that draft then cannot issue. Before, the press released it. It fails loudly at issue, but the page should say so.
+4. Collect says "...; it is collected here" for a released record also when another refusal stops all drafting; that sentence is then false, and now visible.
+5. Two pricing steps on one line (Net, then Net after amount off): naming the first is accepted without the second discount, while the list says "a line with that discount is refused".
+6. `lineDerivations(...) ?? []` for the source line still means "no rules" when they cannot be read. The document side now fails closed; do the same here.
+7. A Bill step that is not the first step of a Task still shows the general "could not be verified" text when refused (`current.next === 0`).
 
 ## Controls
-All six remove the protection they name and each `original` occurs once. All 133 older mutations on the files this packet changed still occur exactly once; none was re-pointed. Gap: `priced-supply-taxed-discount-refused` switches off the whole test and stops at its first assertion, so nothing guards the second half alone (a discount copied onto a taxed priced document). Nothing guards defects 1 and 2.
+All 14 of this packet and the 3 re-pointed ones remove the protection they name. I counted all 195 entries, old and new, that mutate an application file this round changed: each `original` still occurs exactly once. `docgen2-withdraw-rolled-back` keeps its mutation and moved to D15c. Nothing guards defects 1 and 2. The two unit tests of defect 1's code use one design (same quantity and price), so they pass with the wrong copy.
 
-## Join notes (into packet/BATCH-253 64b706de5, from an in-memory merge)
-- Text conflicts: ci.yml, package.json, run-matrix.sh, reachability-producers.ts, `test/postgres/owner-clicks-rental.test.ts`, and `packages/customization/src/render.ts`.
-- `render.ts`: git interleaves two new functions (`existingRecordSentences` of BUILDER-EXISTING-1 and `pricedBillWords`). Keep both whole. Both add sentences to the same Bill preview: read the result once, together with `olderRecordsBillingSentence`.
-- Shards: BATCH-253 uses numbers up to 199. Keep its 191 for `owner-clicks-rental`, give `priced-supply.test.ts` a free place, then run regen-shared.
-- BUILDER-EXISTING-1 offers billing on record types already in use through the same catalog, so priced invoices now appear there too. Older order lines whose typed amount already has the discount off will be refused; its "older records" sentence should mention that.
-- Reader rung: BATCH-253's highest is 119 and BILL-TAKEN-1 (not joined yet) claims 120. Number them in the order they land. If this packet lands first with 121, BILL-TAKEN-1 must not keep 120, or a runtime that lacks it would be allowed to read its release.
-- BILL-TAKEN-1: conflicts in `document-generation.ts`, `docgen-bill.ts`, `document-generation-draft.ts`, `projections.ts` and the lists. By meaning:
-  - `billProblem` must refuse a priced document for `lines.kind: 'taken'`, and pass only relation lines to `pricedBillProblem`; add a test and a control for that refusal, since that path computes quantity x price itself;
-  - `billingTargets(taken = true)` must not add `copy`; the billing key gets both optional parts without one being read as the other;
-  - in the press, keep pricing on the relation path, before the zero check, and keep the described-text cell beside `copied` (both sides rewrote `cells`);
-  - the rule that skips the line's own calculations in `totals` must not loosen the check on BILL-TAKEN-1's describe field.
-- PRICE-FORMS-2: only lists and the rental journey's header line overlap. Its prices are rate plans; billing plans onto priced documents stay refused (`compiler/src/billing.ts`). Keep that refusal.
-- TAKE-QUANTITY-1: only lists overlap. It changes how much leaves stock, not the billed amount: this button still bills the whole ordered line.
-- OWNER-PURCHASE-2: only lists and `repository-hygiene.test.ts` overlap. It works on supplier bills; this button binds receivables only.
-- After joining, run again: `docgen-bill`, `builder-line-billing`, `line-pricing-posting`, `priced-supply`, `billable-sources`, and BATCH-253's builder-existing tests.
+## What BILL-TAKEN-1 must know
+- Put sentences in `outcome.notes` and the count in `drafted`; the page, the board and the assistant then follow. Notes are lost when the press throws (note 1): a warning such as "goods came back" or "does not come from stock" must also be in the refusal text when nothing is drafted.
+- A refusal over 600 characters is not shown; use `oneSentenceEach`.
+- `moved` looks at `sources[0]` only. A taken row has several sources (order line and slip lines): compare every one, as issue does. Otherwise a row that issue would refuse is taken off, or one it would accept is kept.
+- A kept row keeps its claim on the slip quantity. Do not draft beside it, and count its quantity as claimed, or the same goods are offered twice.
+- Keep `requireSlipRead` before the first sentence, and add the line type's read to it (defect 2).
+- `billProblem` must refuse a priced document for `taken`; pass only relation lines to `pricedBillProblem` and `discountsNotCopied`. Rung after 121.
+- The Task-page refusal words (8d0eec183) are here unchanged, so that part merges clean; `docgen-bill.ts` around the review loop, `unbilled` and the withdrawals needs a hand merge.
 
 ## Not verified
-Nothing was run: no test, control or page. Defect 1 is read from the press, the issue fence and the Task handler; defect 2 from the catalog and the binder. The lane's counts are its own. No browser test clicks this billing choice (the record says so). The merge was computed in memory, and only `render.ts` was read in detail.
+Nothing was run: no test, control or page. Defect 1 is read from the catalog, the binder and the evaluator; defect 2 from the executors, the Task handler and the role composer. I did not check which plain pages besides the Task page offer a Bill button to click; the assistant does run it. The gate counts are the lane's own. BATCH-253 and the 254 branch were not reviewed here.
