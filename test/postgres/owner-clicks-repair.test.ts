@@ -76,11 +76,13 @@ import {
 // (labour is a typed line amount: no rate prices the clocked time), and is
 // paid. Money and quantities are read on the pages first, then in storage.
 //
-// Not clicked: home, the invitation link, the Staff and Decisions pages the
-// owner opens to manage the technician, and the job, whose address the owner
-// hands to the technician. A role is held in one company, and lists that show
-// records every company shares (items, contacts, locations) refuse it, so
-// the technician has no list to click it on (gap, in the packet record).
+// SHARED-LISTS-2: the technician opens home, which opens in their company,
+// and finds the job on the Jobs list themself. The role is held in one
+// company and the customer is a contact every company shares, so the list
+// says that name is not shown to them; the job's lines say so of the item.
+//
+// Not clicked: home, the invitation link, and the Staff and Decisions pages
+// the owner opens to manage the technician.
 // Both pages' request logs together match the ERP listener's one for one.
 const STORY = 'Old seal was torn. Fitted three new ones and tested it dry.';
 
@@ -240,6 +242,28 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.watch();
         clock.mark('job, invitation and role');
 
+        // Home opens in the technician's own company; Jobs is in the menu and
+        // the job is on its list, its customer marked as not shown.
+        await w.home();
+        // No queue on home is theirs to open, and home says so.
+        assert.match(await w.text(), /Nothing here for your role yet\./u);
+        assert.ok(
+          w.address().includes(company),
+          'home did not open in the company of the role: ' + w.address(),
+        );
+        await w.sidebar('Jobs');
+        const theirJobs = await w.text();
+        t.diagnostic('technician jobs: ' + theirJobs);
+        assert.match(theirJobs, /Location and Customer are not shown to you/u);
+        assert.doesNotMatch(theirJobs, /Customer A/u);
+        await w.open('Job 1');
+        assert.equal(w.record(), job, 'the list opened another job');
+        const jobPage = await w.text();
+        t.diagnostic('technician job page: ' + jobPage);
+        assert.match(jobPage, /Replace the seals/u);
+        assert.match(jobPage, /not shown to you/u);
+        assert.doesNotMatch(jobPage, /Customer A|Seal kit/u);
+
         // The technician asks to open the job. Asking opens nothing, and
         // their own request is not theirs to decide.
         await w.visit(jobAddress);
@@ -383,6 +407,7 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.press('Open work lines slip');
         assert.equal(await w.heading(), 'Job 1/1');
         const slip = w.record();
+        const slipAddress = new URL(w.address());
         await w.press('Take from stock');
         const take = await w.preview();
         assert.match(
@@ -566,6 +591,32 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         o.stop();
         w.stop();
         recording = false;
+
+        // The slips' own list has no menu entry, so it is opened by address.
+        // It names the job: the company's own record, which the technician
+        // may open.
+        for (const [name, value] of [...slipAddress.searchParams]) {
+          slipAddress.searchParams.delete(name);
+          if (name === 'surface')
+            slipAddress.searchParams.set(
+              name,
+              value.replace(/_detail$/u, '_list'),
+            );
+          else if (name !== 'record')
+            slipAddress.searchParams.set(
+              name.replace('_get_', '_list_'),
+              value,
+            );
+        }
+        await w.visit(slipAddress.href);
+        const slips = await w.text();
+        t.diagnostic('technician slips: ' + slips);
+        assert.match(slips, /Job 1\/1/u);
+        assert.match(
+          slips,
+          /Job 1(?!\/)/u,
+          'the slip list does not name its job',
+        );
 
         // Unwatched, because refusal pages answer: what the role forbids.
         for (const forbidden of ['Customer bill', 'Customer receipt']) {

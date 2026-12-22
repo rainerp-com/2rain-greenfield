@@ -310,6 +310,7 @@ const suiteDefinitions = [
       'test/unit/visible-text.test.ts',
       'test/unit/web-surface-generic-styling-ratchet.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
+      'test/unit/withheld-list-names.test.ts',
       'test/unit/work-log-customize.test.ts',
       'test/unit/work-log-web.test.ts',
       'test/unit/workflow-condition-replay.test.ts',

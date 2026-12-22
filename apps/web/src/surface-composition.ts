@@ -52,6 +52,7 @@ import {
 import { compactCardFacts } from './compact-card.js';
 import { escapeHtml as h } from './html.js';
 import { moneyText } from './list-declaration.js';
+import { NAME_NOT_SHOWN, nameWithheld } from './withheld-names.js';
 import {
   DECIMAL_KINDS,
   admitsChoice,
@@ -210,10 +211,21 @@ export interface CompositionData {
   record: SemanticRecordDto;
   fields: Row;
   fieldsFailed: boolean;
+  /**
+   * SHARED-LISTS-2: a field holding a linked record's ID reads "not shown to
+   * you". The page opens; its tasks and its printed document are refused, as
+   * they are while its fields are unread.
+   */
+  fieldNamesWithheld?: true;
   children: {
     definition: SurfaceComposition['children'][number];
     rows: Row[];
     status: 'ready' | 'empty' | 'failed';
+    /**
+     * SHARED-LISTS-2: a name on its rows reads "not shown to you". The rows
+     * are shown; a task on them is refused, as it is while they are unread.
+     */
+    namesWithheld?: true;
     /** Why a section did not load: a failed read, or no company chosen yet. */
     error?: 'COMPOSITION_CHILD_FAILED' | 'QUERY_LEGAL_ENTITY_SCOPE_REQUIRED';
   }[];
@@ -429,14 +441,50 @@ function isRowLinkColumn(
 function rowLinkLabels(
   view: RequestRuntimeView,
   columns: SurfaceComposition['fields'],
+  /** Withheld label queries: their names are not asked for. */
+  withheld: ReadonlySet<string>,
 ) {
   return columns
-    .filter((column) => isRowLinkColumn(view, column))
+    .filter(
+      (column) =>
+        isRowLinkColumn(view, column) &&
+        !withheld.has(column.reference!.query.targetId),
+    )
     .map((column) => ({
       fieldId: column.reference!.labelField.targetId,
       queryId: column.reference!.query.targetId,
       relationId: column.field,
     }));
+}
+
+/**
+ * The queries that name the columns' linked records and that current policy
+ * withholds, asked once each before the rows are read (SHARED-LISTS-2).
+ */
+async function withheldNames(
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  scope: string | null,
+  columns: SurfaceComposition['fields'],
+): Promise<ReadonlySet<string>> {
+  const withheld = new Set<string>();
+  const asked = new Set<string>();
+  for (const column of columns) {
+    const queryId = column.reference?.query.targetId;
+    if (!queryId || asked.has(queryId)) continue;
+    asked.add(queryId);
+    if (
+      await nameWithheld(
+        view,
+        gateways.queryGateway,
+        queryId,
+        scope === null ? [] : [scope],
+        isRowLinkColumn(view, column) ? 'label' : 'query',
+      )
+    )
+      withheld.add(queryId);
+  }
+  return withheld;
 }
 
 /**
@@ -465,25 +513,35 @@ async function present(
   /**
    * Columns naming a relation of the record, such as an invoice's order. The
    * related record is read through its own get under current policy; one it
-   * withholds, or one that is gone, reads "—" rather than failing the page
-   * that can itself be read.
+   * withholds reads "not shown to you" and one that is gone reads "—",
+   * rather than failing the page that can itself be read.
    */
   related: ReadonlySet<string> = new Set(),
   /**
    * The record's own fields that hold another record's id, such as an item's
    * preferred location (REPLENISHMENT). One whose record is gone -- archived
-   * or removed -- reads "—"; one current policy withholds still fails the
-   * fields, as a Task's re-check of its context requires.
+   * or removed -- reads "—"; one current policy withholds reads "not shown
+   * to you" and is counted in `onWithheld`, so a Task's re-check of its
+   * context still refuses it.
    */
   absent: ReadonlySet<string> = new Set(),
   /** CUSTOMIZE-6 slice 2: the header of a line row, when it is one. */
   header?: SemanticRecordDto,
+  /** The name queries withheld from the person (`withheldNames`). */
+  withheld: ReadonlySet<string> = new Set(),
+  /** Told of each withheld name that is not a `related` one. */
+  onWithheld: () => void = () => undefined,
 ): Promise<Row> {
   const cells: Record<string, string> = {};
   for (const column of columns) {
     // LINE-ROWS-1: a row's own link, labelled by the target's List in the
     // same read under that List's policy and company scope.
     if (isRowLinkColumn(view, column)) {
+      if (withheld.has(column.reference!.query.targetId)) {
+        cells[column.columnId] = NAME_NOT_SHOWN;
+        onWithheld();
+        continue;
+      }
       const label = record.relationLabels?.[column.field]?.label ?? null;
       cells[column.columnId] =
         label === null
@@ -505,6 +563,14 @@ async function present(
             : displayFieldValue(view, record, column.field, value, header);
       continue;
     }
+    const notShown = () => {
+      cells[column.columnId] = NAME_NOT_SHOWN;
+      if (!related.has(column.field)) onWithheld();
+    };
+    if (withheld.has(column.reference.query.targetId)) {
+      notShown();
+      continue;
+    }
     let result: Awaited<ReturnType<typeof query>>;
     try {
       result = await query(
@@ -515,11 +581,8 @@ async function present(
         { recordId: value, includeArchived: false },
       );
     } catch (error) {
-      if (
-        related.has(column.field) &&
-        error instanceof SemanticQueryPolicyDeniedError
-      ) {
-        cells[column.columnId] = text(null);
+      if (error instanceof SemanticQueryPolicyDeniedError) {
+        notShown();
         continue;
       }
       throw error;
@@ -992,6 +1055,11 @@ export async function loadSurfaceComposition(
           column.reference ? [column.field] : [],
         ),
       ),
+      undefined,
+      await withheldNames(view, gateways, scope, composition.fields),
+      () => {
+        data.fieldNamesWithheld = true;
+      },
     );
     // TIME-TOTALS-1: a total of clocked time says that open clocks are not
     // counted, and reads "Hidden" (never 0) when the time is withheld.
@@ -1067,6 +1135,12 @@ export async function loadSurfaceComposition(
             },
           ]
         : null;
+      const withheld = await withheldNames(
+        view,
+        gateways,
+        scope,
+        definition.columns,
+      );
       let cursor: string | null = null;
       do {
         const result: ReturnType<
@@ -1081,7 +1155,7 @@ export async function loadSurfaceComposition(
               pageSize: registered.maximumResultCount,
               search: '',
               sort: definition.sort ?? [],
-              relationLabels: rowLinkLabels(view, definition.columns),
+              relationLabels: rowLinkLabels(view, definition.columns, withheld),
               ...(restriction ? { [restriction.key]: restriction.value } : {}),
               ...(fieldFilters ? { fieldFilters } : {}),
             },
@@ -1124,6 +1198,10 @@ export async function loadSurfaceComposition(
                 parent.value.source === 'record'
                 ? record
                 : undefined,
+              withheld,
+              () => {
+                child.namesWithheld = true;
+              },
             ),
           );
         if (
@@ -1652,7 +1730,7 @@ function taskRows(action: Action, data: CompositionData): Row[] {
   const child = data.children.find(
     (value) => value.definition.datasetId === rows.datasetId,
   );
-  if (!child || child.status !== 'ready') return [];
+  if (!child || child.status !== 'ready' || child.namesWithheld) return [];
   return child.rows.filter((row) =>
     rows.conditions.every((condition) =>
       holds(condition, withRow(data, rows.datasetId, row.record)),
@@ -1661,6 +1739,15 @@ function taskRows(action: Action, data: CompositionData): Row[] {
 }
 function applicable(action: Action, data: CompositionData): boolean {
   if (!action.navigate && !data.offeredActionIds.has(action.actionId))
+    return false;
+  // A task on rows with a withheld name is refused, so it is not offered.
+  if (
+    !action.navigate &&
+    data.children.some(
+      (child) =>
+        child.namesWithheld && child.definition.datasetId === action.datasetId,
+    )
+  )
     return false;
   if (
     action.datasetId &&
@@ -2450,7 +2537,10 @@ export function renderCompositionPrintDocument(
   );
   if (
     data.fieldsFailed ||
-    printed.some((child) => !child || child.status === 'failed')
+    data.fieldNamesWithheld ||
+    printed.some(
+      (child) => !child || child.status === 'failed' || child.namesWithheld,
+    )
   )
     return {
       complete: false,
@@ -3835,7 +3925,10 @@ async function submitTaskStage(
         );
         if (
           fresh.fieldsFailed ||
-          (fresh.children.some((child) => child.status === 'failed') &&
+          fresh.fieldNamesWithheld ||
+          (fresh.children.some(
+            (child) => child.status === 'failed' || child.namesWithheld,
+          ) &&
             !taskRunsWithoutSections(
               session.action,
               parsePinnedOperationCatalog(view.projections.operation.payload),

@@ -143,6 +143,7 @@ import {
   type LauncherRenderData,
 } from './surface-launcher.js';
 import {
+  columnNameWithheld,
   declaredCellText,
   declaredListParameters,
   declaredRowAction,
@@ -159,6 +160,7 @@ import {
   type DeclaredListState,
   type FieldPresenter,
 } from './list-declaration.js';
+import { NAME_NOT_SHOWN } from './withheld-names.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import type { QueryDiagnosticCode } from './message-catalog.js';
@@ -284,6 +286,11 @@ export interface SurfaceComponentRenderResult {
 export interface DeclaredListRenderData {
   readonly counts: Readonly<Record<string, number>>;
   readonly now: Date;
+  /**
+   * SHARED-LISTS-2: the label queries current policy withheld. Their columns
+   * read "not shown to you", and a sort, search or filter by one refuses.
+   */
+  readonly labelsWithheld?: ReadonlySet<string>;
   /**
    * The progress query current policy withheld from a List whose figures are
    * supplementary: they read "—", and a view that keeps open rows refuses.
@@ -1353,6 +1360,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
         present: (record, fieldId, value) =>
           figureBandLabel(context.surface.list!, fieldId, value) ??
           displayFieldValue(context.view, record, fieldId, value),
+        ...(data.declaredList.labelsWithheld
+          ? { labelsWithheld: data.declaredList.labelsWithheld }
+          : {}),
         progressWithheld: data.declaredList.progressWithheld ?? null,
         supplyWithheld: data.declaredList.supplyWithheld ?? null,
         recordLabel,
@@ -1384,6 +1394,14 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           context.surface.list,
           data.declaredList?.progressWithheld ?? null,
           data.declaredList?.supplyWithheld ?? null,
+        ) +
+        withheldNamesNote(
+          context.surface.list,
+          data.declaredList?.labelsWithheld,
+          data.declaredList && {
+            base: declaredListBase(context),
+            state: data.declaredList.state,
+          },
         )
       : '';
     return slotPanel(
@@ -6694,6 +6712,8 @@ export interface DeclaredListRenderInput {
   /** The request's instant: overdue dates are judged against its day. */
   readonly now: Date;
   readonly present: FieldPresenter;
+  /** The label queries current policy withheld (SHARED-LISTS-2). */
+  readonly labelsWithheld?: ReadonlySet<string>;
   /** The progress query current policy withheld; its figures read "—". */
   readonly progressWithheld: string | null;
   /** The supply query current policy withheld; its figures read "—". */
@@ -6777,6 +6797,49 @@ function withheldFiguresNote(
   return '';
 }
 
+/**
+ * SHARED-LISTS-2: says which linked names a List opens without, and that it
+ * cannot be sorted or searched by them. On a refused request it links to the
+ * same view without what was refused.
+ */
+function withheldNamesNote(
+  list: SurfaceList,
+  withheld: ReadonlySet<string> | undefined,
+  refused?: {
+    readonly base: URLSearchParams;
+    readonly state: DeclaredListState;
+  },
+): string {
+  const names = withheld
+    ? orderedColumns(list)
+        .filter((column) => columnNameWithheld(column, withheld))
+        .map((column) => column.label)
+    : [];
+  if (names.length === 0) return '';
+  const several = names.length > 1;
+  const series = several
+    ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`
+    : names[0]!;
+  const narrowed =
+    refused &&
+    (refused.state.search !== '' ||
+      refused.state.sortIsExplicit ||
+      refused.state.referenceScope !== undefined);
+  const open = narrowed
+    ? ` <a href="${escapeHtml(
+        `/?${declaredListParameters(refused.state, refused.base, {
+          page: 1,
+          referenceScope: undefined,
+          search: '',
+          sortIsExplicit: false,
+        }).toString()}`,
+      )}">Show this list without searching or sorting</a>`
+    : '';
+  return `<p class="muted" data-list-names-withheld>${escapeHtml(
+    `${series} ${several ? 'are' : 'is'} ${NAME_NOT_SHOWN}, so this list cannot be searched, or sorted by ${several ? 'them' : 'it'}.`,
+  )}${open}</p>`;
+}
+
 /** Saved-view tabs; counts are server counts of each view under the current search and filters. */
 function renderDeclaredListViews(
   list: SurfaceList,
@@ -6833,7 +6896,17 @@ function listExportControl(
 
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const { list, state, coverage, base } = input;
-  const columns = orderedColumns(list, state.viewId);
+  const labelsWithheld = input.labelsWithheld ?? new Set<string>();
+  // A withheld name is no order to offer: the rows' order would tell it.
+  const columns = orderedColumns(list, state.viewId).map((column) =>
+    columnNameWithheld(column, labelsWithheld)
+      ? { ...column, sortable: false }
+      : column,
+  );
+  const cellText = (
+    column: (typeof columns)[number],
+    record: SemanticRecordDto,
+  ) => declaredCellText(column, record, input.present, labelsWithheld);
   const activeView = list.views.find((view) => view.viewId === state.viewId);
   const titleColumn =
     columns.find((column) => column.role === 'title') ?? columns[0]!;
@@ -6963,7 +7036,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     ).length +
     (state.referenceScope !== undefined ? 1 : 0);
   const exportControl = listExportControl(list, input, state, base, coverage);
-  const controls = `<details class="list-filter" data-list-filter${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
+  const controls = `<details class="list-filter" data-list-filter${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}${labelsWithheld.size > 0 ? '' : `<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>`}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
   // What the view says about itself (who it is filtered to, what it is pinned
   // to) and Export stay outside the disclosure: a phone that never opens
   // Filter still reads why a List is empty and can still export it.
@@ -7095,7 +7168,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       const cells = values
         .map((value) => {
           const { column, late, tone, role } = value;
-          const text = declaredCellText(column, record, input.present);
+          const text = cellText(column, record);
           const pill = tone ? tonePill(tone) : '';
           const card =
             list.compact === 'scrollTable'
@@ -7133,6 +7206,9 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           // A holding tone rule follows -- among them what the row is short
           // of now, which the List's supply declares (SUPPLY-WARNINGS).
 
+          if (columnNameWithheld(column, labelsWithheld))
+            return `<td ${label}><span class="muted" data-name-withheld>${escapeHtml(text ?? '')}</span>${pill}</td>`;
+
           const refused =
             text === null
               ? (input.chargeRefusal?.(record, column) ?? null)
@@ -7146,8 +7222,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
         })
         .join('');
       const title =
-        declaredCellText(titleColumn, record, input.present) ??
-        record.recordId.slice(0, 8);
+        cellText(titleColumn, record) ?? record.recordId.slice(0, 8);
       const rowTone = judged?.row
         ? ` data-row-tone="${judged.row.tone}" data-tone-rule="${escapeHtml(judged.row.ruleId)}"`
         : '';
@@ -7187,11 +7262,9 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     ? ` data-list-anchor="${escapeHtml(startOfTodayUtc(input.now).toISOString())}"`
     : '';
   // Figures withheld by current policy are said once, above the rows.
-  const withheld = withheldFiguresNote(
-    list,
-    input.progressWithheld,
-    input.supplyWithheld,
-  );
+  const withheld =
+    withheldFiguresNote(list, input.progressWithheld, input.supplyWithheld) +
+    withheldNamesNote(list, input.labelsWithheld);
   // A rule that could not be judged on some row says so quietly, once.
   const toneNote = unavailable.size
     ? `<p class="muted list-tone-note" data-tone-unavailable="${escapeHtml([...unavailable].join(' '))}">Some colour rules could not be judged for every row: ${escapeHtml(

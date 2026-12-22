@@ -20,8 +20,10 @@ import {
   readDeclaredListState,
   orderedColumns,
   declaredCellText,
+  needsWithheldName,
   startOfTodayUtc,
 } from './list-declaration.js';
+import { withheldListNames } from './withheld-names.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import {
   readCompiledSurfaceDataBinding,
@@ -54,6 +56,8 @@ export interface LauncherTile {
     readonly rows:
       | readonly { readonly record: SemanticRecordDto; readonly href: string }[]
       | null;
+    /** The label queries withheld from the person (SHARED-LISTS-2). */
+    readonly withoutLabels: ReadonlySet<string>;
   };
 }
 
@@ -110,8 +114,19 @@ export async function launcherMetrics(
       target.list,
       new URL(href, 'http://launcher.local'),
     );
+    const withoutLabels = await withheldListNames(
+      view,
+      queryGateway,
+      target.list,
+      scope && company ? [company] : [],
+    );
+    if (
+      needsWithheldName(target.list, state, state.viewId, withoutLabels, false)
+    )
+      continue;
     const args = declaredListArguments(target.list, state, {
       mode: 'count',
+      withoutLabels,
       now,
       queryId: binding.query.queryId,
       scopeArguments: scope ? { [scope]: company } : {},
@@ -214,6 +229,12 @@ export async function launcherDigest(
       const binding = readCompiledSurfaceDataBinding(view, surface);
       const scope = binding.query.legalEntityScope?.operand.parameterId;
       if (scope && !company) continue;
+      const withoutLabels = await withheldListNames(
+        view,
+        queryGateway,
+        list,
+        scope && company ? [company] : [],
+      );
       const page = recordPage(surface);
       const pageParameter = page ? companyParameterFor(view, page) : null;
       const columns = orderedColumns(list);
@@ -241,8 +262,11 @@ export async function launcherDigest(
           list,
           new URL(`http://launcher.local/?${parameters.toString()}`),
         );
+        if (needsWithheldName(list, state, state.viewId, withoutLabels))
+          return null;
         const args = declaredListArguments({ ...list, pageSize: size }, state, {
           mode: 'page',
+          withoutLabels,
           now,
           pageOffset,
           queryId: binding.query.queryId,
@@ -281,12 +305,15 @@ export async function launcherDigest(
         return {
           kind: surface.label,
           title:
-            (title && declaredCellText(title, record, present)) ??
+            (title &&
+              declaredCellText(title, record, present, withoutLabels)) ??
             record.recordId.slice(0, 8),
           href: page ? `/?${parameters.toString()}` : null,
           date: declaredCellText(date, record, present) ?? '',
           instant,
-          status: status ? declaredCellText(status, record, present) : null,
+          status: status
+            ? declaredCellText(status, record, present, withoutLabels)
+            : null,
           statusRole:
             status?.statusRoles?.find(
               (entry) => entry.value === record.values[status.field],
@@ -395,8 +422,13 @@ export async function firstListRecord(
       `http://launcher.local/?${new URLSearchParams({ surface: surface.surfaceId }).toString()}`,
     ),
   );
+  // SHARED-LISTS-2: a linked name the person may not read is left out, so it
+  // never reads as "no record yet".
+  const withoutLabels = await withheldListNames(view, queryGateway, list, []);
+  if (needsWithheldName(list, state, state.viewId, withoutLabels)) return null;
   const args = declaredListArguments({ ...list, pageSize: 1 }, state, {
     mode: 'page',
+    withoutLabels,
     now,
     pageOffset: 0,
     queryId,
@@ -508,8 +540,10 @@ export function companyParameterFor(
  * tile still opens its List, which says why.
  *
  * A tile whose count the principal may not read -- the List's query, or any
- * query its count reads (progress, supply, labels), ineligible under current
- * policy -- is left out (SPEED-1, orchestrator ruling): asked first by
+ * query its count reads (progress, supply), ineligible under current policy
+ * -- is left out (SPEED-1, orchestrator ruling). A withheld link name is not
+ * asked for, as the List itself opens without it (SHARED-LISTS-2), unless the
+ * view narrows by it. Eligibility is asked first by
  * the gateway's non-recording eligibility check, so a queue the person cannot
  * open never writes a denial on every page view, and a failed denial record
  * can never fail a page over its queues. `counted` limits which tiles are
@@ -553,8 +587,23 @@ export async function launcherTiles(
             list,
             new URL(`http://launcher.local/?${parameters.toString()}`),
           );
+          const withoutLabels = await withheldListNames(
+            view,
+            queryGateway,
+            list,
+            scope && company ? [company] : [],
+          );
+          const narrowedByName = needsWithheldName(
+            list,
+            state,
+            state.viewId,
+            withoutLabels,
+            false,
+          );
+          if (narrowedByName && omitIneligible) continue;
           const listArguments = declaredListArguments(list, state, {
             mode: 'count',
+            withoutLabels,
             now,
             queryId: binding.query.queryId,
             scopeArguments: scope ? { [scope]: company } : {},
@@ -582,7 +631,7 @@ export async function launcherTiles(
                 candidate.surfaceId === tile.preview!.recordSurface,
             )!;
             const targetParameter = companyParameterFor(view, page);
-            preview = { list, viewId: state.viewId, rows: null };
+            preview = { list, viewId: state.viewId, rows: null, withoutLabels };
             const result = requireSharedListResult(
               await queryGateway.invoke(view, {
                 arguments: declaredListArguments(
@@ -590,6 +639,7 @@ export async function launcherTiles(
                   state,
                   {
                     mode: 'page',
+                    withoutLabels,
                     now,
                     queryId: binding.query.queryId,
                     scopeArguments: scope ? { [scope]: company } : {},
@@ -603,6 +653,7 @@ export async function launcherTiles(
             preview = {
               list,
               viewId: state.viewId,
+              withoutLabels,
               rows: result.records.map((record) => {
                 const parameters = new URLSearchParams({
                   surface: page.surfaceId,
@@ -779,7 +830,12 @@ export function renderLauncherTiles(
                     `<tr data-record-id="${h(record.recordId)}">${columns
                       .map((column) => {
                         const value = h(
-                          declaredCellText(column, record, present) ?? '—',
+                          declaredCellText(
+                            column,
+                            record,
+                            present,
+                            preview.withoutLabels,
+                          ) ?? '—',
                         );
                         return `<td data-column-label="${h(column.label)}">${column.role === 'title' ? `<a class="record-link" href="${h(href)}">${value}</a>` : value}</td>`;
                       })
@@ -789,7 +845,11 @@ export function renderLauncherTiles(
       return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">View queue</a></header>${body}</section>`;
     })
     .join('');
-  return `${data.starter ? starterInvitePanel(data.starter) : ''}<nav class="launcher-tiles" aria-label="${h(surface.label)}"><ul>${data.tiles
+  const starter = data.starter ? starterInvitePanel(data.starter) : '';
+  // Every tile left out: the page says so instead of showing nothing.
+  if (data.tiles.length === 0 && !data.metrics?.length)
+    return `${starter}<p class="launcher-empty" role="status" data-launcher-nothing>Nothing here for your role yet. Use the menu.</p>`;
+  return `${starter}<nav class="launcher-tiles" aria-label="${h(surface.label)}"><ul>${data.tiles
     .map(
       (tile) =>
         `<li><a class="launcher-tile" href="${h(tile.href)}" data-launcher-tile="${h(tile.tileId)}"><strong class="launcher-tile__label">${declaredIcon(icons.get(tile.tileId)) ? `<span class="nav-icon" aria-hidden="true">${declaredIcon(icons.get(tile.tileId))}</span>` : ''}${h(tile.label)}</strong>${tile.count === null ? '' : `<span class="launcher-tile__count" data-launcher-count>${String(tile.count)}</span>`}${tile.viewLabel ? `<span class="launcher-tile__view">${h(tile.viewLabel)}</span>` : ''}<span class="launcher-tile__description">${h(tile.description)}</span></a></li>`,
