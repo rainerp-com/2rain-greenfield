@@ -145,6 +145,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   // and a mark, and a refusal means the choice itself is wrong.
   CUSTOMIZE_PERMISSION_BY_NAME_INVALID: false,
   CUSTOMIZE_LABOUR_COST_INVALID: false,
+  // MENU-VISIBILITY-1: a list named twice or on the wrong side is corrected.
+  CUSTOMIZE_MENU_VISIBILITY_INVALID: true,
 };
 
 test('(b) a drafted outcome is accepted', () => {

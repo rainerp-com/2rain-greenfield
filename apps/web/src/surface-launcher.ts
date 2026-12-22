@@ -3,6 +3,7 @@ import type {
   SurfaceLauncher,
   SurfaceList,
 } from '../../../packages/canonical-model/src/index.js';
+import { isMenuHidden } from '../../../packages/canonical-model/src/menu-visibility.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -174,6 +175,25 @@ const DIGEST_DUE_PAGE = 25;
 const DIGEST_DUE_PAGES = 8;
 
 /**
+ * MENU-VISIBILITY-1: the queues a launcher draws, asked at every read of its
+ * tiles: the page, its digest and previews, the counts and the sidebar. A
+ * queue follows its list: it is not drawn or read while a reviewed change
+ * hides the list from the menu, and returns with it. The queue's own
+ * declaration is unchanged.
+ */
+export function launcherQueues(
+  launcher: SurfaceLauncher,
+  surfaces: readonly CompiledSurfaceDefinition[],
+): SurfaceLauncher['tiles'] {
+  const hidden = new Set(
+    surfaces.filter(isMenuHidden).map((surface) => surface.surfaceId),
+  );
+  return hidden.size
+    ? launcher.tiles.filter((tile) => !hidden.has(tile.surface))
+    : launcher.tiles;
+}
+
+/**
  * Reads Today's digest through each tile's List query, under the request's
  * policy and company, after the same eligibility check its count makes. No
  * new read: a List the person may not read contributes nothing.
@@ -198,7 +218,7 @@ export async function launcherDigest(
   const today = startOfTodayUtc(now).getTime();
   const horizon = today + DIGEST_DAYS * 86_400_000;
   const seen = new Set<string>();
-  const tiles = [...launcher.tiles].sort(
+  const tiles = [...launcherQueues(launcher, surfaces)].sort(
     (left, right) => left.orderKey - right.orderKey,
   );
   for (const tile of tiles) {
@@ -459,7 +479,7 @@ export async function launcherTiles(
   omitIneligible = true,
   includePreviews = false,
 ): Promise<readonly LauncherTile[]> {
-  const ordered = [...launcher.tiles].sort(
+  const ordered = [...launcherQueues(launcher, surfaces)].sort(
     (left, right) =>
       left.orderKey - right.orderKey ||
       (left.tileId < right.tileId ? -1 : left.tileId > right.tileId ? 1 : 0),

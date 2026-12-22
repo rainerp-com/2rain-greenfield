@@ -111,6 +111,7 @@ export interface WorkflowCallSpec {
 
 export type Expectation =
   | StaffRoleExpectation
+  | MenuVisibilityExpectation
   | { readonly outcome: 'resourceBlock'; readonly blocked: readonly string[] }
   | {
       readonly outcome: 'resourceEligibility';
@@ -309,6 +310,14 @@ export type Expectation =
       /** The report must be one row per line. */
       readonly grain?: 'line';
     };
+
+export type MenuVisibilityExpectation = {
+  /** MENU-VISIBILITY-1: one menu change naming exactly these lists. */
+  readonly outcome: 'menuVisibility';
+  /** Surface locals (after `northstar.app:`), the exact choice. */
+  readonly hide: readonly string[];
+  readonly show: readonly string[];
+};
 
 export type StaffRoleExpectation = {
   /** ROLE-PUBLISH-SIGNED-1: one staff role named like `label`, exactly these. */
@@ -689,6 +698,19 @@ export const BUILD_CASES: readonly BuildCase[] = [
         'permission.inventory_transaction_create',
         'permission.inventory_transaction_read',
       ],
+    },
+  },
+  {
+    // MENU-VISIBILITY-1: scored like every drafted kind, with no exception.
+    id: 'MV01',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'We never use counter sales or purchase orders. Take both lists out of the menu for everyone, but keep the records.',
+    expect: {
+      outcome: 'menuVisibility',
+      hide: ['surface.counter_sale_list', 'surface.purchase_order_list'],
+      show: [],
     },
   },
   {
@@ -3605,6 +3627,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   const e = c.expect;
   if (e.outcome === 'workflow') return ['saveWorkflow'];
   if (e.outcome === 'staffRole') return ['saveStaffRole'];
+  if (e.outcome === 'menuVisibility') return ['saveMenuVisibility'];
   if (e.outcome === 'board') return ['addBoardViewRevision'];
   if (e.outcome === 'calendar') return ['addCalendarViewRevision'];
   if (e.outcome === 'bookingSet' || e.outcome === 'bookingSetRefused')

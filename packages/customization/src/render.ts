@@ -3,6 +3,11 @@ import {
   BY_NAME_SENTENCE,
 } from './apply/declare-permission-by-name.js';
 import {
+  MENU_HIDING_SENTENCE,
+  menuVisibilityOffers,
+} from './apply/menu-visibility.js';
+import type { MenuListChoice } from './change-kinds/save-menu-visibility.js';
+import {
   bookingDetailIds,
   bookingWindowIds,
 } from './resource-rows-revision.js';
@@ -1726,6 +1731,7 @@ export function renderReleaseDiff(input: {
   }
 
   lines.push(...staffRoleLines(from, to));
+  lines.push(...menuLines(from, to));
 
   const newEntities = new Set(
     added('entityDefinition').map((c) => c.subjectId),
@@ -3432,6 +3438,41 @@ function lineFillChangeSentences(
     );
   }
   return out;
+}
+
+/**
+ * MENU-VISIBILITY-1: the reviewer reads which lists leave or return to the
+ * menu and the queues that go with them, by name, and that access is
+ * unchanged. A list added hidden or removed while hidden is not a menu change.
+ */
+function menuLines(from: DiffDefinition, to: DiffDefinition): string[] {
+  const hidden = (definition: DiffDefinition) =>
+    menuVisibilityOffers(definition as unknown as Json)[0]?.hidden ?? [];
+  const before = new Map(hidden(from).map((entry) => [entry.surfaceId, entry]));
+  const after = new Map(hidden(to).map((entry) => [entry.surfaceId, entry]));
+  const live = (definition: DiffDefinition, id: string) =>
+    definition.surfaces.some(
+      (surface) => surface.surfaceId === id && surface.lifecycle !== 'retired',
+    );
+  const queues = (entry: MenuListChoice) =>
+    entry.queues.length ? `, with the queues ${entry.queues.join(', ')}` : '';
+  const leaves = [...after.values()].filter(
+    (entry) => !before.has(entry.surfaceId),
+  );
+  const returns = [...before.values()].filter(
+    (entry) => !after.has(entry.surfaceId) && live(to, entry.surfaceId),
+  );
+  return [
+    ...leaves.map(
+      (entry) =>
+        `Hides “${entry.label}” from the menu for everyone, in every company${queues(entry)}.`,
+    ),
+    ...returns.map(
+      (entry) =>
+        `Shows “${entry.label}” in the menu again for everyone, in every company${queues(entry)}.`,
+    ),
+    ...(leaves.length ? [MENU_HIDING_SENTENCE] : []),
+  ];
 }
 
 /**

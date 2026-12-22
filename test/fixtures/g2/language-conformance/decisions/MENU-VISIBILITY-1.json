@@ -1,0 +1,10 @@
+{
+  "packet": "MENU-VISIBILITY-1",
+  "rationale": {
+    "unobserved": "MENU-VISIBILITY-1 adds the optional workspace menuHidden key (absent means listed, only true is stored); the shared relation-scope case has no hidden list, and the menu rule, reader rung, landing and queues are observed in test/unit/menu-visibility.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].workspace.menuHidden",
+    "authoredLanguage:$.surfaces[].workspace.menuHidden.$presence"
+  ]
+}

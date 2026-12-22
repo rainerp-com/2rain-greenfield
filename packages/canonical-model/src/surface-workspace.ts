@@ -255,6 +255,12 @@ export function validateSurfaceWorkspaces(
           surface.surfaceId,
           'a navigation module names another declared module of a navigation List',
         );
+      // MENU-VISIBILITY-1: only a menu destination can be hidden from it.
+      if (workspace.menuHidden && workspace.membership === 'contextual')
+        fail(
+          surface.surfaceId,
+          'only a navigation List or launcher Task can be hidden from the menu',
+        );
       if (workspace.ownerSurfaceId) {
         const owner = surfaces.get(workspace.ownerSurfaceId);
         if (

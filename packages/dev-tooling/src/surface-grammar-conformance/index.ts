@@ -2,6 +2,7 @@ import {
   STATUS_ROLES,
   SURFACE_ARCHETYPES,
   SURFACE_SLOTS,
+  isMenuSurface,
 } from '@north-star/canonical-model';
 
 type SurfaceArchetype = (typeof SURFACE_ARCHETYPES)[number];
@@ -46,6 +47,7 @@ export interface ConformanceSurface {
   readonly surfaceRole?: string | null;
   readonly workspace?: {
     readonly membership: 'contextual' | 'operational' | 'setup';
+    readonly menuHidden?: true | undefined;
   } | null;
 }
 
@@ -272,7 +274,7 @@ export function checkSurfaceGrammarConformance(
     navigation,
   );
   const expectedNavigationSurfaceIds = active
-    .filter(isNavigationSurface)
+    .filter(isMenuSurface)
     .map((surface) => surface.surfaceId)
     .sort();
   const observedNavigationSurfaceIds = navigation
@@ -342,7 +344,7 @@ function topLevelNavigationEntryIds(
 ): string[] {
   return navigation
     ? navigation.entries.map((entry) => entry.navigationId)
-    : active.filter(isNavigationSurface).map((surface) => surface.surfaceId);
+    : active.filter(isMenuSurface).map((surface) => surface.surfaceId);
 }
 
 function navigationSurfaceIds(entry: ConformanceNavigationEntry): string[] {
@@ -351,20 +353,13 @@ function navigationSurfaceIds(entry: ConformanceNavigationEntry): string[] {
     : entry.children.flatMap(navigationSurfaceIds);
 }
 
-function isNavigationSurface(surface: ConformanceSurface): boolean {
-  // Product navigation is workflow-scoped: List is an entity entry and its
-  // Record and form siblings stay reachable from within it. A typed contextual
-  // workspace surface is reached from its owner or a deep link and therefore
-  // does not become a database-style menu entry. Home and Task are direct
-  // shell entries because neither has an in-surface parent route.
-  if (surface.workspace?.membership === 'contextual') return false;
-  return (
-    surface.surfaceRole === 'list' ||
-    (surface.archetype === 'list' && surface.surfaceRole == null) ||
-    (surface.archetype === 'home' && surface.surfaceRole == null) ||
-    (surface.archetype === 'task' && surface.surfaceRole == null)
-  );
-}
+// Product navigation is workflow-scoped: List is an entity entry and its
+// Record and form siblings stay reachable from within it. A typed contextual
+// workspace surface is reached from its owner or a deep link and therefore
+// does not become a database-style menu entry. Home and Task are direct
+// shell entries because neither has an in-surface parent route. A list a
+// reviewed change hid leaves the menu (MENU-VISIBILITY-1). The rule is
+// `isMenuSurface`, the one the compiler and the runtime ask.
 
 export function checkProductSurfaceGrammarRatchet(
   observations: readonly ProductSurfaceGrammarObservation[],

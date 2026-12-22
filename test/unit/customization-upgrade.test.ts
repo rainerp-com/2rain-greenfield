@@ -1523,6 +1523,21 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: DOCGEN.inspection,
   },
+  // MENU-VISIBILITY-1: a list the destination removed needs nothing, so what
+  // conflicts is a destination where the hidden list is the only one left.
+  saveMenuVisibility: (() => {
+    const orders = id('surface.sales_order_list');
+    const conflict = structuredClone(base);
+    for (const surface of conflict.surfaces as Base[])
+      if (surface.surfaceRole === 'list' && surface.surfaceId !== orders)
+        surface.lifecycle = 'retired';
+    return {
+      conflict,
+      change: { kind: 'saveMenuVisibility', hide: [orders], show: [] },
+      code: 'INCOMPATIBLE_TYPE',
+      subject: orders,
+    };
+  })(),
   // LABOUR-COST-1: a destination that retired the marked permission names it.
   declarePermissionByName: (() => {
     const read = id('permission.custom_repair_order_read');

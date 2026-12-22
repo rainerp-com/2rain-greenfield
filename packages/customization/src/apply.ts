@@ -553,7 +553,11 @@ function chainDecisions(
           (isBookingRule(patch) && retiredRules.has(patch)) ||
           (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)) ||
           (patch.kind === 'declareBookableResource' &&
-            retiredResources.has(patch));
+            retiredResources.has(patch)) ||
+          // MENU-VISIBILITY-1: replayed on another platform version, a list
+          // that version removed needs nothing.
+          (patch.kind === 'saveMenuVisibility' &&
+            origin?.differentBase === true);
         return check ? { check, identityOnly } : { identityOnly };
       },
     ),

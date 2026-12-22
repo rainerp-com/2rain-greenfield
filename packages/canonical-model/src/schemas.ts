@@ -1382,6 +1382,12 @@ export const SurfaceWorkspaceSchema = z.strictObject({
   navigationModuleId: CanonicalIdSchema.optional(),
   /** The destination's navigation icon (LOOK-1). Optional v6 key. */
   icon: NavigationIconSchema.optional(),
+  /**
+   * MENU-VISIBILITY-1: a reviewed change took this destination out of the
+   * menu. Absent means listed; never false, never defaulted. Placement only,
+   * never access. Optional v6 key (ADR-0047 §7).
+   */
+  menuHidden: z.literal(true).optional(),
   entry: z
     .strictObject({
       companyQueryId: CanonicalIdSchema,

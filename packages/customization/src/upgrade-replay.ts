@@ -22,6 +22,7 @@ import { retypedCalculatedDisplayField } from '../../canonical-model/src/calcula
 import { retypedFormulaRule } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
   canonicalize,
+  landingLauncherId,
   normalizeApplicationPackage,
   type VersionedNormalizedApplicationPackage,
   type LayoutDefinition,
@@ -847,6 +848,18 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // MENU-VISIBILITY-1: a missing list never refuses, so what is left is the
+  // opening page or the last list: the menu itself no longer takes the choice.
+  if (patch.kind === 'saveMenuVisibility')
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject:
+        patch.hide.find((id) => id === landingLauncherId(target)) ??
+        patch.hide[0] ??
+        patch.show[0]!,
+      expected: { hide: patch.hide, show: patch.show },
+      observed: outcome.message,
+    };
   // CHANGE-KIND-SCAFFOLD-1: a descriptor kind that names one record type.
   const replayEntity = changeKindDescriptor(patch.kind)?.replayEntity;
   if (replayEntity) {
@@ -1022,6 +1035,8 @@ export function replayCustomizationPatches(
         // checked by identity only: the old rules it carries never refuse.
         const identityOnly =
           retiredBooking ||
+          // MENU-VISIBILITY-1: a hidden list the update removed needs nothing.
+          patch.kind === 'saveMenuVisibility' ||
           ((patch.kind === 'addReportRevision' ||
             patch.kind === 'addMeasureRevision') &&
             pastReports.has(patch.revisionId)) ||

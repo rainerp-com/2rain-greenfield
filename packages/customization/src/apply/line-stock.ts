@@ -1439,6 +1439,7 @@ function relabel(work: Json, entityId: string, local: string, label: string) {
     // Reached from the record's panel, never from the menu (§4.2 item 10).
     if (workspace) {
       delete workspace.navigationModuleId;
+      delete workspace.menuHidden;
       workspace.membership = 'contextual';
     }
   }

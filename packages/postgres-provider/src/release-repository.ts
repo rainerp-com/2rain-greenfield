@@ -127,6 +127,10 @@ import {
 } from '../../canonical-model/src/posting-rule.js';
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
+import {
+  MENU_VISIBILITY_SURFACE_READER,
+  isMenuHidden,
+} from '../../canonical-model/src/menu-visibility.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
   REPORT_ANALYSIS_READER,
@@ -864,6 +868,23 @@ function verifyCompiledRelease(
     throw integrity(
       'LIST_FILTER_READER_MISMATCH',
       'The list-filter declaration and surface reader floor disagree.',
+    );
+  // MENU-VISIBILITY-1: a hidden list needs the reader that leaves it out of
+  // the menu; an older reader would list it again.
+  const hidesMenuLists =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.surfaces) &&
+    layoutDefinition.surfaces.some(
+      (surface: unknown) => isRecord(surface) && isMenuHidden(surface),
+    );
+  if (
+    hidesMenuLists
+      ? surfaceFloor < MENU_VISIBILITY_SURFACE_READER
+      : surfaceFloor === MENU_VISIBILITY_SURFACE_READER
+  )
+    throw integrity(
+      'MENU_VISIBILITY_READER_MISMATCH',
+      'The hidden-list declaration and surface reader floor disagree.',
     );
   if (
     hasOpenItemAccounts(layoutDefinition)

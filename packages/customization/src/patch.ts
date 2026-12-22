@@ -36,6 +36,7 @@ import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { LabourCostPatch } from './change-kinds/declare-labour-cost.js';
 import { PermissionByNamePatch } from './change-kinds/declare-permission-by-name.js';
+import { MenuVisibilityPatch } from './change-kinds/save-menu-visibility.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
 import {
@@ -653,6 +654,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   TimelineViewRevisionSchema,
   PermissionByNamePatch,
   LabourCostPatch,
+  MenuVisibilityPatch,
   BookingSetPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,

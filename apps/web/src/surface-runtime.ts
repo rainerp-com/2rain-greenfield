@@ -8,6 +8,7 @@ import {
   type ChargeSourceValues,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
+import { isMenuSurface } from '../../../packages/canonical-model/src/menu-visibility.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { TimeClockPageGateway } from './time-clock.js';
 import type { ViewerPageGateway } from './work-log.js';
@@ -110,6 +111,7 @@ import { documentEditor } from './document-editor.js';
 import {
   companyParameterFor,
   launcherMetrics,
+  launcherQueues,
   launcherDigest,
   launcherTiles,
   loadDeclaredListCounts,
@@ -2933,7 +2935,7 @@ async function declaredListData(
     )?.launcher;
     const queues = queueCountsFor(view);
     const countedQueues = launcher
-      ? countedQueueTileIds(launcher)
+      ? countedQueueTileIds(launcher, manifest.surfaces)
       : new Set<string>();
     const unfiltered =
       !state.search &&
@@ -5087,6 +5089,8 @@ function surfaceContent(body: string): string {
  * Where a person lands with no page asked for (LOOP-1): the first launcher in
  * navigation order -- a page of the day's work with its counts, never an
  * empty list -- else navigation's first destination, else the first surface.
+ * With few lists left the compiled tree is null and the menu is the flat list
+ * the shell draws, so both are read the same way (MENU-VISIBILITY-1).
  */
 function landingSurface(
   navigation: CompiledNavigationTree | null,
@@ -5102,7 +5106,7 @@ function landingSurface(
       if (surface) destinations.push(surface);
     }
   };
-  navigation?.entries.forEach(visit);
+  navigationEntries(surfaces, navigation).forEach(visit);
   return (
     destinations.find((surface) => surface.launcher) ??
     destinations[0] ??
@@ -7829,7 +7833,9 @@ function renderWorkQueues(
     workspaceContext?.preservedParameters.find(
       ([name]) => name === 'view',
     )?.[1] ?? null;
-  const tiles = [...(launcher.launcher?.tiles ?? [])].sort(
+  const tiles = [
+    ...(launcher.launcher ? launcherQueues(launcher.launcher, surfaces) : []),
+  ].sort(
     (left, right) =>
       left.orderKey - right.orderKey ||
       (left.tileId < right.tileId ? -1 : left.tileId > right.tileId ? 1 : 0),
@@ -8096,7 +8102,7 @@ function navigationEntries(
 ): readonly CompiledNavigationEntry[] {
   return (
     navigation?.entries ??
-    surfaces.filter(isNavigationSurface).map((surface) => ({
+    surfaces.filter(isMenuSurface).map((surface) => ({
       kind: 'navigationSurface' as const,
       surfaceId: surface.surfaceId,
     }))
@@ -8159,16 +8165,6 @@ function navigationLabel(surface: CompiledSurfaceDefinition): string {
   return surface.surfaceRole === 'list'
     ? surface.label.replace(/\s+list$/i, '')
     : surface.label;
-}
-
-function isNavigationSurface(surface: CompiledSurfaceDefinition): boolean {
-  return surface.workspace
-    ? surface.workspace.membership !== 'contextual'
-    : surface.surfaceRole === 'list' ||
-        (surface.surfaceRole === null &&
-          (surface.archetype === 'list' ||
-            surface.archetype === 'home' ||
-            surface.archetype === 'task'));
 }
 
 /**
@@ -8255,9 +8251,10 @@ const loadedQueueCounts = new WeakMap<
 /** The bounded queues whose counts the batched loader actually reads. */
 function countedQueueTileIds(
   launcher: NonNullable<CompiledSurfaceDefinition['launcher']>,
+  surfaces: readonly CompiledSurfaceDefinition[],
 ): ReadonlySet<string> {
   return new Set(
-    [...launcher.tiles]
+    [...launcherQueues(launcher, surfaces)]
       .sort(
         (left, right) =>
           left.orderKey - right.orderKey ||
@@ -8284,7 +8281,7 @@ async function loadQueueCounts(
   // day's queues. Without one, a page shows none.
   const launcher = landingSurface(navigation, surfaces)?.launcher;
   if (!launcher) return;
-  const counted = countedQueueTileIds(launcher);
+  const counted = countedQueueTileIds(launcher, surfaces);
   // Every tile is checked for eligibility (without a read or a denial); the
   // first three are counted. A tile left out is a queue not shown.
   const tiles = await launcherTiles(

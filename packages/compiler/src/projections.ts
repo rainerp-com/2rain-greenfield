@@ -238,6 +238,11 @@ import {
   RETIRED_SIGNATURE_SURFACE_READER,
   SIGNATURE_SURFACE_READER,
 } from '../../canonical-model/src/documents.js';
+import {
+  MENU_VISIBILITY_SURFACE_READER,
+  isMenuHidden,
+  isMenuSurface,
+} from '../../canonical-model/src/menu-visibility.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../canonical-model/src/surface-workspace.js';
 import type { compileDocuments } from './documents.js';
 import {
@@ -2108,6 +2113,8 @@ function surfaceManifestPayload(
     )
       ? LIST_FILTER_SURFACE_READER
       : 0,
+    // MENU-VISIBILITY-1: an older reader would still list a hidden list.
+    original.surfaces.some(isMenuHidden) ? MENU_VISIBILITY_SURFACE_READER : 0,
     original.entities.some(
       (entity) => 'reportSource' in entity && entity.reportSource,
     )
@@ -2805,7 +2812,7 @@ function surfaceNavigationTree(
   readonly kind: 'navigationTree';
 } | null {
   const navigationSurfaces = packageRevision.surfaces.filter(
-    (surface) => surface.lifecycle === 'active' && isNavigationSurface(surface),
+    (surface) => surface.lifecycle === 'active' && isMenuSurface(surface),
   );
   if (navigationSurfaces.length <= MAX_PRIMARY_NAVIGATION_ENTRIES) return null;
 
@@ -2851,18 +2858,6 @@ function surfaceNavigationTree(
           },
         ];
   return { entries, kind: 'navigationTree' };
-}
-
-function isNavigationSurface(
-  surface: NormalizedApplicationPackage['surfaces'][number],
-): boolean {
-  return 'workspace' in surface && surface.workspace
-    ? (surface.workspace as { membership: string }).membership !== 'contextual'
-    : surface.surfaceRole === 'list' ||
-        (surface.surfaceRole === undefined &&
-          (surface.archetype === 'list' ||
-            surface.archetype === 'home' ||
-            surface.archetype === 'task'));
 }
 
 function reportingPayload(

@@ -121,6 +121,8 @@ const KIND_EFFECTS: Readonly<
   declarePermissionByName: PERMISSION,
   // LABOUR-COST-2: two permissions given by name only.
   declareLabourCost: PERMISSION,
+  // MENU-VISIBILITY-1: placement only, never access.
+  saveMenuVisibility: NONE,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -194,6 +196,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declarePermissionByName:
     'Gives a record type only to roles that name it, or to all again',
   declareLabourCost: 'Adds pay rates and labour cost',
+  saveMenuVisibility: 'Changes which lists the menu shows',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

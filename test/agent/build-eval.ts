@@ -1502,6 +1502,24 @@ export async function runBuildCase(
       result.behaviour = ok;
       if (!ok) result.reasons.push('the staff role is not the requested one');
     }
+    if (expect.outcome === 'menuVisibility') {
+      // MENU-VISIBILITY-1: one activated change with exactly the named lists.
+      const parsed = parseCustomizationPatch(accepted);
+      const menu =
+        parsed.status === 'parsed' && parsed.patch.kind === 'saveMenuVisibility'
+          ? parsed.patch
+          : undefined;
+      const wanted = (locals: readonly string[]) =>
+        JSON.stringify(locals.map((local) => NS + ':' + local).sort());
+      const ok =
+        result.activated &&
+        !!menu &&
+        JSON.stringify([...menu.hide].sort()) === wanted(expect.hide) &&
+        JSON.stringify([...menu.show].sort()) === wanted(expect.show);
+      result.e2e = result.activated;
+      result.behaviour = ok;
+      if (!ok) result.reasons.push('the menu change is not the requested one');
+    }
     if (expect.outcome === 'journalCostObject' && result.activated) {
       const parsed = parseCustomizationPatch(accepted);
       const requested =

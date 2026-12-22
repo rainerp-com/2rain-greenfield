@@ -12,12 +12,14 @@ import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
 import { labourCostKind } from './declare-labour-cost.js';
 import { permissionByNameKind } from './declare-permission-by-name.js';
+import { menuVisibilityKind } from './save-menu-visibility.js';
 
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
 export { labourCostKind } from './declare-labour-cost.js';
 export { permissionByNameKind } from './declare-permission-by-name.js';
+export { menuVisibilityKind } from './save-menu-visibility.js';
 
 /**
  * CHANGE-KIND-SCAFFOLD-1: every change kind declared by a descriptor, in
@@ -31,6 +33,7 @@ export const CHANGE_KINDS = Object.freeze([
   timelineView,
   permissionByNameKind,
   labourCostKind,
+  menuVisibilityKind,
   bookingSet,
 ] as const);
 

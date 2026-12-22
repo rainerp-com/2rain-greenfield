@@ -192,6 +192,7 @@ const suiteDefinitions = [
       'test/unit/map-imagery.test.ts',
       'test/unit/match-clearing.test.ts',
       'test/unit/match-variance.test.ts',
+      'test/unit/menu-visibility.test.ts',
       'test/unit/merge-queue.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
       'test/unit/move-kind.test.ts',

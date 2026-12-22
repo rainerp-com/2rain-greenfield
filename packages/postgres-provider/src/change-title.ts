@@ -47,6 +47,21 @@ function memberTitle(change: Record<string, unknown>): string | undefined {
     const role = labelOf(change.role);
     return role ? 'Staff role ' + role : undefined;
   }
+  // MENU-VISIBILITY-1: the payload names lists by ID only, so the title counts
+  // them; the review names each one.
+  if (kind === 'saveMenuVisibility') {
+    const lists = (value: unknown, words: string) =>
+      Array.isArray(value) && value.length
+        ? [
+            `${String(value.length)} ${value.length === 1 ? 'list' : 'lists'} ${words}`,
+          ]
+        : [];
+    const parts = [
+      ...lists(change.hide, 'hidden'),
+      ...lists(change.show, 'shown again'),
+    ];
+    return parts.length ? 'Menu: ' + parts.join(', ') : 'Menu';
+  }
   // OWNER-APPROVER-1: a change of who approves is never "A change to the
   // application". The payload names the action but not the role's label.
   if (kind === 'requireApproval') {

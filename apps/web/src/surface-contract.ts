@@ -2,6 +2,7 @@ import {
   isOpenItemTargetIssue,
   type OpenItemOperationBinding,
 } from '../../../packages/canonical-model/src/open-item.js';
+import { isMenuSurface } from '../../../packages/canonical-model/src/menu-visibility.js';
 import { OpenItemAccountSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { OpenItemPopulation } from '../../../packages/canonical-model/src/open-item-detail.js';
 import {
@@ -1391,8 +1392,7 @@ function validateNavigationReachability(
 ): void {
   const expected = surfaces
     .filter(
-      (surface) =>
-        surface.lifecycle === 'active' && isNavigationSurface(surface),
+      (surface) => surface.lifecycle === 'active' && isMenuSurface(surface),
     )
     .map((surface) => surface.surfaceId)
     .sort();
@@ -1420,16 +1420,6 @@ function navigationSurfaceIds(entry: CompiledNavigationEntry): string[] {
   return entry.kind === 'navigationSurface'
     ? [entry.surfaceId]
     : entry.children.flatMap(navigationSurfaceIds);
-}
-
-function isNavigationSurface(surface: CompiledSurfaceDefinition): boolean {
-  return surface.workspace
-    ? surface.workspace.membership !== 'contextual'
-    : surface.surfaceRole === 'list' ||
-        (surface.surfaceRole === null &&
-          (surface.archetype === 'list' ||
-            surface.archetype === 'home' ||
-            surface.archetype === 'task'));
 }
 
 function invalidNavigation(message: string): SurfaceProjectionError {

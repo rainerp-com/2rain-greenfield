@@ -23,6 +23,17 @@ export {
   type StaffRoleRequest,
   type StaffRoleTerms,
 } from './staff-role-selection.js';
+export {
+  MENU_HIDING_SENTENCE,
+  composeMenuVisibility,
+  menuVisibilityOffers,
+  type MenuVisibilityComposition,
+} from './apply/menu-visibility.js';
+export {
+  MENU_CHANGE_LISTS,
+  type MenuListChoice,
+  type MenuVisibilityOffer,
+} from './change-kinds/save-menu-visibility.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
 export * from './label-key.js';

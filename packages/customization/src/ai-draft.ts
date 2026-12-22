@@ -600,6 +600,17 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.resourceRows.map((o) => JSON.stringify(o)),
         ]
       : []),
+    // MENU-VISIBILITY-1: every list the menu names or a change hid.
+    ...(targets.menuVisibilityOffers ?? []).flatMap((offer) => [
+      'Menu lists (saveMenuVisibility hide):',
+      ...offer.shown.map((l) => `- ${l.surfaceId} — ${l.label}`),
+      ...(offer.hidden.length
+        ? [
+            'Lists hidden from the menu (saveMenuVisibility show):',
+            ...offer.hidden.map((l) => `- ${l.surfaceId} — ${l.label}`),
+          ]
+        : []),
+    ]),
     'Record types you can add a field to:',
     ...targets.recordTypes.map(
       (entity) =>

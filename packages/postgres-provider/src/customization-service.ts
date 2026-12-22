@@ -7155,6 +7155,8 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
       return patch.roleKey;
     case 'saveStaffRole':
       return patch.role.label;
+    case 'saveMenuVisibility':
+      return null;
     case 'arrangeLayout':
       return 'upFront' in patch ? 'form' : 'list';
     default:

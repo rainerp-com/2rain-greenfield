@@ -1027,6 +1027,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
   // is asserted in declare-labour-cost-customize.test.ts.
   'declareLabourCost',
+  // MENU-VISIBILITY-1: the declarative descriptor form and the signed-in Menu
+  // panel; form-drafter parity is asserted in menu-visibility.test.ts.
+  'saveMenuVisibility',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [
