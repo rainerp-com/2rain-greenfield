@@ -8,7 +8,7 @@ import {
 } from '../../packages/postgres-provider/src/migrations.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
-test('SUPPLIER-CREDIT-1: the Price difference account is in the newest starter only, and nothing posts it yet', async () => {
+test('SUPPLIER-CREDIT-1: the Price difference account is in the newest starter only, and only the credit for returned goods posts it', async () => {
   await withEphemeralPostgres('price-difference', async ({ pool }) => {
     const db = await pool.connect();
     try {
@@ -58,15 +58,19 @@ test('SUPPLIER-CREDIT-1: the Price difference account is in the newest starter o
           { version: 3, accounts: 35, difference: 1 },
         ],
       );
-      // An ordinary bill at another price stays refused: no plan names the role.
+      // An ordinary bill at another price stays refused: only the plan of a
+      // credit for goods sent back, and the check at its commit, name the role.
       assert.deepEqual(
         (
           await db.query(
-            "SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('platform','north_star_internal') AND p.prosrc LIKE '%purchase_price_variance%'",
+            "SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('platform','north_star_internal') AND p.prosrc LIKE '%purchase_price_variance%' ORDER BY 1",
           )
         ).rows,
-        [],
-        'a database function posts to Price difference',
+        [
+          { proname: 'open_item_post_plan' },
+          { proname: 'supplier_credit_complete' },
+        ],
+        'another database function posts to Price difference',
       );
     } finally {
       db.release();
