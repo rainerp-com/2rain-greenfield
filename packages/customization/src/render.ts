@@ -10,7 +10,11 @@ import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
-import { blankDiscounts } from './priced-bill-copies.js';
+import {
+  billedAmountWords,
+  chosenDiscounts,
+  otherAmounts,
+} from './priced-bill-copies.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
 import { relationLabels } from './relation-labels.js';
 import { formulaText } from './formula-text.js';
@@ -3310,8 +3314,17 @@ function pricedBillWords(
   const def = to as unknown as VersionedNormalizedApplicationPackage;
   const lines = bill.lines;
   // BILL-TAKEN-1: what was taken never goes onto a document that prices it.
-  if (lines.kind === 'taken') return '';
-  const priced = blankDiscounts(def, lines);
+  const priced =
+    lines.kind === 'taken' ? null : chosenDiscounts(def, lines.copy);
+  const amountFieldId =
+    lines.kind === 'taken' ? lines.priceFieldId : lines.amountFieldId;
+  const others =
+    lines.kind === 'taken'
+      ? ''
+      : billedAmountWords(
+          named(amountFieldId),
+          otherAmounts(def, amountFieldId).map(named),
+        );
   const discounted =
     pricingBehind(
       (
@@ -3319,24 +3332,24 @@ function pricedBillWords(
           derivedDecimals?: readonly DerivedDecimalDeclaration[];
         }
       ).derivedDecimals ?? [],
-      lines.amountFieldId,
+      amountFieldId,
     ).length > 0;
   return (
     (priced
       ? `${document} works out each line's amount with its own pricing from the copied values, once, rounded half to even. ` +
-        `${named(lines.amountFieldId)} is the amount ${discounted ? 'after' : 'before'} discount and must agree with it; a line that does not is refused. ` +
-        priced.fieldIds
-          .map(
-            (id) => `Nothing is copied into ${named(id)}, so it stays blank. `,
+        `That must equal the line's own ${named(amountFieldId)} to the cent; a line where it does not is not billed, and the press names both figures. ` +
+        priced
+          .map(({ into, from }) =>
+            from === undefined
+              ? `Nothing is copied into ${named(into)}, so it stays blank: a discount on the source line is not carried over. `
+              : `The discount ${named(into)} is filled from ${named(from)}. `,
           )
-          .join('') +
-        (priced.fieldIds.length && !priced.after
-          ? 'A discount on the source line is not carried over; the line is billed before that discount. '
-          : '')
+          .join('')
       : '') +
     (lines.taxCode && (priced || discounted)
       ? `${document} is taxed, and how tax applies to a discount is not decided yet, so a line with a discount is refused. `
-      : '')
+      : '') +
+    (others && `${others} `)
   );
 }
 

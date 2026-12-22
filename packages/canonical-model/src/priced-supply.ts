@@ -5,7 +5,6 @@ import {
   type LinePricing,
 } from './line-pricing.js';
 import {
-  canonicalDecimalText,
   derivedOperandIds,
   evaluateDerivedField,
   exactOf,
@@ -26,14 +25,12 @@ import type {
  * runs the document's OWN rules once, exactly as a typed line does, so what
  * is stored is what posts and the discount stays readable on the line.
  *
- * The amount the button names on the source line is the check that a
- * discount is taken once: a source amount that is itself priced is after its
- * discount and must equal the document's result; any other source amount is
- * before discount and must equal the document's gross. A difference refuses
- * the line by name; it is never billed at either figure. The check cannot see
- * a discount the source keeps in a field nobody named: the binder refuses a
- * button that leaves out a discount the source line's own rules put on what
- * it bills (`billedPricing`, `discountsNotCopied`), and the preview says what stays blank.
+ * The result decides (round 3): after the document's rules have worked out
+ * the line, its amount must equal the amount the button names on the source
+ * line, to the cent (`billedAmountDiffers`). A line that differs is refused
+ * by name and billed at neither figure, whatever discount was copied or left
+ * out. Which source discount goes into the document's discount field is the
+ * owner's choice, never worked out here (`discountChoices`).
  *
  * Tax on a discount is the owner's decision and is not made here: a line with
  * a discount is refused on a taxed document (`DISCOUNT_ON_TAXED_BILL`).
@@ -84,22 +81,33 @@ export function pricingBehind(
   ];
 }
 
-/** The entered fields one value of a line is computed from. */
-function enteredBehind(
+/** Every field of a line one value is computed from, through other values. */
+export function fieldsBehind(
   derived: readonly Derivation[],
   fieldId: string,
   seen: ReadonlySet<string> = new Set(),
 ): readonly string[] {
   const own = derived.find((d) => d.fieldId === fieldId);
-  if (!own || seen.has(fieldId)) return own ? [] : [fieldId];
+  if (!own || seen.has(fieldId)) return [];
   const next = new Set([...seen, fieldId]);
   return [
     ...new Set(
-      [...derivedOperandIds(own.expression)].flatMap((id) =>
-        enteredBehind(derived, id, next),
-      ),
+      [...derivedOperandIds(own.expression)].flatMap((id) => [
+        id,
+        ...fieldsBehind(derived, id, next),
+      ]),
     ),
   ];
+}
+
+/** The entered fields one value of a line is computed from. */
+export function enteredBehind(
+  derived: readonly Derivation[],
+  fieldId: string,
+): readonly string[] {
+  return fieldsBehind(derived, fieldId).filter(
+    (id) => !derived.some((d) => d.fieldId === id),
+  );
 }
 
 /** The fields a priced document line computes from, which Bill may fill. */
@@ -133,82 +141,6 @@ export function billsPricedLines(
     ...pricedOperandIds(def, id),
   ]);
   return (bill.lines.copy ?? []).some((m) => priced.includes(m.to));
-}
-
-const RULES = [
-  'noChargeFieldId',
-  'percentOffFieldId',
-  'amountOffFieldId',
-] as const;
-
-interface BilledPrice {
-  readonly sourceLineEntityId: string;
-  readonly sourceAmountFieldId: string;
-  readonly documentLineEntityId: string;
-  readonly copy: readonly { readonly from: string; readonly to: string }[];
-}
-
-/**
- * The pricing rules of a source line that price what this button bills: the
- * one answer for the listed copies (so also the AI drafter's) and the binder.
- * A rule counts only when the value it prices is computed from the same
- * entered fields this button copies into the document's quantity and price;
- * a discount on another amount of the line (what we pay a supplier) is never
- * the customer's. For an amount that is itself priced: the rules behind it.
- */
-export function billedPricing(
-  def: VersionedNormalizedApplicationPackage,
-  bill: BilledPrice,
-): readonly LinePricing[] {
-  const source = derivationsOf(def, bill.sourceLineEntityId);
-  const document = derivationsOf(def, bill.documentLineEntityId);
-  const priced = document.find((d) => d.pricing);
-  if (!priced) return [];
-  const copied = enteredBehind(document, priced.fieldId).map(
-    (id) => bill.copy.find((m) => m.to === id)?.from,
-  );
-  if (copied.some((id) => id === undefined)) return [];
-  const price = new Set(copied.flatMap((id) => enteredBehind(source, id!)));
-  const behind = pricingBehind(source, bill.sourceAmountFieldId);
-  return source.flatMap((d) => {
-    const entered = enteredBehind(source, d.fieldId);
-    return d.pricing &&
-      (!behind.length || behind.includes(d.pricing)) &&
-      entered.length === price.size &&
-      entered.every((id) => price.has(id))
-      ? [d.pricing]
-      : [];
-  });
-}
-
-/**
- * The discounts of a source line this button would leave behind: rules that
- * price the billed amount (`billedPricing`) whose field is not copied into
- * the same rule of the document line, when the named amount is before
- * discount. Each with the document field it belongs in (absent when the
- * document has no such rule). Empty when the named amount is already after
- * its discount: then the amount itself carries it, and must equal the
- * document's result.
- */
-export function discountsNotCopied(
-  def: VersionedNormalizedApplicationPackage,
-  bill: BilledPrice,
-): readonly { readonly from: string; readonly to?: string }[] {
-  const source = derivationsOf(def, bill.sourceLineEntityId);
-  if (pricingBehind(source, bill.sourceAmountFieldId).length) return [];
-  const target = derivationsOf(def, bill.documentLineEntityId).find(
-    (d) => d.pricing,
-  )?.pricing;
-  const out = new Map<string, { from: string; to?: string }>();
-  for (const pricing of billedPricing(def, bill))
-    for (const rule of RULES) {
-      const from = pricing[rule];
-      if (from === undefined) continue;
-      const to = target?.[rule];
-      if (!bill.copy.some((m) => m.from === from && m.to === to))
-        out.set(from, { from, ...(to !== undefined && { to }) });
-    }
-  return [...out.values()];
 }
 
 interface PricedBill {
@@ -297,21 +229,19 @@ export function pricedBillProblem(def: Def, bill: PricedBill): string | null {
     if (!billed || !held)
       return `${pair}: they are not both amounts in the currency that is billed.`;
   }
-  // A gross taken from an already discounted value would be discounted again.
+  // The same discount, already taken off the copied price, would be taken
+  // again. Another discount on that price is the owner's to choose.
   const source = derivationsOf(def, bill.sourceLineEntityId);
-  if (pricingFieldIds(own.pricing).some((id) => filled.has(id)))
-    for (const id of gross) {
-      const from = filled.get(id)!;
-      if (pricingBehind(source, from).length)
-        return `${label(from)} already has its discount taken off; copy the amount before discount into ${label(id)}, or do not copy the discount.`;
-    }
-  // A discount the source line's own rules put on this price, left out of a price taken
-  // before discount: the check at the press could not see it.
-  const [left] = discountsNotCopied(def, bill);
-  if (left)
-    return left.to === undefined
-      ? `${label(left.from)} on ${bill.sourceLinesLabel} is a discount, and ${bill.documentLabel} lines have no field for it; bill the amount after discount, or choose a document whose pricing has that discount.`
-      : `${label(left.from)} on ${bill.sourceLinesLabel} is a discount this button does not copy; copy it into ${label(left.to)}, or bill the amount after discount.`;
+  const discounts = pricingFieldIds(own.pricing).map((id) => filled.get(id));
+  for (const id of gross) {
+    const from = filled.get(id)!;
+    if (
+      pricingBehind(source, from)
+        .flatMap(pricingFieldIds)
+        .some((taken) => discounts.includes(taken))
+    )
+      return `${label(from)} already has its discount taken off; copy the amount before discount into ${label(id)}, or do not copy the discount.`;
+  }
   // The named amount checks the whole price, so one part of it cannot be it.
   for (const [to, from] of filled)
     if (
@@ -352,14 +282,12 @@ export type PricedSupply =
 
 /**
  * Price one billed line by the document's own pinned derivations over the
- * cells it will store. `source` is the source line's named amount and whether
- * it is already after its discount.
+ * cells it will store.
  */
 export function priceSuppliedLine(
   derived: readonly CompiledDerivedField[],
   amountFieldId: string,
   cells: Readonly<Record<string, string | null>>,
-  source: { readonly amount: string; readonly discounted: boolean },
 ): PricedSupply {
   const refuse = (reason: string): PricedSupply => ({
     kind: 'refused',
@@ -373,7 +301,6 @@ export function priceSuppliedLine(
         ticked === null || ticked === undefined ? null : ticked === 'true';
     }
   const computed: Record<string, string | null> = {};
-  let gross: readonly (string | null)[] = [];
   // The binder admits numbers only on such a line; anything else is absent.
   const text = (outcome: ReturnType<typeof evaluateDerivedField>) =>
     outcome.kind === 'value' && typeof outcome.value === 'string'
@@ -383,19 +310,6 @@ export function priceSuppliedLine(
     let outcome: ReturnType<typeof evaluateDerivedField>;
     try {
       outcome = evaluateDerivedField(field, values);
-      if (field.fieldId === amountFieldId) {
-        // The same value with no rule; a tie may have been rounded either
-        // way where the source computed it.
-        const plain = {
-          expression: field.expression,
-          precision: field.precision,
-          scale: field.scale,
-          ...(field.absentAs && { absentAs: field.absentAs }),
-        };
-        gross = [plain, { ...plain, pricing: {} }].map((unpriced) =>
-          text(evaluateDerivedField(unpriced, values)),
-        );
-      }
     } catch {
       return refuse('has a quantity, price or discount that is not a number.');
     }
@@ -410,22 +324,43 @@ export function priceSuppliedLine(
   const amount = computed[amountFieldId] ?? null;
   if (amount === null)
     return refuse('has no quantity or price to bill; fill it and bill again.');
-  const same = (left: string | null) => {
-    const a = left === null ? null : exactOf(left);
-    const b = exactOf(source.amount);
-    return (
-      a !== null &&
-      b !== null &&
-      canonicalDecimalText(a.coefficient, a.scale) ===
-        canonicalDecimalText(b.coefficient, b.scale)
-    );
-  };
-  if (source.discounted ? !same(amount) : !gross.some(same))
-    return refuse(
-      source.discounted
-        ? `is ${source.amount} after its discount, but the pricing of the document it is billed on gives ${amount}; correct it and bill again.`
-        : `is ${source.amount}, but its quantity and price give ${gross[0] ?? 'nothing'} before any discount; correct it and bill again.`,
-    );
   delete computed[amountFieldId];
   return { kind: 'priced', amount, computed };
+}
+
+/** Cents as an amount in a sentence. */
+const inUnits = (cents: bigint): string => {
+  const text = String(cents < 0n ? -cents : cents).padStart(3, '0');
+  return `${cents < 0n ? '-' : ''}${text.slice(0, -2)}.${text.slice(-2)}`;
+};
+
+/** A discount of a source line as a sentence names it: its field and value. */
+export interface NamedDiscount {
+  readonly name: string;
+  readonly value: string;
+}
+
+/**
+ * The result decides: why a line is not billed when the document's own
+ * pricing gives another amount than the one the owner chose to bill, or null
+ * when both are the same to the cent. Both are in the document's currency
+ * (the binder admits no other). Names both figures and the discount that was
+ * copied, or that the line has and the button does not copy.
+ */
+export function billedAmountDiffers(
+  chosen: bigint,
+  result: bigint,
+  copied: readonly NamedDiscount[],
+  missing: readonly NamedDiscount[],
+): string | null {
+  if (chosen === result) return null;
+  const said = (discounts: readonly NamedDiscount[]) =>
+    discounts.map((d) => `${d.name} ${d.value}`).join(', ');
+  const why = [
+    ...(copied.length ? [`with ${said(copied)} copied`] : []),
+    ...(missing.length
+      ? [`without ${said(missing)}, which is not copied`]
+      : []),
+  ];
+  return `is ${inUnits(chosen)}, but the pricing of the document it is billed on gives ${inUnits(result)} ${why.length ? why.join(' and ') : 'and no discount was copied'}; it was not billed. Correct the line, or the amount or discount this button bills.`;
 }

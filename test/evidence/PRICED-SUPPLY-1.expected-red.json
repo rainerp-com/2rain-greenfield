@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "priced-supply-bills-discounted-amount",
-      "claim": "A billed line on a priced document stores and posts the amount after its discount, never the gross.",
+      "claim": "A billed line on a priced document is priced by that document's own rules, never written at the source's figure.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "          if (documentAmount?.pricing && amount !== null) {",
-      "replacement": "          if (documentAmount === null && amount !== null) {",
+      "original": "          if (documentAmount?.pricing && chosen != null) {",
+      "replacement": "          if (documentAmount === null && chosen != null) {",
       "test": {
         "files": ["test/postgres/priced-supply.test.ts"],
         "namePattern": "^(Bill takes a discount once onto a priced invoice, and the journal equals the page)$"
@@ -16,33 +16,33 @@
         {
           "file": "test/postgres/priced-supply.test.ts",
           "name": "Bill takes a discount once onto a priced invoice, and the journal equals the page",
-          "expected": "plain_order: each billed line stores its discounted amount"
+          "expected": "a missed discount is refused"
         }
       ]
     },
     {
       "name": "priced-supply-amounts-must-agree",
-      "claim": "A source amount that does not agree with the document's own pricing is refused, so a discount the button can see is never left out or taken twice.",
+      "claim": "A line whose result is not the amount the owner chose to bill is never billed (no equality check).",
       "file": "packages/canonical-model/src/priced-supply.ts",
-      "original": "  if (source.discounted ? !same(amount) : !gross.some(same))",
-      "replacement": "  if (source.discounted ? !same : !gross)",
+      "original": "  if (chosen === result) return null;",
+      "replacement": "  if (chosen !== null) return null;",
       "test": {
         "files": [
           "test/postgres/priced-supply.test.ts",
           "test/unit/priced-supply.test.ts"
         ],
-        "namePattern": "^(Bill takes a discount once onto a priced invoice, and the journal equals the page|an amount that does not agree is refused, never billed at either figure)$"
+        "namePattern": "^(a result that is not the amount billed names both figures and the discount|the result decides: a line is billed at the amount the owner chose, or not at all)$"
       },
       "kills": [
         {
           "file": "test/unit/priced-supply.test.ts",
-          "name": "an amount that does not agree is refused, never billed at either figure",
-          "expected": "81 after its discount"
+          "name": "a result that is not the amount billed names both figures and the discount",
+          "expected": "null|gives"
         },
         {
           "file": "test/postgres/priced-supply.test.ts",
-          "name": "Bill takes a discount once onto a priced invoice, and the journal equals the page",
-          "expected": "a missed discount is refused"
+          "name": "the result decides: a line is billed at the amount the owner chose, or not at all",
+          "expected": "a kept draft line is held to the same rule"
         }
       ]
     },
@@ -50,8 +50,8 @@
       "name": "priced-supply-discounted-gross-refused",
       "claim": "A button cannot copy an already discounted amount as the price a second discount is taken from.",
       "file": "packages/canonical-model/src/priced-supply.ts",
-      "original": "      if (pricingBehind(source, from).length)",
-      "replacement": "      if (pricingBehind(source, from).length < 0)",
+      "original": "        .some((taken) => discounts.includes(taken))",
+      "replacement": "        .some((taken) => taken === '')",
       "test": {
         "files": ["test/unit/priced-supply.test.ts"],
         "namePattern": "^(an already discounted amount is never the price a discount is taken from)$"
@@ -210,37 +210,42 @@
     },
     {
       "name": "priced-supply-known-discount-copied",
-      "claim": "A button never bills an amount before a discount its source line's own rules name without copying that discount.",
-      "file": "packages/canonical-model/src/priced-supply.ts",
-      "original": "      if (!bill.copy.some((m) => m.from === from && m.to === to))",
-      "replacement": "      if (!bill.copy.some((m) => m.from !== from || m.to === to))",
+      "claim": "A button is never drafted while the discount of its lines is an open question.",
+      "file": "packages/customization/src/document-generation-draft.ts",
+      "original": "  if (open)\n    throw new Error(",
+      "replacement": "  if (open && open.into === '')\n    throw new Error(",
       "test": {
         "files": ["test/unit/priced-supply.test.ts"],
-        "namePattern": "^(a discount the source line itself knows is copied, or the button is refused naming both fields)$"
+        "namePattern": "^(a discount with another name, or one of two, is never filled in silently|the AI drafter answers the same question, and an open one is refused)$"
       },
       "kills": [
         {
           "file": "test/unit/priced-supply.test.ts",
-          "name": "a discount the source line itself knows is copied, or the button is refused naming both fields",
-          "expected": "applied"
+          "name": "a discount with another name, or one of two, is never filled in silently",
+          "expected": "an open question is never answered for the owner"
+        },
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "the AI drafter answers the same question, and an open one is refused",
+          "expected": "Missing expected exception"
         }
       ]
     },
     {
       "name": "priced-supply-blank-listed",
-      "claim": "The listed choice says which discount stays blank and that it is not carried over.",
+      "claim": "The listed choice says which discount is still open and between which values.",
       "file": "packages/customization/src/document-generation-draft.ts",
-      "original": "        const uncopied = names?.length\n",
-      "replacement": "        const uncopied = names === null\n",
+      "original": "`you choose what fills ${d.intoLabel}: ${names.join(', ')} or none`",
+      "replacement": "`${d.intoLabel} stays blank`",
       "test": {
         "files": ["test/unit/priced-supply.test.ts"],
-        "namePattern": "^(a discount column with another name is said to stay blank, in the list and in the approved text)$"
+        "namePattern": "^(a discount with another name, or one of two, is never filled in silently)$"
       },
       "kills": [
         {
           "file": "test/unit/priced-supply.test.ts",
-          "name": "a discount column with another name is said to stay blank, in the list and in the approved text",
-          "expected": "Rebate|Named order"
+          "name": "a discount with another name, or one of two, is never filled in silently",
+          "expected": "you choose what fills"
         }
       ]
     },
@@ -248,35 +253,35 @@
       "name": "priced-supply-blank-approved",
       "claim": "The approver reads that a discount left blank is not carried over.",
       "file": "packages/customization/src/render.ts",
-      "original": "(priced.fieldIds.length && !priced.after",
-      "replacement": "(priced.fieldIds.length < 0 && !priced.after",
+      "original": "so it stays blank: a discount on the source line is not carried over. `",
+      "replacement": "so it stays blank. `",
       "test": {
         "files": ["test/unit/priced-supply.test.ts"],
-        "namePattern": "^(a discount column with another name is said to stay blank, in the list and in the approved text)$"
+        "namePattern": "^(the owner’s pair is accepted either way, and named to author and approver)$"
       },
       "kills": [
         {
           "file": "test/unit/priced-supply.test.ts",
-          "name": "a discount column with another name is said to stay blank, in the list and in the approved text",
+          "name": "the owner’s pair is accepted either way, and named to author and approver",
           "expected": "stays blank"
         }
       ]
     },
     {
       "name": "priced-supply-other-amounts-discount",
-      "claim": "A discount on another amount of the order line (a supplier's) is never offered as the customer's.",
-      "file": "packages/canonical-model/src/priced-supply.ts",
-      "original": "      entered.every((id) => price.has(id))",
-      "replacement": "      entered.every((id) => price.size > 0 || price.has(id))",
+      "claim": "With two candidates (the customer's discount and our supplier's) no default is taken in silence.",
+      "file": "packages/customization/src/priced-bill-copies.ts",
+      "original": "        ...(from.length === 1 &&",
+      "replacement": "        ...(from.length >= 1 &&",
       "test": {
         "files": ["test/unit/priced-supply.test.ts"],
-        "namePattern": "^(a discount on another amount of the line is never the billed amount's discount)$"
+        "namePattern": "^(a discount with another name, or one of two, is never filled in silently)$"
       },
       "kills": [
         {
           "file": "test/unit/priced-supply.test.ts",
-          "name": "a discount on another amount of the line is never the billed amount's discount",
-          "expected": "the supplier's discount is not offered to the customer"
+          "name": "a discount with another name, or one of two, is never filled in silently",
+          "expected": "two candidates have no default"
         }
       ]
     },
@@ -331,6 +336,70 @@
           "file": "test/postgres/priced-supply.test.ts",
           "name": "a press names a line or a record only to a person who may read that type",
           "expected": "the page names no hidden record"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-checked-after-pricing",
+      "claim": "The amounts are compared after the document's pricing rules have worked out the line, not before.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            amount = cents(priced.amount);\n            // The result decides: both figures agree, or nothing is billed.\n            const differs =\n              amount == null\n                ? null\n                : billedAmountDiffers(\n                    chosen,\n                    amount,\n                    ...lineDiscounts(line.cells),\n                  );\n            if (differs !== null) {\n              refusals.push(cannotBill(line, differs));\n              continue;\n            }\n",
+      "replacement": "            // The result decides: both figures agree, or nothing is billed.\n            const differs =\n              amount == null\n                ? null\n                : billedAmountDiffers(\n                    chosen,\n                    amount,\n                    ...lineDiscounts(line.cells),\n                  );\n            if (differs !== null) {\n              refusals.push(cannotBill(line, differs));\n              continue;\n            }\n            amount = cents(priced.amount);\n",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(the result decides: a line is billed at the amount the owner chose, or not at all)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "the result decides: a line is billed at the amount the owner chose, or not at all",
+          "expected": "a kept draft line is held to the same rule"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-pair-approved",
+      "claim": "The approver reads which source discount fills the document's discount field.",
+      "file": "packages/customization/src/render.ts",
+      "original": "`The discount ${named(into)} is filled from ${named(from)}. `",
+      "replacement": "''",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^(the owner’s pair is accepted either way, and named to author and approver|the AI drafter answers the same question, and an open one is refused|the preview says the price is worked out once, what must agree, and what a taxed document refuses)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "the owner’s pair is accepted either way, and named to author and approver",
+          "expected": "is filled from"
+        },
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "the AI drafter answers the same question, and an open one is refused",
+          "expected": "is filled from"
+        },
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "the preview says the price is worked out once, what must agree, and what a taxed document refuses",
+          "expected": "is filled from"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-billed-of-two-said",
+      "claim": "Of an amount and another worked out from it, the approver reads which one is billed.",
+      "file": "packages/customization/src/render.ts",
+      "original": "    (others && `${others} `)",
+      "replacement": "    (others && '')",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^(of an amount and the one worked out from it, both texts say which is billed)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "of an amount and the one worked out from it, both texts say which is billed",
+          "expected": "is the amount that is billed"
         }
       ]
     }
