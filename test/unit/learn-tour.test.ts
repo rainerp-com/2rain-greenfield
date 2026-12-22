@@ -389,7 +389,7 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
   // APPROVAL-FORM-2: preview, save and review are separate decisions.
   const approval = registry.slice(
     registry.indexOf('export function approvalForm('),
-    registry.indexOf('function refundForm('),
+    registry.indexOf('const designOptions = ('),
   );
   assert.deepEqual(
     [...approval.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
