@@ -3608,7 +3608,7 @@ function renderFailure(
   );
 }
 
-function pageHeading(title: string, status?: string): string {
+export function pageHeading(title: string, status?: string): string {
   return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div>${status ? `<p class="eyebrow">${escapeHtml(status)}</p>` : ''}<h1>${escapeHtml(title)}</h1></div></header>`;
 }
 
@@ -3619,7 +3619,7 @@ type RenderPage = (
   statusCode?: number,
 ) => CustomizeScreenResponse;
 
-function renderPage(
+export function renderPage(
   stylesheetHref: string,
   title: string,
   body: string,

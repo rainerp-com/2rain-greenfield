@@ -63,6 +63,11 @@ import {
   type AssistantMount,
 } from './assistant-panel.js';
 import { staticAsset, type StaticAsset } from './surface-assets.js';
+import {
+  loadStaffNames,
+  renderStaffNames,
+  type StaffTransport,
+} from './staff-names-screen.js';
 import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
 import { CSRF_REQUEST_HEADER, mountDocumentHttp } from './document-http.js';
 
@@ -132,7 +137,7 @@ export interface SurfaceRuntimeServerOptions {
   readonly staffTransport?: (
     request: IncomingMessage,
     response: ServerResponse,
-  ) => Promise<{ csrf: string; identityOrigin: string } | null>;
+  ) => Promise<StaffTransport | null>;
   /** The assistant panel (AGENT-3, local demo only); absent, no panel. */
   readonly assistant?: AssistantMount;
   readonly documents?: DocumentGateway;
@@ -446,6 +451,39 @@ async function handleRequest(
           code: 'OPERATION_PERMISSION_DENIED',
         }),
       );
+    writeHtml(response, result);
+    return;
+  }
+  // STAFF-PICKERS-1: the contact or company a staff page asks for, by name.
+  const names = url.searchParams.get('staff-names');
+  if (gateways && names !== null && url.pathname === '/') {
+    const staff = staffResponses.get(response);
+    const result =
+      staff?.sealNames &&
+      request.method === 'GET' &&
+      (names === 'contact' || names === 'company')
+        ? await entry
+            .run({ headers: request.headers }, async (view) =>
+              renderStaffNames(
+                await loadStaffNames(
+                  view,
+                  gateways,
+                  names,
+                  url.searchParams.get('search') ?? '',
+                ),
+                staff.identityOrigin,
+                staff.sealNames!,
+                SURFACE_STYLESHEET.href,
+              ),
+            )
+            .catch(() =>
+              renderApplicationDiagnostic(403, {
+                code: 'OPERATION_PERMISSION_DENIED',
+              }),
+            )
+        : renderApplicationDiagnostic(400, {
+            code: 'UNTRUSTED_CONTEXT_REJECTED',
+          });
     writeHtml(response, result);
     return;
   }
@@ -1826,10 +1864,7 @@ const staffForms = new WeakMap<
   IncomingMessage,
   Readonly<Record<string, string>>
 >();
-const staffResponses = new WeakMap<
-  ServerResponse,
-  { csrf: string; identityOrigin: string }
->();
+const staffResponses = new WeakMap<ServerResponse, StaffTransport>();
 
 async function acceptsImportMultipart(
   request: IncomingMessage,

@@ -17,6 +17,13 @@ export class StaffAccessRefused extends Error {
   }
 }
 
+/** STAFF-PICKERS-1: refused only because this network address sent too much. */
+export class StaffWaitRequired extends StaffAccessRefused {
+  constructor(readonly minutes: number) {
+    super();
+  }
+}
+
 export function secret(): string {
   return randomBytes(32).toString('base64url');
 }

@@ -649,6 +649,12 @@ export interface SurfaceRuntimeGateways {
   readonly addresses?: AddressGateway;
   readonly documents?: DocumentGateway;
   readonly contactStaffOrigin?: string;
+  /** STAFF-PICKERS-1: the "Linked to" fact of records this view has read. */
+  readonly accountLinkStates?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    entityId: string,
+    recordIds: readonly string[],
+  ) => Promise<readonly (string | null)[]>;
   /** X14: the pinned receipt root key ids (deployment configuration). */
   readonly receiptRootKids?: readonly string[];
   /**
@@ -5448,7 +5454,7 @@ interface RecordPickerEnumeration {
  * authority is then the List that owns the entity's Record workspace, and two
  * Lists with no such owner still refuse rather than one being chosen by order.
  */
-function pickerListSurfaceFor(
+export function pickerListSurfaceFor(
   view: RuntimeViewContract.RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
   targetEntityId: string,
