@@ -131,6 +131,11 @@
           "file": "test/unit/signed-move.test.ts",
           "name": "the reviewer reads what waits, for whom, and where edits stop",
           "expected": "the approver is not told edits stop"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "a signed move cannot write values asked for with its approval",
+          "expected": "must lead to a state where the record can no longer be edited"
         }
       ]
     },
