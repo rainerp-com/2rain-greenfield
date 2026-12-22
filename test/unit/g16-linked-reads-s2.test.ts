@@ -1118,7 +1118,12 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   const merges = readFileSync(files[2]!, 'utf8');
   assert.deepEqual(
     merges.match(/\.changes\b[^\n]*/gu),
-    ['.changes) c) merged', `.changes @> '[{"fieldId":"mergedInto"}]'::jsonb`],
+    [
+      '.changes) c) merged',
+      `.changes @> '[{"fieldId":"mergedInto"}]'::jsonb`,
+      // Whether a record was merged at all: no value comes back.
+      `.changes @> '[{"fieldId":"mergedInto"}]'::jsonb`,
+    ],
     'a merge reads a change document’s values elsewhere',
   );
   assert.deepEqual(

@@ -125,7 +125,12 @@ export async function readableLabelFields(
 ): Promise<LabelFields> {
   const fields = recordLabelFields(view, entityId);
   const query = labelQuery(view, entityId, fields);
-  const row = query && (await readLabelRow(gateway, view, query, id, company));
+  // A read that is refused shows nothing.
+  const row =
+    query &&
+    (await readLabelRow(gateway, view, query, id, company).catch(
+      () => undefined,
+    ));
   return readableOf(row, fields);
 }
 
@@ -153,27 +158,23 @@ async function readLabelRow(
   includeArchived = false,
 ): Promise<SemanticRecordDto | undefined> {
   const scope = query.legalEntityScope;
-  try {
-    const result = await gateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: query.queryId,
-      arguments: {
-        recordId: id,
-        ...(includeArchived ? { includeArchived: true } : {}),
-        ...(scope
-          ? {
-              [scope.operand.parameterId]:
-                scope.cardinality === 'exactlyOne' ? company : [company],
-            }
-          : {}),
-      },
-    });
-    return result.outcome === 'exact'
-      ? result.records.find((r) => r.recordId === id)
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  const result = await gateway.invoke(view, {
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    queryId: query.queryId,
+    arguments: {
+      recordId: id,
+      ...(includeArchived ? { includeArchived: true } : {}),
+      ...(scope
+        ? {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }
+        : {}),
+    },
+  });
+  return result.outcome === 'exact'
+    ? result.records.find((r) => r.recordId === id)
+    : undefined;
 }
 
 /** One record's label through the type's get, read as the person. */
@@ -186,10 +187,14 @@ export async function readRecordLabel(
   company: string,
   includeArchived = false,
 ): Promise<string> {
-  return recordLabel(
-    await readLabelRow(gateway, view, query, id, company, includeArchived),
-    fields,
-  );
+  try {
+    return recordLabel(
+      await readLabelRow(gateway, view, query, id, company, includeArchived),
+      fields,
+    );
+  } catch {
+    return UNOPENABLE_RECORD;
+  }
 }
 
 /**
