@@ -161,7 +161,11 @@ export function ownerClicks(
   // the navigation cuts it, and nobody sees it (BATCH-250B).
   const listRefresh = (request: Request) =>
     request.method() === 'GET' && request.headers()['accept'] === 'text/html';
+  // SIGN-HOSTED-PROOF-1: a generated file's own answer, read by its status
+  // only (`generate`), which the browser drops with the page.
+  const unread = new Set<Request>();
   const onFailed = (request: Request) => {
+    if (unread.has(request)) return;
     if (
       request.failure()?.errorText === 'net::ERR_ABORTED' &&
       ['fetch', 'xhr'].includes(request.resourceType()) &&
@@ -606,6 +610,38 @@ export function ownerClicks(
         'link "' + name + '" on the request line ' + title,
       );
       await navigation(() => link.click());
+    },
+
+    /**
+     * SIGN-HOSTED-PROOF-1: press Generate PDF in the open Files section and
+     * wait until the page says the file is attached. The page never reads
+     * the body of that one answer, so the browser keeps the request open
+     * until the page goes; once it was answered 201 it is not waited for.
+     */
+    async generate() {
+      note('generate PDF');
+      await settled();
+      const button = await one(
+        main.getByRole('button', { name: 'Generate PDF', exact: true }),
+        '"Generate PDF"',
+      );
+      const [answer] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' &&
+            new URL(response.url()).searchParams.get('mode') === 'generate',
+          { timeout: STEP_WAIT },
+        ),
+        button.click(),
+      ]);
+      assert.equal(answer.status(), 201, 'the PDF was not generated');
+      unread.add(answer.request());
+      inflight.delete(answer.request());
+      await main
+        .locator('[data-documents-status]')
+        .filter({ hasText: 'PDF attached.' })
+        .waitFor({ timeout: STEP_WAIT });
+      await settled();
     },
 
     /** The link on a list or page whose visible text is `name`. */

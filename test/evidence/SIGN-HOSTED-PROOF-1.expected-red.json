@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "SIGN-HOSTED-PROOF-1",
+  "entries": [
+    {
+      "name": "sign-hosted-no-passkey-answer",
+      "claim": "On the hosted pages a signature is stored only for an answer the customer's passkey gave: with the ceremony check in the identity service skipped, an answer made up from the prompt itself (the credential's ID, the challenge and a signature nobody made) is stored as a signature.",
+      "file": "apps/api/src/contact-identity.ts",
+      "original": "    if (counter === null) return { authenticationId, verified: false };\n",
+      "replacement": "    counter ??= 0;\n",
+      "test": {
+        "files": ["test/postgres/contract-sign-browser.test.ts"],
+        "namePattern": "^a customer signs an agreement in their own browser on the hosted pages$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-sign-browser.test.ts",
+          "name": "a customer signs an agreement in their own browser on the hosted pages",
+          "expected": "a signature was stored with no passkey answer"
+        }
+      ]
+    },
+    {
+      "name": "sign-hosted-request-beside-browser",
+      "claim": "The customer origin's log covers signing: one signing request the test sends itself (the Node transport with the customer's own session cookies) reaches the customer origin and not the customer's page's own log, and the one-for-one comparison fails, whatever that request was answered.",
+      "file": "test/postgres/contract-sign-browser.test.ts",
+      "original": "        clock.mark('signed and sealed');\n",
+      "replacement": "        clock.mark('signed and sealed');\n        const jar = await customer.page.context().cookies(hosted.origin);\n        const beside = (await import('node:https')).request({\n          host: '127.0.0.1',\n          port: new URL(hosted.origin).port,\n          path: new URL(customer.page.url()).pathname.replace('/task/', '/sign/'),\n          method: 'POST',\n          rejectUnauthorized: false,\n          headers: {\n            host: new URL(hosted.origin).host,\n            origin: hosted.origin,\n            'content-type': 'application/json',\n            cookie: jar.map((c) => c.name + '=' + c.value).join('; '),\n          },\n        });\n        await new Promise<void>((resolve, reject) => {\n          beside.once('error', reject);\n          beside.once('response', (answer) => {\n            answer.resume();\n            answer.once('end', () => resolve());\n          });\n          beside.end('{}');\n        });\n",
+      "test": {
+        "files": ["test/postgres/contract-sign-browser.test.ts"],
+        "namePattern": "^a customer signs an agreement in their own browser on the hosted pages$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-sign-browser.test.ts",
+          "name": "a customer signs an agreement in their own browser on the hosted pages",
+          "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    }
+  ]
+}

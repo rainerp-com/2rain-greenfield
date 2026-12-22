@@ -86,22 +86,20 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
         await o.fill('Number', 'CUS-1');
         await o.fill('Name', 'Morgan Ellison');
         await o.press('Save');
-        await o.sidebar(CONTRACT.type + 's');
+        await o.sidebar(CONTRACT.type);
         await o.press('New');
         await o.fill('Name', 'SA-1042');
         await o.fill('Terms', 'Two visits a year');
-        await o.choose(CONTRACT.recipient, 'Morgan', 'Morgan Ellison');
+        await o.fill(CONTRACT.recipient, 'Morgan Ellison');
         await o.press('Save');
+        await o.sidebar(CONTRACT.type);
+        await o.open('SA-1042');
         const record = o.record();
         clock.mark('customer and agreement entered');
 
         // Generate PDF: written by the ERP, inspected by the scanner process.
         await o.reveal('Files');
-        await page.getByRole('button', { name: 'Generate PDF' }).click();
-        await page
-          .locator('[data-documents-status]')
-          .filter({ hasText: 'PDF attached.' })
-          .waitFor();
+        await o.generate();
         assert.equal(hosted.inspected.length, 1, 'the PDF was not inspected');
         await o.reload();
 
@@ -116,7 +114,7 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
         clock.mark('customer enrolled');
 
         await o.home();
-        await o.sidebar(CONTRACT.type + 's');
+        await o.sidebar(CONTRACT.type);
         await o.open('SA-1042');
         const request = (
           await page
@@ -150,8 +148,10 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
         const outcomes = async () =>
           (
             await pool.query<{ kind: string; record: string }>(
-              `SELECT kind, record_id::text AS record FROM platform.signature_outcomes
-                WHERE tenant_id=$1 AND environment_id=$2`,
+              `SELECT o.kind, s.record_id::text AS record
+                 FROM platform.signature_outcomes o
+                 JOIN platform.signature_obligations s USING (tenant_id,environment_id,company_id,obligation_id)
+                WHERE o.tenant_id=$1 AND o.environment_id=$2`,
               [realm.tenantId, realm.environmentId],
             )
           ).rows;
@@ -223,7 +223,7 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
 
         // The owner's record says so, and names the root key to check it by.
         await o.home();
-        await o.sidebar(CONTRACT.type + 's');
+        await o.sidebar(CONTRACT.type);
         await o.open('SA-1042');
         const shown = await o.text();
         assert.match(shown, /Signed v1 by Morgan Ellison, /u);

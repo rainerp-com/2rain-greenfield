@@ -141,17 +141,23 @@ export async function customerSigner(
     forgeNextAnswer: () =>
       page.evaluate(() => {
         const get = navigator.credentials.get.bind(navigator.credentials);
-        const text = (bytes: Uint8Array) =>
-          btoa(String.fromCharCode(...bytes))
-            .replaceAll('+', '-')
-            .replaceAll('/', '_')
-            .replaceAll('=', '');
+        // Methods, not named functions: for those the test's own compiler
+        // adds a helper call the page does not have.
+        const as = {
+          text(bytes: Uint8Array) {
+            return btoa(String.fromCharCode(...bytes))
+              .replaceAll('+', '-')
+              .replaceAll('/', '_')
+              .replaceAll('=', '');
+          },
+          bytes(source: BufferSource) {
+            return new Uint8Array(source as ArrayBuffer);
+          },
+        };
         navigator.credentials.get = async (options) => {
           navigator.credentials.get = get;
           const asked = options!.publicKey!;
-          const bytes = (source: BufferSource) =>
-            new Uint8Array(source as ArrayBuffer);
-          const id = text(bytes(asked.allowCredentials![0]!.id));
+          const id = as.text(as.bytes(asked.allowCredentials![0]!.id));
           const site = new Uint8Array(
             await crypto.subtle.digest(
               'SHA-256',
@@ -163,24 +169,28 @@ export async function customerSigner(
             rawId: id,
             type: 'public-key',
             response: {
-              authenticatorData: text(
+              authenticatorData: as.text(
                 new Uint8Array([...site, 0x05, 0, 0, 0, 9]),
               ),
-              clientDataJSON: text(
+              clientDataJSON: as.text(
                 new TextEncoder().encode(
                   JSON.stringify({
                     type: 'webauthn.get',
-                    challenge: text(bytes(asked.challenge)),
+                    challenge: as.text(as.bytes(asked.challenge)),
                     origin: location.origin,
                     crossOrigin: false,
                   }),
                 ),
               ),
-              signature: text(new Uint8Array(70).fill(7)),
+              signature: as.text(new Uint8Array(70).fill(7)),
             },
             clientExtensionResults: {},
           };
-          return { toJSON: () => made } as unknown as Credential;
+          return {
+            toJSON() {
+              return made;
+            },
+          } as unknown as Credential;
         };
       }),
     /** Save the signed receipt the page offers. */
