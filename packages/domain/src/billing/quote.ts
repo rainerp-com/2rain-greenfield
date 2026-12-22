@@ -307,6 +307,7 @@ function ratedWindow(
     );
     return { blocks: priced(blocks), cents: String(price.cents()) };
   };
+  const instead = covered(segments, shorter);
   let days = zero,
     from = zero,
     dayLength = one;
@@ -327,7 +328,7 @@ function ratedWindow(
     monthDays,
     blocks: priced(cover.blocks),
     cents: String(cover.price.cents()),
-    instead: covered(segments, shorter),
+    instead,
     billed: covered(before, component.rates),
     rates: Object.fromEntries(
       Object.entries(component.rates).map(([period, slot]) => [
