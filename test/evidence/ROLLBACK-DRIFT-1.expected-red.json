@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/module-storage-after-roll-back.test.ts",
           "name": "a leftover changed since is refused, and only its own company reads the release",
-          "expected": "a release of another company that was live before"
+          "expected": "another company's release is named to this one"
         }
       ]
     },

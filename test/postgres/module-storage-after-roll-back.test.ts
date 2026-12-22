@@ -355,12 +355,12 @@ test('a leftover changed since is refused, and only its own company reads the re
     const theirs = await change(other, design([note]), v1B);
     assert.match(theirs, /^CATALOG_DRIFT: /u);
     assert.ok(
-      theirs.includes('a release of another company that was live before'),
-      theirs,
-    );
-    assert.ok(
       !theirs.includes(gone.release),
       "another company's release is named to this one",
+    );
+    assert.ok(
+      theirs.includes('a release of another company that was live before'),
+      theirs,
     );
   });
 });
