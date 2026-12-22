@@ -1,7 +1,7 @@
 # NOTES-CARRY-1 — the design notes of the old pull requests, carried as history
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: pending full
 
 Base `origin/packet/BATCH-251L` `b242149d0`; branch `packet/NOTES-CARRY-1`. Documents only. Design: `designs/OLD-PRS-1.md` on `claude/design-OLD-PRS-1`, packet NOTES-CARRY. Stops: none.
 
@@ -30,7 +30,9 @@ Base `origin/packet/BATCH-251L` `b242149d0`; branch `packet/NOTES-CARRY-1`. Docu
 - No migration, permission, code or control: there is no silent-harm claim, so no expected-red manifest was added (the design says "Red control: none").
 
 ## Gates
-- `scripts/check-records.sh` (the design's proof): see final line of this record. Prettier ignores `docs/`; no code touched, so no typecheck, eslint, unit or PostgreSQL run.
+- `scripts/check-records.sh` (the design's proof): exit 0; no finding names this packet. It reports 122 `RECORD_*` findings on other records (build mode: reported, not failing).
+- `node scripts/regen-shared.mjs --check`: current. Prettier ignores `docs/`; no code touched, so no typecheck, eslint, unit or PostgreSQL run.
+- `CI tier: pending full`, not the bare `pending` of the brief: the tier check accepts only `pending quick` or `pending full`.
 
 ## Test it yourself
 1. Open `docs/design-notes/AI-EMPLOYEE.md`: the second paragraph says it is historical and names AI-EMPLOYEE-S1.
