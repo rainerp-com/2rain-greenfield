@@ -29,6 +29,7 @@ import {
   slotRevision,
   slotTasksRevision,
 } from '../../packages/customization/src/booking-slot.js';
+import { slotPeriodRevision } from '../../packages/customization/src/booking-slot-period.js';
 import { slotStockRevision } from '../../packages/customization/src/booking-slot-stock.js';
 import { recordComposition } from '../../packages/customization/src/apply/editor.js';
 import {
@@ -973,6 +974,23 @@ test('every refusal cause has a plain sentence with its ID', () => {
         slotId: s.slotId,
         revision: slotStockRevision(s.slotId, none),
         choices: none,
+      },
+    ]),
+    s.slotId,
+  );
+  // BOOKING-EDGES-1: a role that takes no dates has none to take off.
+  const undated = { period: null };
+  check(
+    'slotPeriod',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotPeriodRevision(s.slotId, undated),
+        choices: undated,
       },
     ]),
     s.slotId,

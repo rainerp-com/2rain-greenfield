@@ -1,0 +1,42 @@
+# BOOKING-EDGES-1 — A booking follows its order in plain sight, says what is not free, and a unit two records hold waits for both
+
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
+Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-controls-254` and `packet/THREE-IN-ONE-1`. Critical by path: migration 0231 (provisional). No permission, grant, table, Customize change kind, AI exception or dependency added.
+
+## Start
+- **Exists, reused:** linked steps between moves; "Rule on an action" (`guardMove`), which only refuses, also when nothing is linked; blocked states of a bookable type; the availability read; the `addBookingSlotTasks` setting of a role; the read of an owner's open bookings (0205).
+- **Missing:** nobody asked who else holds a unit; a rule could not warn, pass an empty link or look at bookings; Hold asked for the hours again; the list offered every unit; a billed line showed the agreed start.
+- **Built:** two existing change kinds widened (`guardMove`, `addBookingSlotTasks`), in the form and for the assistant; the rest needs no setting.
+
+## Claims
+1. **Both let go.** A record between its "take in" and "give back" moves holds the record it links to. While another holds it, one record's step finishes that record only, and the unit's own move by hand is refused, under the row lock, on every route. The holder is named only to a person who may read it. A type with no "give back" move never holds.
+2. **N8.** Per action the owner chooses refuse or warn, on (a) the linked record's stage, where a record that links to none is not affected, or (b) this record's own bookings (held, confirmed, out). Refusing is the state writer's, in the move's transaction. A warning stands on the confirmation, also when the move is made by another record's linked step.
+3. **N3.** The owner names two date-and-time fields of the booking record. Hold starts from them; other hours are compared in the review; a later change of the dates is said on the page with both. No booking is moved.
+4. **N7.** The list separates what is not free for the hours shown, with the reason, as the engine answers it. Chosen all the same it is refused beside the field; the engine still refuses at Hold and Confirm.
+5. **N5.** The review of Generate charges shows hand-over and return, with the agreed time beside them where they differ. The amount is untouched.
+6. **C1.** No two boxes of the role screen read the same. **C2.** A used code: `"SKU" already has this value on another record, which may be archived. Enter a different one.`, beside the field.
+
+## Rental-day gaps
+| Gap | State | Shown by |
+|---|---|---|
+| N3, N7, N8, C2, the two-job unit | closed | `three-in-one-service` (clicked) and the three `booking-edges-*` files |
+| N5 | closed in the review of Generate charges; **not** on the invoice line itself | `three-in-one-rental` (clicked), `billing-binding-possession` |
+| C1 | closed | `three-in-one-setup` (unit, the function the screen calls) |
+
+## Left, listed
+- The invoice line stores no period text. RATE-CARD-1 writes a reason there; the period belongs in the same field after the join.
+- The page has no "Change hours" button: to follow new dates a person cancels and holds again.
+- A date without a time cannot be a booking's start or end.
+- A warning is worked out when the confirmation is shown; a booking made between that and Confirm is not warned of. Choose refuse where that matters.
+- A unit sent in by hand is held by nobody: the last record to let go frees it.
+- A rule on an action can be added, not removed (as before).
+- More than 160 units, or a person without the availability read: the list says nothing about free or not; Hold still refuses.
+- A unit booked for hire still looks like free stock to a sale, and one order carries one hand-over (THREE-IN-ONE-1 review): not in this brief.
+
+## Join notes
+- Migration 0231 replaces 0205's `booking_move_open` body (same name, arguments and grants; `open` and `named` unchanged, `booked` added). Two CANCEL-EFFECTS-1 controls now point at 0231. `db/schema.snapshot.json`: that one definition.
+- Reader rungs 145 (surface, `periodFrom`) and 146 (operation, `conditions`) are provisional; RATE-CARD-1 also claims 145. Shards 208 to 211 are provisional.
+- RATE-CARD-1 edits the same rows of `ChargesPreviewed`: keep its reason column and this packet's From/To words.
+- THREE-IN-ONE-1 is being revised: its rows N3, N5, N7, N8, C1, C2 are marked here; its fleet journey now reads the list's own words.
+- Edited outside the topic, kept small: `staff-role-selection.ts` (words), `billing-quote.ts` and `billing-generate.ts` (words).

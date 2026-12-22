@@ -105,7 +105,7 @@ test('the hours a record says are its own two dates, never a guess', () => {
   const read = (id: string) => (id === 's' ? start : end);
   assert.equal(
     periodCompared(from, read, chosen, zone, 'Order'),
-    'This Order says 2026-06-01 09:00 to 2026-06-03 09:00. You chose 2026-06-01 09:00 to 2026-06-04 09:00. The Order’s own dates are not changed.',
+    "This Order says 2026-06-01 09:00 to 2026-06-03 09:00. You chose 2026-06-01 09:00 to 2026-06-04 09:00. The Order's own dates are not changed.",
   );
 });
 

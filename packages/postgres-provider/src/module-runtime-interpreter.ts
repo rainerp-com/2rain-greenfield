@@ -2041,12 +2041,19 @@ export class PostgresModuleRuntimeInterpreter
             );
             if (get) reads.set(get.queryId, get.permissionId);
           }
-          const readable = await this.#grantedReads(
-            request.view,
-            reads,
-            request.company,
-            null,
-            new Set(),
+          // Decided on this connection: a signed-in person's session holds one.
+          const readable = await withRecordCompanyPolicyClient(
+            this.pool,
+            client,
+            request.context,
+            () =>
+              this.#grantedReads(
+                request.view,
+                reads,
+                request.company,
+                null,
+                new Set(),
+              ),
           );
           warnings.push(
             ...(await withModuleRuntimeRole(client, () =>
@@ -3829,8 +3836,7 @@ export class PostgresModuleRuntimeInterpreter
           legalEntityReadScopePolicyInput(view, company),
         );
         return (companyReadable =
-          decision.decision === 'ALLOW' &&
-          current(decision.policyVersion));
+          decision.decision === 'ALLOW' && current(decision.policyVersion));
       };
       for (const [queryId, permissionId] of reads) {
         // A company-scoped get is checked exactly as a direct get of it in
@@ -3847,10 +3853,7 @@ export class PostgresModuleRuntimeInterpreter
           'semanticQueryPolicyInput',
           args,
         );
-        if (
-          boundary.decision !== 'ALLOW' ||
-          !current(boundary.policyVersion)
-        )
+        if (boundary.decision !== 'ALLOW' || !current(boundary.policyVersion))
           continue;
         const decision = await allow(
           permissionId,
@@ -3858,10 +3861,7 @@ export class PostgresModuleRuntimeInterpreter
           'registeredSemanticQueryPolicyInput',
           args,
         );
-        if (
-          decision.decision === 'ALLOW' &&
-          current(decision.policyVersion)
-        )
+        if (decision.decision === 'ALLOW' && current(decision.policyVersion))
           authorized.add(queryId);
       }
     } catch (error) {
@@ -10266,9 +10266,10 @@ const conditionsOf = (
   otherwise: CompiledMoveCondition['otherwise'],
 ): readonly CompiledMoveCondition[] =>
   definition.effect.kind === 'transitionStateEffect'
-    ? ((definition.effect.conditions as
-        readonly CompiledMoveCondition[] | undefined) ?? [])
-        .filter((condition) => condition.otherwise === otherwise)
+    ? (
+        (definition.effect.conditions as
+          readonly CompiledMoveCondition[] | undefined) ?? []
+      ).filter((condition) => condition.otherwise === otherwise)
     : [];
 
 /**

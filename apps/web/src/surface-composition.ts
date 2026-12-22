@@ -5960,6 +5960,7 @@ async function submitTaskStage(
       const required = input.required ? ' required' : '';
       const value = current.inputs[input.inputId] ?? '';
       let control: string;
+      let unknownFree = '';
       if (input.type === 'interval')
         return renderIntervalInput(
           input.inputId,
@@ -5988,6 +5989,13 @@ async function submitTaskStage(
           current.inputs[input.inputId] ??
           referenceDefault(input, renderData, choices);
         control = `<select name="${h(input.inputId)}"${required}${invalid}><option value="">Select…</option>${referenceOptions(choices, input.labelField.targetId, chosen, hold?.resourceInputId === input.inputId ? displayTaken : null)}</select>`;
+        // Not known is said, never shown as free.
+        if (
+          hold?.resourceInputId === input.inputId &&
+          choices.length &&
+          !displayTaken
+        )
+          unknownFree = `<small class="form-hint" data-task-free-unknown>Which of these are free could not be checked here. ${h(taskLabel(current.action, renderData))} still refuses one that is not.</small>`;
       } else if (presentation?.kind === 'derived')
         // Read-only: taken from the selected row, never from the submission.
         control = `<output class="derived-value" data-derived-input>${h(renderData ? taskColumnText(renderData, presentation.column) : '—')}</output>`;
@@ -6022,7 +6030,7 @@ async function submitTaskStage(
       // The problem describes the input (aria-describedby); it is not part of
       // its accessible name, so it sits after the label.
       const utc = utcInstantInput(view, current.action, input) ? ' (UTC)' : '';
-      return `<div class="composition-input"><label class="field">${h(input.label)}${utc}${control}</label>${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
+      return `<div class="composition-input"><label class="field">${h(input.label)}${utc}${control}</label>${unknownFree}${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
     });
     if (move)
       controls.unshift(

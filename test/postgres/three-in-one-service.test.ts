@@ -32,7 +32,7 @@ test('a unit two jobs hold waits for both, and a rental sees what it waits for',
   await withThreeInOne(
     t,
     async (shop) => {
-      const { o, mark } = shop;
+      const { o, page, mark } = shop;
       const company = await setUpCompany(shop, []);
       await newItem(o, { sku: 'PART-AX19', name: 'Seal kit' });
       await newItem(o, { sku: 'LOADER', name: 'Compact loader' });
@@ -141,15 +141,16 @@ test('a unit two jobs hold waits for both, and a rental sees what it waits for',
       await task(o, 'Confirm Fleet unit');
       const later = wall(5 * 24 * 60);
       await o.press('Edit');
-      await o.fill('Ends at', later);
+      // The label also says what is stored, so it is found by its start.
+      await page.getByLabel(/^Ends at/u).fill(later);
       await o.press('Save');
       await o.visit(rental.address);
-      const page = await o.text();
+      const shown = await o.text();
       assert.ok(
-        page.includes(
+        shown.includes(
           `Fleet unit is booked for ${words(dates.starts)} to ${words(dates.ends)}, but this Rental orders says ${words(dates.starts)} to ${words(later)}. The booking was not moved.`,
         ),
-        `the page did not say the dates differ: ${page}`,
+        `the page did not say the dates differ: ${shown}`,
       );
       mark('booked for the order’s dates, then the dates changed');
 

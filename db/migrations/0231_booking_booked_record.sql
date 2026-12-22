@@ -7,6 +7,10 @@
 -- The caller is server code only. It names a booking's record to a person only after that
 -- person's own read of it, so nothing here is shown by itself.
 --
+-- A page asks with an empty state field: no move is made, so nothing owned is due and 0196's
+-- READ COMMITTED guard, which a page's one snapshot cannot meet, is not asked. A writer
+-- always names a field and keeps the guard.
+--
 -- Same name, arguments and callers as 0205: no function, table, permission or grant is added.
 -- `open` and `named` are 0205's, unchanged.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_move_open(r uuid, owner_entity text, owner_id uuid,
@@ -23,7 +27,8 @@ DECLARE
   -- Trigger 2: the released roles 0196 says are due on this move. Called first
   -- on every read, so 0196's own READ COMMITTED guard (booking.releaseNeedsReadCommitted)
   -- is this read's guard too, for both triggers: one guard, not two.
-  due := north_star_internal.booking_release_due(r, owner_entity, owner_id, state_field, to_state);
+  IF state_field <> '' OR cancelling THEN
+    due := north_star_internal.booking_release_due(r, owner_entity, owner_id, state_field, to_state); END IF;
   -- Trigger 1: the record itself and each of its lines (one level of parentScopedChild).
   IF cancelling THEN
     owners := jsonb_build_array(jsonb_build_object('entityId', owner_entity, 'recordId', owner_id));

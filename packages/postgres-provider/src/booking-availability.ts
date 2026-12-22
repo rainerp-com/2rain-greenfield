@@ -297,6 +297,7 @@ async function takenBy(
               recordId,
               view.principalId,
               company ?? null,
+              true,
             )
           ).filter(
             (b) =>
@@ -320,7 +321,8 @@ async function takenBy(
         op.booking?.ownerEntity === owner,
     );
     const get =
-      operation && registeredQueryFromPinnedView(view, operation.readBackQueryId);
+      operation &&
+      registeredQueryFromPinnedView(view, operation.readBackQueryId);
     if (!get) return false;
     try {
       const seen = await gateway.invoke(view, {
@@ -338,9 +340,7 @@ async function takenBy(
             : {}),
         },
       });
-      return (
-        seen.outcome === 'exact' && seen.records[0]?.recordId === recordId
-      );
+      return seen.outcome === 'exact' && seen.records[0]?.recordId === recordId;
     } catch (error) {
       if (error instanceof SemanticQueryPolicyDeniedError) return false;
       throw error;

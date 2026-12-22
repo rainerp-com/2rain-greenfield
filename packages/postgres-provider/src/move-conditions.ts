@@ -31,6 +31,9 @@ export async function bookingsOfRecord(
   recordId: string,
   principalId: string,
   company: string | null,
+  /** A page's own snapshot (0231); a writer or a review reads what is
+   * committed now. */
+  page = false,
 ): Promise<readonly BookedBy[]> {
   const { rows } = await client.query<{ blocked: { booked: BookedBy[] } }>(
     'SELECT north_star_internal.booking_move_open($1,$2,$3,$4,$5,$6,$7,$8,$9) AS blocked',
@@ -39,7 +42,7 @@ export async function bookingsOfRecord(
       entityId,
       recordId,
       // No move is asked about: these name none, so nothing owned is due.
-      'northstar.none:field.none',
+      page ? '' : 'northstar.none:field.none',
       'northstar.none:state.none',
       false,
       principalId,
@@ -79,7 +82,10 @@ const q = (name: string) => {
 export interface ConditionNames {
   readonly type: (entityId: string) => string;
   /** A record's title where the person may read it, else null. */
-  readonly title: (entityId: string, recordId: string) => Promise<string | null>;
+  readonly title: (
+    entityId: string,
+    recordId: string,
+  ) => Promise<string | null>;
   readonly state: (entityId: string, stateId: string) => string;
 }
 
