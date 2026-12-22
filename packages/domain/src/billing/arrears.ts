@@ -17,7 +17,9 @@ import {
   termEnd,
 } from './occurrences.js';
 import { isAdvanceFee, isAdvanceTime, quoteBillingCycle } from './quote.js';
+import { owedThrough } from './running-total.js';
 import { digest } from './terms.js';
+import type { OwedThrough } from '../../../canonical-model/src/billing-cover.js';
 import { advanceComponentIds } from '../../../canonical-model/src/billing-charge-set.js';
 import {
   serviceUseCoverage,
@@ -166,8 +168,13 @@ export function reviewArrearsCharges(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   input?: ServiceUseInput,
-  /** s3b: `periodStart` is a coverage checkpoint (reviewPeriodStart). */
-  options?: { readonly checkpoint?: boolean },
+  /** s3b: `periodStart` is a coverage checkpoint (reviewPeriodStart). A due
+   * review leaves here what it owed through earlier instants, for the days its
+   * lines are for (BILLING-FOLLOWUPS-1); it is no part of the review itself. */
+  options?: {
+    readonly checkpoint?: boolean;
+    owed?: OwedThrough | undefined;
+  },
 ) {
   // The protocol shape is enforced where it is consumed, so any provider's
   // decoder is held to it (northstar.service-use/v1).
@@ -236,6 +243,7 @@ export function reviewArrearsCharges(
   } catch (error) {
     throw withIssuedStart(error, use?.issuedFrom);
   }
+  if (options) options.owed = owedThrough(plan, evidence);
   const quoteDigest = digest({
     cycle,
     inputDigest: quote.inputDigest,

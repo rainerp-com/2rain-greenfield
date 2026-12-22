@@ -36,6 +36,7 @@ import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
+import type { OwedThrough } from '../../canonical-model/src/billing-cover.js';
 import {
   billingAnswer,
   QUANTITY_INVALID,
@@ -147,6 +148,7 @@ export type BillingServiceReview =
       readonly review: Awaited<ReturnType<typeof readArrearsCycle>>;
       readonly evidence: BillingQuoteEvidence;
       readonly use: ReviewSide['use'];
+      readonly owed: OwedThrough | undefined;
       readonly source: {
         readonly entityId: string;
         readonly recordId: string;
@@ -496,6 +498,7 @@ async function reviewService(
         review,
         evidence,
         use: side.use,
+        owed: side.owed,
         source: {
           entityId: row.entityId,
           recordId: row.recordId,
@@ -609,6 +612,8 @@ export interface ReviewSide {
   readonly checkpoint: boolean;
   readonly issuedFrom?: string;
   use?: BillingUseFence;
+  /** What a due review owed through earlier instants. */
+  owed?: OwedThrough | undefined;
 }
 
 /** BILLING-G8: the billed record's cumulative readings. A pair with either
@@ -701,9 +706,7 @@ async function readArrearsCycle(
       },
     };
   }
-  return reviewArrearsCharges(plan, evidence, undefined, {
-    checkpoint: side.checkpoint,
-  });
+  return reviewArrearsCharges(plan, evidence, undefined, side);
 }
 
 /** The earliest period start of the record's issued, unreleased charge
@@ -810,7 +813,7 @@ async function readServiceUseArrearsCycle(
         companyId: evidence.companyId,
       },
     },
-    { checkpoint: side.checkpoint },
+    side,
   );
   side.use = {
     binding: provider.binding,

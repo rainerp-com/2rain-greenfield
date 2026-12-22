@@ -300,6 +300,30 @@ async function open(
         expectedRevision: await revisionOf(ORDER, recordId),
       }),
     );
+  /** The days each standing charge line of a record is kept with, counted
+   * from the record's first charged day. */
+  const daysCharged = async (recordId: string) => {
+    const { rows } = await pool.query<{ cents: string; covers: string[][] }>(
+      `SELECT l.cents::text, l.covers
+         FROM platform.billing_charge_lines l
+         JOIN platform.billing_charge_sets s USING (tenant_id, environment_id, charge_set_id)
+         JOIN platform.open_item_supplied_lines i USING (tenant_id, environment_id, line_id)
+        WHERE s.tenant_id = $1 AND s.service_record = $2 AND i.released_at IS NULL`,
+      [tenant, recordId],
+    );
+    const at = (instant: string) => Date.parse(instant);
+    const first = Math.min(
+      ...rows.flatMap((r) => r.covers.map((c) => at(c[0]!))),
+    );
+    return rows
+      .map((r) => ({
+        cents: r.cents,
+        days: r.covers.map((c) =>
+          c.map((instant) => Math.round((at(instant) - first) / 86_400_000)),
+        ),
+      }))
+      .sort((a, b) => a.days[0]![0]! - b.days[0]![0]!);
+  };
   const asManager = { headers: { cookie: 'northstar-demo-actor=manager' } };
   /** What Generate charges would do now, as the review page asks it. */
   const preview = async (recordId: string) => {
@@ -419,6 +443,7 @@ async function open(
     generate,
     preview,
     chargeSoFar,
+    daysCharged,
     publish,
     issue,
     voidInvoice,

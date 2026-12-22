@@ -1,4 +1,4 @@
-// postgres-suite: postgres-206 (estimate 150 s)
+// postgres-suite: postgres-206 (estimate 220 s)
 /**
  * BILLING-FOLLOWUPS-1 round 2 (review B2) on PostgreSQL: time and a WEEKLY
  * fee drafted side by side, the fee rule rolled back, the record edited. The

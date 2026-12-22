@@ -25,8 +25,6 @@ import {
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
-import { compileRatePlan } from '../../domain/src/billing/terms.js';
-import { owedThrough } from '../../domain/src/billing/running-total.js';
 import type { BillingCover } from '../../canonical-model/src/billing-cover.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
@@ -728,7 +726,6 @@ export async function reviewChargeBinding(
   if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)
     throw versionUnknown(plan.id);
   const customerId = first.evidence.customerId;
-  const { plan: compiled } = compileRatePlan(plan);
   /** The charge set of the next Generate, against the coverage it finds. */
   const against = async (coverage: BillingCoverage) => {
     const prior = coverageEvidence(
@@ -758,7 +755,8 @@ export async function reviewChargeBinding(
       !!due?.cycle && Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
     const set = chargeSetOf(due?.quote.lines ?? [], closed, coverage, current, {
       start: reviewed.evidence.anchor,
-      owed: owedThrough(compiled, reviewed.evidence),
+      // Not known: the line then covers every day of its total.
+      owed: reviewed.owed ?? (() => null),
     });
     if (set.status === 'refused') refused('billing.negativeDifference');
     return {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-205 (estimate 200 s)
+// postgres-suite: postgres-205 (estimate 280 s)
 /**
  * BILLING-FOLLOWUPS-1 round 2 (review B1) on PostgreSQL, by the exact steps
  * of the review: two weeks invoiced by the day; the daily rule replaced by a
@@ -139,6 +139,14 @@ test(
       assert.deepEqual(await standing(), ['210.00', '210.00']);
       assert.equal(await w.generate(order.recordId), 'succeeded');
       assert.deepEqual(await standing(), ['210.00', '210.00']);
+      assert.deepEqual(
+        await w.daysCharged(order.recordId),
+        [
+          { cents: '21000', days: [[0, 7]] },
+          { cents: '21000', days: [[7, 14]] },
+        ],
+        'each line must be kept with the days its amount is for',
+      );
       // So does the changed draft's: its days are drafted once, and can go out.
       assert.equal(await w.generate(stale.recordId), 'succeeded');
       assert.equal(await w.generate(stale.recordId), 'succeeded');
