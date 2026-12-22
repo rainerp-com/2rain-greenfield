@@ -107,18 +107,20 @@ export function groupedAmount(value: string): string {
 const zero = (value: string) => !/[1-9]/u.test(value);
 const currencyName = (currency: string | null) => currency ?? 'No currency';
 
-const REFUSALS: Record<Exclude<OpenAccountsAnswer['kind'], 'accounts'>, string> =
-  {
-    undeclared:
-      'No record type counts here yet. Give an invoice, bill, payment or credit its amounts-owed role in Customize.',
-    unavailable:
-      'This page is not available to you for this company. It needs your access to every list it adds up: the documents, the payments and credits, and the customers or suppliers.',
-    narrow:
-      'There are too many documents to add up at once. Open one customer or supplier instead.',
-    futureDay: 'Choose today or an earlier day.',
-    unproven:
-      'The stored documents do not add up with their own history, so no total is shown. Ask for help before relying on these balances.',
-  };
+const REFUSALS: Record<
+  Exclude<OpenAccountsAnswer['kind'], 'accounts'>,
+  string
+> = {
+  undeclared:
+    'No record type counts here yet. Give an invoice, bill, payment or credit its amounts-owed role in Customize.',
+  unavailable:
+    'This page is not available to you for this company. It needs your access to every list it adds up: the documents, the payments and credits, and the customers or suppliers.',
+  narrow:
+    'There are too many documents to add up at once. Open one customer or supplier instead.',
+  futureDay: 'Choose today or an earlier day.',
+  unproven:
+    'The stored documents do not add up with their own history, so no total is shown. Ask for help before relying on these balances.',
+};
 
 export function openAccountsForm(
   ask: OpenAccountsAsk,
@@ -179,7 +181,9 @@ function ageingTable(
             (row) =>
               `<tr><th scope="row">${linked ? `<a href="${h(openAccountsHref({ ...ask, day: answer.day, party: row.partyId, print: false }))}">${h(row.partyTitle)}</a>` : h(row.partyTitle)}</th>${cells(row)}</tr>`,
           )
-          .join('')}</tbody><tfoot><tr><th scope="row">Total ${h(currencyName(currency))}</th>${cells(total)}</tr></tfoot></table></div></section>`,
+          .join(
+            '',
+          )}</tbody><tfoot><tr><th scope="row">Total ${h(currencyName(currency))}</th>${cells(total)}</tr></tfoot></table></div></section>`,
     )
     .join('');
 }
@@ -229,7 +233,9 @@ function statementTable(
         const name = h(line.label + ' ' + line.number);
         return `<tr><td>${h(line.day)}</td><th scope="row">${href ? `<a href="${h(href)}">${name}</a>` : name}${line.kind === 'withdrawn' ? ' withdrawn' : ''}</th><td>${h(line.dueDate ?? '')}</td>${money(line.charge)}${money(line.credit)}${money(line.balance)}</tr>`;
       })
-      .join('')}</tbody><tfoot><tr><td>${h(day)}</td><th scope="row">Closing balance</th><td></td>${money(account.charges)}${money(account.credits)}${money(account.closing)}</tr></tfoot></table></div></section>`;
+      .join(
+        '',
+      )}</tbody><tfoot><tr><td>${h(day)}</td><th scope="row">Closing balance</th><td></td>${money(account.charges)}${money(account.credits)}${money(account.closing)}</tr></tfoot></table></div></section>`;
 }
 
 /** The body of the page, or of the printable statement. */

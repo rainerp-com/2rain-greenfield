@@ -65,8 +65,7 @@ export interface OpenAccountsGateway {
   ): Promise<OpenAccountsAnswer>;
 }
 
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const CONTROL_ROLE: Record<OpenItemDirection, string> = {
   receivable: 'northstar.ledger:role.receivable',
   payable: 'northstar.ledger:role.payable',
@@ -145,7 +144,10 @@ async function readItems(
 ) {
   const items: StoredItem[] = [];
   for (const [i, population] of binding.populations.entries()) {
-    const party = storageOf(storage, population.population.counterpartyEntityId);
+    const party = storageOf(
+      storage,
+      population.population.counterpartyEntityId,
+    );
     for (const { item, stateFieldId, scale, label } of population.sources) {
       const source = storageOf(storage, item.entityId);
       if (!source.entity.legalEntity)
@@ -340,8 +342,7 @@ function historyOf(
     if (!from) throw new Unproven('An application has no recorded day');
     const amount = openItemUnits(row.amount, scale);
     if (row.withdrawn === null)
-      for (const end of row.ends)
-        live.set(end, (live.get(end) ?? 0n) + amount);
+      for (const end of row.ends) live.set(end, (live.get(end) ?? 0n) + amount);
     return { ends: row.ends, amount, from, withdrawn: row.withdrawn };
   });
   const items: DatedOpenItem[] = stored.map((row) => {
@@ -434,7 +435,9 @@ export function createOpenAccountsGateway(options: {
     if (
       !UUID.test(request.company) ||
       (request.partyId !== undefined && !UUID.test(request.partyId)) ||
-      [request.day, request.since].some((day) => day !== undefined && !civil(day))
+      [request.day, request.since].some(
+        (day) => day !== undefined && !civil(day),
+      )
     )
       return { kind: 'unavailable' };
     const { definition, storage } = await release(view.release.releaseId);
@@ -523,15 +526,21 @@ export function createOpenAccountsGateway(options: {
         const bands = ageingBands(request.ends ?? DEFAULT_AGEING_DAYS);
         const ageing = ageOpenItems(history, day, bands);
         const party = history.items[0];
-        let ledger: Extract<OpenAccountsAnswer, { kind: 'accounts' }>['ledger'] =
-          null;
+        let ledger: Extract<
+          OpenAccountsAnswer,
+          { kind: 'accounts' }
+        >['ledger'] = null;
         if (request.partyId === undefined) {
           const control = await readControl(client, view, request, day);
           ledger =
             control.kind === 'read'
               ? {
                   kind: 'compared',
-                  rows: compareWithLedger(ageing, history.scale, control.totals),
+                  rows: compareWithLedger(
+                    ageing,
+                    history.scale,
+                    control.totals,
+                  ),
                 }
               : control;
         }

@@ -7555,8 +7555,7 @@ export async function renderOpenAccounts(
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const companies = await openAccountsCompanies(view, gateways.queryGateway);
   const company =
-    ask.company ??
-    (companies.length === 1 ? companies[0]!.recordId : null);
+    ask.company ?? (companies.length === 1 ? companies[0]!.recordId : null);
   const asked = { ...ask, company };
   const ends = askedBands(asked);
   const answer =

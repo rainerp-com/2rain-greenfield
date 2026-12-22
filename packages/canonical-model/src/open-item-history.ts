@@ -1,9 +1,5 @@
 import { compareCodeUnits } from './diagnostics.js';
-import {
-  ageBand,
-  ageDays,
-  renderDecimal,
-} from './grouped-aggregate-v2.js';
+import { ageBand, ageDays, renderDecimal } from './grouped-aggregate-v2.js';
 import {
   bindOpenItemDetail,
   type OpenItemDetailBinding,
@@ -523,11 +519,7 @@ export function ageingBands(days: readonly number[]): ReportAgeBand[] {
 export type OpenAccountsAnswer =
   | {
       readonly kind:
-        | 'undeclared'
-        | 'unavailable'
-        | 'narrow'
-        | 'futureDay'
-        | 'unproven';
+        'undeclared' | 'unavailable' | 'narrow' | 'futureDay' | 'unproven';
     }
   | {
       readonly kind: 'accounts';
