@@ -57,7 +57,7 @@ New: `priced-supply-checked-after-pricing`, `-pair-approved`, `-billed-of-two-sa
 In X5-DOCGEN-2, re-pointed in round 1 and run then: `docgen2-withdraw-rolled-back`, `docgen2-header-fence-skipped`, `docgen2-header-tax-unfenced`.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
-Round 3 in progress. So far, 0 failed: typecheck; `priced-supply` 4/4; `docgen-bill` 21/21; `builder-line-billing` 4/4; `test/unit/priced-supply.test.ts` 19/19.
+Round 3 and the two wordings, on 11e491e12, still running. So far, 0 failed: typecheck; eslint; prettier; expected-red validate (5101 entries); `priced-supply` 4/4; `docgen-bill` 21/21; `builder-line-billing` 4/4; `billable-sources` 10/10; `test/unit/priced-supply.test.ts` 20/20. 16 of 21 controls run red and restored.
 
 ## Not verified
 Full CI. No browser clicks the priced billing choice; the question page is tested as HTML, form in and draft out. The notes were read in the HTML of the Task page the handler returns. The notes on the plain record page and the board have no page test, and the assistant cannot press these buttons (its helper has a unit test only). The four files of `claude/older-controls-254` were not run again.
