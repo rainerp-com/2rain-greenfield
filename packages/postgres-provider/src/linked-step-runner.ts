@@ -455,8 +455,7 @@ export function refusalForMoveCode(
     case 'MODULE_REVISION_CONFLICT':
     case 'MODULE_MUTATION_PRECONDITION_FAILED':
     case 'MODULE_OPERATION_PRECONDITION_REFUSED':
-    // BOOKING-EDGES-1: another record took hold of B since the review.
-    case RECORD_STILL_HELD:
+    case RECORD_STILL_HELD: // BOOKING-EDGES-1: another record took hold of B since the review.
       return 'stale';
     // HOLD-WRITERS-1 (review L1): a linked hold move with stock short (or a
     // hold rule) refuses as the step's rule, with its sentence.

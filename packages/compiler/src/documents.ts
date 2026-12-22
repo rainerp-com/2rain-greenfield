@@ -405,6 +405,8 @@ export function customerDecisionRefusal(
       // LINKED-STEP-MOVE M10 (amendment 6): a move that does a linked step is
       // pressed by a person only; the Decide door runs no step.
       transition.linkedSteps ||
+      // BOOKING-EDGES-1: the Decide door looks at no other record.
+      transition.conditions ||
       !priorStateOnly(
         operation.precondition,
         machine.stateField.fieldId,

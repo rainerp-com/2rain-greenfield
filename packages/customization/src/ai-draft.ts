@@ -442,8 +442,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Move rule targets (guardMove): record type, its actions, its links to record types with stages:',
           ...targets.guardMoves.map(
-            ({ entityId, label, moves, linkedLifecycles }) =>
-              `- ${entityId} — ${label}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}`,
+            ({ entityId, label, moves, linkedLifecycles, booked }) =>
+              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}`,
           ),
         ]
       : []),
@@ -1825,6 +1825,21 @@ function guardMoveMember(
 ): unknown {
   const target = targets.guardMoves?.find((t) => t.entityId === req.entity);
   const move = target?.moves.find((m) => m.operationId === req.action);
+  const otherwise =
+    req.otherwise === 'warn' ? { otherwise: 'warn' as const } : {};
+  if (req.notBooked === true) {
+    if (!target?.booked || !move || req.link || req.states)
+      throw new Error(
+        'Choose a listed record type that other records book, and one of its listed actions; no link or stages.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: { kind: 'notBooked' },
+      ...otherwise,
+    };
+  }
   const link = target?.linkedLifecycles.find((l) => l.link === req.link);
   const states = Array.isArray(req.states) ? req.states.map(String) : [];
   const labels = states.map(
@@ -1838,7 +1853,13 @@ function guardMoveMember(
     kind: 'guardMove',
     entity: target.entityId,
     action: move.label,
-    requires: { kind: 'linkedIn', link: link.link, states: labels },
+    requires: {
+      kind: 'linkedIn',
+      link: link.link,
+      states: labels,
+      ...(req.whenEmpty === 'allow' ? { whenEmpty: 'allow' } : {}),
+    },
+    ...otherwise,
     ...(typeof req.message === 'string' && req.message.trim()
       ? { message: req.message.trim() }
       : {}),

@@ -206,6 +206,8 @@ import { postingReaderMatches } from '../../canonical-model/src/document-posting
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
 import { linkedStepProblem } from './linked-step-admission.js';
+import { guardableMachineIds } from './workflows.js';
+import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
 import {
   compileLiteralFormulaRules,
   FORMULA_RULE_PAYLOAD_VERSION,
@@ -1032,6 +1034,26 @@ function compileApplicationInternal(
             meaningProblem.subject,
           ),
           rule: meaningProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BOOKING-EDGES-1: a move's condition is one the state writer can decide.
+  const conditionProblem = moveConditionProblem(
+    packageRevision,
+    guardableMachineIds(packageRevision),
+  );
+  if (conditionProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions.conditions',
+            conditionProblem.subject,
+          ),
+          rule: conditionProblem.rule,
         },
       ],
       maximumDiagnostics,

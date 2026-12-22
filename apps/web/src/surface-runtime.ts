@@ -1,3 +1,4 @@
+import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RecordAdditionOffers,
@@ -4664,18 +4665,37 @@ async function submitSurfaceRuntimeIntentInContext(
   }
   // OWNER-DEPOSIT-1: a move of a record that still holds money says so,
   // on this page's confirmation, a capability's own review and the board's.
-  const heldWarning = () =>
-    moveHeldMoneyWarning(
+  // BOOKING-EDGES-1 (N8): what the owner wants looked at before this move,
+  // then money still held for the record.
+  const heldWarning = async (operationId: string) => {
+    const company = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    )[0];
+    const looked = submission.recordId
+      ? await gateways.operationGateway.previewMoveWarnings(
+          view,
+          operationId,
+          submission.recordId,
+          company ?? null,
+        )
+      : [];
+    const held = await moveHeldMoneyWarning(
       view,
       gateways,
       binding,
       selection.surfaces,
       submission.recordId,
-      legalEntitySelectionForSurface(
-        binding,
-        new URL(requestUrl, 'http://surface-runtime.local'),
-      )[0],
+      company,
     );
+    const words = [
+      ...(looked.length
+        ? [MOVE_CONDITION_SENTENCES.warned(looked.join(' '))]
+        : []),
+      ...(held ? [held] : []),
+    ];
+    return words.length ? words.join(' ') : undefined;
+  };
   let boardOperation: CompiledSurfaceDataBinding['operations'][number] | null =
     null;
   if (selection.selected.board) {
@@ -4832,7 +4852,7 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         review,
         changed,
-        await heldWarning(),
+        await heldWarning(operation.operationId),
       );
     } catch (error) {
       const guidance = issueAccountGuidance(error);
@@ -5061,7 +5081,7 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         { input: prepared.input ?? {}, summary: text, columns: [], rows: [] },
         false,
-        await heldWarning(),
+        await heldWarning(operation.operationId),
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -5256,7 +5276,7 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         undefined,
         false,
-        operation.transition ? await heldWarning() : undefined,
+        operation.transition ? await heldWarning(operation.operationId) : undefined,
       );
     } catch {
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a

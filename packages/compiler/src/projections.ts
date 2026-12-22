@@ -1,3 +1,4 @@
+import { compiledMoveConditions } from '../../canonical-model/src/move-condition.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import {
   BOOKING_LIVE_SURFACE_READER,
@@ -1548,12 +1549,19 @@ function resolvedEffect(
   const transition = machine.transitions.find(
     (candidate) => candidate.transitionId === effect.transition.targetId,
   )!;
+  const conditions = compiledMoveConditions(
+    packageRevision,
+    machine,
+    transition,
+  );
   return {
     // CANCEL-EFFECTS-1: a move the owner marked as cancelling says so in its
     // compiled effect, so the writer refuses a cancellation that would leave
     // the record's bookings open. Absent stays absent: every unmarked move
     // keeps its bytes.
     ...(transition.meaning === 'cancels' ? { cancels: true } : {}),
+    // BOOKING-EDGES-1: what the writer looks at before this move.
+    ...(conditions ? { conditions } : {}),
     entity: machine.entity,
     fromStateId: transition.fromState.targetId,
     kind: effect.kind,

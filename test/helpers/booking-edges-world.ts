@@ -3,11 +3,14 @@
  * without a browser, for what its journeys are too slow to try one by one.
  */
 import { randomUUID } from 'node:crypto';
+import pg from 'pg';
 
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type LinkedStepPreview,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
@@ -39,6 +42,66 @@ export function edgesRelease() {
 export async function edgesWorld(name: string) {
   const { world } = await visitWorld(name, edgesRelease());
   return { world, ...edgesOver(world) };
+}
+
+/** The manager asks for the move on the record as it is; a second person, who
+ * holds the named role and nothing else, approves it. */
+async function approve(
+  world: World,
+  operationId: string,
+  record: { readonly recordId: string; readonly revision: number },
+) {
+  const url = new URL(world.databaseUrl);
+  const admin = new pg.Pool({ connectionString: url.toString() });
+  url.username = 'north_star_runtime';
+  const runtime = new pg.Pool({ connectionString: url.toString() });
+  for (const pool of [admin, runtime]) pool.on('error', () => undefined);
+  try {
+    const service = new PostgresMoveApprovalService(runtime);
+    const decider = randomUUID();
+    await world.runtime.entry.run(manager, async (view) => {
+      const scope = [view.tenantId, view.environmentId];
+      const role = (
+        await admin.query<{ role_id: string }>(
+          `SELECT role_id FROM platform.current_policy_roles
+            WHERE tenant_id=$1 AND environment_id=$2 AND role_key LIKE '%rental-approver'`,
+          scope,
+        )
+      ).rows[0]!.role_id;
+      await admin.query(
+        `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [...scope, randomUUID(), decider, role, COMPANY],
+      );
+      const as = (principalId: string) =>
+        new AuthenticatedRequestEntryAdapter(() =>
+          Promise.resolve({
+            tenantId: view.tenantId,
+            environmentId: view.environmentId,
+            principalId,
+          }),
+        ).enter({});
+      const approvalId = await service.request(
+        view,
+        await as(view.principalId),
+        {
+          operationId,
+          recordId: record.recordId,
+          expectedRevision: record.revision,
+        },
+      );
+      const decided = await service.decide(view, await as(decider), {
+        operationId,
+        recordId: record.recordId,
+        approvalId,
+        decision: 'APPROVED',
+      });
+      if (decided !== 'decided') throw new Error(`approval: ${decided}`);
+    });
+  } finally {
+    await admin.end();
+    await runtime.end();
+  }
 }
 
 export function edgesOver(world: World) {
@@ -136,9 +199,67 @@ export function edgesOver(world: World) {
         world.runtime.operationMediation.issueInvocation(view, 'UI'),
       ),
     );
+  const warnings = (type: string, recordId: string, action: string) =>
+    world.runtime.entry.run(manager, (view) =>
+      world.runtime.operationGateway.previewMoveWarnings(
+        view,
+        op(`${type}_action_${action}`),
+        recordId,
+        COMPANY,
+      ),
+    );
+  type Setting = Awaited<ReturnType<typeof setting>>;
+  /** A rental order the manager asked for and another person approved. */
+  const agreedRental = async (
+    make: Setting,
+    name: string,
+    starts: string,
+    ends: string,
+  ) => {
+    const rental = await make.rental(name, starts, ends);
+    await approve(world, op(`${TYPES.rental}_action_agree`), rental);
+    await move(TYPES.rental, rental.recordId, 'agree');
+    return rental.recordId;
+  };
+  /** Holds and confirms `unit` for the order, for these wall times. */
+  const book = async (
+    rental: string,
+    unit: string,
+    start: string,
+    end: string,
+  ) => {
+    const press = async (verb: string, args: Record<string, unknown>) =>
+      (
+        await world.invoke(`${TYPES.rental}_unit_${verb}`, {
+          recordId: rental,
+          expectedRevision: (await world.read(TYPES.rental, rental)).revision,
+          arguments: args as Record<string, ImmutableJsonValue>,
+        })
+      ).capabilityResult as { bookingId: string; revision: number };
+    const held = await press('hold', {
+      resourceId: unit,
+      quantity: '1',
+      interval: { kind: 'time', start, end },
+    });
+    return press('confirm', {
+      bookingId: held.bookingId,
+      bookingRevision: held.revision,
+    });
+  };
   const state = async (type: string, recordId: string) =>
     String((await world.read(type, recordId)).values[STATE(type)]).split(
       `state.${type}_`,
     )[1];
-  return { item, setting, move, review, confirm, state, TYPES };
+  return {
+    item,
+    setting,
+    move,
+    review,
+    confirm,
+    state,
+    warnings,
+    agreedRental,
+    book,
+    TYPES,
+  };
 }

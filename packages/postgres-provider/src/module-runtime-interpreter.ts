@@ -264,6 +264,11 @@ import {
   readRecordHolders,
   RECORD_STILL_HELD,
 } from './record-holds.js';
+import { unmetConditions, type ConditionNames } from './move-conditions.js';
+import {
+  MOVE_CONDITION_SENTENCES,
+  type CompiledMoveCondition,
+} from '../../canonical-model/src/move-condition.js';
 
 /**
  * X30 (X6): the writes that apply a decided staged change, by the header whose
@@ -420,6 +425,8 @@ import {
 import {
   prepareLinkedSteps,
   previewLinkedSteps,
+  readLinkedRecord,
+  readMoveTarget,
   runLinkedMove,
   runLinkedSteps,
   type LinkedMoveHooks,
@@ -1971,6 +1978,92 @@ export class PostgresModuleRuntimeInterpreter
             return stands;
           },
         );
+      },
+    );
+  }
+
+  /**
+   * BOOKING-EDGES-1 (N8): what the owner wants a person warned of before a
+   * move, read now: the move's own `warn` conditions, and those of the move
+   * its linked step makes on the record it links to. Read only.
+   */
+  previewMoveWarnings(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['previewMoveWarnings']>
+    >[0],
+  ): Promise<readonly string[]> {
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) => {
+        const storage = await this.#loadPinnedStorageTarget(client, request);
+        const steps = request.definition.effect.linkedSteps ?? [];
+        const looked: { definition: MoveDefinition; recordId: string }[] = [
+          { definition: request.definition, recordId: request.recordId },
+        ];
+        for (const target of request.linkedMoveTargets) {
+          const step = steps.find((one) => one.stepId === target.stepId);
+          const linked = step
+            ? await withModuleRuntimeRole(client, () =>
+                readLinkedRecord(
+                  client,
+                  storage,
+                  request.definition.effect.entity.targetId,
+                  step,
+                  request.recordId,
+                ),
+              )
+            : null;
+          // A linked record already where the step takes it is not moved.
+          const now =
+            linked?.target &&
+            (await withModuleRuntimeRole(client, () =>
+              readMoveTarget(client, storage, target, linked.target!, false),
+            ));
+          if (now && now.state === target.definition.effect.fromStateId)
+            looked.push({
+              definition: target.definition,
+              recordId: linked.target!,
+            });
+        }
+        const warnings: string[] = [];
+        for (const { definition, recordId } of looked) {
+          const conditions = conditionsOf(definition, 'warn');
+          if (!conditions.length) continue;
+          const reads = new Map<string, string>();
+          for (const queryId of namingReads(
+            request.view,
+            definition,
+          ).values()) {
+            const get = registeredSemanticQueryFromPinnedView(
+              request.view,
+              queryId,
+            );
+            if (get) reads.set(get.queryId, get.permissionId);
+          }
+          const readable = await this.#grantedReads(
+            request.view,
+            reads,
+            request.company,
+            null,
+            new Set(),
+          );
+          warnings.push(
+            ...(await withModuleRuntimeRole(client, () =>
+              unmetConditionsOf(
+                client,
+                storage,
+                request.view,
+                definition,
+                recordId,
+                request.company,
+                conditions,
+                readable,
+              ),
+            )),
+          );
+        }
+        return warnings;
       },
     );
   }
@@ -3668,16 +3761,11 @@ export class PostgresModuleRuntimeInterpreter
     const projection = view.projections.formulaRule;
     const authorized = new Set<string>();
     const reads = new Map<string, string>();
-    // BOOKING-EDGES-1: a refusal names the record that still holds this one
-    // only to a person who may read it, by the decision a guard's read takes.
-    for (const holder of holdersOfMove(
-      parsePinnedOperationCatalog(view.projections.operation.payload),
-      request.definition.effect,
-    )) {
-      const get = registeredSemanticQueryFromPinnedView(
-        view,
-        holder.readQueryId,
-      );
+    // BOOKING-EDGES-1: a refusal names the record that still holds this one,
+    // the linked record it waits for or the record that booked it, only to a
+    // person who may read it, by the decision a guard's read takes.
+    for (const queryId of namingReads(view, request.definition).values()) {
+      const get = registeredSemanticQueryFromPinnedView(view, queryId);
       if (get) reads.set(get.queryId, get.permissionId);
     }
     if (reads.size) holderReads.set(request, authorized);
@@ -3687,10 +3775,30 @@ export class PostgresModuleRuntimeInterpreter
       : [])
       for (const path of binding.paths ?? [])
         reads.set(path.readQueryId, path.readPermissionId);
+    return this.#grantedReads(
+      view,
+      reads,
+      company,
+      request.policyVersion,
+      authorized,
+    );
+  }
+
+  /** The reads of `reads` this person holds in `company`, at `policyVersion`
+   * where one is given (a write), or as decided now (a review). */
+  async #grantedReads(
+    view: SemanticOperationExecutionRequest['view'],
+    reads: ReadonlyMap<string, string>,
+    company: string | null,
+    policyVersion: string | null,
+    authorized: Set<string>,
+  ) {
     if (!reads.size) return authorized;
     if (this.#documentNumbers === 'verificationSentinel')
       return new Set(reads.keys());
     if (!this.#validationReadPolicy) return authorized;
+    const current = (decided: string) =>
+      policyVersion === null || decided === policyVersion;
     try {
       const policy = await this.#validationReadPolicy(view.release.releaseId);
       const allow = (
@@ -3722,7 +3830,7 @@ export class PostgresModuleRuntimeInterpreter
         );
         return (companyReadable =
           decision.decision === 'ALLOW' &&
-          decision.policyVersion === request.policyVersion);
+          current(decision.policyVersion));
       };
       for (const [queryId, permissionId] of reads) {
         // A company-scoped get is checked exactly as a direct get of it in
@@ -3741,7 +3849,7 @@ export class PostgresModuleRuntimeInterpreter
         );
         if (
           boundary.decision !== 'ALLOW' ||
-          boundary.policyVersion !== request.policyVersion
+          !current(boundary.policyVersion)
         )
           continue;
         const decision = await allow(
@@ -3752,7 +3860,7 @@ export class PostgresModuleRuntimeInterpreter
         );
         if (
           decision.decision === 'ALLOW' &&
-          decision.policyVersion === request.policyVersion
+          current(decision.policyVersion)
         )
           authorized.add(queryId);
       }
@@ -10111,6 +10219,13 @@ async function transitionRecordState(
     recordId: input.recordId,
     legalEntityId: typeof stored === 'string' ? stored : null,
   });
+  await requireConditionsMet(
+    client,
+    storage,
+    request,
+    input.recordId,
+    typeof stored === 'string' ? stored : null,
+  );
   await requireNotHeld(
     client,
     storage,
@@ -10144,6 +10259,178 @@ async function transitionRecordState(
   return null;
 }
 
+type MoveDefinition = SemanticOperationExecutionRequest['definition'];
+/** BOOKING-EDGES-1 (N8): a move's compiled conditions of one kind. */
+const conditionsOf = (
+  definition: MoveDefinition,
+  otherwise: CompiledMoveCondition['otherwise'],
+): readonly CompiledMoveCondition[] =>
+  definition.effect.kind === 'transitionStateEffect'
+    ? ((definition.effect.conditions as
+        readonly CompiledMoveCondition[] | undefined) ?? [])
+        .filter((condition) => condition.otherwise === otherwise)
+    : [];
+
+/**
+ * BOOKING-EDGES-1: the get that decides, for each other record type a move's
+ * sentence may name, whether this person may be told the name.
+ */
+function namingReads(
+  view: SemanticOperationExecutionRequest['view'],
+  definition: MoveDefinition,
+): ReadonlyMap<string, string> {
+  const reads = new Map<string, string>();
+  if (definition.effect.kind !== 'transitionStateEffect') return reads;
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  for (const holder of holdersOfMove(catalog, definition.effect))
+    reads.set(holder.entityId, holder.readQueryId);
+  const entityId = definition.effect.entity.targetId;
+  for (const condition of [
+    ...conditionsOf(definition, 'refuse'),
+    ...conditionsOf(definition, 'warn'),
+  ])
+    if (condition.kind === 'linkedIn')
+      reads.set(condition.targetEntityId, condition.readQueryId);
+    else
+      for (const operation of catalog) {
+        const b = (
+          operation as {
+            booking?: {
+              ownerEntity?: string;
+              resourceEntity?: string;
+              memberEntity?: string;
+            };
+          }
+        ).booking;
+        if (
+          operation.lifecycle !== 'retired' &&
+          b?.ownerEntity &&
+          (b.resourceEntity === entityId || b.memberEntity === entityId)
+        )
+          reads.set(b.ownerEntity, operation.readBackQueryId);
+      }
+  return reads;
+}
+
+/** Records in words: a type's label always, a title only where `readable`
+ * holds the type's own get. `own` is the record the person is acting on. */
+function recordNames(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  reads: ReadonlyMap<string, string>,
+  readable: ReadonlySet<string>,
+): ConditionNames & {
+  readonly own: (entityId: string, recordId: string) => Promise<string>;
+} {
+  const labels = (storage as Partial<PinnedStorageTarget>).guardLabels;
+  const own = async (entityId: string, recordId: string, queryId?: string) => {
+    const of = requiredEntity(storage, entityId);
+    const column = labels && listTitleColumn(labels, of, queryId);
+    if (!column) return '';
+    const { rows } = await client.query<{ title: string | null }>(
+      `SELECT ${quoted(column.physicalName)}::text AS title
+         FROM north_star_module.${quoted(of.physicalTableName)}
+        WHERE ${quoted(of.recordIdentity.column)} = $1`,
+      [recordId],
+    );
+    return rows[0]?.title?.trim() ?? '';
+  };
+  return {
+    own: (entityId, recordId) => own(entityId, recordId),
+    type: (entityId) =>
+      String(
+        labels?.entities.find((e) => e.entityId === entityId)?.label ??
+          'record',
+      ),
+    title: async (entityId, recordId) => {
+      const queryId = reads.get(entityId);
+      return queryId && readable.has(queryId)
+        ? (await own(entityId, recordId, queryId)) || null
+        : null;
+    },
+    state: (entityId, stateId) =>
+      String(
+        labels?.stateMachines
+          .filter(
+            (m) =>
+              m.lifecycle !== 'retired' &&
+              isRecord(m.entity) &&
+              m.entity.targetId === entityId,
+          )
+          .flatMap((m) => (m.states ?? []) as Record<string, unknown>[])
+          .find((state) => state.stateId === stateId)?.label ?? 'another state',
+      ),
+  };
+}
+
+async function unmetConditionsOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: SemanticOperationExecutionRequest['view'],
+  definition: MoveDefinition,
+  recordId: string,
+  company: string | null,
+  conditions: readonly CompiledMoveCondition[],
+  readable: ReadonlySet<string>,
+): Promise<readonly string[]> {
+  if (definition.effect.kind !== 'transitionStateEffect') return [];
+  const entityId = definition.effect.entity.targetId;
+  const names = recordNames(
+    client,
+    storage,
+    namingReads(view, definition),
+    readable,
+  );
+  return unmetConditions(
+    client,
+    storage,
+    {
+      releaseId: view.release.releaseId,
+      principalId: view.principalId,
+      entityId,
+      recordId,
+      company,
+      subject: (await names.own(entityId, recordId)) || names.type(entityId),
+    },
+    conditions,
+    names,
+  );
+}
+
+/** BOOKING-EDGES-1 (N8): under the row lock this move's UPDATE took, for
+ * every route; the refusal rolls the move back. */
+async function requireConditionsMet(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  recordId: string,
+  company: string | null,
+): Promise<void> {
+  const conditions = conditionsOf(request.definition, 'refuse');
+  if (!conditions.length) return;
+  const [fact] = await unmetConditionsOf(
+    client,
+    storage,
+    request.view,
+    request.definition,
+    recordId,
+    company,
+    conditions,
+    holderReads.get(request) ?? new Set(),
+  );
+  if (fact)
+    throw failure(
+      'MODULE_TRANSITION_GUARD_REFUSED',
+      MOVE_CONDITION_SENTENCES.refused(
+        request.definition.label ?? 'This move',
+        fact,
+      ),
+      request.definition.operationId,
+    );
+}
+
 /**
  * BOOKING-EDGES-1: a record two others hold out of service goes back only
  * when both let go. Asked under the row lock this move's UPDATE took, for a
@@ -10170,40 +10457,22 @@ async function requireNotHeld(
     company,
   );
   if (!held.length) return;
-  const labels = (storage as Partial<PinnedStorageTarget>).guardLabels;
-  const typeLabel = (entityId: string) =>
-    String(labels?.entities.find((e) => e.entityId === entityId)?.label ?? '');
-  const title = async (of: StorageEntity, id: string, readQueryId?: string) => {
-    const column = labels && listTitleColumn(labels, of, readQueryId);
-    if (!column) return '';
-    const { rows } = await client.query<{ title: string | null }>(
-      `SELECT ${quoted(column.physicalName)}::text AS title
-         FROM north_star_module.${quoted(of.physicalTableName)}
-        WHERE ${quoted(of.recordIdentity.column)} = $1`,
-      [id],
-    );
-    return rows[0]?.title?.trim() ?? '';
-  };
-  const readable = holderReads.get(request);
-  const names = [];
+  const names = recordNames(
+    client,
+    storage,
+    namingReads(request.view, request.definition),
+    holderReads.get(request) ?? new Set(),
+  );
+  const holding = [];
   for (const one of held) {
-    const readQueryId = holders.find(
-      (h) => h.entityId === one.entityId,
-    )!.readQueryId;
-    const name = readable?.has(readQueryId)
-      ? await title(
-          requiredEntity(storage, one.entityId),
-          one.recordId,
-          readQueryId,
-        )
-      : '';
-    names.push(name ? `${typeLabel(one.entityId)} ${name}` : null);
+    const title = await names.title(one.entityId, one.recordId);
+    holding.push(title ? `${names.type(one.entityId)} ${title}` : null);
   }
   const subject =
-    (await title(entity, recordId)) || typeLabel(entity.entityId) || 'This';
+    (await names.own(entity.entityId, recordId)) || names.type(entity.entityId);
   throw failure(
     RECORD_STILL_HELD,
-    `${subject} stays as it is: ${stillHeldBy(names)}. Finish that first. Nothing was changed.`,
+    `${subject} stays as it is: ${stillHeldBy(holding)}. Finish that first. Nothing was changed.`,
     request.definition.operationId,
   );
 }
@@ -16975,7 +17244,9 @@ export async function loadPinnedStorageTarget(
     catalog.some(
       (operation) =>
         operation.lifecycle !== 'retired' &&
-        holdersOfMove(catalog, operation.effect).length > 0,
+        ((operation.effect as { conditions?: unknown }).conditions !==
+          undefined ||
+          holdersOfMove(catalog, operation.effect).length > 0),
     );
   const dated = validated.entities.some(
     (entity) => dateTimeChecks(entity).length,

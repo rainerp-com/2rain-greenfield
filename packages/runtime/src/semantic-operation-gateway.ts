@@ -1,4 +1,8 @@
 import {
+  CompiledMoveConditions,
+  type CompiledMoveCondition,
+} from '../../canonical-model/src/move-condition.js';
+import {
   CustodyInput,
   custodyUnavailable,
 } from '../../canonical-model/src/custody-schema.js';
@@ -284,6 +288,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
     readonly linkedSteps?: readonly CompiledLinkedStep[];
     /** CANCEL-EFFECTS-1: the owner marked this move as cancelling the record. */
     readonly cancels?: true;
+    /** BOOKING-EDGES-1: looked at under the record's lock before the move. */
+    readonly conditions?: readonly CompiledMoveCondition[];
     readonly fromStateId: string;
     readonly kind: 'transitionStateEffect';
     readonly schemaVersion: string;
@@ -562,6 +568,17 @@ export interface SemanticOperationExecutor {
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
   ): Promise<LinkedStepPreview>;
+  /** BOOKING-EDGES-1: read-only; what the owner wants the person warned of
+   * before this move, as sentences the person may read. */
+  previewMoveWarnings?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly recordId: string;
+    readonly company: string | null;
+    /** The moves its linked steps make on the linked record. */
+    readonly linkedMoveTargets: readonly LinkedMoveTarget[];
+  }): Promise<readonly string[]>;
   /** LINKED-STEP S1: the runs a linked record shows, under its own read. */
   readLinkedStepRuns?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -1562,6 +1579,50 @@ export class SemanticOperationGateway {
         ),
       ),
     };
+  }
+
+  /**
+   * BOOKING-EDGES-1 (N8): the warnings a person reads before confirming a
+   * move: its own, and those of the move its linked step makes. Only for a
+   * person who may make the move; a refusal is the state writer's, not this
+   * read's.
+   */
+  async previewMoveWarnings(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string | null,
+  ): Promise<readonly string[]> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      definition?.lifecycle !== 'active' ||
+      definition.effect.kind !== 'transitionStateEffect' ||
+      !this.executor?.previewMoveWarnings
+    )
+      return [];
+    const linkedMoveTargets = this.#linkedMoveTargets(
+      view,
+      definition.effect.linkedSteps ?? [],
+    );
+    if (
+      ![definition, ...linkedMoveTargets.map((t) => t.definition)].some((d) =>
+        (d.effect as { conditions?: unknown }).conditions,
+      ) ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return [];
+    return this.executor.previewMoveWarnings({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition: definition as RegisteredTransitionOperationDefinition,
+      recordId,
+      company,
+      linkedMoveTargets,
+    });
   }
 
   /**
@@ -3718,6 +3779,7 @@ export function assertPinnedOperationDefinition(
           ? ['argumentFieldIds']
           : []),
         ...(Object.hasOwn(value.effect, 'cancels') ? ['cancels'] : []),
+        ...(Object.hasOwn(value.effect, 'conditions') ? ['conditions'] : []),
         'entity',
         'fromStateId',
         'kind',
@@ -3735,6 +3797,13 @@ export function assertPinnedOperationDefinition(
       (value.effect as { cancels?: unknown }).cancels !== true
     )
       throw invalid('a cancelling move is malformed');
+    // BOOKING-EDGES-1: a malformed condition refuses the catalog rather than
+    // running the move without looking.
+    if (
+      Object.hasOwn(value.effect, 'conditions') &&
+      !CompiledMoveConditions.safeParse(value.effect.conditions).success
+    )
+      throw invalid('a move condition is malformed');
     // LINKED-STEP S1: a declared step is closed and fully typed; S1 refuses a
     // step on a move that also needs an approval.
     if (

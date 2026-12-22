@@ -250,9 +250,14 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     /** A listed move (operation ID) of that record type. */
     action: id,
     /** A listed link of that record type to a record type with stages. */
-    link: id,
+    link: id.optional(),
     /** Listed stage IDs of the linked record type. */
-    states: z.array(id).min(1).max(12),
+    states: z.array(id).min(1).max(12).optional(),
+    /** The move also goes ahead for a record that links to none. */
+    whenEmpty: z.literal('allow').optional(),
+    /** Instead of a link: no booking of the record waits or is out. */
+    notBooked: z.literal(true).optional(),
+    otherwise: z.enum(['refuse', 'warn']).optional(),
     message: z.string().min(1).max(240).optional(),
   }),
   addUploadCategory: z.strictObject({
@@ -429,7 +434,7 @@ export const DRAFTER_KINDS = {
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
     guidance:
-      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused. Omit message unless the person gave their own sentence. Needs its own draft.',
+      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). With whenEmpty, notBooked or warn there is no own message. Omit message unless the person gave their own sentence. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,

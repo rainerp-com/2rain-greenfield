@@ -34,6 +34,10 @@ import {
 } from './time-clock.js';
 import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
 import { LinkedStepDefinition } from './linked-step.js';
+import {
+  MAX_MOVE_CONDITIONS,
+  MoveConditionDefinition,
+} from './move-condition.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -777,6 +781,13 @@ const moveApprovalDefinition = z.strictObject({
 const transitionDefinition = z.strictObject({
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   approval: moveApprovalDefinition.optional(),
+  // BOOKING-EDGES-1: what is looked at before the move, and whether it is
+  // then refused or warned. Absent stays absent: every move keeps its bytes.
+  conditions: z
+    .array(MoveConditionDefinition)
+    .min(1)
+    .max(MAX_MOVE_CONDITIONS)
+    .optional(),
   fromState: CanonicalReferenceSchema,
   kind: z.literal('transitionDefinition'),
   label: LabelSchema,

@@ -484,6 +484,35 @@ const rentalSteps: Step[] = [
   },
 ];
 
+/** BOOKING-EDGES-1 (N8): what is looked at before a unit goes to repair, and
+ * before a job that has one closes. */
+const ruleSteps: Step[] = [
+  {
+    name: 'Sending a booked unit to repair warns',
+    draft: () => ({
+      kind: 'guardMove',
+      entity: entity(TYPES.unit),
+      action: 'Send to repair',
+      requires: { kind: 'notBooked' },
+      otherwise: 'warn',
+    }),
+  },
+  {
+    name: 'A job does not close while its unit is in repair',
+    draft: () => ({
+      kind: 'guardMove',
+      entity: entity(TYPES.job),
+      action: 'Close',
+      requires: {
+        kind: 'linkedIn',
+        link: relation(`${TYPES.job}_fleet_unit`),
+        states: ['Available'],
+        whenEmpty: 'allow',
+      },
+    }),
+  },
+];
+
 const role = (given: {
   readonly name: string;
   readonly permissions: readonly string[];
@@ -523,6 +552,7 @@ export const STEPS: readonly Step[] = [
   fleetStep,
   ...repairSteps,
   ...rentalSteps,
+  ...ruleSteps,
   role(TECHNICIAN_ROLE),
   role(APPROVER_ROLE),
   {
