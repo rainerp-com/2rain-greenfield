@@ -1,7 +1,7 @@
 # LABOUR-COST-2 — pay rates and labour cost on a record with clocked time, given by name only
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/LABOUR-COST-2` from `origin/packet/BATCH-250A` (`5100b86f2`, holds LABOUR-COST-1). Critical (pay data, permissions, one migration). Migration `0220_labour_rate_lines.sql` (0218 in the lane, renumbered in batch 251). Operation reader rung 142 (provisional). Shard assigned by integration. Payroll posting out of scope.
+Branch `packet/LABOUR-COST-2` from `origin/packet/BATCH-250A` (`5100b86f2`, holds LABOUR-COST-1). Critical (pay data, permissions, one migration). Migration `0220_labour_rate_lines.sql` (0218 in the lane, renumbered in batch 251). Operation reader rung 142. Shard assigned by integration. Payroll posting out of scope.
 CI tier: pending full
 
 ## What exists, what is missing, what this slice builds (≤ 20 lines)
@@ -29,7 +29,7 @@ CI tier: pending full
 | Record page panel and the get's JSON (API) | the SQL gate above; `labourCost` rides only the cost-object get |
 | The Pay rates list | `platform.labour_rates_for_record`: same gate (`labour_rates_readable`), company read from the record; one caller, the record page; NULL (no section) for anyone else |
 | The list through search, list or report export, saved views, API, AI tools | not carried: it is no record, query, field or read model; module roles have no EXECUTE on it and no role may SELECT the table (control) |
-| Task journals | the read-back is stored without `labourCost` (control) |
+| Task journals | the reviewed records its opening write keeps (batch 251, J1) and every read-back are stored without `labourCost` (two controls) |
 | Lists, list CSV, sort, filter, saved views | not carried: labour is no field and rides no list query |
 | Reports and report CSV | not carried: reports read declared fields; rates are in no storage entity a report can bind |
 | Calculated fields, totals, formulas | not carried: the only time source is `timeEntries` (seconds); schema refuses any other (control) |
