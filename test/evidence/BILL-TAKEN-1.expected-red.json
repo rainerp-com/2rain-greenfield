@@ -9,7 +9,9 @@
       "original": "CREATE UNIQUE INDEX open_item_supplied_lines_quantity_line",
       "replacement": "CREATE INDEX open_item_supplied_lines_quantity_line",
       "test": {
-        "files": ["test/postgres/taken-claims.test.ts"]
+        "files": [
+          "test/postgres/taken-claims.test.ts"
+        ]
       },
       "kills": [
         {
@@ -26,7 +28,9 @@
       "original": "          AND s.quantity > o.quantity_out) THEN",
       "replacement": "          AND false) THEN",
       "test": {
-        "files": ["test/postgres/taken-claims.test.ts"]
+        "files": [
+          "test/postgres/taken-claims.test.ts"
+        ]
       },
       "kills": [
         {
@@ -43,7 +47,9 @@
       "original": "        AND c.quantity > o.quantity_out) THEN",
       "replacement": "        AND false) THEN",
       "test": {
-        "files": ["test/postgres/taken-claims.test.ts"]
+        "files": [
+          "test/postgres/taken-claims.test.ts"
+        ]
       },
       "kills": [
         {
@@ -60,7 +66,9 @@
       "original": "        AND w.released_at IS NULL AND w.consume_once AND w.quantity_line_id IS NULL\n",
       "replacement": "        AND false\n",
       "test": {
-        "files": ["test/postgres/taken-claims.test.ts"]
+        "files": [
+          "test/postgres/taken-claims.test.ts"
+        ]
       },
       "kills": [
         {
@@ -82,7 +90,9 @@
       "original": "    PERFORM pg_advisory_xact_lock(hashtextextended(",
       "replacement": "    PERFORM (hashtextextended(",
       "test": {
-        "files": ["test/postgres/taken-claims.test.ts"]
+        "files": [
+          "test/postgres/taken-claims.test.ts"
+        ]
       },
       "kills": [
         {
@@ -99,7 +109,9 @@
       "original": "        AND m.company_id = company\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/taken-claims.test.ts"]
+        "files": [
+          "test/postgres/taken-claims.test.ts"
+        ]
       },
       "kills": [
         {
@@ -116,7 +128,9 @@
       "original": "takenCents(unit, line.cells.price ?? null)",
       "replacement": "takenCents({ ...unit, out: line.cells.ordered! }, line.cells.price ?? null)",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -163,6 +177,11 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a person who may not read bills is not told a bill number",
           "expected": "openItem.totalChanged"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a part taken is billed at the price of that part, never the whole line",
+          "expected": "4 of 10 at 5.00 is not billed 20.00"
         }
       ]
     },
@@ -173,7 +192,9 @@
       "original": "  if (allowed !== 'eligible')",
       "replacement": "  if (allowed === undefined)",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -190,7 +211,9 @@
       "original": "${cautions.length ? `<ul role=\"alert\"",
       "replacement": "${cautions.length < 0 ? `<ul role=\"alert\"",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -202,6 +225,11 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a line that never takes stock is named on every press",
           "expected": "the line was not named before Confirm"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "the typed bills were not named before Confirm"
         }
       ]
     },
@@ -212,7 +240,9 @@
       "original": "if (note && !notes.some((n) => n.text === note))",
       "replacement": "if (note && notes.some((n) => n.text === note))",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -234,7 +264,9 @@
       "original": "            !out.has(line.record_id) &&\n",
       "replacement": "            out.has(line.record_id) &&\n",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -256,7 +288,9 @@
       "original": "          ...notes,\n          ofRecord(",
       "replacement": "          ofRecord(",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -293,7 +327,9 @@
       "original": "if (!claim.changed || cameBack.has(lineId)) continue;",
       "replacement": "if (claim.changed !== undefined || cameBack.has(lineId)) continue;",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -310,7 +346,9 @@
       "original": "                row.issued\n                  ? `${what} is billed on",
       "replacement": "                !row.issued\n                  ? `${what} is billed on",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -332,7 +370,9 @@
       "original": "(returned ||\n              String(row.sources[1]?.revision) !== unit?.revision)",
       "replacement": "returned",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -349,7 +389,9 @@
       "original": "    (bill.lines.kind === 'taken' ||\n",
       "replacement": "    (false ||\n",
       "test": {
-        "files": ["test/unit/taken-billing.test.ts"],
+        "files": [
+          "test/unit/taken-billing.test.ts"
+        ],
         "namePattern": "^(a document that prices its own lines is refused, whatever is copied)$"
       },
       "kills": [
@@ -367,7 +409,9 @@
       "original": "        'A line whose item is not kept in stock is not billed by this button; each press names it, with its amount. ' +\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/taken-billing.test.ts"],
+        "files": [
+          "test/unit/taken-billing.test.ts"
+        ],
         "namePattern": "^(the approver reads that a line without stock is not billed)$"
       },
       "kills": [
@@ -385,7 +429,9 @@
       "original": "decimalUnits(line.billed) > out",
       "replacement": "decimalUnits(line.billed) < out",
       "test": {
-        "files": ["test/unit/taken-billing.test.ts"],
+        "files": [
+          "test/unit/taken-billing.test.ts"
+        ],
         "namePattern": "^(the table of owed stock says when more is billed than is out)$"
       },
       "kills": [
@@ -403,7 +449,9 @@
       "original": "  const toldBill = [...told, document.entityId];",
       "replacement": "  const toldBill = [...told];",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -420,7 +468,9 @@
       "original": "    ...(taken ? [taken.slipEntityId, taken.slipLineEntityId] : []),",
       "replacement": "    ...(taken ? [taken.slipEntityId] : []),",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -437,7 +487,9 @@
       "original": "            ? takenCents(unit, line.cells.price ?? null)\n            : cents(",
       "replacement": "            ? cents(line.cells.total ?? null)\n            : cents(",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -454,7 +506,9 @@
       "original": "        if (lines.length)\n          for (const text of handTyped",
       "replacement": "        if (lines.length < 0)\n          for (const text of handTyped",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -471,7 +525,9 @@
       "original": "                  ...(typed.get(button.operationId) ?? []),",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
@@ -488,7 +544,9 @@
       "original": "IS NULL`).join(' AND ')}))` : ''}",
       "replacement": "IS NULL`).join(' AND ')}) OR true)` : ''}",
       "test": {
-        "files": ["test/postgres/bill-taken.test.ts"]
+        "files": [
+          "test/postgres/bill-taken.test.ts"
+        ]
       },
       "kills": [
         {
