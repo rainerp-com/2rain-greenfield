@@ -1,6 +1,5 @@
 -- SIGNED-MOVE-1 (design RENTAL-JOURNEY-1, P4). A person's move can wait for a
 -- signature on the record. The guard reads the signature; it moves nothing.
--- Number provisional: integration renumbers it.
 
 -- TRUE only when the obligation of this tenant, company, record and slot is
 -- complete, its signed outcome is at the current pointer and not voided, and
