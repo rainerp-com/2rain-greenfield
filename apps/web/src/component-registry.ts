@@ -13,6 +13,24 @@ import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
+import {
+  DEFAULT_AGEING_DAYS,
+  type AgeingRow,
+  type LedgerAgreement,
+  type OpenAccountsAnswer,
+  type OpenItemStatement,
+} from '../../../packages/canonical-model/src/open-item-history.js';
+import {
+  currencyName,
+  groupedAmount,
+  OPEN_ACCOUNTS_PARAMETER,
+  OPEN_ACCOUNTS_REFUSALS,
+  OPEN_ACCOUNTS_WORDS,
+  openAccountsHref,
+  zeroAmount,
+  type OpenAccounts,
+  type OpenAccountsAsk,
+} from './open-accounts.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
@@ -7488,6 +7506,182 @@ export function openItemAccountsHtml(
         ? '<p>Nothing owed.</p>'
         : '<p>No open items in this view.</p>')
   );
+}
+
+function openAccountsForm(
+  ask: OpenAccountsAsk,
+  companies: readonly { readonly recordId: string; readonly label: string }[],
+  answer: OpenAccountsAnswer | null,
+): string {
+  const day = answer?.kind === 'accounts' ? answer.day : (ask.day ?? '');
+  const since =
+    answer?.kind === 'accounts' && answer.statement
+      ? answer.statement.since
+      : (ask.since ?? '');
+  const known = companies.some((c) => c.recordId === ask.company);
+  return `<form method="get" action="/" class="open-accounts-form">
+    <input type="hidden" name="${OPEN_ACCOUNTS_PARAMETER}" value="${ask.direction}">
+    ${ask.party ? `<input type="hidden" name="party" value="${escapeHtml(ask.party)}">` : ''}
+    ${
+      companies.length
+        ? `<label>Company <select name="company" required>${known ? '' : '<option value="">Choose a company</option>'}${companies
+            .map(
+              (c) =>
+                `<option value="${escapeHtml(c.recordId)}"${c.recordId === ask.company ? ' selected' : ''}>${escapeHtml(c.label)}</option>`,
+            )
+            .join('')}</select></label>`
+        : `<input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}">`
+    }
+    ${ask.party ? `<label>From <input type="date" name="since" value="${escapeHtml(since)}"></label>` : ''}
+    <label>${ask.party ? 'Through' : 'At the end of'} <input type="date" name="day" value="${escapeHtml(day)}"></label>
+    <label>Late by, in days <input name="ends" inputmode="numeric" value="${escapeHtml(ask.ends ?? DEFAULT_AGEING_DAYS.join(', '))}" aria-describedby="open-accounts-ends"></label>
+    <button type="submit">Show</button>
+    <small id="open-accounts-ends" class="form-hint">Where each group ends, for example 30, 60, 90.</small>
+  </form>`;
+}
+
+/** Every party of the page, or the one line of a statement's own account. */
+function openAccountsAgeing(
+  answer: OpenAccounts,
+  ask: OpenAccountsAsk,
+  whole: boolean,
+): string {
+  const words = OPEN_ACCOUNTS_WORDS[answer.direction];
+  const heads = [
+    ...answer.bands.map((band) => band.label),
+    'No due date',
+    words.charges,
+    words.credits,
+    whole ? words.net : 'Balance',
+  ];
+  const cells = (row: Omit<AgeingRow, 'partyId' | 'partyTitle'>) =>
+    [...row.bands, row.charges, row.credits, row.net]
+      .map(
+        (value) =>
+          `<td class="print-amount">${escapeHtml(groupedAmount(value))}</td>`,
+      )
+      .join('');
+  const party = (row: AgeingRow) =>
+    `<a href="${escapeHtml(openAccountsHref({ ...ask, day: answer.day, party: row.partyId, print: false }))}">${escapeHtml(row.partyTitle)}</a>`;
+  return answer.ageing
+    .map(({ currency, rows, total }) => {
+      const code = escapeHtml(currencyName(currency));
+      const head = heads
+        .map(
+          (name) =>
+            `<th scope="col" class="print-amount">${escapeHtml(name)}</th>`,
+        )
+        .join('');
+      const table = whole
+        ? `<thead><tr><th scope="col">${words.party}</th>${head}</tr></thead><tbody>${rows
+            .map(
+              (row) =>
+                `<tr><th scope="row">${party(row)}</th>${cells(row)}</tr>`,
+            )
+            .join(
+              '',
+            )}</tbody><tfoot><tr><th scope="row">Total ${code}</th>${cells(total)}</tr></tfoot>`
+        : `<thead><tr>${head}</tr></thead><tbody><tr>${cells(total)}</tr></tbody>`;
+      return `<section class="print-section" data-currency="${escapeHtml(currency ?? '')}"><h2>${whole ? code : `Still open on ${escapeHtml(answer.day)} · ${code}`}</h2><div class="print-table"><table>${table}</table></div></section>`;
+    })
+    .join('');
+}
+
+/** The page says the ledger agrees, by how much it does not, or why neither. */
+function openAccountsLedger(answer: OpenAccounts): string {
+  const { ledger, direction } = answer;
+  const words = OPEN_ACCOUNTS_WORDS[direction];
+  if (!ledger) return '';
+  const agreed = (row: LedgerAgreement) => {
+    const code = escapeHtml(currencyName(row.currency));
+    if (row.difference === null)
+      return `<li data-ledger="differs"><strong>${code}: ${escapeHtml(groupedAmount(row.listed))} cannot be compared.</strong> These documents have no currency, so the ledger does not hold them.</li>`;
+    return zeroAmount(row.difference)
+      ? `<li data-ledger="agrees">${code}: this total equals the ledger’s ${words.account}, ${escapeHtml(groupedAmount(row.ledger!))}.</li>`
+      : `<li data-ledger="differs" role="alert"><strong>${code}: this total does not equal the ledger.</strong> Here ${escapeHtml(groupedAmount(row.listed))}, the ledger’s ${words.account} ${escapeHtml(groupedAmount(row.ledger!))}, a difference of ${escapeHtml(groupedAmount(row.difference))}.</li>`;
+  };
+  let body: string;
+  if (ledger.kind === 'compared')
+    body = ledger.rows.length
+      ? `<ul>${ledger.rows.map(agreed).join('')}</ul>`
+      : `<p data-ledger="agrees">Nothing is open here, and the ledger’s ${words.account} is zero.</p>`;
+  else
+    body =
+      ledger.kind === 'notReadable'
+        ? '<p data-ledger="notReadable">Not compared with the ledger: you do not have access to the posted books of this company.</p>'
+        : '<p data-ledger="notStarted">Not compared with the ledger: this company has not started its books.</p>';
+  const unposted =
+    ledger.kind === 'compared' && answer.unposted.length
+      ? `<p>Documents of these types never post to the ledger, so any that are open here would cause a difference: ${escapeHtml(answer.unposted.join(', '))}.</p>`
+      : '';
+  return `<section class="print-section" aria-label="Compared with the ledger"><h2>Compared with the ledger</h2>${body}${unposted}</section>`;
+}
+
+function openAccountsStatement(
+  account: OpenItemStatement,
+  since: string,
+  day: string,
+  link: (entityId: string, recordId: string) => string | null,
+): string {
+  const money = (value: string | null) =>
+    `<td class="print-amount">${value === null ? '' : escapeHtml(groupedAmount(value))}</td>`;
+  return `<section class="print-section" data-statement-currency="${escapeHtml(account.currency ?? '')}"><h2>${escapeHtml(currencyName(account.currency))}</h2><div class="print-table"><table><thead><tr><th scope="col">Date</th><th scope="col">Document</th><th scope="col">Due</th><th scope="col" class="print-amount">Charges</th><th scope="col" class="print-amount">Payments and credits</th><th scope="col" class="print-amount">Balance</th></tr></thead><tbody>
+    <tr><td>${escapeHtml(since)}</td><th scope="row">Opening balance</th><td></td><td></td><td></td>${money(account.opening)}</tr>${account.lines
+      .map((line) => {
+        const href = link(line.entityId, line.recordId);
+        const name = escapeHtml(line.label + ' ' + line.number);
+        return `<tr><td>${escapeHtml(line.day)}</td><th scope="row">${href ? `<a href="${escapeHtml(href)}">${name}</a>` : name}${line.kind === 'withdrawn' ? ' withdrawn' : ''}</th><td>${escapeHtml(line.dueDate ?? '')}</td>${money(line.charge)}${money(line.credit)}${money(line.balance)}</tr>`;
+      })
+      .join(
+        '',
+      )}</tbody><tfoot><tr><td>${escapeHtml(day)}</td><th scope="row">Closing balance</th><td></td>${money(account.charges)}${money(account.credits)}${money(account.closing)}</tr></tfoot></table></div></section>`;
+}
+
+/** The body of the page, or of the printable statement. */
+export function openAccountsBody(
+  ask: OpenAccountsAsk,
+  answer: OpenAccountsAnswer | null,
+  companies: readonly { readonly recordId: string; readonly label: string }[],
+  link: (entityId: string, recordId: string) => string | null,
+): { readonly title: string; readonly html: string } {
+  const words = OPEN_ACCOUNTS_WORDS[ask.direction];
+  const company =
+    companies.find((c) => c.recordId === ask.company)?.label ?? '';
+  const statement = answer?.kind === 'accounts' ? answer.statement : null;
+  const title = statement
+    ? `Statement: ${statement.partyTitle}`
+    : ask.party
+      ? 'Statement'
+      : words.title;
+  if (answer?.kind !== 'accounts')
+    return {
+      title,
+      html: `<header><h1>${escapeHtml(title)}</h1></header>${openAccountsForm(ask, companies, answer)}${answer ? `<p role="alert" data-open-accounts="${answer.kind}">${escapeHtml(OPEN_ACCOUNTS_REFUSALS[answer.kind])}</p>` : '<p>Choose a company.</p>'}`,
+    };
+  const facts = `<p>${escapeHtml(company)}${company ? ' · ' : ''}${statement ? `${escapeHtml(statement.since)} to ${escapeHtml(answer.day)}` : `at the end of ${escapeHtml(answer.day)}`} · ${escapeHtml(answer.zone)}</p>`;
+  if (ask.party) {
+    const accounts = statement?.accounts ?? [];
+    const body = accounts.length
+      ? accounts
+          .map((a) =>
+            openAccountsStatement(a, statement!.since, answer.day, link),
+          )
+          .join('') + openAccountsAgeing(answer, ask, false)
+      : `<p>No documents up to ${escapeHtml(answer.day)}.</p>`;
+    if (ask.print)
+      return {
+        title,
+        html: `<article class="print-document" data-statement><header class="print-header"><p class="eyebrow">${escapeHtml(company)}</p><h1>${escapeHtml(title)}</h1><p>${escapeHtml(statement?.since ?? '')} to ${escapeHtml(answer.day)}</p></header>${body}<footer class="print-footer"><p class="print-guidance">Use your browser's Print command to print this statement or save it as PDF.</p></footer></article>`,
+      };
+    return {
+      title,
+      html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header><p><a href="${escapeHtml(openAccountsHref({ ...ask, party: null, since: null }))}">${escapeHtml(words.title)}</a>${accounts.length ? ` · <a href="${escapeHtml(openAccountsHref({ ...ask, day: answer.day, since: statement!.since, print: true }))}">Print statement</a>` : ''}</p>${openAccountsForm(ask, companies, answer)}${body}`,
+    };
+  }
+  return {
+    title,
+    html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}`,
+  };
 }
 
 export function groupedReportHtml(

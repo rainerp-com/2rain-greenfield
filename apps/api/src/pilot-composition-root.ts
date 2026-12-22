@@ -157,6 +157,7 @@ export async function createPilotApplication(options: {
       recordApprovals,
       viewer,
       timeClock,
+      openAccounts,
     } = composeServingGateways(
       pool,
       evidence,
@@ -303,6 +304,7 @@ export async function createPilotApplication(options: {
         // OWNER-REPAIR-1: the signed-in person's own clock, as in the local
         // demo: it says who is clocked in, so Clock in and out are offered.
         timeClock: timeClock as never,
+        openAccounts: openAccounts as never,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

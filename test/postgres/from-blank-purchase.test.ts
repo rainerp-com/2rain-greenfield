@@ -28,6 +28,7 @@ import {
 import { field } from '../helpers/staff-preview-client.js';
 import { staffPages } from '../helpers/staff-record-pages.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
+import { assertOwnerOpenAccounts } from '../helpers/staff-open-accounts.js';
 
 // FROM-BLANK-JOURNEYS-1, the purchase scoreboard. One owner enrolls and signs
 // in on a blank company, designs the supply plan, the priced receipt, the
@@ -293,6 +294,13 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
         'the application did not settle the bill and the payment',
       );
       assert.deepEqual(await netByRole(f), books, 'applying posted money');
+      await assertOwnerOpenAccounts(
+        visit,
+        f.company,
+        'payable',
+        supplier,
+        '20.00',
+      );
 
       clock.mark('payment and application');
       await assertReviewerApprovals(f, actor.principalId, 4);
