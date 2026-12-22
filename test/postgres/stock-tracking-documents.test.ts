@@ -41,6 +41,8 @@ const PUT_BACK = 'custom_repair_order_lines_stock_draft_put_back';
 const RETURN = `${NS}operation.custom_repair_order_lines_stock_return_put_back`;
 const RECEIPT = 'custom_arrival';
 const RECEIVE = `${NS}operation.${RECEIPT}_action_receive_stock`;
+const move = (local: string) =>
+  `${NS}operation.custom_repair_order_action_${local}`;
 const refused = async (promise: Promise<unknown>) => {
   try {
     await promise;
@@ -131,7 +133,13 @@ test(
           connection,
           pool,
           'stock-tracking-documents',
-          { before: [booking, arrival] },
+          {
+            before: [booking, arrival],
+            hold: {
+              on: [move('parts_used')],
+              releaseOn: [move('cancel'), move('invoice')],
+            },
+          },
         );
         try {
           const scope = {
@@ -446,6 +454,24 @@ test(
                 'D-3': '1',
               });
               assert.deepEqual(await held(paint), { 'P-7': '12', 'P-8': '8' });
+            },
+          );
+
+          await t.test(
+            'LOT-SERIAL-2 documents hold: a step that holds a quantity refuses numbered stock in words',
+            async () => {
+              const numbered = await w.order('RP-9', [
+                { description: 'Drills', qty: '1', item: drill },
+              ]);
+              assert.match(
+                await refused(
+                  w.world.invoke('custom_repair_order_action_parts_used', {
+                    recordId: numbered.recordId,
+                    expectedRevision: 1,
+                  }),
+                ),
+                /Line 1: DRILL is followed by lot or serial number, and this step cannot hold numbered stock yet\. Nothing was held/u,
+              );
             },
           );
 

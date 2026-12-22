@@ -5,8 +5,12 @@
  * sent back to the supplier, reserved, shipped and corrected.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import pg from 'pg';
 
+import { stockNumberTraceRead } from '../../packages/postgres-provider/src/stock-number-trace.js';
+import { SemanticQueryPolicyDeniedError } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import {
   trackedStockWorld,
@@ -255,6 +259,42 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
         assert.doesNotMatch(other.form, /~D-3/u);
         assert.match(other.form, /~D-4/u);
         assert.match(words(other.review), /D-3 is not on hand here/u);
+        // Nor by a door that offers nothing: the kernel keeps it too.
+        const adjustmentId = randomUUID();
+        const adjustment = await f.create(
+          'inventory_transaction',
+          {
+            type: `${ns}:option.inventory_transaction_type_adjustment`,
+            state: `${ns}:option.inventory_transaction_state_draft`,
+            reason_code: 'SCRAP',
+            reason_narrative: 'Taken from under a hold',
+            source_type: 'inventoryTransaction',
+            source_id: adjustmentId,
+            effective_at: new Date().toISOString(),
+            recorded_at: new Date().toISOString(),
+            actor_id: 'fixture',
+          },
+          {},
+          true,
+          adjustmentId,
+        );
+        await f.create(
+          'inventory_transaction_line',
+          {
+            line_number: '1',
+            item_id: drill,
+            from_location_id: f.location,
+            quantity: '-1',
+            unit_id: 'EA',
+            tracking_number: 'D-3',
+          },
+          { transaction: adjustment.recordId },
+        );
+        await assert.rejects(
+          w.operate('inventory_transaction_post', adjustment),
+          trackingRefusal('FULFILLMENT_RESERVATION_SHORTAGE'),
+          'a held serial was taken for something else',
+        );
       },
     );
 
@@ -388,6 +428,62 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
           ),
           trackingRefusal('INVENTORY_TRACKING_NUMBER_REQUIRED'),
           'a followed product was counted without its numbers',
+        );
+      },
+    );
+
+    await t.test(
+      'LOT-SERIAL-2 trace: only what the reader may see, and never a name they may not',
+      async () => {
+        const { queryGateway } = f.app.runtime;
+        // The read runs only as the application's own database login.
+        const { host, port, database } = f.pool.options;
+        const runtimePool = new pg.Pool({
+          host,
+          port,
+          database,
+          user: 'north_star_runtime',
+          max: 2,
+        });
+        runtimePool.on('error', () => undefined);
+        t.after(() => runtimePool.end());
+        const asked = { number: 'd-1', itemId: null, companies: [f.scope] };
+        const traceWithout = (denied: string) =>
+          f.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              stockNumberTraceRead(runtimePool, {
+                ...queryGateway,
+                invoke: ((v, request) => {
+                  if (
+                    (request as { queryId: string }).queryId.startsWith(
+                      `${ns}:query.${denied}_`,
+                    )
+                  )
+                    throw new SemanticQueryPolicyDeniedError(denied, v);
+                  return queryGateway.invoke(v, request);
+                }) as typeof queryGateway.invoke,
+              } as typeof queryGateway)(view, asked),
+          );
+        const whole = await traceWithout('nothing');
+        assert.equal(whole.found.length, 1);
+        const [first] = whole.found[0]!.movements;
+        assert.equal(first!.what, 'Received from the supplier');
+        assert.ok(first!.party?.open);
+        const blind = await traceWithout('inventory_movement');
+        assert.deepEqual(blind, {
+          found: [],
+          withheld: [f.scope],
+          more: false,
+        });
+        const strangers = await traceWithout('party');
+        assert.deepEqual(
+          strangers.found[0]!.movements.flatMap((m) =>
+            m.party ? [[m.party.label, m.party.open]] : [],
+          ),
+          whole.found[0]!.movements.flatMap((m) =>
+            m.party ? [['a record you cannot open', false]] : [],
+          ),
         );
       },
     );

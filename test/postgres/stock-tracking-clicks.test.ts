@@ -37,15 +37,14 @@ test('LOT-SERIAL-2 clicks', { timeout: 600_000 }, async (t) => {
         },
       ]);
       const page = await context.newPage();
+      page.setDefaultTimeout(10_000);
       const said = async () =>
         (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
       const input = (name: string) =>
         page.locator(`[name="${ns}:input.${name}"]`);
       const start = (action: string) =>
         page
-          .locator(
-            `button[name="compositionAction"][value="${ns}:action.${action}"]`,
-          )
+          .locator(`button[data-action-id="${ns}:action.${action}"]`)
           .first()
           .click();
       const reviewAndConfirm = async () => {
@@ -61,7 +60,8 @@ test('LOT-SERIAL-2 clicks', { timeout: 600_000 }, async (t) => {
         });
         const review = await said();
         await confirm.click();
-        await page.waitForLoadState('load');
+        // The page answers once every row of the Task has run.
+        await confirm.waitFor({ state: 'detached', timeout: 60_000 });
         return review;
       };
 
@@ -278,11 +278,9 @@ test('LOT-SERIAL-2 clicks', { timeout: 600_000 }, async (t) => {
       );
 
       await t.test('LOT-SERIAL-2 clicks: the value agrees', async () => {
-        await page.goto(f.app.baseUrl);
-        await page
-          .getByRole('link', { name: 'Inventory value' })
-          .first()
-          .click();
+        const value = new URL(f.app.baseUrl);
+        value.searchParams.set('surface', `${ns}:surface.inventory_value_list`);
+        await page.goto(value.href);
         const text = await said();
         assert.match(text, /Drill/u);
         // Three drills at 40 and eleven of the lot at 3.

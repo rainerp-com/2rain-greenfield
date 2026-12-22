@@ -9,9 +9,7 @@
       "original": "     OR NOT platform.stock_tracking_owner() THEN",
       "replacement": "     OR scope_company IS NULL THEN",
       "test": {
-        "files": [
-          "test/postgres/stock-tracking.test.ts"
-        ],
+        "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "LOT-SERIAL-1 tracked stock"
       },
       "kills": [
@@ -34,9 +32,7 @@
       "original": "  IF NOT north_star_internal.tax_company_live(scope_company, false) THEN",
       "replacement": "  IF scope_company IS NULL THEN",
       "test": {
-        "files": [
-          "test/postgres/stock-tracking.test.ts"
-        ],
+        "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "LOT-SERIAL-1 tracked stock"
       },
       "kills": [
@@ -54,9 +50,7 @@
       "original": "            meaning: modeOf,",
       "replacement": "            meaning: (value) => modeOf(value) !== 'none',",
       "test": {
-        "files": [
-          "test/postgres/stock-tracking.test.ts"
-        ],
+        "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "LOT-SERIAL-1 tracked stock"
       },
       "kills": [
@@ -74,9 +68,7 @@
       "original": "            meaning: modeOf,",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/stock-tracking.test.ts"
-        ],
+        "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "LOT-SERIAL-1 tracked stock"
       },
       "kills": [
@@ -94,9 +86,7 @@
       "original": "        ...(hold && holdItem",
       "replacement": "        ...(hold && holdItem && fieldId === ''",
       "test": {
-        "files": [
-          "test/postgres/stock-tracking.test.ts"
-        ],
+        "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "LOT-SERIAL-1 tracked stock"
       },
       "kills": [
@@ -114,9 +104,7 @@
       "original": "      if ((movement.trackingNumber ?? '') !== declaredNumber) {",
       "replacement": "      if (movement.trackingNumber === '\\u0000never') {",
       "test": {
-        "files": [
-          "test/postgres/stock-tracking.test.ts"
-        ],
+        "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "LOT-SERIAL-1 tracked stock"
       },
       "kills": [
@@ -134,9 +122,7 @@
       "original": "  if (/\\p{Cn}/u.test(entered)) return '';",
       "replacement": "  entered = entered.replaceAll(/\\p{Cn}/gu, '');",
       "test": {
-        "files": [
-          "test/unit/stock-tracking-binding.test.ts"
-        ],
+        "files": ["test/unit/stock-tracking-binding.test.ts"],
         "namePattern": "one canonical form"
       },
       "kills": [
@@ -144,6 +130,101 @@
           "file": "test/unit/stock-tracking-binding.test.ts",
           "name": "LOT-SERIAL-1: one canonical form per tracking number",
           "expected": "S-001"
+        }
+      ]
+    },
+    {
+      "name": "another-number-comes-back",
+      "claim": "A customer return, a supplier return and a correction take back only the number that left or came in. Without the check a serial that never left would be put on hand and the one that did would stay out for good.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "  const back = trackingNumberOf(line);\n  if (went === back) return;",
+      "replacement": "  const back = trackingNumberOf(line);\n  if (went === back || back !== null) return;",
+      "test": {
+        "files": ["test/postgres/stock-tracking-trade.test.ts"],
+        "namePattern": "LOT-SERIAL-2 trade"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking-trade.test.ts",
+          "name": "LOT-SERIAL-2 supplier return: only what came in on the line and is still here",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stock-tracking-trade.test.ts",
+          "name": "LOT-SERIAL-2 shipment correction: only the number that left comes back",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "held-number-taken",
+      "claim": "A hold on a serial or lot keeps that number. Counting only the item total would let another document take the held number while enough other pieces are left.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "        if (held <= 0n || left >= held) continue;",
+      "replacement": "        if (held <= 0n || left >= 0n) continue;",
+      "test": {
+        "files": ["test/postgres/stock-tracking-trade.test.ts"],
+        "namePattern": "LOT-SERIAL-2 trade"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking-trade.test.ts",
+          "name": "LOT-SERIAL-2 hold: a held number is not shipped or taken by another",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "number-lost-on-an-owner-document",
+      "claim": "The number on a line an owner built reaches the ledger. Dropping it on this one path would post, or refuse, stock without the number the person reviewed.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "  validateTrackingNumber(line);\n  return line.trackingNumber === undefined",
+      "replacement": "  validateTrackingNumber(line);\n  return line.trackingNumber !== undefined",
+      "test": {
+        "files": ["test/postgres/stock-tracking-documents.test.ts"],
+        "namePattern": "LOT-SERIAL-2 documents part"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking-documents.test.ts",
+          "name": "LOT-SERIAL-2 documents part: part of a slip comes back under the number of the line it names",
+          "expected": "INVENTORY_TRACKING_NUMBER"
+        }
+      ]
+    },
+    {
+      "name": "owner-hold-without-a-number",
+      "claim": "A step that holds a quantity refuses numbered stock in words. Without it the record would look covered while no lot or serial is kept for it.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "      if (line.followed)\n",
+      "replacement": "      if (line.followed && line.baseUnit === null)\n",
+      "test": {
+        "files": ["test/postgres/stock-tracking-documents.test.ts"],
+        "namePattern": "LOT-SERIAL-2 documents: received"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking-documents.test.ts",
+          "name": "LOT-SERIAL-2 documents hold: a step that holds a quantity refuses numbered stock in words",
+          "expected": "not refused"
+        }
+      ]
+    },
+    {
+      "name": "trace-without-the-right",
+      "claim": "\"Where did this number go\" shows a company's movements only to somebody who may read its stock movements. Without the check the page would show them to any signed-in person.",
+      "file": "packages/postgres-provider/src/stock-number-trace.ts",
+      "original": "        withheld.push(company);\n        continue;",
+      "replacement": "        withheld.push(company);",
+      "test": {
+        "files": ["test/postgres/stock-tracking-trade.test.ts"],
+        "namePattern": "LOT-SERIAL-2 trade"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking-trade.test.ts",
+          "name": "LOT-SERIAL-2 trace: only what the reader may see, and never a name they may not",
+          "expected": "strictly deep-equal"
         }
       ]
     }
