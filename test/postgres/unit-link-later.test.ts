@@ -19,13 +19,12 @@ import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import {
   applyCustomizationPatches,
-  bookableResourceTargets,
-  bookingOwnerTargets,
   draftBookableResource,
   draftBookingSlot,
   type CustomizationPatch,
+  type CustomizationTargets,
 } from '../../packages/customization/src/index.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/index.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS, withAgentWorlds } from '../agent/agent-world.js';
 import { openingStock } from '../agent/arrange.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
@@ -38,8 +37,34 @@ const [unitType, visitType] = ['equipment', 'visit'].map(
 const link = (name: string) => `${NS}:relation.custom_equipment_${name}`;
 const LINKS = ['stock_item', 'available_at', 'out_at'] as const;
 
-/** The application before this packet's change: both types, a tracked booking
- * and three links that may be empty, each with its "Set link" operation. */
+/** One type that books the other, with hand-over and return tracked. */
+function trackedBooking(targets: CustomizationTargets) {
+  const resources = targets.bookableResources ?? [];
+  const resource = draftBookableResource(resources, {
+    kind: 'declareBookableResource',
+    bookableResource: { action: 'declare', entityId: unitType },
+  });
+  const slot = draftBookingSlot(
+    resources,
+    targets.bookingOwners ?? [],
+    {
+      kind: 'declareBookingSlot',
+      bookingSlot: {
+        action: 'declare',
+        ownerEntityId: visitType,
+        resourceEntityId: unitType,
+        role: 'equipment',
+        roleLabel: 'Equipment',
+        fulfilment: 'tracked',
+      },
+    },
+    [resource],
+  );
+  return { kind: 'changeSet', patches: [resource, slot] };
+}
+
+/** The application both types are in use in: three links that may be empty,
+ * each with its "Set link" operation. */
 function typesInUse() {
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -75,35 +100,16 @@ function typesInUse() {
       required: false,
     })),
   ];
-  const app = apply(types) as never;
-  const resources = bookableResourceTargets(app);
-  const resource = draftBookableResource(resources, {
-    kind: 'declareBookableResource',
-    bookableResource: { action: 'declare', entityId: unitType },
-  });
-  const slot = draftBookingSlot(
-    resources,
-    bookingOwnerTargets(app),
-    {
-      kind: 'declareBookingSlot',
-      bookingSlot: {
-        action: 'declare',
-        ownerEntityId: visitType,
-        resourceEntityId: unitType,
-        role: 'equipment',
-        roleLabel: 'Equipment',
-        fulfilment: 'tracked',
-      },
-    },
-    [resource],
-  );
-  const authored = apply([...types, resource, slot]);
+  const authored = apply(types);
   authored.package = base.package;
   // As test/helpers/link-set-fixture.ts: no Customize change makes these yet.
   const operations = authored.operations as Authored[];
-  const { precondition: _, ...update } = operations.find(
-    (o) => o.operationId === `${NS}:operation.custom_equipment_update`,
-  )!;
+  const update = structuredClone(
+    operations.find(
+      (o) => o.operationId === `${NS}:operation.custom_equipment_update`,
+    )!,
+  );
+  delete update.precondition;
   for (const name of LINKS)
     operations.push({
       ...structuredClone(update),
@@ -134,10 +140,19 @@ test('a type in use, whose links may be empty, is linked to stock on the Customi
       compiledApplication: world.compiledApplication,
     });
     try {
-      const u = await unitStockWorld(world, admin, {
-        role: 'equipment',
-        values: {},
-      });
+      const { service } = opened;
+      const publish = async (patchId: string) => {
+        await service.approve(patchId);
+        await service.activate(patchId);
+      };
+      const booking = await service.draft(
+        trackedBooking((await service.targets()) as CustomizationTargets),
+        'visualBuilder',
+      );
+      assert.ok(booking.status === 'drafted', JSON.stringify(booking));
+      await publish(booking.patchId);
+      const made = { role: 'equipment', values: {} };
+      let u = await unitStockWorld(world, admin, made);
       const [from, out] = [
         await u.location('Yard'),
         await u.location('Out with customers'),
@@ -202,7 +217,6 @@ test('a type in use, whose links may be empty, is linked to stock on the Customi
       await fill(away);
 
       // The owner links the booking to stock on the screen.
-      const { service } = opened;
       const screen = (form: Record<string, string> | null) =>
         renderCustomizeScreen(service, 'http://local/?customize', form);
       const catalog = (await service.targets()).bookingSlotStock ?? [];
@@ -229,8 +243,9 @@ test('a type in use, whose links may be empty, is linked to stock on the Customi
         (p) => p.state === 'drafted',
       );
       assert.ok(drafted, 'the screen drafted no change');
-      await service.approve(drafted.patchId);
-      await service.activate(drafted.patchId);
+      await publish(drafted.patchId);
+      // Read again: only the release that is live now has the stock plan.
+      u = await unitStockWorld(world, admin, made);
 
       // Filled in: out with its stock, and back.
       const v = await u.confirmedVisit(filled);
