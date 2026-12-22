@@ -4144,6 +4144,19 @@ async function submitSurfaceRuntimeIntentInContext(
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
   };
+  // OWNER-DEPOSIT-1: a move of a record that still holds money says so.
+  const heldWarning = () =>
+    moveHeldMoneyWarning(
+      view,
+      gateways,
+      binding,
+      selection.surfaces,
+      submission.recordId,
+      legalEntitySelectionForSurface(
+        binding,
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0],
+    );
   // LINKED-STEP S1 (A6): a move that also does a linked step is reviewed by
   // prepareMoveReview, never by prepareIssueConfirmation (which serves
   // registered capability operations only); confirm posts the reviewed token.
@@ -4293,6 +4306,8 @@ async function submitSurfaceRuntimeIntentInContext(
         prepared.grant,
         requestUrl,
         { input: prepared.input ?? {}, summary: text, columns: [], rows: [] },
+        false,
+        await heldWarning(),
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -4410,6 +4425,9 @@ async function submitSurfaceRuntimeIntentInContext(
         submission,
         grant,
         requestUrl,
+        undefined,
+        false,
+        operation.transition ? await heldWarning() : undefined,
       );
     } catch {
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
@@ -6750,42 +6768,23 @@ async function heldMoneyDetails(
   surfaces: readonly CompiledSurfaceDefinition[],
 ): Promise<string> {
   if (!detail.heldMoney) return '';
-  let shown: NonNullable<ReturnType<typeof heldMoneyRows>> | undefined;
-  try {
-    const lines: NonNullable<typeof shown> = [];
-    for (const { item, relationId } of detail.heldMoney) {
-      const list = paymentList(view, surfaces, item.entityId);
-      const rows =
-        list &&
-        (await scopedPaymentRows(view, gateways, list, company, {
-          relationId,
-          recordId: record.recordId,
-        }));
-      const read = rows && heldMoneyRows(item, rows);
-      if (!rows || !read) throw new Error('held money unreadable');
-      lines.push(...read);
-    }
-    shown = lines;
-  } catch {
-    shown = undefined;
-  }
+  const shown = await readHeldMoney(
+    view,
+    gateways,
+    record.recordId,
+    company,
+    detail.heldMoney,
+    surfaces,
+  );
   if (!shown)
     return '<p role="status">Money held for this record could not be shown. Check the held money list before you close it.</p>';
   if (!shown.length) return '';
-  const totals = new Map<string, bigint>();
-  for (const row of shown)
-    if (row.held)
-      totals.set(row.currency, (totals.get(row.currency) ?? 0n) + row.units);
-  const money = (currency: string, units: bigint) =>
-    `${currency} ${String(units / 100n)}.${String(units % 100n).padStart(2, '0')}`;
+  const total = heldTotal(shown);
+  const money = heldAmount;
   return (
     '<section class="panel" aria-label="Held money"><h2>Held money</h2>' +
-    (totals.size
-      ? `<p><strong>${[...totals]
-          .map(([currency, units]) => escapeHtml(money(currency, units)))
-          .join(
-            ' and ',
-          )} still held for this record and owed back.</strong> Release it from the receipt and void the hold before you close or cancel this record.</p>`
+    (total
+      ? `<p><strong>${escapeHtml(total)} still held for this record and owed back.</strong> Release it from the receipt and void the hold before you close or cancel this record.</p>`
       : '<p>Nothing is held for this record now.</p>') +
     '<table><thead><tr><th scope="col">Hold</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead><tbody>' +
     shown
@@ -6795,6 +6794,105 @@ async function heldMoneyDetails(
       )
       .join('') +
     '</tbody></table></section>'
+  );
+}
+
+/** Every hold naming one record, whole, or undefined when any is unread. */
+async function readHeldMoney(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: PaymentGateways,
+  recordId: string,
+  company: string,
+  heldMoney: NonNullable<CompiledSurfaceDataBinding['heldMoney']>,
+  surfaces: readonly CompiledSurfaceDefinition[],
+) {
+  try {
+    const lines: NonNullable<ReturnType<typeof heldMoneyRows>> = [];
+    for (const { item, relationId } of heldMoney) {
+      const list = paymentList(view, surfaces, item.entityId);
+      const rows =
+        list &&
+        (await scopedPaymentRows(view, gateways, list, company, {
+          relationId,
+          recordId,
+        }));
+      const read = rows && heldMoneyRows(item, rows);
+      if (!read) return undefined;
+      lines.push(...read);
+    }
+    return lines;
+  } catch {
+    return undefined;
+  }
+}
+
+const heldAmount = (currency: string, units: bigint) =>
+  `${currency} ${String(units / 100n)}.${String(units % 100n).padStart(2, '0')}`;
+
+/** What is still held, per currency, in words; empty when nothing is. */
+function heldTotal(rows: NonNullable<ReturnType<typeof heldMoneyRows>>) {
+  const totals = new Map<string, bigint>();
+  for (const row of rows)
+    if (row.held)
+      totals.set(row.currency, (totals.get(row.currency) ?? 0n) + row.units);
+  return [...totals]
+    .map(([currency, units]) => heldAmount(currency, units))
+    .join(' and ');
+}
+
+/**
+ * OWNER-DEPOSIT-1: what a person reads on the confirmation of any move of a
+ * record money is still held for. Every move, not only one named Close or
+ * Cancel: the owner names the moves, and no closing move is then missed. It
+ * warns and never refuses; the person may confirm.
+ */
+export function heldMoneyWarning(
+  rows: ReturnType<typeof heldMoneyRows> | undefined,
+): string | undefined {
+  if (!rows)
+    return 'Money held for this record could not be shown. Check the held money list before you close or cancel it.';
+  const total = heldTotal(rows);
+  return total
+    ? `Still held for this record and owed back: ${total}. If this closes or cancels it, first release the money from the receipt and void the hold. You can still confirm.`
+    : undefined;
+}
+
+/** The warning for one move, read under this person's own access. The list
+ * or board a move starts from carries no holds; its record page does. */
+async function moveHeldMoneyWarning(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: PaymentGateways,
+  binding: CompiledSurfaceDataBinding,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  recordId: string | undefined,
+  company: string | undefined,
+): Promise<string | undefined> {
+  const entity = binding.query.sourceEntityId;
+  const heldMoney =
+    binding.heldMoney ??
+    surfaces.flatMap((surface) => {
+      if (surface.surfaceRole !== 'record') return [];
+      try {
+        const own = readCompiledSurfaceDataBinding(view, surface);
+        return own.query.sourceEntityId === entity && own.heldMoney
+          ? [own.heldMoney]
+          : [];
+      } catch {
+        return [];
+      }
+    })[0];
+  if (!heldMoney || !recordId) return undefined;
+  return heldMoneyWarning(
+    company
+      ? await readHeldMoney(
+          view,
+          gateways,
+          recordId,
+          company,
+          heldMoney,
+          surfaces,
+        )
+      : undefined,
   );
 }
 
@@ -7560,6 +7658,7 @@ function renderConfirmationTransition(
   requestUrl: string,
   review?: OperationReview,
   changed = false,
+  warning?: string,
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
@@ -7574,7 +7673,7 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? `<table><thead><tr>${review.columns.map((c) => `<th scope="col">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${review.rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
