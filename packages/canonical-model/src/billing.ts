@@ -69,6 +69,11 @@ export const BILLING_SHARED_GENERATE_SURFACE_READER = 119;
  * reader strict-parses `drafts` and would refuse the release unnamed. The
  * surface top + 1 (145). */
 export const BILLING_LINE_WORDS_SURFACE_READER = 145;
+/** RATE-START-1: a plan prices its time in one continuous window from the
+ * first charged moment (`pricingWindow: 'serviceTerm'`). An older reader does
+ * not know the value and would refuse the release unnamed. Provisional:
+ * renumbered at merge. */
+export const BILLING_SERVICE_TERM_SURFACE_READER = 147;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -247,7 +252,9 @@ export const BillingPlanSchema = z
     currency,
     serviceUnit: id,
     schedule,
-    pricingWindow: civilPeriod.optional(),
+    // `serviceTerm` (RATE-START-1): one continuous window for the whole time,
+    // from the first charged moment.
+    pricingWindow: z.union([civilPeriod, z.literal('serviceTerm')]).optional(),
     bindings: z
       .strictObject({
         quoteQueryId: id,
@@ -605,8 +612,10 @@ export const BillingPlanSchema = z
     // certain cases refuse here; month lengths decide the rest at rating.
     function minimumFits(
       duration: { period: BillingPeriod; count: number },
-      window: z.infer<typeof civilPeriod>,
+      window: z.infer<typeof civilPeriod> | 'serviceTerm',
     ) {
+      // A continuous window has no length to exceed.
+      if (window === 'serviceTerm') return;
       const longestWindowDays = { day: 1, week: 7, fourWeek: 28, month: 31 }[
         window
       ];
@@ -811,6 +820,12 @@ export function hasBillingLineWords(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan prices its time in one continuous window (the service-term
+ * reader). It reads the stored JSON shape. */
+export function hasBillingServiceTerm(plan: unknown): boolean {
+  return isRecord(plan) && plan.pricingWindow === 'serviceTerm';
+}
+
 /** Whether several plans share one Generate operation (the shared-generate
  * reader). It reads the stored JSON shape, as hasBillingDrafts does. */
 export function hasSharedBillingGenerate(plans: readonly unknown[]): boolean {
@@ -867,6 +882,9 @@ export function billingReleaseTerms(
         : 0,
       hasSharedBillingGenerate(list)
         ? BILLING_SHARED_GENERATE_SURFACE_READER
+        : 0,
+      list.some(hasBillingServiceTerm)
+        ? BILLING_SERVICE_TERM_SURFACE_READER
         : 0,
       list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
       list.some(hasBillingDraftLines)
@@ -961,6 +979,7 @@ export function billingReleaseMismatch(
         BILLING_DRAFT_LINES_READER,
         BILLING_SHARED_GENERATE_SURFACE_READER,
         BILLING_LINE_WORDS_SURFACE_READER,
+        BILLING_SERVICE_TERM_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

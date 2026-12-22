@@ -118,10 +118,12 @@ const CONTROLS = {
 /** RATE-CARD-1: a tick for each further time price; a browser posts only the
  * ticked ones. */
 export const alsoControl = (unit: string) => `designAlso_${unit}`;
-const ALSO = TIME_PRICE_UNITS.map(alsoControl);
+/** RATE-START-1: a tick for the other pricing window. */
+export const EACH_PERIOD_CONTROL = 'designEachPeriod';
+const TICKS = [...TIME_PRICE_UNITS.map(alsoControl), EACH_PERIOD_CONTROL];
 export const DESIGN_CONTROLS: readonly string[] = [
   'designKind',
-  ...ALSO,
+  ...TICKS,
   ...CONTROLS.bookedRecord,
   ...CONTROLS.priceRule,
 ];
@@ -148,7 +150,7 @@ export function staffDesignChoice(
       (key) =>
         !controls.includes(key) &&
         !(COMMON as readonly string[]).includes(key) &&
-        !(kind === 'priceRule' && ALSO.includes(key) && form[key] === '1'),
+        !(kind === 'priceRule' && TICKS.includes(key) && form[key] === '1'),
     )
   )
     return null;
@@ -197,6 +199,8 @@ export function staffDesignChoice(
     name: label,
     unit,
     ...(also.length && { also }),
+    ...(also.length &&
+      form[EACH_PERIOD_CONTROL] !== undefined && { eachPeriod: true }),
     schedule,
     currency,
     customer: value('designCustomer'),
@@ -237,6 +241,7 @@ export function staffDesignControls(
     ['designRecord', choice.record],
     ['designUnit', choice.unit],
     ...(choice.also ?? []).map((unit) => [alsoControl(unit), '1'] as const),
+    ...(choice.eachPeriod ? [[EACH_PERIOD_CONTROL, '1'] as const] : []),
     ['designSchedule', choice.schedule],
     ['designCurrency', choice.currency],
     ['designCustomer', choice.customer],
