@@ -171,4 +171,10 @@ Orchestrator ruling, 2026-12-21, under the owner's 2026-12-20 decision
 - **Recorded.** The decision's audit row names everyone who lost the Approve
   right in the last 30 days, how, when and by whom; the record's history says
   "Approved by the person who asked; nobody else checked it" with those names.
+- **The role, not only the right** (amended 2026-12-22, migration 0236, under
+  the owner's ruling of 2026-12-20: a sole owner approves alone; the second
+  person stays when someone else can approve). The owner does not decide alone
+  while another active person is in the named role in that company, whatever
+  version of the role they hold; the page names them and says to give them the
+  role again or to name another role.
 - No permission or grant is added or widened.

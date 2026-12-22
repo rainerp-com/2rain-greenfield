@@ -695,7 +695,7 @@ export function ownerClicks(
         within
           .locator('label')
           .filter({ hasText: exactly(label) })
-          .locator('input[type=checkbox]'),
+          .locator('input[type=checkbox], input[type=radio]'),
         'box "' + label + '"',
       );
       await box.check();
