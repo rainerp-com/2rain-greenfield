@@ -692,6 +692,7 @@ export function createRecordMergeGateway(options: {
         JSON.stringify({
           merge: { into: pair.keepId },
           costDigest: stock.costDigest,
+          figuresDigest: stock.figuresDigest,
           ...(stock.stockJournal ? { stockJournal: true } : {}),
           lineEntity: pair.entityId,
           lines: stock.lines.map(

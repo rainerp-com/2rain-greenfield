@@ -56,6 +56,7 @@ export interface MergeStockPlan {
   readonly lines: readonly MergeStockLine[];
   readonly digest: string;
   readonly costDigest: string;
+  readonly figuresDigest: string;
   readonly stockJournal: boolean;
   /** The action whose reads prove this person may see these costs. */
   readonly dependencies: MergeCostDependencies;
@@ -337,6 +338,7 @@ export async function readMergeStock(
             lines,
           }).contentHash,
           costDigest: priced.digest,
+          figuresDigest: priced.figuresDigest,
           stockJournal: priced.stockJournal,
           dependencies: action,
           quantity: display(

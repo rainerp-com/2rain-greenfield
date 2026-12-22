@@ -71,7 +71,7 @@ const newItem = async (sku: string, unit = 'EA') => {
   assert.equal(made.outcome, 'succeeded');
   return recordId;
 };
-/** Bought and received: 5 for each cost, in its own closed order. */
+/** Bought and received: 10 for each cost, in its own closed order. */
 const receive = async (item: string, costs: readonly string[]) => {
   const seeded = await seedInventoryValuation(
     {
@@ -156,15 +156,15 @@ const archived = async (item: string) =>
 
 test('all stock moves at its exact cost, and the archive with it', async () => {
   const [old, kept] = [await newItem('MS-1-OLD'), await newItem('MS-1')];
-  await receive(old, ['1.335']);
+  await receive(old, ['1.3335']);
   await receive(kept, ['8']);
   const pair = pairOf(old, kept);
   const seen = await ready(pair);
   assert.deepEqual(seen.stock, {
-    quantity: '5',
+    quantity: '10',
     unitId: 'EA',
     locations: 1,
-    values: ['CAD 6.68'],
+    values: ['CAD 13.34'],
     uncosted: '0',
   });
   const key = randomUUID();
@@ -172,15 +172,15 @@ test('all stock moves at its exact cost, and the archive with it', async () => {
   assert.ok(done.kind === 'merged' && done.stockMoved, JSON.stringify(done));
   assert.deepEqual(
     [await onHand(old), await onHand(kept), await archived(old)],
-    ['0', '10', true],
+    ['0', '20', true],
   );
-  assert.deepEqual(await facts(old), [['mergeOut', '-5', '-668']]);
-  assert.deepEqual(await facts(kept), [['mergeIn', '5', '668']]);
+  assert.deepEqual(await facts(old), [['mergeOut', '-10', '-1334']]);
+  assert.deepEqual(await facts(kept), [['mergeIn', '10', '1334']]);
 
   // The same press again and a new one move nothing more.
   assert.equal((await confirm(pair, seen, key)).kind, 'merged');
   assert.equal((await confirm(pair, seen)).kind, 'merged');
-  assert.equal(await onHand(kept), '10');
+  assert.equal(await onHand(kept), '20');
 
   // Its stock is gone, so the duplicate cannot be restored.
   const { rows } = await w.pool.query<{ revision: string }>(
@@ -194,4 +194,123 @@ test('all stock moves at its exact cost, and the archive with it', async () => {
     }),
     /its stock moved to the record that stayed/u,
   );
+});
+
+test('two people who merge the same part at once move its stock once', async () => {
+  const [old, kept] = [await newItem('MS-2-OLD'), await newItem('MS-2')];
+  await receive(old, ['3']);
+  const pair = pairOf(old, kept);
+  const seen = [await ready(pair), await ready(pair)];
+  const answers = await Promise.all(
+    seen.map((one) => confirm(pair, one).catch((error: unknown) => error)),
+  );
+  assert.ok(
+    answers.some((a) => (a as RecordMergeAnswer).kind === 'merged'),
+    JSON.stringify(answers),
+  );
+  assert.deepEqual([await onHand(old), await onHand(kept)], ['0', '10']);
+  assert.deepEqual(await facts(kept), [['mergeIn', '10', '3000']]);
+});
+
+test('stock that arrives after the preview must be looked at again', async () => {
+  const [old, kept] = [await newItem('MS-3-OLD'), await newItem('MS-3')];
+  await receive(old, ['3']);
+  const pair = pairOf(old, kept);
+  const seen = await ready(pair);
+  await receive(old, ['4']);
+  assert.deepEqual(await confirm(pair, seen), {
+    kind: 'refused',
+    reason: 'changed',
+  });
+  assert.deepEqual([await onHand(old), await onHand(kept)], ['20', '0']);
+});
+
+test('no stock moves when the archive does not happen', async () => {
+  const [old, kept] = [await newItem('MS-4-OLD'), await newItem('MS-4')];
+  await receive(old, ['3']);
+  const pair = pairOf(old, kept);
+  const seen = await ready(pair);
+  const gateway = w.runtime.operationGateway as unknown as {
+    invoke: (...args: never[]) => Promise<unknown>;
+  };
+  // The archive is skipped behind the posting's back: the database itself
+  // refuses to commit half a merge.
+  gateway.invoke = () => Promise.resolve({ outcome: 'succeeded' });
+  try {
+    const answer = await confirm(pair, seen).catch((error: unknown) => error);
+    assert.notEqual((answer as RecordMergeAnswer).kind, 'merged');
+  } finally {
+    delete (gateway as { invoke?: unknown }).invoke;
+  }
+  assert.deepEqual(
+    [await onHand(old), await onHand(kept), await archived(old)],
+    ['10', '0', false],
+  );
+  assert.equal((await confirm(pair, await ready(pair))).kind, 'merged');
+});
+
+const guardsOf = async (pair: MergePair) => {
+  const answer = await preview(pair);
+  assert.ok(answer.kind === 'preview', JSON.stringify(answer));
+  assert.equal(answer.confirmation, null);
+  return answer;
+};
+
+test('parts kept in different units are never merged', async () => {
+  const pair = pairOf(await newItem('MS-5-OLD', 'BOX'), await newItem('MS-5'));
+  assert.deepEqual((await guardsOf(pair)).guards, ['stockUnit']);
+});
+
+test('an unfinished count of either part refuses the merge by name', async () => {
+  const [old, kept] = [await newItem('MS-6-OLD'), await newItem('MS-6')];
+  await receive(old, ['3']);
+  const at = new Date().toISOString();
+  for (const [index, item] of [old, kept].entries()) {
+    const count = randomUUID();
+    await w.world.create(
+      'stock_count',
+      {
+        number: 'MSC-' + String(index),
+        location_id: w.location,
+        effective_at: at,
+        state: w.ns + 'option.stock_count_state_draft',
+      },
+      {},
+      count,
+    );
+    await w.world.create(
+      'stock_count_line',
+      { line_number: '1', item_id: item, unit_id: 'EA' },
+      { stock_count: count },
+    );
+    const answer = await guardsOf(pairOf(old, kept));
+    assert.ok(
+      answer.blockers.some(
+        (g) => g.entityId === w.ns + 'entity.stock_count' && g.count > index,
+      ),
+      JSON.stringify(answer.blockers),
+    );
+  }
+});
+
+test('stock without the right to post it stays where it is', async () => {
+  const [old, kept] = [await newItem('MS-7-OLD'), await newItem('MS-7')];
+  await receive(old, ['3']);
+  const pair = pairOf(old, kept);
+  const seen = await ready(pair);
+  const grant = (sql: string) =>
+    w.pool.query(
+      `UPDATE platform.current_policy_permission_grants SET revoked_at=${sql}
+        WHERE permission_id=$1`,
+      [w.ns + 'permission.inventory_transaction_post'],
+    );
+  await grant('transaction_timestamp()');
+  try {
+    assert.deepEqual((await guardsOf(pair)).guards, ['stockRight']);
+    const answer = await confirm(pair, seen);
+    assert.ok(answer.kind === 'preview' && answer.confirmation === null);
+  } finally {
+    await grant('NULL');
+  }
+  assert.deepEqual([await onHand(old), await onHand(kept)], ['10', '0']);
 });
