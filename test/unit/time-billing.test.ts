@@ -21,7 +21,7 @@ import {
   timeSupplyKeyPrefix,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
-import { timeBillingForms } from '../../apps/web/src/customize-time-billing-form.js';
+import { timeBillingForms } from '../../apps/web/src/customize-screen.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
 import {
   BEFORE_BUTTONS,
