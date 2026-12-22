@@ -1540,6 +1540,8 @@ function addReturnPanel(
   const { ids } = panels;
   const namespace = namespaceOf(work);
   const id = (k: string, local: string) => `${namespace}:${k}.${local}`;
+  const state = (local: string, name: string) =>
+    id('state', `${local}_${name}`);
   const slipLocal = localOf(ids.slipEntityId);
   const slipDetail = list(work, 'surfaces').find(
     (s) => s.surfaceId === id('surface', `${slipLocal}_detail`),
@@ -1563,7 +1565,7 @@ function addReturnPanel(
           field: `${namespace}:derived_state_field.machine.${slipLocal}`,
         },
         operator: 'equals',
-        compare: id('state', `${slipLocal}_taken`),
+        compare: state(slipLocal, 'taken'),
       },
     ],
     inputs: [],

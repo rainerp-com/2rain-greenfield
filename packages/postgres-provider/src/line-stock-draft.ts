@@ -846,8 +846,10 @@ async function draftPutBack(
     [original, company, machines.back.returned],
   );
   const own = machines.back.lines;
-  if (!own && posted.rowCount !== 0)
-    return refuse('This slip has already been put back.');
+  if (!own) {
+    if (posted.rowCount !== 0)
+      return refuse('This slip has already been put back.');
+  }
   const parts = own ? await returnedLines(client, input, original) : [];
   if (own && machines.back.sendAgain && input.back?.sendAgain === undefined)
     return refuse(SEND_AGAIN_UNANSWERED);

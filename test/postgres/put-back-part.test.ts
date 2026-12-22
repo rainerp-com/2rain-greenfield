@@ -115,6 +115,7 @@ test('RETURN-PART-2: part of a slip comes back, is sent again or not, and may be
               values: {
                 [`${NS}field.location_code`]: name.toUpperCase(),
                 [`${NS}field.location_name`]: name,
+                [`${NS}field.location_type`]: `${NS}option.warehouse`,
                 [`${NS}field.location_status`]: `${NS}option.location_status_${status}`,
               },
               relations: {},
@@ -280,7 +281,7 @@ test('RETURN-PART-2: part of a slip comes back, is sent again or not, and may be
             const summary = await confirmBack(back.recordId);
             assert.match(
               summary,
-              /They go to Damaged bay, whose stock is not offered\. They are owed again/u,
+              /They go to Damaged bay[^,]*, whose stock is not offered\. They are owed again/u,
             );
             assert.equal(
               await w.onHand(kit),

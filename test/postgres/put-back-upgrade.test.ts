@@ -16,7 +16,7 @@ import {
 } from '../../packages/postgres-provider/src/line-stock-position-read.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { ent, lineStockMember } from '../helpers/line-stock-fixture.js';
+import { ent, lineStockMember, op } from '../helpers/line-stock-fixture.js';
 import {
   MANAGER,
   NS,
@@ -49,6 +49,16 @@ test('RETURN-PART-2: a published design puts back parts only once its owner chos
         connection,
         pool,
         'put-back-upgrade',
+        {
+          hold: {
+            on: [op('repair_order_action_parts_used')],
+            releaseOn: [
+              op('repair_order_action_cancel'),
+              op('repair_order_action_invoice'),
+              op('repair_order_action_reopen'),
+            ],
+          },
+        },
       );
       try {
         const kit = await w.stockItem('KIT-1', '40');
@@ -167,6 +177,76 @@ test('RETURN-PART-2: a published design puts back parts only once its owner chos
           },
         );
 
+        await t.test(
+          'the hold is as it was: what comes back to the shelf is held for the order again, what is set aside never is',
+          async () => {
+            const held = await w.order('HOLD-1', [
+              { description: 'Kits', qty: '6', item: kit },
+            ]);
+            w.succeeded(
+              await w.world.invoke('custom_repair_order_action_parts_used', {
+                recordId: held.recordId,
+                expectedRevision: 1,
+              }),
+            );
+            const RESERVATION = `${NS}entity.reservation`;
+            const field = (name: string) =>
+              w.column(RESERVATION, `${NS}field.reservation_${name}`);
+            const live = async () =>
+              (
+                await pool.query<{ quantity: string; location: string }>(
+                  `SELECT trim_scale(sum(${field('quantity')}))::text AS quantity, ${field('location_id')} AS location
+                     FROM ${w.table(RESERVATION)}
+                    WHERE ${field('held_for_record')} = $1 AND ${field('state')} = $2
+                    GROUP BY 2`,
+                  [held.recordId, `${NS}option.reservation_state_active`],
+                )
+              ).rows;
+            assert.deepEqual(await live(), [
+              { quantity: '6', location: w.van },
+            ]);
+            const slip = await takeAll(held.recordId);
+            assert.deepEqual(await live(), []);
+            const bay = randomUUID();
+            w.succeeded(
+              await w.world.invoke('location_create', {
+                recordId: bay,
+                values: {
+                  [`${NS}field.location_code`]: 'BAY',
+                  [`${NS}field.location_name`]: 'Damaged bay',
+                  [`${NS}field.location_type`]: `${NS}option.warehouse`,
+                  [`${NS}field.location_status`]: `${NS}option.location_status_damaged`,
+                },
+                relations: {},
+              }),
+            );
+            const [line] = await slipLineIds(slip);
+            const back = async (
+              quantity: string,
+              more: Record<string, unknown>,
+            ) => {
+              const drafted = w.succeeded(
+                await draftBack(slip, {
+                  quantities: [{ lineId: line!, quantity }],
+                  ...more,
+                }),
+              );
+              await confirmBack(drafted.recordId);
+            };
+            await back('1', { sendAgain: true, place: bay });
+            assert.deepEqual(
+              await live(),
+              [],
+              'goods set aside were held for the order',
+            );
+            await back('2', { sendAgain: false });
+            assert.deepEqual(
+              await live(),
+              [{ quantity: '1', location: w.van }],
+              'only what the order still needs is held again',
+            );
+          },
+        );
         const size = await pool.query<{ mb: string }>(
           'SELECT (sum(pg_database_size(oid)) / 1048576)::int::text AS mb FROM pg_database',
         );

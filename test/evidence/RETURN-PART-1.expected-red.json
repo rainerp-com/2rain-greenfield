@@ -23,7 +23,7 @@
     {
       "name": "return-part-over-issued",
       "claim": "The database refuses more back than went out from any writer: without the sum, 6 on 5 out is saved.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0237_document_stock_return_place.sql",
       "original": "IF back+NEW.quantity_delta>-src.quantity_delta THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -45,7 +45,7 @@
     {
       "name": "return-part-race",
       "claim": "Two returns at once are judged in turn: without the lock on the original movement both save 4 of 7.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0237_document_stock_return_place.sql",
       "original": "(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.reversal_of_movement_id) FOR NO KEY UPDATE;",
       "replacement": "(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.reversal_of_movement_id);",
       "test": {
@@ -232,7 +232,7 @@
     {
       "name": "return-part-slip-line",
       "claim": "The stock fact of a return names the line of the slip, so everything that sums by that line sees it: the database refuses any other line.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0237_document_stock_return_place.sql",
       "original": "src.source_line_entity_id,src.source_line_id)\n      IS DISTINCT FROM (NEW.item_id,NEW.location_id,NEW.base_unit_id,NEW.cost_object_entity_id,NEW.cost_object_record_id,\n        NEW.source_line_entity_id,NEW.source_line_id)",
       "replacement": "src.source_line_entity_id)\n      IS DISTINCT FROM (NEW.item_id,NEW.location_id,NEW.base_unit_id,NEW.cost_object_entity_id,NEW.cost_object_record_id,\n        NEW.source_line_entity_id)",
       "test": {

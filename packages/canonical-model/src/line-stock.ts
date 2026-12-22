@@ -1706,23 +1706,24 @@ export function lineStockPosition(
           : decimalUnits(s.returnedQuantity));
   const current = new Map(lines.map((line) => [line.lineId, line]));
   const waitingSlips = new Map<string, string>();
+  // RETURN-PART-2: per line, what came back and is not sent again.
   const closed = new Map<string, bigint>();
+  for (const { slipState, notAgain, hostLineId, itemId } of slipLines)
+    if (
+      slipState === 'taken' &&
+      notAgain !== undefined &&
+      current.get(hostLineId)?.itemId === itemId
+    )
+      closed.set(
+        hostLineId,
+        (closed.get(hostLineId) ?? 0n) + decimalUnits(notAgain),
+      );
   for (const slipLine of slipLines) {
     if (slipLine.slipState === 'waiting') {
       waitingSlips.set(slipLine.slipId, slipLine.slipName);
       continue;
     }
-    if (slipLine.slipState !== 'taken') continue;
-    if (
-      slipLine.notAgain !== undefined &&
-      current.get(slipLine.hostLineId)?.itemId === slipLine.itemId
-    )
-      closed.set(
-        slipLine.hostLineId,
-        (closed.get(slipLine.hostLineId) ?? 0n) +
-          decimalUnits(slipLine.notAgain),
-      );
-    if (slipLine.returned) continue;
+    if (slipLine.slipState !== 'taken' || slipLine.returned) continue;
     const left = stillOut(slipLine);
     if (slipLine.returnedQuantity !== undefined && left <= 0n) continue;
     const line = current.get(slipLine.hostLineId);

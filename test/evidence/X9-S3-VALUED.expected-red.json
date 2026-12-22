@@ -110,7 +110,7 @@
     {
       "name": "x9-valued-unique",
       "claim": "Another transaction cannot write a second return fact for a movement.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0237_document_stock_return_place.sql",
       "original": "IF back+NEW.quantity_delta>-src.quantity_delta THEN",
       "replacement": "IF false THEN",
       "test": {

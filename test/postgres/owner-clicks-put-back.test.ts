@@ -1,0 +1,128 @@
+// postgres-suite: postgres-223 (estimate 190 s)
+/**
+ * RETURN-PART-2, clicked by the signed-in owner alone: 7 are shipped and
+ * billed; 2 come back to the shelf and are not sent again, 1 goes to a place
+ * whose stock is not offered and is sent again from the shelf. Each part comes
+ * back at the cost it went out at, not at the average of that day; the pages
+ * say what is out, back and owed, and that nothing was credited; the value and
+ * the books agree to the cent.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { netByRole } from '../helpers/from-blank-journey.js';
+import { stockMovements } from '../helpers/owner-clicks-journey.js';
+import {
+  buy,
+  issueDraftInvoice,
+  newHeldBackPlace,
+  newItem,
+  newParty,
+  putBack,
+  sell,
+  setUpCompany,
+  ship,
+  stockOf,
+  task,
+  trialBalance,
+  withPutBackShop,
+} from '../helpers/put-back-clicks.js';
+
+const ITEM = 'Seal kit';
+const AGAIN = 'Send them again?';
+const PLACE =
+  'Not to be offered again? Put them in (empty: back where they were taken from)';
+
+test('ship 7: 2 come back to the shelf, 1 is set aside and sent again, and the books agree', async (t) => {
+  await withPutBackShop(t, async ({ f, o, mark }) => {
+    await setUpCompany(o);
+    await newHeldBackPlace(o, 'Damaged bay');
+    await newItem(o, 'PART-AX19', ITEM);
+    await newParty(o, 'S-01', 'Supplier A');
+    await newParty(o, 'C-01', 'Customer A');
+    // 9 for 30.00: a cost no cent divides.
+    await buy(o, { name: 'Lot 1', item: ITEM, quantity: '9', cost: '3.3333' });
+    mark('bought');
+    const order = await sell(o, {
+      name: 'Order 1',
+      item: ITEM,
+      quantity: '7',
+      price: '5',
+    });
+    const { slip } = await ship(o, order, 'Order 1');
+    await o.visit(order);
+    await task(o, 'Bill lines');
+    await issueDraftInvoice(o);
+    mark('shipped and billed');
+
+    const box = (left: string) => `Line 1 · ${ITEM} · ${left} EA still out`;
+    // More than is out is refused in words, on the page that asks.
+    await o.visit(slip);
+    await o.press('Put back');
+    await o.fill(box('7'), '8');
+    await o.fill(AGAIN, 'No, they are no longer owed');
+    await o.press('Review Put back');
+    assert.match(await o.text(), /Only 7 is still out, not 8\./u);
+
+    const shelf = await putBack(o, slip, {
+      [box('7')]: '2',
+      [AGAIN]: 'No, they are no longer owed',
+    });
+    assert.match(
+      shelf.said,
+      /Restore 2 of 7 and reverse CAD 6\.67 .*They are not sent again: they are no longer owed\. Nothing is credited/u,
+    );
+    const aside = await putBack(o, slip, {
+      [box('5')]: '1',
+      [AGAIN]: 'Yes, they are still owed',
+      [PLACE]: 'Damaged bay',
+    });
+    assert.match(
+      aside.said,
+      /They go to Damaged bay[^,]*, whose stock is not offered\. They are owed again until they are sent\./u,
+    );
+    mark('two came back, one set aside');
+
+    await o.visit(slip);
+    assert.deepEqual((await o.table('Taken with this slip')).rows, [
+      [`Line 1 · ${ITEM}`, 'EA', '7', '3', '2', '4'],
+    ]);
+    await o.visit(order);
+    assert.deepEqual((await o.table('Order lines taken')).rows, [
+      [`Line 1 · ${ITEM}`, 'EA', '7', '7', '3', '2', '1'],
+    ]);
+    assert.match(
+      await o.text(),
+      /Line 1 is on a bill, and goods of it came back\. Nothing was credited: credit the customer separately\./u,
+    );
+    // 2 never left, 2 came back; the damaged one is on hand and not offered.
+    const before = await stockOf(o, ITEM);
+    assert.deepEqual(
+      [before.onHand, before.owed, before.available],
+      ['5', '1', '3'],
+      'damaged goods are offered for sale, or the order owes too much',
+    );
+
+    const again = await ship(o, order, 'Order 1');
+    assert.equal(again.rows.length, 1);
+    assert.equal(again.rows[0]?.[2], '1', 'not exactly the one sent again');
+    await o.visit(order);
+    assert.deepEqual((await o.table('Order lines taken')).rows, [
+      [`Line 1 · ${ITEM}`, 'EA', '7', '8', '3', '2', '0'],
+    ]);
+    mark('one sent again');
+
+    // 9 in, 7 out, 3 back, 1 out: 4 on hand, a third of 30.00 each.
+    const after = await stockOf(o, ITEM);
+    t.diagnostic(JSON.stringify(after));
+    const books = await trialBalance(o);
+    t.diagnostic(JSON.stringify(books));
+    const movements = (await stockMovements(f)).map((m) => [
+      m.quantity,
+      m.value,
+    ]);
+    t.diagnostic(JSON.stringify(movements));
+    t.diagnostic(JSON.stringify(await netByRole(f)));
+    assert.deepEqual([after.onHand, after.owed], ['4', '0']);
+  });
+});

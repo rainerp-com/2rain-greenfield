@@ -107,13 +107,15 @@ import {
   admitsZero,
   asksTakeQuantities,
   offerTakeQuantities,
-  stockStepInput,
+  putBackAnswers,
+  takeQuantities,
   takeQuantityProblems,
 } from './take-quantities.js';
 import type {
   LineStockPositionGateway,
   SlipStockPositionGateway,
 } from './line-position.js';
+import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   duration,
   entityWords,
@@ -5395,7 +5397,9 @@ async function submitTaskStage(
           ...(object.arguments as Record<string, ImmutableJsonValue>),
           effectiveAt: statedAt,
         };
-      Object.assign(object, stockStepInput(current.action, values));
+      const quantities = takeQuantities(current.action, values);
+      if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;
+      Object.assign(object, putBackAnswers(current.action, values));
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,

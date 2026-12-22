@@ -1,7 +1,6 @@
 import {
   chosenSlipQuantity,
   decimalUnits,
-  LINE_STOCK_QUANTITIES,
   LINE_STOCK_RETURN_PLACE,
   LINE_STOCK_SEND_AGAIN,
   type LineStockFigures,
@@ -309,28 +308,33 @@ export async function takeQuantityProblems(
   return problems;
 }
 
-/** The step's own input: every filled box and answer, exactly as reviewed. */
-export function stockStepInput(
+/** The step's `quantities` input: every filled box, exactly as reviewed. */
+export function takeQuantities(
+  action: Action,
+  typed: Readonly<Record<string, string>>,
+): { lineId: string; quantity: string }[] | null {
+  const boxes = boxesOf(action);
+  const back = putsBack(action);
+  if (!boxes.length) return null;
+  return boxes.flatMap((box) => {
+    const quantity = typed[box];
+    return quantity && !(back && ZERO.test(quantity))
+      ? [{ lineId: boxLine(box)!, quantity }]
+      : [];
+  });
+}
+
+/** RETURN-PART-2: the answers of a Put back; nothing for any other step. */
+export function putBackAnswers(
   action: Action,
   typed: Readonly<Record<string, string>>,
 ): Record<string, ImmutableJsonValue> {
-  const boxes = boxesOf(action);
-  const back = putsBack(action);
+  if (!putsBack(action)) return {};
   return {
-    ...(boxes.length && {
-      [LINE_STOCK_QUANTITIES]: boxes.flatMap((box) => {
-        const quantity = typed[box];
-        return quantity && !(back && ZERO.test(quantity))
-          ? [{ lineId: boxLine(box)!, quantity }]
-          : [];
-      }),
+    // No answer is sent as none; the step then asks for it.
+    ...((typed[AGAIN] === 'yes' || typed[AGAIN] === 'no') && {
+      [LINE_STOCK_SEND_AGAIN]: typed[AGAIN] === 'yes',
     }),
-    ...(back && {
-      // No answer is sent as none; the step then asks for it.
-      ...((typed[AGAIN] === 'yes' || typed[AGAIN] === 'no') && {
-        [LINE_STOCK_SEND_AGAIN]: typed[AGAIN] === 'yes',
-      }),
-      ...(typed[PLACE] && { [LINE_STOCK_RETURN_PLACE]: typed[PLACE] }),
-    }),
+    ...(typed[PLACE] && { [LINE_STOCK_RETURN_PLACE]: typed[PLACE] }),
   };
 }

@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  chosenSlipQuantity,
   lineStockFigures,
   lineStockPosition,
+  stillOutOf,
 } from '../../packages/canonical-model/src/line-stock.js';
 import {
   compileInSandbox,
@@ -314,4 +316,23 @@ test('RETURN-PART-2: the form and the assistant draft the same choice, one addit
       () => draftLineStock(targets, other),
       /only lets part of a slip come back/u,
     );
+});
+
+test('RETURN-PART-2: no more comes back than is still out, after what is back already', () => {
+  const taken = { quantity: '7', returned: false, returnedQuantity: '3' };
+  const typed = (quantity: string) =>
+    chosenSlipQuantity(quantity, {
+      owed: stillOutOf(taken),
+      limit: null,
+      scale: 2,
+      back: true,
+    });
+  assert.deepEqual(typed('4'), { quantity: '4' });
+  assert.deepEqual(
+    typed('5'),
+    { problem: 'only 4 is still out, not 5.' },
+    'more can come back than is still out',
+  );
+  assert.equal(stillOutOf({ ...taken, returned: true }), '0');
+  assert.deepEqual(typed('0.001'), { problem: 'enter at most 2 decimals.' });
 });
