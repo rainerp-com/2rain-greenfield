@@ -25,13 +25,20 @@ Branch `packet/BILLING-FOLLOWUPS-1`, with `packet/BATCH-253` `3fe4ec9f6` and `cl
 Every order of up to five steps (draft, bill, change the rule, roll back, retire, void first, void last, edit, change the quantity) over two finished weeks, from a fresh record and from two billed weeks; two prices that replace each other, then a weekly fee beside time. Equal records are visited once: about 19,600 orders, 6,500 records, under 15 seconds. It keeps its own day-by-day account and never reads the engine's. After each step: no day charged at both prices or twice by one rule; pressing until nothing is due bills every finished day or refuses by name; every refusal's way out is followed until it leads out. A failure prints the order.
 
 ## Controls (`test/evidence/BILLING-FOLLOWUPS-1.expected-red.json`)
-@@CONTROLS@@
+Run red and restored in the sandbox, 14 of 14 of this packet's and 13 older ones on the files changed here:
+- New: `bf1-first-week-billed-twice` (B1), `bf1-preview-offers-billed-week`, `bf1-charge-so-far-unchecked`, `bf1-withdrawn-line-forgotten` (B2), `bf1-replaced-line-vouches`, `bf1-correction-days-forgotten`, `bf1-unread-days-billed`.
+- Re-pointed: `bf1-reused-plan-id-billed-twice`, `bf1-other-kind-of-price-billed-twice`. Unchanged: `bf1-rolled-back-time-billed-twice`, `bf1-fee-twice-under-another-plan`, `bf1-fee-twice-after-new-go-live`, `bf1-time-on-held-back-draft`, `bf1-rolled-back-fee-stops-time`.
+- Others: `b251l-dropped-component-refused`, `bm1-rolled-back-plan-known`, `bm1-quote-only-plan-known`, `bm1-coverage-read-before-lock`, `rc2-billed-time-once`, `rc2-every-unbilled-period`, `rc2-stale-draft-once`, `rf1-preview-writes`, `rf1-period-charged-again`, and the four `s3b-*` on `billing-charge-set.ts`.
 
 ## Gates (lane, Node 22.22.2, sandbox PostgreSQL 16, zone data `zone-data/icu`)
-@@GATES@@
+- PostgreSQL, 25 files, 142 passed, 0 failed: `billing-first-week-voided` 1, `billing-weekly-fee-rolled-back` 1 (both new), `billing-price-kind-replaced` 3, `billing-plan-id-reused` 3, `billing-fee-rolled-back` 8, `billing-binding-rollback` 11, `billing-many-bindings` 12, `billing-many-possession` 1, `billing-drafts` 8, `billing-binding-possession` 16, `-button` 5, `-interval` 4, `billing-supply-posting` 3, `-tax` 5, `billing-terms-cycle-journeys` 6, `billing-terms-quote-gateways` 1, `charge-so-far` 8, `-periods` 3, `-possession` 6, `-at-end` 3, `rate-price-form` 9, `customer-price-form` 15, `builder-line-billing` 4, `rental-invoice-journey` 5, `task-journal-labour` 1.
+- After that run one commit changed only the charge so far (it splits days only beside a charge of a rule that is gone): its four files and the two new ones ran again on the final code, all green. The page of 25 records of 26 unbilled weeks, one after the other on a quiet machine: 1.4 to 1.6 s on BATCH-253, 1.1 to 1.4 s here.
+- Billing unit and integration files 222/0; typecheck; build typecheck; eslint and prettier on touched files; `regen-shared --check`; `pack-postgres-shards --check`; `expected-red validate`.
+- Architecture: every file but `dependency-boundaries` 375/3; the three (`matrix lock and legacy-process waits`, the two `cannot record its lease`) need real Docker or fail the same way before this round. `dependency-boundaries`: its three container tests need real Docker, the rest pass. The first-party name guard refused a new domain import in the provider; the review now hands the split back instead, the baseline is untouched.
+- Schema snapshot regenerated for 0241; the full-replay snapshot does not change.
 
 ## Not verified
-- Full CI; the four architecture tests that need real Docker. A press in a signed-in browser. The order of two overloads of `attest_booking_approval` in `db/schema.snapshot.json` differs in this sandbox; the committed order is kept, only 0241's changes are taken.
+- Full CI; the architecture tests that need real Docker. A press in a signed-in browser. The order of two overloads of `attest_booking_approval` in `db/schema.snapshot.json` differs in this sandbox; the committed order is kept, only 0241's changes are taken.
 
 ## Listed, not done
 - A running total nets: too much billed for one week (a quantity lowered after the invoice) is set against the next week, so that week is never on a line of its own. The sum is right. As before this packet.
