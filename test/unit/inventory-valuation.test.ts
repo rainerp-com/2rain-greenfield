@@ -693,7 +693,9 @@ import {
   freezeReceiptCosts,
   freezeStockCosts,
   type BookInputs,
+  frozenCostBook,
 } from '../../packages/postgres-provider/src/document-stock-cost.js';
+import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 const bookInput = (
   history: CostMovement[],
   receipts: Map<string, ReceiptCost>,
@@ -1100,5 +1102,71 @@ test('stock issues reserve the last cent for an exhausted item before sharing th
     ['3', '4', '5', '6'].map((id) => result[id]!.components[0]?.minorDelta),
     ['-1', '0', '-1', '0'],
     'open stock took the last cent of an exhausted item',
+  );
+});
+
+test('OWNER-DISTRIBUTION-1: the value page reads the posted costs, so a returned slip is back at the cost it left at', () => {
+  const b = bookInput([], new Map());
+  const post = (m: CostMovement, unitCost?: string) => {
+    if (!unitCost) {
+      freeze(b, m);
+      return;
+    }
+    const prices = new Map([[m.sourceLine, price(unitCost)]]);
+    const cost = freezeReceiptCosts(b, [m], prices)[m.sourceLine]!;
+    b.history.push(m);
+    b.facts.set(m.id, cost);
+  };
+  const shown = () => {
+    const { inventory_value, average_cost, on_hand, unvalued_quantity } =
+      itemCostFigures(
+        replayInventoryValue(
+          b.history,
+          b.receipts,
+          b.charges,
+          frozenCostBook(b.facts, b.minorUnits),
+        ).items.get('item'),
+      );
+    return [on_hand, inventory_value, average_cost, unvalued_quantity];
+  };
+  post({ ...fresh('1'), quantity: '4' }, '2.5');
+  post({ ...fresh('2'), quantity: '3' }, '3.25');
+  assert.deepEqual(shown(), ['7', 'CAD 19.75', 'CAD 2.821429', '0']);
+  post(issue('3', '-7'));
+  assert.deepEqual(shown(), ['0', '0.00', null, '0']);
+  post({ ...fresh('4'), quantity: '5' }, '3.1');
+  post(issue('5', '-3'));
+  assert.deepEqual(shown(), ['2', 'CAD 6.20', 'CAD 3.1', '0']);
+  post({ ...issue('6', '7'), reversal: '3', role: 'return' });
+  assert.deepEqual(
+    shown(),
+    ['9', 'CAD 25.95', 'CAD 2.883333', '0'],
+    'the returned slip is not shown at the cost it left at',
+  );
+  const posted = [...b.facts.values()].reduce(
+    (sum, cost) =>
+      sum + cost.components.reduce((s, c) => s + BigInt(c.minorDelta), 0n),
+    0n,
+  );
+  assert.equal(posted, 2595n, 'the page and the posted cents disagree');
+});
+
+test('OWNER-DISTRIBUTION-1: a receipt dated before booked stock is refused in words, not as a missing permission', () => {
+  const b = bookInput([movement('1', '10')], costs([['1', '8']]));
+  freeze(b, issue('5', '-10'));
+  let refusal: unknown;
+  try {
+    freezeReceiptCosts(
+      { ...b, history: [...b.history, movement('9', '1')] },
+      [fresh('4')],
+      new Map([['4', price('3')]]),
+    );
+  } catch (error) {
+    refusal = error;
+  }
+  assert.equal(
+    plainRefusalSentence(refusal),
+    'Stock of this item has already moved at a later date and time, and its cost is fixed. Enter a date and time after that, then try again.',
+    'the refusal has no plain sentence',
   );
 });

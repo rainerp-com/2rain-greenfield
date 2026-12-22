@@ -1,3 +1,4 @@
+import type { Pool } from 'pg';
 import {
   orderReceiptOrigins,
   orderStockFieldId,
@@ -33,8 +34,10 @@ import {
   itemCostFigures,
   replayInventoryValue,
   type CostMovement,
+  type FrozenCostBook,
   type ReceiptCost,
 } from './inventory-valuation.js';
+import { readFrozenCostBook } from './frozen-cost-book.js';
 import {
   deriveShipmentCosts,
   deriveInvoiceCosts,
@@ -148,7 +151,7 @@ function valuationReader({
     if (!answer) throw new Error(`Valuation relation is absent: ${local}`);
     return answer;
   };
-  return { ns, value, text, listAll, relation };
+  return { ns, company, value, text, listAll, relation };
 }
 
 async function valuationHistory(reader: ReturnType<typeof valuationReader>) {
@@ -217,6 +220,7 @@ async function valuationHistory(reader: ReturnType<typeof valuationReader>) {
 async function landedReplay(
   reader: ReturnType<typeof valuationReader>,
   input: Awaited<ReturnType<typeof valuationHistory>>,
+  book?: FrozenCostBook,
 ) {
   const { ns, value, text, listAll, relation } = reader;
   const live = (row: SemanticRecordDto) =>
@@ -231,7 +235,9 @@ async function landedReplay(
     ])
   ).filter(live);
   if (!bills.some((row) => exact(text(row, 'vendor_bill', 'charges')).n !== 0n))
-    return input.replay;
+    return book
+      ? replayInventoryValue(input.history, input.costs, new Map(), book)
+      : input.replay;
   const headers = new Map(bills.map((row) => [row.recordId, row]));
   const purchaseLines = new Map(
     (
@@ -335,6 +341,7 @@ async function landedReplay(
     input.history,
     input.costs,
     allocation.grossCharges,
+    book,
   );
   const items = new Map(replay.items);
   for (const item of new Set([
@@ -360,7 +367,15 @@ async function landedReplay(
   return { ...replay, items };
 }
 
-export const inventoryValuationReadModel: SemanticQueryReadModelExecutor =
+/**
+ * OWNER-DISTRIBUTION-1: with a `pool`, the item page also reads the costs the
+ * stock kernel froze when it posted a receipt, issue or return of a record
+ * type built on Customize, so its figures are the ones the ledger was posted
+ * with. Without one (or for a reader the database withholds them from) those
+ * units stay stated as unvalued.
+ */
+export const inventoryValuationReadModel =
+  (pool?: Pool): SemanticQueryReadModelExecutor =>
   async (context) => {
     const { definition, result } = context;
     const model = definition.readModel!;
@@ -392,7 +407,16 @@ export const inventoryValuationReadModel: SemanticQueryReadModelExecutor =
     try {
       const input = await valuationHistory(reader);
       const { history } = input;
-      const replay = await landedReplay(reader, input);
+      const book =
+        pool && model.binding === VALUATION_ITEM_BINDING
+          ? await readFrozenCostBook(
+              pool,
+              context.view,
+              reader.company,
+              history,
+            )
+          : undefined;
+      const replay = await landedReplay(reader, input, book);
       if (model.binding === VALUATION_ITEM_BINDING)
         return emit((row) => {
           const figures = itemCostFigures(replay.items.get(row.recordId));
@@ -588,6 +612,6 @@ export const commercialReadModelWithInventoryCost: SemanticQueryReadModelExecuto
   async (context) => {
     const result = await commercialReadModel(context);
     return context.definition.readModel!.resultFields.cost_of_goods
-      ? inventoryValuationReadModel({ ...context, result })
+      ? inventoryValuationReadModel()({ ...context, result })
       : result;
   };

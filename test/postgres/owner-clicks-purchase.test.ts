@@ -64,7 +64,7 @@ import { PURCHASE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 // amounts and balances (the bill's product picked as a fast person picks).
 // At the end the owner reads stock on hand and the trial balance on the
 // product's pages; the database read agrees, and the stock's value is read
-// in the database only (no page shows it). The page's request log
+// in the database and on Inventory value. The page's request log
 // matches the ERP listener's one for one for the whole journey; any console
 // error, failed resource or error answer fails it.
 test('an owner alone builds and runs a purchase by clicking', async (t) => {
@@ -294,13 +294,13 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
 
         // BATCH-250B: the owner reads the stock and the books on the
         // product's own pages, by clicking: 5 on hand, and a balanced trial
-        // balance with CAD 20 of inventory paid from cash. (Inventory value
-        // shows the 5 but no cost for stock received on an owner-built record
-        // type: its value is checked in the database below; listed gap.)
+        // balance with CAD 20 of inventory paid from cash.
         const onScreen = await booksOnScreen(o, 'Seal kit');
         t.diagnostic('books on screen: ' + JSON.stringify(onScreen));
         assert.equal(onScreen.stock?.['On hand'], '5', 'Stock by item');
         assert.equal(onScreen.value?.['On hand'], '5', 'Inventory value');
+        // OWNER-DISTRIBUTION-1: with its cost, as the ledger has it.
+        assert.equal(onScreen.value?.['Known value'], 'CAD 20.00');
         assert.deepEqual(
           onScreen.trial.map((table) => [table.caption, table.rows]),
           [
