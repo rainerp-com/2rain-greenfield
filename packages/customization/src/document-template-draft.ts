@@ -35,7 +35,9 @@ export function canReviseTemplateInForm(
     fieldId: string,
   ) => fields?.some((field) => field.fieldId === fieldId) === true;
   if (
-    !hasField(header?.fields, revision.identityFieldId) ||
+    !header ||
+    (revision.identityFieldId !== null &&
+      !hasField(header.fields, revision.identityFieldId)) ||
     (revision.currencyFieldId &&
       !hasField(header?.fields, revision.currencyFieldId))
   )
@@ -74,7 +76,13 @@ export function templatePatchFromForm(
   if (previous && !canReviseTemplateInForm(previous, target))
     throw new Error(unsupportedTemplateLayout);
   const label = (form.label ?? '').trim();
-  const [headerQueryId, identityFieldId] = (form.identity ?? '').split('/');
+  const [headerQueryId, numberField] = (form.identity ?? '').split('/');
+  // `query/` with nothing after it says a contract has no number.
+  const identityFieldId =
+    numberField === '' &&
+    (previous?.documentKind ?? form.documentKind) === 'contract'
+      ? null
+      : numberField!;
   const header = target.queries.find(
     ({ queryId }) => queryId === headerQueryId,
   );
@@ -82,11 +90,12 @@ export function templatePatchFromForm(
   // fields, the only ones the form offers (DRAFTER-COVERAGE slice 1).
   if (
     !header ||
-    !header.fields.some(
-      ({ fieldId, kind }) =>
-        fieldId === identityFieldId &&
-        (kind === 'textFieldType' || kind === 'integerFieldType'),
-    )
+    (identityFieldId !== null &&
+      !header.fields.some(
+        ({ fieldId, kind }) =>
+          fieldId === identityFieldId &&
+          (kind === 'textFieldType' || kind === 'integerFieldType'),
+      ))
   )
     throw new Error('Choose the source of the issued number.');
   const selected = (prefix: string) =>
@@ -244,8 +253,11 @@ export const TemplateEditSchema = z.strictObject({
       'The header query ID (shown beside the header fields); needed only when more than one lists the fields',
     ),
   identityField: id
+    .nullable()
     .optional()
-    .describe('The issued number: a listed text or whole-number header field'),
+    .describe(
+      'The issued number: a listed text or whole-number header field; null for a contract without a number',
+    ),
   heading: z.string().trim().min(1).max(80).optional(),
   text: z
     .string()
@@ -350,7 +362,11 @@ export function draftDocumentTemplate(
     refuseLinked(target, previous);
     if (edit.documentKind && edit.documentKind !== previous.documentKind)
       throw new Error("A template's document kind cannot change.");
-  } else if (!edit.label || !edit.documentKind || !edit.identityField)
+  } else if (
+    !edit.label ||
+    !edit.documentKind ||
+    edit.identityField === undefined
+  )
     throw new Error(
       'A new template needs a label, a document kind and the issued number field.',
     );
@@ -395,13 +411,14 @@ export function draftDocumentTemplate(
     if (edit.query !== undefined && edit.query !== headerQueryId)
       throw new Error("A template's header query cannot change.");
   } else {
+    const number = edit.identityField ? [edit.identityField] : [];
     const wanted = [
-      edit.identityField!,
+      ...number,
       ...(edit.fields ?? []),
       ...(edit.addFields ?? []),
     ];
     const withIdentity = target.queries.filter(({ fields }) =>
-      lists(fields, [edit.identityField!]),
+      lists(fields, number),
     );
     headerQueryId = pick(
       withIdentity,
@@ -460,11 +477,15 @@ export function draftDocumentTemplate(
   if (headerFields.length > 24)
     throw new Error('A template shows at most 24 header fields.');
 
+  const number =
+    edit.identityField === undefined
+      ? previous!.identityFieldId
+      : edit.identityField;
   const form: Record<string, string> = {
     label: edit.label ?? previous!.label,
     documentKind: previous?.documentKind ?? edit.documentKind!,
     previousRevisionId: previous?.revisionId ?? '',
-    identity: at(edit.identityField ?? previous!.identityFieldId),
+    identity: number === null ? `${headerQueryId}/` : at(number),
     heading: edit.heading ?? block('heading')?.text ?? edit.label!,
     body: edit.text ?? block('text')?.text ?? '',
   };

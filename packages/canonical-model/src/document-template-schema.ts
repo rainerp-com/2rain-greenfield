@@ -38,7 +38,9 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
     })
     .optional(),
   headerQueryId: id,
-  identityFieldId: id,
+  // CONTRACT-DRAFT-1: null is a contract without a number of its own. The
+  // compiler refuses it on every other kind of document.
+  identityFieldId: id.nullable(),
   currencyFieldId: id.nullable(),
   format: z.strictObject({
     locale: z.enum(['en-CA', 'en-US', 'fr-CA']),
