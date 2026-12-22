@@ -514,7 +514,7 @@ export type StaffReviewRefusalCode =
  * a change that adds storage is not sent for review from this screen.
  */
 export const STAFF_STORAGE_REVIEWS_OFF =
-  'This change adds storage (a new field or record type), and this company does not send those for review from this screen yet: a review refused after its storage was prepared could block every later storage change. Changes without storage, such as staff roles, can be sent. Ask your administrator to turn on storage reviews (STAFF_ERP_DRAFTING=on) when the fix is installed.';
+  'This change adds storage (a new field or record type), and this installation is set not to send those for review from this screen. Changes without storage, such as staff roles, can be sent. Ask your administrator to turn on storage reviews (STAFF_ERP_DRAFTING=on).';
 
 /** STAFF-DRAFTS-1 (ruling 4): mirrors of the migration's named limits. */
 export const STAFF_REVIEW_REQUESTS_PER_AUTHOR = 3;

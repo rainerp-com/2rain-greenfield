@@ -264,7 +264,7 @@ export async function withStaffBrowser<T>(
      * OWNER-JOURNEYS-5: the staff ERP and the identity service run as a
      * deployment runs them, each its own `staff-main.ts` process with its own
      * database login and the documented settings (the ERP with
-     * STAFF_ERP_DRAFTING=on, so changes that add storage can be sent for
+     * STAFF_ERP_DRAFTING unset, so changes that add storage can be sent for
      * review). The test's listeners only forward requests, unchanged; no
      * in-process instance, service or draft writer serves a request.
      */
@@ -288,7 +288,7 @@ export async function withStaffBrowser<T>(
     }) => Promise<void>;
     /**
      * STAFF-APPROVAL-MERGE-1 (review r2 R4): false opens the ERP drafting
-     * service as `staff erp` does by default (STAFF_ERP_DRAFTING=no-storage).
+     * service as `staff erp` does with STAFF_ERP_DRAFTING=no-storage.
      */
     storageReviews?: false;
     /**
@@ -972,9 +972,8 @@ export async function withStaffBrowser<T>(
               STAFF_RUNTIME_DATABASE_URL: db('north_star_runtime'),
               STAFF_APPROVAL_DATABASE_URL: db('north_star_approval_issuer'),
               STAFF_IDENTITY_CA_FILE: join(dir, 'cert'),
-              // The documented deployment setting (docs/operations/
-              // staff-signin.md): changes that add storage can be reviewed.
-              STAFF_ERP_DRAFTING: 'on',
+              // STORAGE-ON-1: STAFF_ERP_DRAFTING stays unset, as deployed: the
+              // default sends changes that add storage for review.
             },
           });
           cleanup.push(() => deployedErp!.stop());
