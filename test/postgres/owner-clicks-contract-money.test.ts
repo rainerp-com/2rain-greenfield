@@ -1,4 +1,4 @@
-// postgres-suite: postgres-210 (estimate 740 s)
+// postgres-suite: postgres-210 (estimate 760 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
@@ -284,11 +284,18 @@ test('an owner alone holds a deposit, books, bills the time once and gives the r
         );
         await o.press('Confirm Generate charges');
         assert.match(await o.text(), /Generate charges: done/u);
+        // A second press: its review has nothing left, and confirming it adds
+        // nothing.
+        await open();
+        await o.press('Generate charges');
+        await o.press('Review Generate charges');
         assert.match(
-          await task('Generate charges'),
+          await o.text(),
           /Nothing new to charge\./u,
           'the same time was billed twice',
         );
+        await o.press('Confirm Generate charges');
+        assert.match(await o.text(), /Generate charges: done/u);
         const billed = await chargesOf(f, visit);
         assert.deepEqual(
           billed.map(({ plan, cents }) => [plan, cents]),
