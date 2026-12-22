@@ -29,10 +29,7 @@ import {
   type CustomizationPatch,
   type PriceRuleChoice,
 } from '../../packages/customization/src/index.js';
-import {
-  explainTimeLines,
-  quoteBillingService,
-} from '../../packages/domain/src/billing/quote.js';
+import { quoteBillingService } from '../../packages/domain/src/billing/quote.js';
 import { ratePrices } from '../../packages/postgres-provider/src/rate-prices.js';
 import {
   priceRuleExample,
@@ -135,7 +132,7 @@ function charge(length: number, before = '0', quantity = '1') {
   const total = quote.lines[0]!.entitlementCents;
   return {
     total,
-    words: timeChargeWords(plan as never, explainTimeLines(quote), {
+    words: timeChargeWords(plan as never, quote.timeWindows!, {
       before,
       now: String(BigInt(total) - BigInt(before)),
     }),

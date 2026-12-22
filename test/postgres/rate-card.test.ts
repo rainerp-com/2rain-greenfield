@@ -1,4 +1,4 @@
-// postgres-suite: postgres-125 (estimate 200 s)
+// postgres-suite: postgres-200 (estimate 205 s)
 /**
  * RATE-CARD-1 on PostgreSQL: a record type and a price rule with hourly,
  * daily, weekly and monthly prices, drafted as the owner's two forms draft

@@ -261,89 +261,78 @@ export interface RatedBlock {
 }
 
 /**
- * RATE-CARD-1: why each time line of a quote costs what it does. The quote is
- * replayed, so the blocks are the ones that were charged, and the comparison
- * is the same cover run on fewer rates: no amount is worked out another way.
+ * RATE-CARD-1: why one window costs what it does. The blocks are the ones
+ * that were charged, and the comparison is the same cover run on fewer rates:
+ * no amount is worked out another way.
  */
-export function explainTimeLines(
-  quote: ReturnType<typeof quoteBillingService>,
-): RatedWindow[] {
-  const windows: RatedWindow[] = [];
-  const replay = calculate(
-    quote.inputs.plan,
-    quote.inputs.evidence,
-    quote.calendar,
-    quote.algorithm,
-    ({ component, bandId, quantity, segments, monthDays, values, cover }) => {
-      const priced = (blocks: readonly CoverBlock[]) =>
-        blocks.map(({ period }) => ({
-          period,
-          rate: values[component.rates[period]!]!,
-        }));
-      const longest = Math.max(
-        ...cover.blocks.map((b) => billingPeriods.indexOf(b.period)),
-      );
-      const shorter = Object.fromEntries(
-        Object.entries(component.rates).filter(
-          ([period]) =>
-            billingPeriods.indexOf(period as BillingPeriod) < longest,
-        ),
-      );
-      const instead = Object.keys(shorter).length
-        ? priceCover(
-            segments,
-            monthDays,
-            { ...component, rates: shorter },
-            values,
-            { remaining: 100000 },
-          )
-        : null;
-      let days = zero,
-        from = zero,
-        dayLength = one;
-      for (const segment of segments) {
-        days = days.plus(segment.end.minus(from).over(segment.dayLength));
-        from = segment.end;
-        dayLength = segment.dayLength;
-      }
-      const whole = days.n / days.d;
-      windows.push({
-        componentId: component.id,
-        occurrence: occurrenceId('time', bandId),
-        quantity,
-        days: Number(whole),
-        restMs: Number(
-          days.minus(new Fraction(whole)).times(dayLength).cents() / 100n,
-        ),
-        monthDays,
-        blocks: priced(cover.blocks),
-        cents: String(cover.price.cents()),
-        instead: instead && {
-          blocks: priced(instead.blocks),
-          cents: String(instead.price.cents()),
-        },
-      });
-    },
+function ratedWindow(
+  component: TimeComponent,
+  band: { readonly id: string; readonly quantity: Fraction },
+  segments: ReturnType<typeof timeline>,
+  monthDays: number,
+  values: Readonly<Record<string, string>>,
+  cover: ReturnType<typeof priceCover>,
+): RatedWindow {
+  const priced = (blocks: readonly CoverBlock[]) =>
+    blocks.map(({ period }) => ({
+      period,
+      rate: values[component.rates[period]!]!,
+    }));
+  const longest = Math.max(
+    ...cover.blocks.map((b) => billingPeriods.indexOf(b.period)),
   );
-  if (replay.resultDigest !== quote.resultDigest)
-    throw new Error('Billing replay digest mismatch');
-  return windows;
+  const shorter = Object.fromEntries(
+    Object.entries(component.rates).filter(
+      ([period]) => billingPeriods.indexOf(period as BillingPeriod) < longest,
+    ),
+  );
+  const instead = Object.keys(shorter).length
+    ? priceCover(
+        segments,
+        monthDays,
+        { ...component, rates: shorter },
+        values,
+        { remaining: 100000 },
+      )
+    : null;
+  let days = zero,
+    from = zero,
+    dayLength = one;
+  for (const segment of segments) {
+    days = days.plus(segment.end.minus(from).over(segment.dayLength));
+    from = segment.end;
+    dayLength = segment.dayLength;
+  }
+  const whole = days.n / days.d;
+  return {
+    componentId: component.id,
+    occurrence: occurrenceId('time', band.id),
+    quantity: band.quantity.toString(),
+    days: Number(whole),
+    restMs: Number(
+      days.minus(new Fraction(whole)).times(dayLength).cents() / 100n,
+    ),
+    monthDays,
+    blocks: priced(cover.blocks),
+    cents: String(cover.price.cents()),
+    instead: instead && {
+      blocks: priced(instead.blocks),
+      cents: String(instead.price.cents()),
+    },
+  };
 }
+/** Several rates under the cheapest combination and no other term: only then
+ * do the blocks alone account for the amount. */
+const choosesRates = (c: TimeComponent) =>
+  Object.keys(c.rates).length > 1 &&
+  (c.combination?.rule ?? 'bestPrice') === 'bestPrice' &&
+  !c.partial &&
+  c.partialTime === 'wholeStarted';
 function calculate(
   planInput: unknown,
   evidenceInput: unknown,
   pinned?: CalendarPin,
   algorithm: CalculationVersion = BILLING_CALCULATION_VERSION,
-  /** Told each priced window; it changes nothing. */
-  observe?: (window: {
-    readonly component: TimeComponent;
-    readonly bandId: string;
-    readonly quantity: string;
-    readonly segments: ReturnType<typeof timeline>;
-    readonly monthDays: number;
-    readonly values: Readonly<Record<string, string>>;
-    readonly cover: ReturnType<typeof priceCover>;
-  }) => void,
 ) {
   const { plan, digest: planDigest } = compileRatePlan(planInput);
   const e = BillingQuoteEvidenceSchema.parse(evidenceInput);
@@ -706,6 +695,8 @@ function calculate(
   // the allowance follows billed time, including an opened cycle's floor and
   // held time, never beyond it). Arrears time bills its actual coverage.
   const billedTime: Span[] = [];
+  // Beside the result, never in its digest: the reasons change no amount.
+  const ratedWindows: RatedWindow[] = [];
   let timeRated = false;
   for (const c of advanceOnly
     ? advanceTime
@@ -743,15 +734,10 @@ function calculate(
         const t = terms(w.start).table,
           values = t.values;
         const cover = priceCover(segments, w.monthDays, c, values, budget);
-        observe?.({
-          component: c,
-          bandId: band.id,
-          quantity: band.quantity.toString(),
-          segments,
-          monthDays: w.monthDays,
-          values,
-          cover,
-        });
+        if (choosesRates(c))
+          ratedWindows.push(
+            ratedWindow(c, band, segments, w.monthDays, values, cover),
+          );
         const cap = capValue(c, values);
         const floor: Fraction =
           c.minimumScope === 'perEnrollment' && enrollmentFloor !== null
@@ -1189,6 +1175,7 @@ function calculate(
     inputs: { plan, evidence: e },
     inputDigest: digest({ plan, evidence: e }),
     resultDigest: digest(result),
+    ...(ratedWindows.length && { timeWindows: ratedWindows }),
   };
 }
 function prorate(ms: number, o: Occurrence, policy: 'none' | 'activeCoverage') {

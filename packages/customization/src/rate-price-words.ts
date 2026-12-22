@@ -76,7 +76,7 @@ interface PricedBlock {
   readonly period: TimePriceUnit;
   readonly rate: string;
 }
-/** One pricing window as the billing engine rated it (`explainTimeLines`). */
+/** One pricing window as the billing engine rated it (`timeWindows` of its quote). */
 export interface RatedTime {
   readonly quantity: string;
   readonly days: number;

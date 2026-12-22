@@ -9,11 +9,7 @@ import {
   type TimePriceUnit,
 } from '../../customization/src/booked-record-draft.js';
 import { timeChargeWords } from '../../customization/src/rate-price-words.js';
-import {
-  explainTimeLines,
-  quoteBillingService,
-} from '../../domain/src/billing/quote.js';
-import { compileRatePlan } from '../../domain/src/billing/terms.js';
+import { quoteInventedTime } from './billing-quote.js';
 
 /**
  * RATE-CARD-1: what a set of time prices does, worked out by the billing
@@ -25,8 +21,6 @@ type Prices = Partial<Record<TimePriceUnit, string>>;
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-/** A month of 31 days, the longest: a month price has its best chance. */
-const ANCHOR = Date.parse('2025-01-01T00:00:00.000Z');
 const LENGTH: Record<TimePriceUnit, number> = {
   hour: HOUR,
   day: DAY,
@@ -52,74 +46,29 @@ function rated(prices: Prices, milliseconds: number) {
     schedule: 'end',
     currency: 'CAD',
   });
-  const compiled = compileRatePlan(plan);
-  const slots = planPriceUnits(compiled.plan)!;
-  const at = (offset: number) => new Date(ANCHOR + offset).toISOString();
-  const quote = quoteBillingService(plan, {
-    schemaVersion: 'northstar.billing-quote-evidence/v1',
-    tenantId: '00000000-0000-4000-8000-000000000001',
-    environmentId: '00000000-0000-4000-8000-000000000002',
-    companyId: '00000000-0000-4000-8000-000000000003',
-    serviceId: '00000000-0000-4000-8000-000000000004',
-    sourceQueryId: 'example',
-    sourceRevision: '1',
-    cursor: '1',
-    release: 'example',
-    customerId: 'example',
-    currency: 'CAD',
-    serviceUnit: 'each',
-    zone: 'UTC',
-    anchor: at(0),
-    periodStart: at(0),
-    serviceEnd: at(milliseconds),
-    asOf: at(milliseconds),
-    basis: 'agreed',
-    bands: [
-      {
-        id: 'example',
-        quantity: '1',
-        intervals: [
-          {
-            id: 'example',
-            revision: '1',
-            start: at(0),
-            end: at(milliseconds),
-          },
-        ],
-      },
-    ],
-    pauses: [],
-    usage: [],
-    tables: [
-      {
-        schemaVersion: 'northstar.billing-rate-table/v1',
-        version: 'example',
-        planDigest: compiled.digest,
-        currency: 'CAD',
-        effectiveFrom: at(0),
-        selector: { kind: 'base' },
-        values: Object.fromEntries(
-          slots.map(({ slot, unit }) => [slot, prices[unit as TimePriceUnit]!]),
-        ),
-        publishedAt: at(0),
-      },
-    ],
-    assignments: [],
-    allocations: [],
-  });
-  return { plan: compiled.plan, windows: explainTimeLines(quote) };
+  const values = Object.fromEntries(
+    planPriceUnits(plan)!.map(({ slot, unit: of }) => [
+      slot,
+      prices[of as TimePriceUnit]!,
+    ]),
+  );
+  return quoteInventedTime(plan, values, milliseconds);
 }
 
 /** The first of a few ordinary lengths a longer price makes cheaper. */
 function example(prices: Prices): string | null {
   for (const length of [21 * DAY, 5 * DAY, 6 * HOUR, 25 * DAY, 20 * HOUR]) {
-    const { plan, windows } = rated(prices, length);
+    const quote = rated(prices, length);
+    const windows = quote.timeWindows ?? [];
     if (
       windows.some(
         (w) => w.instead && BigInt(w.instead.cents) > BigInt(w.cents),
       )
     )
-      return timeChargeWords(plan, windows, { before: '0', now: '0' });
+      return timeChargeWords(quote.inputs.plan, windows, {
+        before: '0',
+        now: '0',
+      });
   }
   return null;
 }
@@ -162,7 +111,7 @@ export function rateSetNotes(
     priced.map(({ slot, unit }) => [unit, values[slot]!]),
   );
   const cents = (set: Prices, length: number) =>
-    rated(set, length).windows.reduce((sum, w) => sum + BigInt(w.cents), 0n);
+    BigInt(rated(set, length).lines[0]!.entitlementCents);
   const notes: string[] = [];
   units.forEach((unit, k) => {
     const alone = cents({ [unit]: prices[unit]! }, LENGTH[unit]);

@@ -95,8 +95,8 @@
       "name": "rc1-reason-names-other-rate",
       "claim": "The reason beside a charge names the rates the engine charged (silent harm: an invoice line that explains its amount by a rate that was not used).",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": "        blocks: priced(cover.blocks),",
-      "replacement": "        blocks: priced((instead ?? cover).blocks),",
+      "original": "    blocks: priced(cover.blocks),",
+      "replacement": "    blocks: priced((instead ?? cover).blocks),",
       "test": {
         "files": ["test/unit/rate-card.test.ts"]
       },

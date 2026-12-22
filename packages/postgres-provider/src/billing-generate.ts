@@ -67,8 +67,10 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
-import { timeChargeWords } from '../../customization/src/rate-price-words.js';
-import { explainTimeLines } from '../../domain/src/billing/quote.js';
+import {
+  timeChargeWords,
+  type RatedTime,
+} from '../../customization/src/rate-price-words.js';
 import { serviceUseFence } from './service-use-fence.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -658,11 +660,22 @@ export async function reviewChargeBinding(
  */
 function chargeReasons(
   plan: ChargePlan,
-  quote: Parameters<typeof explainTimeLines>[0],
+  quote: {
+    readonly lines: readonly {
+      readonly componentId: string;
+      readonly occurrence: string;
+      readonly allocatedCents: string;
+      readonly differenceCents: string;
+    }[];
+    readonly timeWindows?: readonly (RatedTime & {
+      readonly componentId: string;
+      readonly occurrence: string;
+    })[];
+  },
 ): ReadonlyMap<string, string> {
   const reasons = new Map<string, string>();
   if ((planPriceUnits(plan)?.length ?? 0) < 2) return reasons;
-  const windows = explainTimeLines(quote);
+  const windows = quote.timeWindows ?? [];
   for (const line of quote.lines) {
     const words = timeChargeWords(
       plan,

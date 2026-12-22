@@ -115,6 +115,66 @@ export function billingPlanDigest(plan: BillingPlansItem) {
 type BillingPlansItem = ReturnType<typeof billingPlansIn>[number];
 
 /**
+ * RATE-CARD-1: what one unit of invented time costs at these prices, by the
+ * calculation that charges real time. It reads and stores nothing. The time
+ * starts a month of 31 days, the longest, in a zone without clock changes.
+ */
+export function quoteInventedTime(
+  plan: Parameters<typeof compileRatePlan>[0],
+  values: Readonly<Record<string, string>>,
+  milliseconds: number,
+) {
+  const compiled = compileRatePlan(plan);
+  const { currency, serviceUnit } = compiled.plan;
+  const from = '2025-01-01T00:00:00.000Z';
+  const until = new Date(Date.parse(from) + milliseconds).toISOString();
+  const id = '00000000-0000-4000-8000-000000000001';
+  return quoteBillingService(plan, {
+    schemaVersion: 'northstar.billing-quote-evidence/v1',
+    tenantId: id,
+    environmentId: id,
+    companyId: id,
+    serviceId: id,
+    sourceQueryId: 'example',
+    sourceRevision: '1',
+    cursor: '1',
+    release: 'example',
+    customerId: 'example',
+    currency,
+    serviceUnit,
+    zone: 'UTC',
+    anchor: from,
+    periodStart: from,
+    serviceEnd: until,
+    asOf: until,
+    basis: 'agreed',
+    bands: [
+      {
+        id: 'example',
+        quantity: '1',
+        intervals: [{ id: 'example', revision: '1', start: from, end: until }],
+      },
+    ],
+    pauses: [],
+    usage: [],
+    tables: [
+      {
+        schemaVersion: 'northstar.billing-rate-table/v1',
+        version: 'example',
+        planDigest: compiled.digest,
+        currency,
+        effectiveFrom: from,
+        selector: { kind: 'base' },
+        values,
+        publishedAt: from,
+      },
+    ],
+    assignments: [],
+    allocations: [],
+  });
+}
+
+/**
  * BILLING-1 s3b: what a service has already drafted, as the review reads it:
  * the checkpoint (the cycle the review starts at), the cents of live lines
  * per occurrence, and every term pin earlier reviews used. Only Generate
