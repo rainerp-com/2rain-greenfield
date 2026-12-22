@@ -11,6 +11,7 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
+  catalogDefinition,
   customizableRecordTypes,
   draftLinkedDocument,
   heldReferenceTargets,
@@ -232,11 +233,17 @@ test('CUSTOMIZE-OPEN-1: a rollback is seen at once', () => {
 });
 
 test('CUSTOMIZE-OPEN-1: a second company never sees the first one’s offers', () => {
-  const additions = (bytes: Uint8Array) =>
-    offered(bytes).additions.flatMap((offer) => (offer ? [offer.label] : []));
-  assert.deepEqual(additions(stored(built)).sort(), ['Arrival', 'Order']);
+  // The definition every form's choices are read from, kept as a whole.
+  const owned = (bytes: Uint8Array) =>
+    catalogDefinition(
+      releaseAuthored(parseNormalizedApplicationPackageJson(bytes)),
+    )
+      .entities.map(({ label }) => label)
+      .filter((label) => ['Order', 'Arrival', 'Visit'].includes(label))
+      .sort();
+  assert.deepEqual(owned(stored(built)), ['Arrival', 'Order']);
   assert.deepEqual(
-    additions(stored(other)),
+    owned(stored(other)),
     ['Visit'],
     'one company was offered another company’s record types',
   );
