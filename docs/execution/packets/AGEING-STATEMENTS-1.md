@@ -10,25 +10,24 @@ Lane 2026-12-22, `packet/AGEING-STATEMENTS-1` from `origin/packet/BATCH-251L` at
 - Quarry `packet/REPORTS-HOME`: only its meaning was ported (bands by days late, one currency at a time, a printable account). Its List figures grammar and fixed first-party surfaces were dropped: X38 and REPORTS replaced them, and its ageing was today only.
 
 ## Claims
-1. **Every declared open item counts.** `bindOpenItemLedger` takes all types of a side and all their counterparty types. If one of them has no whole, ordinary list, the page is refused; the type is never left out in silence.
+1. **Every declared open item counts.** `bindOpenItemLedger` takes all types of a side and all their counterparty types. If one of them has no whole, ordinary list, the page is refused and says it is the application's setup, not the person's access; the type is never left out in silence. An application list must also return its amount.
 2. **A chosen day is rebuilt from dated facts, not from today's balance.** An item counts from its document date (else the company day of its issue) until the company day it was withdrawn, as the journal dates it. An application counts from the latest of its own day and both documents' days until it was taken back. Days come from the change documents and events the core wrote with each change (`readDays`).
 3. **The history must prove today first.** Each item's stored applied and balance must equal its live applications, or no figure is shown ("do not add up with their own history").
 4. **The page says whether it equals the ledger.** Same snapshot, same day, per currency: equal, or by how much not, also for a currency only the ledger holds. The ledger side is `platform.ledger_statement_page`, the balance sheet's own read and gate. Without access to the posted books, or before they start, it says it was not compared.
 5. **Currencies are never added.** One table, one comparison and one statement per currency.
-6. **No more access.** It needs the read grants of every list it adds up (documents, applications, counterparties), unfiltered, in that company; one withheld list withholds the page. The policy epoch and release are checked again after the read.
+6. **No more access.** It needs the read grants of every list it adds up (documents, applications, counterparties), unfiltered, in that company; one withheld list withholds the page. Where the release has the X38 account list of the same counterparties, that list's own check (one report permission per amount) must pass too. The policy epoch and release are checked again after the read.
 7. **The statement** runs opening balance, each document, payment and withdrawal, closing balance, then what is still open by age. The closing balance is computed a second way and must match. `print=yes` is a sheet without menu, form or script.
 8. **Reads only**, in one `READ ONLY` repeatable snapshot (`withReportReadSnapshot`).
 
-## Gates (this machine, Node 22.22.2, PostgreSQL 16 through `fake-docker.sh`)
-- Typecheck, eslint and prettier on every touched file: clean. `regen-shared --check`: current.
-- `test/unit/open-item-history.test.ts` 9/9. `test/integration/surface-data-binding.test.ts` 169/169. The touched unit, integration and contract files: UNIT_RESULT
-- PostgreSQL, added: `open-accounts` 20/20 (10 per side), run on `413b70d60`.
-- PostgreSQL, touched: `from-blank-sale` and `from-blank-purchase` JOURNEY_RESULT
-- PostgreSQL, neighbours of the moved list check: `open-item-accounts` 10/10, `customer-statements` 11/11, `report-read-only` 3/3, run before the last page-only commits.
-- Architecture: every file ran, some in separate runs. Seven tests cannot pass in this sandbox and are left to CI: four container-guard tests and the matrix-lock test need `docker ps`, which `fake-docker.sh` lacks; two lease tests need a user who is not root. ARCH_NOTE
+## Review round 1 (ACCEPT with notes, `reviews/AGEING-STATEMENTS-1.md`) and the GitHub failure
+- **500 for 422 (run 50991575814).** Not the sandbox: that run was on `a0b905b0d`, one commit after the `wrongDays` answer was added and one before (`7ecad4e59`) its words were, so the page threw. Reproduced here: the same test gives 500 on `a0b905b0d` and passes on `413b70d60`. A unit test now asks every refusal for its words.
+- **Per-amount permissions.** Fixed as in claim 6, with a test and a control. Not required where a release has no X38 list: no staff role, the owner's included, is ever given report-field permissions (`staff_selected_grants` in 0216 gives application permissions only), so the page would refuse every real owner, and curing that needs a new grant. In such a release there is no X38 total to be refused.
+- **Untrue sentences, each corrected:** documents that never post "would cause" a difference; a release without a whole list, a badly written date, and a failure each have their own words; a customer the person may not see is an access matter; too many documents or too slow no longer points at a customer the page does not show.
+- **Controls:** `ageing-later-payment` kills a second test rightly (the bands use the same rule); declared. New: `ageing-history-proves-today`, `ageing-account-list-refusal`.
+- The event's own-company filter (`readDays`) is a second guard only: no test shows a wrong day without it.
 
-## Controls (`test/evidence/AGEING-STATEMENTS-1.expected-red.json`)
-All six ran red and restored here: `ageing-ledger-difference-stated`, `ageing-later-payment`, `ageing-later-withdrawal`, `ageing-other-company`, `ageing-two-currencies`, `ageing-withheld-list`.
+## Gates (this machine, Node 22.22.2, PostgreSQL 16 through `fake-docker.sh`)
+- Typecheck on `84db2eed6`: clean. The PostgreSQL files, touched unit files, architecture and all eight controls are STILL RUNNING on that commit; their results follow in the next commit.
 
 ## Test it yourself
 1. Sign in as the owner of a company with at least one issued invoice. Open the round account button at the top right and choose **Who owes us** (or **What we owe** once you have a supplier bill type).
@@ -44,12 +43,16 @@ Automated: `test/postgres/open-accounts.test.ts` (both sides), and the end of `f
 - A statement line is a document, payment or withdrawal; matching a payment to an invoice moves nothing and is not a line.
 - `section-blocks-s1/golden-renders.json` was regenerated: only the stylesheet's hash differs (checked by comparing with the hash masked).
 - The bands are chosen on the page and kept in its address; the ordinary ones are 30, 60, 90.
-- The page is read whole up to 10,000 documents and applications (REPORTS' bound), not the 100-row page size of a list; above that it asks for one customer.
-- `authorizeOpenItemDetail`'s list check moved into a shared private method, unchanged; the X38 tests below cover it.
+- The page is read whole up to 10,000 documents and applications (REPORTS' bound), not the 100-row page size of a list; above that it refuses.
+- `authorizeOpenItemDetail`'s list check moved into a shared private method, unchanged; the X38 tests above cover it.
 - Files other topics own, edited minimally: `surface-runtime.ts` (two menu links, one page function), `app-server.ts` (one route), `component-registry.ts` (the page's markup), `serving-gateways.ts`, both composition roots, `ledger-styles.ts` (five rules).
 
 ## Not built (follow-ups)
 - Saving a company's own bands; a link in the side menu or on the customer's page (MENU-VISIBILITY-1 owns the menu). The two links show to everybody; the page itself refuses.
+- **The 10,000 limit counts settled documents too**: at one invoice, one payment and one match per sale it is reached near 3,300 sales, and then the whole page stops for that company, loudly. It needs a read that starts from a proved earlier balance, or a customer picker on the refusal.
+- One customer's statement is not compared with the ledger: one party has no control account.
+- An invoice due today is "not yet due" here and in the 0-30 group on the X38 list.
+- Staff roles cannot be given report-field permissions, so in a release with an X38 list they are refused both pages.
 - Issuing the dated statement as a stored PDF edition: X38 S2 stores open items only.
 - Naming the documents behind a ledger difference. The page names types that never post; a document issued before the books started shows only in the amount.
 - An owner without a grant to one list, for example payment allocations, sees no total; the page says which access is needed in general, not which list.
