@@ -235,7 +235,7 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
         // Out: counted once, at its out place; nothing in the books moved.
         assert.deepEqual(await byLocation(o), { NORTH: '4', OUT: '1' });
         assert.deepEqual(await held(), [
-          ['Seal kit', OUT, '1', '1', '0', UNIT + ' (out)'],
+          ['Seal kit', OUT, '1', '1', '0', '0', UNIT + ' (out)'],
         ]);
         assert.deepEqual(
           await booksOnScreen(o, 'Seal kit'),
