@@ -34,10 +34,20 @@ Migrations: none of its own. The joined ones are numbered on this branch only, t
 - `contract-sign-browser` no longer needs the fixture's permissions: the owner holds them (DOC-GRANTS-1), and the test checks each one.
 
 ## Controls (`test/evidence/BOOKED-STAGES-1.expected-red.json`)
-CONTROLS_HERE
+18. Run red and restored in the sandbox: 16, on the code of 568d3c78a or, for five of the lock's, on the same code before the last test edits.
+- The lock: bs1-lock-page-only (the page), bs1-signed-amount-changed (the server), bs1-lock-lines-open (the lines), bs1-approved-unlocked, bs1-locked-stage-still-edited, bs1-locked-stage-old-reader, bs1-lock-goes-with-a-new-stage.
+- Approval and signature: bs1-old-approval-counts (approved again at 1,450, then changed to 1,000), bs1-paper-from-a-quote, bs1-handed-over-unsigned, bs1-asker-decides-unasked. A decision already used is guarded three times over, so no single fault brings it back; the control takes the one that is not used yet.
+- The form: bs1-whole-change-compared, bs1-no-stages-unasked, bs1-any-consent, bs1-quote-not-booked, bs1-booking-given-back.
+- PENDING_CONTROLS
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
-GATES_HERE
+- PostgreSQL, passed/failed: owner-clicks-contract 1/0 (alone on the machine, 21 minutes, 762 MB; one earlier run beside other suites stopped on a 20 s page timeout), booked-stages-lock 5/0, booked-stages 5/0, owner-clicks-booked-stages 1/0, signed-move 10/0, contract-draft 4/0, contract-signatures 27/0, contract-sign-browser 1/0, customer-link-views 1/0, document-templates 9/0 and 1 skipped (it needs the production build).
+- Unit, all 284 files: no failure left. Two first failures were real and are fixed: the language ledger did not name the new setting, and the test shards were not packed.
+- Architecture, 38 files: 7 failures, all from the sandbox: 4 container guards, 1 lock deadline, 2 leases.
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`, shard packing, `expected-red validate` (5150 entries): clean. No schema change of its own.
+
+## Not verified
+Full CI. The deposit, rental, approval and repair journeys of other packets on this joined tree. APPROVAL-FORM-2's and DOC-GRANTS-1's own PostgreSQL files here.
 
 ## Owner may change
 - The stage names and moves are fixed by the design. A booked record has no way to leave the lock off Approved.
