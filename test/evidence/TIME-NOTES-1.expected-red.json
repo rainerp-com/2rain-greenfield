@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/time-clock.test.ts",
           "name": "TIME-NOTES-1: My time lists the viewer's own entries across record types and companies, and only those",
-          "expected": "My time listed something other than the entries of the viewer"
+          "expected": "My time listed an entry of another person"
         }
       ]
     }

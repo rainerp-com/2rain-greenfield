@@ -841,6 +841,10 @@ test("TIME-NOTES-1: My time lists the viewer's own entries across record types a
   const mine = await w.run(ben.actor, (view) =>
     w.world.runtime.timeClock.myTime(view),
   );
+  assert.ok(
+    mine.rows.every((row) => row.principalId === ben.principal),
+    'My time listed an entry of another person',
+  );
   assert.deepEqual(
     mine.rows.slice(0, 3).map((row) => [row.entryId, row.title, row.note]),
     [
@@ -850,7 +854,6 @@ test("TIME-NOTES-1: My time lists the viewer's own entries across record types a
     ],
     'My time listed something other than the entries of the viewer',
   );
-  assert.ok(mine.rows.every((row) => row.principalId === ben.principal));
   // The page itself, then the record's Time list through the page's own link.
   const served = await pages(w);
   try {
