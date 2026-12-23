@@ -10,6 +10,7 @@ import test, { after } from 'node:test';
 import pg from 'pg';
 
 import { edgesRelease, edgesWorld } from '../helpers/booking-edges-world.js';
+import { timeWorld } from '../helpers/time-clock-world.js';
 import {
   composeFacts,
   PURCHASE,
@@ -306,4 +307,27 @@ test('an order closes only when its receipts counted everything, and what is lef
   );
   assert.equal(await close(), null);
   assert.equal(await w.state(PURCHASE, order), 'closed');
+});
+
+test('a clock left running on a closed job is said on the job and in the person’s own list', async () => {
+  const { w, record, close } = await jobWith('T1', 0);
+  const { job } = w.TYPES;
+  const t = await timeWorld('record-facts-time', undefined, w.world);
+  await t.clockIn(t.ana, job, record);
+  const marks = async () =>
+    (await t.entries('manager', job, record)).map((entry) => entry.marks);
+  assert.deepEqual(await marks(), [[]]);
+  assert.equal(await close(), null, 'a running clock stopped the job');
+  assert.deepEqual(
+    await marks(),
+    [['Still running on a finished record']],
+    'a clock runs on a closed job and nothing says so',
+  );
+  const mine = await t.run('manager', (view) =>
+    w.world.runtime.timeClock.myTime(view),
+  );
+  assert.deepEqual(
+    mine?.rows.filter((row) => row.recordId === record).map((row) => row.marks),
+    [['Still running on a finished record']],
+  );
 });

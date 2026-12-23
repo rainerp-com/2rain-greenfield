@@ -652,3 +652,35 @@ export const recordFactReads = (
   catalogs: FactCatalogs,
 ): readonly FactRead[] =>
   RECORD_FACTS[condition.kind].reads(condition as never, entityId, catalogs);
+
+/** FACTS-1: said beside a clock that still runs on a record that is over. It
+ * warns; whether such a clock may be started is not decided here. */
+export const RUNNING_CLOCK_MARKS = {
+  finished: 'Still running on a finished record',
+  cancelled: 'Still running on a cancelled record',
+} as const;
+/**
+ * Whether a record is over: a cancelling move led to its stage, or no action
+ * leads out of it. A finished stage that can be opened again is not told apart
+ * from one in the middle of the work, so nothing is said of it.
+ */
+export function endedAs(
+  operations: readonly unknown[],
+  entityId: string,
+  values: Readonly<Record<string, unknown>>,
+): keyof typeof RUNNING_CLOCK_MARKS | null {
+  const moves = (operations as readonly Json[]).flatMap((operation): Json[] => {
+    const effect = operation.effect as Json | undefined;
+    if (!active(operation) || !effect) return [];
+    return effect.kind === 'transitionStateEffect' &&
+      target(effect.entity) === entityId
+      ? [effect]
+      : rows(effect, 'moves').filter((move) => move.entityId === entityId);
+  });
+  const field = moves.find((move) => move.stateFieldId)?.stateFieldId;
+  const stage = field === undefined ? undefined : values[String(field)];
+  if (typeof stage !== 'string') return null;
+  if (moves.some((move) => move.cancels === true && move.toStateId === stage))
+    return 'cancelled';
+  return moves.some((move) => move.fromStateId === stage) ? null : 'finished';
+}
