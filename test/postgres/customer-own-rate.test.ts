@@ -1,4 +1,4 @@
-// postgres-suite: postgres-304 (estimate 120 s)
+// postgres-suite: postgres-304 (estimate 170 s)
 /**
  * EXT-FIELDS-1 on PostgreSQL: the case money on a built-in record is wanted
  * for. A customer has their own hourly rate; a job of that customer reads it
@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
   SHARED_LIST_QUERY_VERSION,
   SharedListContractError,
@@ -224,6 +225,38 @@ test('a person who may not read price lists sees neither the rate nor what is wo
     SharedListContractError,
     'customers can be put in the order of a rate the person may not see',
   );
+  // The pages: named as not shown on the customer, not offered on the form.
+  const app = await startComposedApplication({
+    compiledApplication: customerRateRelease(),
+    databaseUrl: s.w.world.databaseUrl,
+    port: 0,
+    tenantSlug: 'agent-world',
+  });
+  try {
+    // Starting the demo gives its people their first roles again.
+    await give({ company: null, without: ['price_list_entry_read'] });
+    assert.deepEqual((await seen(ben)).withheld, RATES);
+    const page = async (role: string, actor: string) =>
+      (
+        await fetch(
+          `${app.baseUrl}/?${new URLSearchParams({
+            surface: `${NS}:surface.party_${role}`,
+            record: customer,
+          })}`,
+          { headers: { cookie: `northstar-demo-actor=${actor}` } },
+        )
+      ).text();
+    const figure = /85\.00|value="85/u;
+    for (const role of ['detail', 'form']) {
+      assert.match(await page(role, ana.actor), figure, role);
+      const clerk = await page(role, ben.actor);
+      assert.match(clerk, /Account renamed/u, role);
+      assert.doesNotMatch(clerk, figure, `the ${role} page shows the rate`);
+      assert.match(clerk, /Own hourly rate[^<]*: not shown to you\./u);
+    }
+  } finally {
+    await app.close();
+  }
   await give({ company: null });
   assert.deepEqual(
     what(await seen(ben)),
