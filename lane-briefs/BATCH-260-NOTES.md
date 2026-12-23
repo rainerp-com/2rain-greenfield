@@ -96,3 +96,7 @@ It already contains ac019821d. Join notes: end of reviews/TOTALS-SHOWN-1.md on o
 
 ## For 261, from STEPS-1's first review (reviews/STEPS-1.md on origin/claude/review-STEPS-1, "Join notes")
 Silent ones: `doneByOwnStep` ignores a step with `whenRefused: 'goOn'` (else a visit completes though its job never started); BOOKING-EDGES-1 `record-holds.ts:101` finds a step by its ID, not its link; the ring check reads ALL linked moves (FACTS-1's version, with `keeps` carried over); an action with a list AND an opened record (GREEN-TAG-1) runs in one host transaction or is refused at design time; BILL-TAKEN-1's kind `taken` must not become a bill step by itself without a test ("make the slip, then bill what was taken"); BILL-LINES-STAGE-1's default (a cancelled record is not billed) is read by the design check too. Equal reader numbers merge without a conflict: FACTS-1 and RETURN-CREDIT-1 both hold 174.
+
+## GENERAL RULE for 260 and 261
+Read "GENERAL RULE" in ROUND-254.md. At the join of each piece ask: does it make a compile check stricter about something that could be live before it? Then its refusal must apply to the saved change only. Name in your record each piece you looked at.
+## READ-RIGHT-1 goes into 260, not 261, when its JOIN NOW line comes. FREIGHT-COST-1's `stock_cost_reads`: "may read" accepts any granted plain get; it must ask the query that the type's create reads back (else the bookings right shows names and figures of a booked type).
