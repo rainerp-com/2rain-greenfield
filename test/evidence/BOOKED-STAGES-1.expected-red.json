@@ -110,6 +110,11 @@
         },
         {
           "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a booking limit set after a price rule says that the charges do not follow it",
+          "expected": "This record type already has a lifecycle."
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
           "name": "without stages a price rule limits nothing and keeps its bytes",
           "expected": "a rule on a record without stages is limited"
         }
@@ -392,6 +397,11 @@
           "file": "test/postgres/booked-stages-billing.test.ts",
           "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
           "expected": "the contract is changed while the unit is out"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "back before the agreed end: cancelling says that nothing more can be billed",
+          "expected": "the contract is changed while the unit is out"
         }
       ]
     },
@@ -503,6 +513,11 @@
         "files": ["test/unit/booked-record-draft.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a booking limit set after a price rule says that the charges do not follow it",
+          "expected": "undefined !== 2"
+        },
         {
           "file": "test/unit/booked-record-draft.test.ts",
           "name": "review B2: charges are generated only where the unit is booked, and once it is closed",

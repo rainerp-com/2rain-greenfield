@@ -24,6 +24,10 @@ export type ChargeSoFar =
       /** Price rules billed once, when the service ends, that wait for that
        * end: all of the record's rules, some of them, or none (null). */
       readonly atEnd: 'all' | 'some' | null;
+      /** MERGE-RECORDS-1: its service has not ended, so time alone can still
+       * bring a charge: the day of the next bill, null when that waits for an
+       * end nobody knows yet. Absent once every rule's service has ended. */
+      readonly running?: { readonly nextBill: string | null };
       /** RATE-CARD-1: for each part not billed yet of a rule with several
        * time prices, which of them were used and why. */
       readonly reasons?: readonly string[];
@@ -44,6 +48,11 @@ export type ChargeSoFar =
        * `stopped`: a record as it stands now is not charged at all. Absent:
        * its charge cannot be worked out. */
       readonly kind?: 'later' | 'stopped';
+      /** MERGE-RECORDS-1, only where it was asked (`finished`): the answer is
+       * known although there is no charge. Nothing more is owed, or invoices
+       * stand for time that is not charged and have to be credited. Absent: it
+       * cannot be told. */
+      readonly leaves?: 'nothing' | 'credit';
     };
 
 /**
@@ -109,6 +118,8 @@ export interface ReviewedCharge {
   readonly charged: boolean;
   /** Billed once, when the service ends, and it has not ended yet. */
   readonly waitsForEnd: boolean;
+  /** Its service has not ended (`upcomingCharge`). */
+  readonly upcoming?: { readonly day: string | null } | null;
   readonly reasons?: readonly string[];
   readonly waits?: string;
   readonly overBilled?: string;
@@ -133,6 +144,7 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
     (total, rule) => total + sum(rule.drafting),
     0n,
   );
+  const upcoming = rules.flatMap((rule) => rule.upcoming ?? []);
   return {
     status: 'charge',
     total: centsAmount(billed + unbilled),
@@ -151,6 +163,15 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
       : rules.some((rule) => rule.waitsForEnd)
         ? 'some'
         : null,
+    ...(upcoming.length > 0 && {
+      running: {
+        nextBill:
+          upcoming
+            .flatMap(({ day }) => day ?? [])
+            .sort()
+            .at(0) ?? null,
+      },
+    }),
     ...(rules.some((rule) => rule.reasons?.length) && {
       reasons: rules.flatMap((rule) => rule.reasons ?? []),
     }),

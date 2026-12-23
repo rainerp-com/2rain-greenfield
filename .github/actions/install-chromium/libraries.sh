@@ -5,15 +5,15 @@
 # slow mirror once took 10.5 of a job's 20 minutes (run 51283477327), although the
 # runner had every library already. So the browser itself is asked first: `ldd`
 # names each shared library it cannot find. Only then are packages installed,
-# with a time limit for each try and three tries. The last line of the log says
-# which way was taken.
+# with a time limit for each try and two tries, so that this step can never eat
+# the time of its job. The last line of the log says which way was taken.
 #
 # Usage: libraries.sh <folder that holds the browsers>
 set -uo pipefail
 
 browsers=${1:?the folder that holds the browsers}
-seconds=${CHROMIUM_LIBRARIES_SECONDS:-120}
-tries=3
+seconds=${CHROMIUM_LIBRARIES_SECONDS:-90}
+tries=2
 cli=node_modules/@playwright/test/cli.js
 
 # Prints what is missing. Fails when nothing is, so an unread browser counts as
@@ -55,6 +55,7 @@ for ((try = 1; try <= tries; try++)); do
   fi
   echo "Chromium libraries: try $try of $tries failed or took over $seconds seconds."
   # A package manager that was stopped half way finishes what it had unpacked.
+  ((try < tries)) || break
   sudo timeout --kill-after=10 60 dpkg --configure -a || true
 done
 echo "::error::Chromium libraries: not installed in $tries tries."

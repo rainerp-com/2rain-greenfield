@@ -26,6 +26,18 @@ import {
   searchKeyServesText,
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
+import { holdNamedRecords, namedRecordIds } from './record-merge-lock.js';
+import { itemMergedSentence } from './inventory-posting-error.js';
+import { stockInBooks } from './record-merge-carry.js';
+import {
+  MERGED_INTO,
+  MERGED_STOCK,
+  activeMerge,
+  carriedOn,
+  finalTargets,
+  readMergeDocuments,
+  standingMerges,
+} from './record-merge-state.js';
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
@@ -7244,6 +7256,52 @@ async function prepareMutationBody(
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   const kind = request.definition.effect.kind;
+  // MERGE-RECORDS-1: both records are locked in id order and what names the
+  // duplicate is judged before this write locks or changes anything.
+  const merge =
+    kind === 'archiveRecordEffect'
+      ? activeMerge(entity.entityId, input.recordId)
+      : undefined;
+  if (merge) {
+    merge.checked = false;
+    await merge.prepare(client, storage);
+    merge.checked = true;
+  }
+  // MERGE-RECORDS-1: a record named by its id in a text field (the built-in
+  // documents) is held against a merge of it, and must not be merged away.
+  if (!verifying) {
+    const merged = await holdNamedRecords(
+      client,
+      storage,
+      namedRecordIds(
+        entity.columns
+          .filter((c) => c.fieldContract.fieldKind === 'textFieldType')
+          .map((c) => input.patch[c.canonicalFieldId]),
+      ),
+      (read) => asTrustedRuntimeLogin(client, read),
+    );
+    if (merged !== null) {
+      // A line that undoes a stock movement must name the item it moved: the
+      // record that stayed is no way out there.
+      const undoes = entity.columns.some(
+        (c) =>
+          c.canonicalFieldId.endsWith('_reversal_of_movement_id') &&
+          !!input.patch[c.canonicalFieldId],
+      );
+      const company = undoes ? writerCompany(entity, input) : null;
+      throw failure(
+        'MODULE_NAMED_RECORD_MERGED',
+        undoes
+          ? itemMergedSentence(
+              !company || (await stockInBooks(client, company)),
+            )
+          : NAMED_RECORD_MERGED,
+        merged,
+      );
+    }
+  }
+  if (kind === 'restoreRecordEffect' && !verifying)
+    await requireNoMergedStock(client, entity, input.recordId);
   // BOM-3a: a list never contains itself. Every edge write (a line created
   // or restored with its Sub-list set, a Sub-list set later, a list
   // restored) is checked here, in this write's transaction, under the
@@ -7874,6 +7932,26 @@ async function prepareMutationBody(
               newState: valueState(kind === 'archiveRecordEffect'),
               oldState: valueState(kind !== 'archiveRecordEffect'),
             }),
+            ...(merge
+              ? [
+                  Object.freeze({
+                    classification: 'INTERNAL' as const,
+                    fieldId: MERGED_INTO,
+                    newState: valueState(merge.into),
+                    oldState: valueState(null),
+                  }),
+                ]
+              : []),
+            ...(merge?.stockTransactionId
+              ? [
+                  Object.freeze({
+                    classification: 'INTERNAL' as const,
+                    fieldId: MERGED_STOCK,
+                    newState: valueState(merge.stockTransactionId),
+                    oldState: valueState(null),
+                  }),
+                ]
+              : []),
           ];
   // Releases already exercised before this rule may have archived empty
   // strings. Clear them in the same statement that makes the row live.
@@ -10368,7 +10446,10 @@ async function setArchiveState(
 ): Promise<void> {
   if (archive) {
     await lockLifecycleRecord(client, entity, input.recordId);
-    await assertNoActiveDependents(client, storage, entity, input.recordId);
+    // MERGE-RECORDS-1: a merge has judged every record that names this one
+    // (finished history stays, anything open refused) in this transaction.
+    if (!activeMerge(entity.entityId, input.recordId)?.checked)
+      await assertNoActiveDependents(client, storage, entity, input.recordId);
   } else {
     await assertRestorableRelations(client, storage, entity, input.recordId);
   }
@@ -10389,6 +10470,35 @@ async function setArchiveState(
     values,
   );
   requireMutation(result.rowCount);
+}
+
+/** Names no record: the person sees the old name on the page they pressed. */
+const NAMED_RECORD_MERGED =
+  'This names a record that was merged into another one. Nothing was saved. Choose the record that stayed: a search for the old name or code finds it.';
+
+/** A merge that moved stock cannot be taken back by restoring the record. */
+async function requireNoMergedStock(
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+): Promise<void> {
+  const documents = await asTrustedRuntimeLogin(client, () =>
+    readMergeDocuments(client, entity.entityId, recordId),
+  );
+  const [merged] = await standingMerges(client, entity, documents);
+  if (
+    merged &&
+    (merged.stockTransactionId !== null ||
+      // Goods that came back since went on to the record that stayed.
+      (await asTrustedRuntimeLogin(client, () =>
+        carriedOn(client, entity.entityId, recordId, merged.revision),
+      )))
+  )
+    throw failure(
+      'MODULE_MERGE_STOCK_MOVED',
+      'This record was merged and its stock moved to the record that stayed, so it cannot be restored.',
+      recordId,
+    );
 }
 
 async function lockLifecycleRecord(
@@ -10874,6 +10984,9 @@ async function executeQueryOnClient(
           list.query.sending
             ? notSentPlan(request.view, entity, definition)
             : null,
+          list.query.search.trim() === ''
+            ? undefined
+            : await mergedRecords(client, entity),
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -14581,6 +14694,60 @@ function searchPredicate(
   return terms.length === 0 ? 'false' : `(${terms.join(' OR ')})`;
 }
 
+/**
+ * MERGE-RECORDS-1: words that match a merged duplicate (its old code, name or
+ * alias) find the record that stayed. Read once, from the few merged rows.
+ */
+function mergedSearchPredicate(
+  entity: StorageEntity,
+  selectedColumns: ReadonlyArray<StorageEntity['columns'][number]>,
+  sourceAlias: string,
+  searchChildren: readonly SearchChildPlan[],
+  readScope: VerifiedLegalEntityReadScope | null,
+  text: string,
+  matchMode: 'exact' | 'prefix' | 'substring',
+  merged: ReadonlyMap<string, string>,
+  values: unknown[],
+): string {
+  const alias = 'table_merged';
+  const sources = parameter(values, [...merged.keys()]);
+  const targets = parameter(values, [...merged.values()]);
+  const scope = legalEntityReadScopeJoinConjunction(
+    entity,
+    readScope,
+    values,
+    alias,
+  );
+  return `${qualified(sourceAlias, entity.recordIdentity.column)} IN (
+        SELECT merge_pair.target FROM unnest(${sources}::uuid[], ${targets}::uuid[]) AS merge_pair(source, target)
+          JOIN north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}
+            ON ${qualified(alias, entity.recordIdentity.column)} = merge_pair.source
+         WHERE ${searchPredicate(
+           entity,
+           selectedColumns,
+           alias,
+           [],
+           searchChildren,
+           readScope,
+           text,
+           matchMode,
+           values,
+         )}${scope})`;
+}
+
+/** Every merged duplicate of this type with the live record it leads to. */
+async function mergedRecords(
+  client: PoolClient,
+  entity: StorageEntity,
+): Promise<ReadonlyMap<string, string>> {
+  // The role switch must reach the server, never a snapshot's memo.
+  const direct = unmemoised(client);
+  const documents = await asTrustedRuntimeLogin(direct, () =>
+    readMergeDocuments(direct, entity.entityId),
+  );
+  return finalTargets(await standingMerges(client, entity, documents));
+}
+
 function withinSearchKeyCut(
   entity: StorageEntity,
   physicalName: string,
@@ -14644,6 +14811,7 @@ async function listSharedRecords(
   searchChildren: readonly SearchChildPlan[] | null = null,
   storage: StorageTargetPayloadV1 | null = null,
   notSent: NotSentPlan | null = null,
+  merged: ReadonlyMap<string, string> = new Map(),
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -14695,18 +14863,31 @@ async function listSharedRecords(
     sourceAlias,
   );
   if (list.query.search.trim() !== '') {
+    const own = searchPredicate(
+      entity,
+      selectedColumns,
+      sourceAlias,
+      relationPlans,
+      searchChildren ?? [],
+      readScope,
+      list.query.search,
+      list.query.matchMode,
+      values,
+    );
     predicates.push(
-      searchPredicate(
-        entity,
-        selectedColumns,
-        sourceAlias,
-        relationPlans,
-        searchChildren ?? [],
-        readScope,
-        list.query.search,
-        list.query.matchMode,
-        values,
-      ),
+      merged.size === 0
+        ? own
+        : `(${own} OR ${mergedSearchPredicate(
+            entity,
+            selectedColumns,
+            sourceAlias,
+            searchChildren ?? [],
+            readScope,
+            list.query.search,
+            list.query.matchMode,
+            merged,
+            values,
+          )})`,
     );
   }
   appendQueryFilterPredicates(
@@ -15547,6 +15728,50 @@ async function matchResolveRecords(
   const recordsById = new Map<string, RawRecord>();
   for (const record of [...identifierMatches, ...advisoryMatches]) {
     recordsById.set(record.recordId, record);
+  }
+  // MERGE-RECORDS-1: a code or name that only a merged duplicate had names the
+  // record that stayed, never the archived one.
+  if (recordsById.size === 0 && !includeArchived) {
+    const merged = await mergedRecords(client, entity);
+    if (merged.size > 0) {
+      const lead = async (authority: 'advisory' | 'identifier') => {
+        const found = new Map<string, RawRecord>();
+        for (const old of await exactFoldedMatches(
+          client,
+          entity,
+          columnsFor(authority),
+          text,
+          true,
+          merged.size + limit,
+          filterPlans,
+          readScope,
+        )) {
+          const target = merged.get(old.recordId);
+          const kept =
+            target === undefined
+              ? null
+              : await loadScopedRawRecord(
+                  client,
+                  entity,
+                  target,
+                  false,
+                  filterPlans,
+                  readScope,
+                );
+          if (kept) found.set(kept.recordId, kept);
+        }
+        return [...found.values()];
+      };
+      const byCode = await lead('identifier');
+      const byName = await lead('advisory');
+      for (const record of [...byCode, ...byName])
+        recordsById.set(record.recordId, record);
+      return {
+        advisoryMatchCount: byName.length,
+        identifierMatchCount: byCode.length,
+        records: [...recordsById.values()].slice(0, limit),
+      };
+    }
   }
   return {
     advisoryMatchCount: advisoryMatches.length,

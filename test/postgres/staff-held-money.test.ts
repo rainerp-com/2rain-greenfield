@@ -13,7 +13,10 @@ import {
   REFUND,
   BILL,
 } from '../helpers/staff-held-money.js';
-import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
+import {
+  passkeyPlanningSession,
+  planGrant,
+} from '../helpers/staff-planning-session.js';
 
 // DEPOSIT-HOLD-1: CAD 300 received from a customer is held for one record,
 // then released: CAD 80.05 pays part of that customer's invoice, CAD 119.95
@@ -41,6 +44,10 @@ test('money held for a record is owed back, used in parts, and never lost or dou
       });
       const b = await heldMoneyBench(f, session, model.permissions);
       const ns = 'northstar.app:';
+      const grant = planGrant(f, model.permissions);
+      for (const id of ['party', ORDER])
+        for (const action of ['archive', 'update'])
+          await grant(ns + 'permission.' + id + '_' + action);
       const customer = await b.create('party', { number: 'C-01', name: 'A' });
       const other = await b.create('party', { number: 'C-02', name: 'B' });
       const order = await b.create(
@@ -100,6 +107,31 @@ test('money held for a record is owed back, used in parts, and never lost or dou
         (await page()) ?? '',
         /CAD 300\.00 still held for this record and owed back[\s\S]*before you close or cancel/u,
         'the record hides the money it holds',
+      );
+      // MERGE-RECORDS-1: the hold is stored settled with nothing open, and
+      // the money is still owed. Neither the customer nor the record it is
+      // held for is merged away meanwhile.
+      const second = await b.create(
+        ORDER,
+        { name: 'Order 2', currency: 'CAD' },
+        { location: f.locationId, customer },
+      );
+      const heldInTheWay = async (type: string, one: string, keep: string) => {
+        const { html, status } = await session.visit(
+          '/?' + new URLSearchParams({ merge: one, type, keep }).toString(),
+        );
+        assert.equal(status, 200, html);
+        assert.match(html, /Goes away/u);
+        return html.includes(held.id);
+      };
+      const [party, orders] = [ns + 'entity.party', ns + 'entity.' + ORDER];
+      assert.ok(
+        await heldInTheWay(party, customer, other),
+        'a customer whose money is held merged away',
+      );
+      assert.ok(
+        await heldInTheWay(orders, order, second),
+        'the record money is held for merged away',
       );
       // The receipt keeps its ordinary invoice form beside held money.
       assert.match(
@@ -177,6 +209,11 @@ test('money held for a record is owed back, used in parts, and never lost or dou
         (await page()) ?? '',
         /Nothing is held for this record now/u,
       );
+
+      // The money went back to the customer's credit: that hold is history
+      // (the refused drafts above still stand in the way).
+      assert.equal(await heldInTheWay(party, customer, other), false);
+      assert.equal(await heldInTheWay(orders, order, second), false);
 
       // ---- apply part, return part, hold the rest again
       await b.apply(receipt.id, invoice.id, '80.05');
