@@ -71,7 +71,7 @@ import {
   type SuppliedHold,
   type SuppliedLine,
 } from './open-item-capability-executor.js';
-import { textLength } from './supplied-line-words.js';
+import { droppedWordsNote, textLength } from './supplied-line-words.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -1048,6 +1048,10 @@ export async function executeBillTime(
         withdraw,
         view: r.view,
       });
+      if (written.wordsDropped) {
+        const text = droppedWordsNote(written.wordsDropped);
+        notes.push({ text, plain: text, about: [] });
+      }
       const still = await withModuleRuntimeRole(client, () =>
         client.query(
           `SELECT 1 FROM ${fulfillmentTable(source)}

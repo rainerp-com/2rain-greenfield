@@ -5,6 +5,7 @@
  * invoice behind their own link, and they stay as they were issued.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
@@ -92,8 +93,18 @@ test(
           ],
         );
       const { world } = f;
-      const product = async (name: string, code: string) =>
-        (await world.create('custom_product', { name, code })).recordId;
+      const product = async (name: string, code: string) => {
+        const made = await world.invoke('custom_product_create', {
+          recordId: randomUUID(),
+          relations: {},
+          values: {
+            [field('product_name')]: name,
+            [field('product_code')]: code,
+          },
+        });
+        assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+        return made.readBack!.recordId;
+      };
       const order = await world.create(
         'custom_order',
         { name: 'Order 1', currency: 'CAD' },

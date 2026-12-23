@@ -477,6 +477,9 @@ test(
               );
               const again = await w.press(order);
               assert.deepEqual([again.drafted, again.withdrawn], [2, 2]);
+              assert.deepEqual(again.notes, [
+                'The words typed on 1 line were not kept, because what the line bills changed. Check the words on the draft.',
+              ]);
               assert.deepEqual(await w.said(documentId), [
                 ['Hall chair', '40'],
                 ['Oak table (TB-2)', '90'],

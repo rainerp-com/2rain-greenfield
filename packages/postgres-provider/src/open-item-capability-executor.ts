@@ -3598,10 +3598,15 @@ async function keepTypedWords(
   client: PoolClient,
   supply: SuppliedDraft,
   storage: Storage,
-): Promise<readonly SuppliedLine[]> {
+): Promise<{
+  readonly lines: readonly SuppliedLine[];
+  /** Lines whose typed words could not be kept: said, never lost in silence. */
+  readonly dropped: number;
+}> {
   const replaced = supply.lines.flatMap((line) => line.replaces ?? []);
   const binding = supply.issue.item;
-  if (!supply.view || !replaced.length || !binding.lines) return supply.lines;
+  if (!supply.view || !replaced.length || !binding.lines)
+    return { lines: supply.lines, dropped: 0 };
   const lineEntity = storage.entity(binding.lines.entityId);
   const old = await withModuleRuntimeRole(client, () =>
     client.query<{
@@ -3686,7 +3691,7 @@ async function keepTypedWords(
       ...typed.flat().map((cell) => cell.fieldId),
     ]),
   ];
-  return supply.lines.map((line, k) => ({
+  const lines = supply.lines.map((line, k) => ({
     ...line,
     ...(fields.length && {
       cells: fields.map((fieldId) => {
@@ -3701,6 +3706,11 @@ async function keepTypedWords(
       }),
     }),
   }));
+  const dropped = supply.lines.filter(
+    (line, k) =>
+      !typed[k]!.length && edits.get(line.replaces?.lineId ?? '')?.words.length,
+  ).length;
+  return { lines, dropped };
 }
 
 export async function writeSuppliedDraft(
@@ -3713,6 +3723,8 @@ export async function writeSuppliedDraft(
     readonly lineId: string;
     readonly revision: number;
   }[];
+  /** INVOICE-WORDS-1: lines whose typed words could not be kept. */
+  readonly wordsDropped: number;
 }> {
   const storage = new Storage(asked.storage);
   const binding = asked.issue.item;
@@ -3720,10 +3732,8 @@ export async function writeSuppliedDraft(
   if (!item.lines || !binding.lines || binding.scale < 2)
     return refused('openItem.supplyUnbound');
   const lines = item.lines;
-  const supply: SuppliedDraft = {
-    ...asked,
-    lines: await keepTypedWords(client, asked, storage),
-  };
+  const kept = await keepTypedWords(client, asked, storage);
+  const supply: SuppliedDraft = { ...asked, lines: kept.lines };
   const lineEntity = storage.entity(binding.lines.entityId);
   // Every classification is checked before anything is written.
   const cells = supply.lines.map((line) =>
@@ -3755,7 +3765,12 @@ export async function writeSuppliedDraft(
     if (!supply.lines.length) {
       // Only withdrawn lines: no draft is created or locked.
       await withdrawLines(client, lines.table, scope, supply.withdraw);
-      return { documentId: null, created: false, lines: [] };
+      return {
+        documentId: null,
+        created: false,
+        lines: [],
+        wordsDropped: 0,
+      };
     }
     let documentId = supply.documentId;
     const created = documentId === undefined;
@@ -3822,6 +3837,7 @@ export async function writeSuppliedDraft(
       documentId,
       created,
       lines: supply.lines.map((line) => ({ lineId: line.lineId, revision: 1 })),
+      wordsDropped: kept.dropped,
     };
   });
 }

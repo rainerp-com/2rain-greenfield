@@ -64,6 +64,7 @@ import {
 } from './open-item-capability-executor.js';
 import {
   draftName,
+  droppedWordsNote,
   readableParty,
   readableWords,
   wordlessNote,
@@ -1121,6 +1122,10 @@ export async function executeBill(
             }),
           }),
       });
+      if (written.wordsDropped) {
+        const text = droppedWordsNote(written.wordsDropped);
+        notes.push(ofRecord(text, text));
+      }
       // W1: the source lines, then the header, FOR SHARE at what was read.
       await withModuleRuntimeRole(client, async () => {
         const ids = read.lines.map((l) => l.record_id);

@@ -73,6 +73,7 @@ import {
   type SuppliedLine,
 } from './open-item-capability-executor.js';
 import {
+  droppedWordsNote,
   readableWords,
   wordlessNote,
   wordsOfRows,
@@ -1105,19 +1106,26 @@ export async function executeCollect(
       }
       const batches = [...groups.values()];
       if (!batches.length) batches.push([]);
+      let wordsDropped = 0;
       for (const [k, batch] of batches.entries())
-        await writeSuppliedDraft(client, {
-          storage,
-          issue,
-          ...tenantScope,
-          company,
-          counterpartyId: party,
-          currency,
-          documentId: batch.length ? invoiceId : undefined,
-          lines: batch,
-          withdraw: k === 0 ? withdraw : [],
-          view: r.view,
-        });
+        wordsDropped += (
+          await writeSuppliedDraft(client, {
+            storage,
+            issue,
+            ...tenantScope,
+            company,
+            counterpartyId: party,
+            currency,
+            documentId: batch.length ? invoiceId : undefined,
+            lines: batch,
+            withdraw: k === 0 ? withdraw : [],
+            view: r.view,
+          })
+        ).wordsDropped;
+      if (wordsDropped) {
+        const text = droppedWordsNote(wordsDropped);
+        notes.push({ text, plain: text, about: [] });
+      }
       // 5. Each collected record, then the invoice, FOR SHARE at what was read.
       await withModuleRuntimeRole(client, async () => {
         for (const plan of plans) {

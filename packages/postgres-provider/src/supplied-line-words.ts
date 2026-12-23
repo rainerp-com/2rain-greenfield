@@ -392,6 +392,10 @@ export function wordlessNote(
   return `${lines === 1 ? '1 line does' : `${String(lines)} lines do`} not say what is billed, because ${kept ? 'you may not read the name' : 'no name was found'}. Type the words on the draft before you issue it.`;
 }
 
+/** What a press says when typed words could not go onto the new line. */
+export const droppedWordsNote = (lines: number): string =>
+  `The words typed on ${lines === 1 ? '1 line were' : `${String(lines)} lines were`} not kept, because what the line bills changed. Check the words on the draft.`;
+
 /** Why the issue fence refuses a supplied line. */
 export type SuppliedLineProblem =
   /** More than its words was changed on the document. */
