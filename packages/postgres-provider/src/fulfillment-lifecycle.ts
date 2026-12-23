@@ -14,6 +14,7 @@ import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/tru
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import {
   fulfillmentColumn,
+  heldNumberOf,
   fulfillmentDecimal,
   fulfillmentError,
   fulfillmentOption,
@@ -361,13 +362,15 @@ async function reserve(
       'FULFILLMENT_QUANTITY_OUT_OF_BOUNDS',
       'Reservation item, base unit, quantity, or locked stock identity differs from its order line',
     );
-  await assertItemLocation(
+  const held = await assertItemLocation(
     client,
     binding,
     request,
     itemId,
     locationId,
     unitId,
+    reservation,
+    quantity,
   );
   const onHand = await onHandQuantity(
     client,
@@ -417,6 +420,36 @@ async function reserve(
         requested: fulfillmentDecimal(quantity),
       },
     );
+  if (held !== null) {
+    // LOT-SERIAL-2: a hold that names a number holds that number's stock.
+    const free =
+      (await onHandOfNumber(
+        client,
+        binding,
+        request,
+        prepared.legalEntityId,
+        itemId,
+        locationId,
+        held,
+      )) -
+      (await reservedQuantity(
+        client,
+        binding,
+        request,
+        prepared.legalEntityId,
+        { itemId, locationId, number: held },
+      ));
+    if (free < quantity)
+      throw fulfillmentError(
+        'FULFILLMENT_RESERVATION_SHORTAGE',
+        `Number ${held} does not have that much free at this location`,
+        {
+          trackingNumber: held,
+          available: fulfillmentDecimal(free),
+          requested: fulfillmentDecimal(quantity),
+        },
+      );
+  }
   if (ordered - shipped - lineReserved < quantity)
     throw fulfillmentError(
       'FULFILLMENT_QUANTITY_OUT_OF_BOUNDS',
@@ -848,9 +881,16 @@ async function assertItemLocation(
   itemId: string,
   locationId: string,
   unitId: string,
-): Promise<void> {
-  const item = await client.query<{ unit: string }>(
-    `SELECT ${q(fulfillmentColumn(binding.item, 'item_base_unit'))}::text AS unit
+  reservation: FulfillmentRow,
+  quantity: bigint,
+): Promise<string | null> {
+  // LOT-SERIAL-1: the item's tracking mode, when the release declares one.
+  const tracking = binding.item.columns.find((entry) =>
+    entry.canonicalFieldId.endsWith(':field.item_tracking'),
+  );
+  const item = await client.query<{ unit: string; tracking: string | null }>(
+    `SELECT ${q(fulfillmentColumn(binding.item, 'item_base_unit'))}::text AS unit,
+            ${tracking ? q(tracking.physicalName) + '::text' : 'NULL::text'} AS tracking
        FROM ${fulfillmentTable(binding.item)}
       WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
         AND archived_at IS NULL FOR NO KEY UPDATE`,
@@ -860,6 +900,32 @@ async function assertItemLocation(
     throw fulfillmentError(
       'INVENTORY_ITEM_INACTIVE',
       'Item is missing or archived',
+    );
+  // LOT-SERIAL-2: an order's hold on a followed item names the lot or serial
+  // it keeps, and its shipment ships that one. One that names none is refused
+  // here, where it can still be chosen, and not at the dock.
+  const mode = item.rows[0]!.tracking;
+  const unit = mode?.endsWith(':option.item_tracking_unit') === true;
+  const followed =
+    unit || mode?.endsWith(':option.item_tracking_batch') === true;
+  const held = heldNumberOf(binding, reservation);
+  if (followed && held === null)
+    throw fulfillmentError(
+      'INVENTORY_TRACKING_NUMBER_REQUIRED',
+      'This item is followed by lot or serial number, so the hold names the number it keeps',
+      { itemId },
+    );
+  if (!followed && held !== null)
+    throw fulfillmentError(
+      'INVENTORY_TRACKING_NUMBER_NOT_TRACKED',
+      'This item is not followed by lot or serial number, so a hold cannot name one',
+      { itemId },
+    );
+  if (unit && quantity !== fulfillmentQuantity('1'))
+    throw fulfillmentError(
+      'INVENTORY_TRACKING_UNIT_QUANTITY',
+      'A hold on a serial number holds exactly one',
+      { itemId, trackingNumber: held! },
     );
   if (item.rows[0]!.unit !== unitId)
     throw fulfillmentError(
@@ -878,6 +944,39 @@ async function assertItemLocation(
       'INVENTORY_LOCATION_INACTIVE',
       'Location is missing or archived',
     );
+  return held;
+}
+
+/** LOT-SERIAL-2: what the ledger holds of one number at one place. */
+async function onHandOfNumber(
+  client: PoolClient,
+  binding: FulfillmentBinding,
+  request: RegisteredCapabilityOperationExecutionRequest,
+  legalEntityId: string,
+  itemId: string,
+  locationId: string,
+  number: string,
+): Promise<bigint> {
+  const m = binding.movement;
+  const result = await client.query<{ quantity: string }>(
+    `SELECT coalesce(sum(${q(fulfillmentColumn(m, 'inventory_movement_quantity_delta'))}),0)::text AS quantity
+       FROM ${fulfillmentTable(m)}
+      WHERE tenant_id=$1 AND environment_id=$2
+        AND ${q(m.legalEntity!.column)}=$3
+        AND ${q(fulfillmentColumn(m, 'inventory_movement_item_id'))}=$4
+        AND ${q(fulfillmentColumn(m, 'inventory_movement_location_id'))}=$5
+        AND ${q(fulfillmentColumn(m, 'inventory_movement_tracking_number'))}=$6
+        AND archived_at IS NULL`,
+    [
+      request.context.tenantId,
+      request.context.environmentId,
+      legalEntityId,
+      itemId,
+      locationId,
+      number,
+    ],
+  );
+  return fulfillmentQuantity(result.rows[0]!.quantity);
 }
 
 async function onHandQuantity(
@@ -1051,7 +1150,9 @@ async function reservedQuantity(
   binding: FulfillmentBinding,
   request: ScopedRequest,
   legalEntityId: string,
-  filter: { itemId: string; locationId: string } | { orderLineId: string },
+  filter:
+    | { itemId: string; locationId: string; number?: string }
+    | { orderLineId: string },
 ): Promise<bigint> {
   const states = ['active', 'partially_consumed', 'consumed'].map((state) =>
     fulfillmentOption(binding.reservation, 'reservation_state', state),
@@ -1083,6 +1184,8 @@ async function reservedQuantity(
   );
   let total = 0n;
   for (const row of rows.rows) {
+    if ('number' in filter && heldNumberOf(binding, row) !== filter.number)
+      continue;
     const remaining = await reservationRemaining(
       client,
       binding,

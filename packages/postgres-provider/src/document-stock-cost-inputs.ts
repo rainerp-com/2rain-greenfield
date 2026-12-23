@@ -25,6 +25,7 @@ import {
   freezeMergeCosts,
   freezeReceiptCosts,
   freezeStockCosts,
+  stockLeft,
   costDigest,
   type BookInputs,
   type FrozenCost,
@@ -38,6 +39,7 @@ import {
   type DocumentStockBinding,
   type DocumentStockLine,
 } from './document-stock.js';
+import type { BackPosition } from './document-stock-back-cost.js';
 
 type Row = { id: string; revision: string } & Record<string, string | null>;
 type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
@@ -333,6 +335,7 @@ export async function readStockCosts(
   proposed: CostMovement[],
   releaseId: string,
   lines: readonly DocumentStockLine[],
+  positions?: ReadonlyMap<string, BackPosition>,
 ) {
   const { snapshot, inputsForBook } = await readCostBook(
     client,
@@ -361,8 +364,12 @@ export async function readStockCosts(
           ]),
         ),
       )
-    : freezeStockCosts(inputsForBook, proposed);
-  return boundCosts(snapshot, costs);
+    : freezeStockCosts(inputsForBook, proposed, positions);
+  return {
+    ...boundCosts(snapshot, costs),
+    // SUPPLIER-CREDIT-1: what stays, shown before a return is confirmed.
+    left: positions ? stockLeft(inputsForBook, proposed, costs) : [],
+  };
 }
 
 export const readDocumentStockFacts: RecordFactReader = async (

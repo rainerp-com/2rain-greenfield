@@ -168,8 +168,8 @@
       "name": "close-in-order-throws-at-once",
       "file": "test/helpers/close-in-order.ts",
       "claim": "A fixture close step that throws at once (the directory removal, or a close that fails before returning a promise) is collected, so it can neither replace the journey's error nor leave the later steps unrun.",
-      "original": "    await Promise.resolve()\n      .then(step)\n",
-      "replacement": "    await Promise.resolve(step())\n",
+      "original": "Promise.resolve().then(close)",
+      "replacement": "Promise.resolve(close())",
       "test": {
         "files": ["test/unit/close-in-order.test.ts"],
         "namePattern": "closeInOrder collects"

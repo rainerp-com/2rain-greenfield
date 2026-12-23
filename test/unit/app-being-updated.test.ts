@@ -147,8 +147,8 @@ test('a failure no go-live caused keeps its own words, and a refusal is never ex
   assert.equal(asked, 0);
 });
 
-// BATCH-254: a go-live changes the policy more than once, and a quick page met
-// it on both of the snapshot's two attempts: the person was told to try again
+// BATCH-254: around a go-live a page was interrupted on both of the snapshot's
+// two attempts (customize-release-switch): the person was told to try again
 // although nothing was wrong a moment later.
 test('opening a page is read again while a go-live is the cause, and only then', async () => {
   const moved = () =>

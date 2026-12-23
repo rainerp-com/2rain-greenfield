@@ -5,7 +5,7 @@
     {
       "name": "document-books-setup",
       "claim": "Require a released route before offering a booked document.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "IF enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes",
       "replacement": "IF false AND enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "document-books-retire",
       "claim": "Wait for a retiring account before deciding that a return may post.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "AND account_id IN (asset_account,counter_account) ORDER BY account_id FOR SHARE;",
       "replacement": "AND account_id IN (asset_account,counter_account) ORDER BY account_id;",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "document-books-cost",
       "claim": "Count the confirmed issue in the reconciliation even while its invoice is open.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "k.minor_delta::bigint AS minor,coalesce(o.entry_id,x.entry_id) AS entry",
       "replacement": "CASE WHEN m.effect='issue' THEN 0 ELSE k.minor_delta::bigint END AS minor,coalesce(o.entry_id,x.entry_id) AS entry",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "document-books-mirror",
       "claim": "Count all the restored cost after settlement.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "k.minor_delta::bigint AS minor,coalesce(o.entry_id,x.entry_id) AS entry",
       "replacement": "CASE WHEN m.effect='return' THEN 0 ELSE k.minor_delta::bigint END AS minor,coalesce(o.entry_id,x.entry_id) AS entry",
       "test": {

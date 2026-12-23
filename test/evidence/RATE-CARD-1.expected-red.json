@@ -29,6 +29,36 @@
         },
         {
           "file": "test/unit/rate-card.test.ts",
+          "name": "a rate the bills before already used took nothing over",
+          "expected": "'460000' !== '110000'"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a bill that is only worked out is never called billed",
+          "expected": "2 weeks: monthly rate 1,000\\.00 \\+ 335 x hourly rate 25\\.00\\. 40"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "new prices in the middle of the time are said, and one earlier month is one",
+          "expected": "1 month: monthly rate 1,000\\.00 \\+ 719 x hourly rate 25\\.00; th"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "several prices without a month price cost their cheapest combination at every length",
+          "expected": "weeks are cut at the edge of a calendar month"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "with a month price each month is priced on its own, and the words say so",
+          "expected": "2295000'"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the agreed start, not the hand-over, sets where a pricing month ends",
+          "expected": "1455000'"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
           "name": "every price of the rule is asked for, stored in one table and shown",
           "expected": "With these prices"
         },
@@ -41,6 +71,11 @@
           "file": "test/unit/rate-card.test.ts",
           "name": "the preview says the cheapest combination is charged, with an example the engine worked out",
           "expected": "3 weeks: monthly rate"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "BATCH-255: a total through an earlier day is the same amount, without the searches behind its reasons",
+          "expected": "517500n"
         }
       ]
     },
@@ -71,6 +106,36 @@
         },
         {
           "file": "test/unit/rate-card.test.ts",
+          "name": "a rate the bills before already used took nothing over",
+          "expected": "'180000' !== '110000'"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a bill that is only worked out is never called billed",
+          "expected": "1 week: weekly rate 400\\.00, cheaper than 7 x 100\\.00; then 1 "
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "new prices in the middle of the time are said, and one earlier month is one",
+          "expected": "3 earlier 4-week periods, at changing prices: 1,300\\.00; then"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "several prices without a month price cost their cheapest combination at every length",
+          "expected": "weeks are cut at the edge of a calendar month"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "with a month price each month is priced on its own, and the words say so",
+          "expected": "'200000' !== '140000'"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the agreed start, not the hand-over, sets where a pricing month ends",
+          "expected": "'140000' !== '150000'"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
           "name": "every price of the rule is asked for, stored in one table and shown",
           "expected": "it is never used"
         },
@@ -88,6 +153,16 @@
           "file": "test/unit/rate-card.test.ts",
           "name": "the preview says the cheapest combination is charged, with an example the engine worked out",
           "expected": "3 weeks: monthly rate"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the approver and the assistant read the same words about the pricing window",
+          "expected": "the approver does not read the pricing window"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "BATCH-255: a total through an earlier day is the same amount, without the searches behind its reasons",
+          "expected": "120000n"
         }
       ]
     },
@@ -110,6 +185,21 @@
           "file": "test/unit/rate-card.test.ts",
           "name": "a bill that falls because a longer rate took over says so; one that does not, does not",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a rate the bills before already used took nothing over",
+          "expected": "a rate the earlier bill used is said to take over"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a bill that is only worked out is never called billed",
+          "expected": "2 weeks: 14 x daily rate 100\\.00, cheaper than 14 x 100\\.00\\. T"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "new prices in the middle of the time are said, and one earlier month is one",
+          "expected": "1 month: 4 x weekly rate 400\\.00 \\+ 2 x daily rate 100\\.00, che"
         },
         {
           "file": "test/unit/rate-card.test.ts",
@@ -150,8 +240,43 @@
         },
         {
           "file": "test/unit/rate-card.test.ts",
+          "name": "a rate the bills before already used took nothing over",
+          "expected": "a rate the earlier bill used is said to take over"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a bill that is only worked out is never called billed",
+          "expected": "2 weeks: monthly rate 100\\.00, cheaper than 2 x 100\\.00\\. The m"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "new prices in the middle of the time are said, and one earlier month is one",
+          "expected": "1 month: monthly rate 100\\.00, cheaper than 5 x 100\\.00; then "
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "several prices without a month price cost their cheapest combination at every length",
+          "expected": "weeks are cut at the edge of a calendar month"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "with a month price each month is priced on its own, and the words say so",
+          "expected": "'20000' !== '140000'"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the agreed start, not the hand-over, sets where a pricing month ends",
+          "expected": "'20000' !== '150000'"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
           "name": "every price of the rule is asked for, stored in one table and shown",
           "expected": "a price of the set was dropped or changed"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "BATCH-255: a total through an earlier day is the same amount, without the searches behind its reasons",
+          "expected": "10000n !== 40000n"
         }
       ]
     },
@@ -169,6 +294,82 @@
           "file": "test/unit/rate-card.test.ts",
           "name": "every price of the rule is asked for, stored in one table and shown",
           "expected": "a price of the set is not shown"
+        }
+      ]
+    },
+    {
+      "name": "rc1-weeks-cut-at-month-edge",
+      "claim": "Several prices without a month price cost their cheapest combination at every length (silent harm: exactly five weeks at a week price of 400.00 billed 2,300.00 instead of 2,000.00).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "    : pricesFourWeeks(units)\n      ? 'fourWeek'\n",
+      "replacement": "    : pricesFourWeeks(units)\n      ? undefined\n",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a rate the bills before already used took nothing over",
+          "expected": "1 month: 4-week rate 900\\.00 \\+ 2 x daily rate 100\\.00, cheaper"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "several prices without a month price cost their cheapest combination at every length",
+          "expected": "weeks are cut at the edge of a calendar month"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the approver and the assistant read the same words about the pricing window",
+          "expected": "the approver does not read the pricing window"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the preview says the cheapest combination is charged, with an example the engine worked out",
+          "expected": "holds 3 CAD prices"
+        }
+      ]
+    },
+    {
+      "name": "rc1-took-over-said-again",
+      "claim": "An invoice line says a longer rate took over only when the bills before did not use that rate (silent harm: a line that compares its amount with one nobody would have been charged).",
+      "file": "packages/customization/src/rate-price-words.ts",
+      "original": "    !last.billed.blocks.some((block) => block.period === longest?.period)\n",
+      "replacement": "    last.billed.blocks.length > 0\n",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a bill that falls because a longer rate took over says so; one that does not, does not",
+          "expected": "2 weeks: 2 x weekly rate 400\\.00, cheaper than 14 x 100\\.00\\. T"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a rate the bills before already used took nothing over",
+          "expected": "a rate the earlier bill used is said to take over"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a bill that is only worked out is never called billed",
+          "expected": "2 weeks: 2 x weekly rate 400\\.00, cheaper than 14 x 100\\.00\\. T"
+        }
+      ]
+    },
+    {
+      "name": "rc1-planned-called-billed",
+      "claim": "The record page calls money billed only when a stored invoice line holds it (silent harm: a clerk who reads that bills went out that nobody made).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "              (line) => !storedIds.has(line.lineId),\n",
+      "replacement": "              (line) => storedIds.size < 0 && line.issued,\n",
+      "test": {
+        "files": ["test/postgres/rate-card.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-card.test.ts",
+          "name": "three weeks billed every seven days: 400, 400, then 200, and the last bill says why",
+          "expected": "the page calls money billed that no invoice holds"
         }
       ]
     }

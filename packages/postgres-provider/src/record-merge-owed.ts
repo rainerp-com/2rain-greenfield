@@ -155,13 +155,16 @@ function unbilledLines(
     const { target } = generation;
     if (target.kind !== 'bill' || generation.sourceEntityId !== entity.entityId)
       return [];
+    // Clocked time is no line table: `billableTime` asks for it.
+    const { lines } = target;
+    if (lines.kind === 'time') return [];
     const relation = storage.relations.find(
-      (r) => r.relationId === target.lines.relationId,
+      (r) => r.relationId === lines.relationId,
     );
     const line = storage.entities.find(
       (e) => e.entityId === relation?.sourceEntityId,
     );
-    const amount = line && columnOf(storage, line, target.lines.amountFieldId);
+    const amount = line && columnOf(storage, line, lines.amountFieldId);
     // A block that cannot be read cannot say that nothing is open.
     if (!relation || !line || !amount) return ['true'];
     const machine = machineOf(release, entity);
@@ -198,6 +201,95 @@ function unbilledLines(
           moneyLines(release, direction),
         ) +
         '))',
+    ];
+  });
+}
+
+/**
+ * The buttons that bill the time clocked on this type, each with the records
+ * whose time it still accepts: at their present stage, and at a rate that is
+ * not zero. Which of that time is on no issued invoice is the database's to
+ * say (`require_record_archivable`), for all of them at once.
+ */
+export function billableTime(
+  release: MergeRelease,
+  entity: MergeEntity,
+  ids: readonly string[],
+): readonly {
+  readonly text: string;
+  readonly values: unknown[];
+  /** Only time that ended before the record entered one of these stages. */
+  readonly approved: {
+    readonly states: readonly string[];
+    readonly stateFieldId: string;
+  } | null;
+}[] {
+  const { storage } = release;
+  return documentGenerationsOf(definitionOf(release)).flatMap((generation) => {
+    const { target } = generation;
+    if (
+      target.kind !== 'bill' ||
+      target.lines.kind !== 'time' ||
+      generation.sourceEntityId !== entity.entityId
+    )
+      return [];
+    const values: unknown[] = [ids];
+    const bind = (value: unknown) => '$' + String(values.push(value));
+    const { approvedStateIds: approved, rate } = target.lines;
+    const machine = machineOf(release, entity);
+    const at = [generation.gateStateIds, approved].flatMap((states) =>
+      states?.length && machine
+        ? [
+            'o.' +
+              quoted(machine.column) +
+              '::text=ANY(' +
+              bind([...states]) +
+              '::text[])',
+          ]
+        : [],
+    );
+    // Time at a rate of zero is never drafted. A rate that is missing is not
+    // zero: somebody still has to set it.
+    const zero = (alias: string, of: MergeEntity, fieldId: string) => {
+      const column = columnOf(storage, of, fieldId);
+      return column ? alias + '.' + quoted(column) + '=0' : 'false';
+    };
+    if (rate.kind === 'field')
+      at.push('(' + zero('o', entity, rate.fieldId) + ') IS NOT TRUE');
+    if (rate.kind === 'linked') {
+      const link = storage.relations.find(
+        (r) => r.relationId === rate.relationId,
+      );
+      const holder = storage.entities.find(
+        (e) => e.entityId === link?.targetEntityId,
+      );
+      if (link && holder)
+        at.push(
+          [
+            'NOT EXISTS (SELECT FROM ' + tableOf(holder) + ' t WHERE',
+            idOf(holder, 't'),
+            '=o.' + quoted(link.relationColumn.physicalName),
+            'AND ' + zero('t', holder, rate.fieldId) + ')',
+          ].join(' '),
+        );
+    }
+    return [
+      {
+        text: [
+          'SELECT ' + idOf(entity, 'o') + '::text AS id FROM',
+          tableOf(entity),
+          'o WHERE ' + idOf(entity, 'o') + '=ANY($1::uuid[])',
+          ...at.map((term) => 'AND ' + term),
+        ].join(' '),
+        values,
+        approved:
+          approved?.length && machine
+            ? {
+                states: approved,
+                stateFieldId: machine.machine.stateField.fieldId,
+              }
+            : null,
+      },
     ];
   });
 }

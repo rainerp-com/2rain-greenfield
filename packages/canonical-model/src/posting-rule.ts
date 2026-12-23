@@ -70,7 +70,8 @@ const role = (name: string) => `northstar.ledger:role.${name}`;
  * owner posts them, and the kernel refuses them otherwise), retained earnings
  * (year-end close only), currency clearing and rounding difference (posted by
  * the platform's own arithmetic), the stock-designated roles (inventory
- * asset, cost of sales: the stock books writer under an origin claim), tax
+ * asset, cost of sales: the stock books writer under an origin claim), the
+ * price difference (SUPPLIER-CREDIT-1: only returned goods post it), tax
  * roles (the tax lane assesses them) and the opening balance (opening entries
  * only). Cash and undeposited funds are allowed, always named in the preview.
  */

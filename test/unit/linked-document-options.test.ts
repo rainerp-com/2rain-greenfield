@@ -292,7 +292,7 @@ test('a box that does not fit is refused, never dropped', () => {
   );
 });
 
-test('a second record type clocks time under the same rules; costs go to one type', () => {
+test('a second record type clocks time under the same rules and collects its own costs', () => {
   const first = applyCustomizationPatches(
     base,
     [parsed(draft(ALL))],
@@ -304,7 +304,20 @@ test('a second record type clocks time under the same rules; costs go to one typ
   assert.ok(recordCostJournal(base));
   assert.equal(recordCostJournal(next), undefined);
   const invoice = { label: 'Visit bill', amountLabel: 'Charge', prefix: 'VB' };
-  assert.equal(draft({ recordCost: true, invoice }, next, 'Visits'), null);
+  const costed = draft({ recordCost: true, invoice }, next, 'Visits')!;
+  assert.deepEqual(
+    costed.patches.find((m) => m.kind === 'declareJournalCostObject'),
+    {
+      kind: 'declareJournalCostObject',
+      entityId: ns + 'entity.custom_visits',
+    },
+    'the second type took the journal of the first',
+  );
+  assert.equal(
+    costed.patches.find((m) => m.kind === 'declareLineStock')!.costObjectLink,
+    'record',
+  );
+  assert.equal(compiled([draft(ALL), costed]).status, 'compiled');
   const second = draft(
     { openApproval: true, timeEntries: true, invoice },
     next,

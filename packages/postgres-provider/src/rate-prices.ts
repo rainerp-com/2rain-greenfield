@@ -36,6 +36,7 @@ import {
 import { billingPlansIn, billingRoleBindingsIn } from './billing-quote.js';
 import { checkedRateTable, ratePlanDigest } from './billing-terms.js';
 import { readEngineRoles } from './engine-role-reader.js';
+import { priceReachWords } from '../../customization/src/pricing-window-words.js';
 import { rateSetNotes } from './rate-set-notes.js';
 import { withTrustedRequestRead } from './request-context.js';
 
@@ -118,6 +119,9 @@ export interface RatePricePlan {
   readonly termsFieldId: string;
   readonly zone: string;
   readonly slots: readonly RatePriceSlot[];
+  /** RATE-START-1: when a new price reaches time that is already charged;
+   * null for a rule that charges no time. */
+  readonly reaches: string | null;
 }
 
 const plansOf = (view: RequestRuntimeView, termsQueryId: string) =>
@@ -349,6 +353,10 @@ export function ratePrices(pool: Pool) {
         assignmentOperationId: b.assignmentOperationId,
         termsFieldId: b.termsFieldId,
         zone,
+        reaches: priceReachWords(
+          plan.pricingWindow ?? 'month',
+          plan.components.some((c) => c.kind === 'time'),
+        ),
         slots: slotsInOrder(plan).map((slot) => ({
           id: slot.id,
           label: `${slotWords(plan, slot)} (${slotUnit(slot)})`,

@@ -9,6 +9,7 @@ export * from './linked-document-draft.js';
 export * from './stocked-booking-draft.js';
 export * from './booked-record-draft.js';
 export * from './record-additions.js';
+export * from './supplier-return-draft.js';
 export * from './starter.js';
 export * from './rate-price-words.js';
 export {
@@ -29,6 +30,10 @@ export {
   type StaffRoleRequest,
   type StaffRoleTerms,
 } from './staff-role-selection.js';
+export {
+  OWNER_BUILT_BESIDE_BOX,
+  SHARED_NAMES_LABEL,
+} from './shared-name-words.js';
 export {
   composeMoveApproval,
   draftMoveApproval,
@@ -76,6 +81,7 @@ export * from './release-envelope.js';
 export * from './render.js';
 export * from './sandbox.js';
 export * from './sandbox-step-cache.js';
+export * from './release-authored.js';
 export * from './targets.js';
 export * from './calculated-display-draft.js';
 export * from './derived-value.js';
@@ -155,6 +161,7 @@ export * from './item-flow.js';
 export { ITEM_FLOW_SENTENCES } from './apply/item-flow.js';
 export * from './time-clock.js';
 export * from './work-log.js';
+export * from './contract-draft.js';
 export * from './guard-move.js';
 export * from './document-generation.js';
 export * from './learn-guide.js';
@@ -169,6 +176,7 @@ export {
 } from './apply/move-meaning.js';
 export * from './billing-binding-draft.js';
 export * from './document-generation-draft.js';
+export * from './time-billing-draft.js';
 export * from './booking-slot-tasks-draft.js';
 export * from './logic-block-draft.js';
 export * from './logic-block-review.js';

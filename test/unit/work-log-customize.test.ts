@@ -4,6 +4,7 @@
  * compiled into a release. A repair order is a test case only: nothing in the
  * member is repair-specific.
  */
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -357,7 +358,8 @@ test('refusals: second block, stale or edited member, later pieces, full page', 
 });
 
 test('the chain compiles; the binding, the log read and the floors reach the release', () => {
-  const full = authored(chain);
+  // LOT-SERIAL-2: without the later rung the shipped number inputs need.
+  const full = withoutNumberInputs(authored(chain));
   full.package = base.package;
   const release = parseCompiledApplication(
     nextPlatformRelease(

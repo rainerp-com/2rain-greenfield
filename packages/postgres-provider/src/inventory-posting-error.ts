@@ -48,6 +48,7 @@ export type InventoryPostingErrorCode =
   | 'INVENTORY_COUNT_EXPECTED_STALE'
   | 'INVENTORY_COUNT_REASON_REQUIRED'
   | 'INVENTORY_DOCUMENT_UNAVAILABLE'
+  | 'INVENTORY_DOCUMENT_RETURN_PLACE'
   | 'INVENTORY_DOCUMENT_RETURN_QUANTITY'
   | 'INVENTORY_DOCUMENT_REVIEW_CHANGED'
   | 'INVENTORY_DOCUMENT_APPROVAL_REQUIRED'
@@ -77,9 +78,19 @@ export type InventoryPostingErrorCode =
   | 'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE'
   | 'INVENTORY_STOCK_ACCOUNTING_REFUSED'
   | 'INVENTORY_STOCK_ACTION_NOT_ENABLED'
+  | 'INVENTORY_STOCK_BOOKED'
   | 'INVENTORY_STOCK_NEGATIVE'
+  | 'INVENTORY_TRACKING_HISTORY_MISMATCH'
+  | 'INVENTORY_TRACKING_NUMBER_INVALID'
+  | 'INVENTORY_TRACKING_NUMBER_NOT_THE_SAME'
+  | 'INVENTORY_TRACKING_NUMBER_NOT_TRACKED'
+  | 'INVENTORY_TRACKING_NUMBER_REQUIRED'
+  | 'INVENTORY_TRACKING_UNIT_DUPLICATE'
+  | 'INVENTORY_TRACKING_SWITCH_OFF'
+  | 'INVENTORY_TRACKING_UNIT_QUANTITY'
   | 'INVENTORY_TRANSFER_APPROVAL_REQUIRED'
   | 'INVENTORY_TRANSFER_REASON_REQUIRED'
+  | 'INVENTORY_UNIT_RESERVED'
   | 'INVENTORY_TRANSACTION_STATE_CONFLICT'
   | 'MODULE_WRITE_RELEASE_MOVED';
 
@@ -106,8 +117,10 @@ export const STOCK_ACTION_NOT_ENABLED_SENTENCE =
 
 /** MERGE-RECORDS-1: names no record, for the same reason, and no way out that
  * this company would refuse. */
-export const itemMergedSentence = (inBooks: boolean) =>
+export const itemMergedSentence = (inBooks: boolean, sendsBack = false) =>
   'An item on this document was merged into another item, so this document can no longer bring goods in or send them out. Nothing was changed. ' +
   (inBooks
-    ? 'This company keeps its stock in the books, which accept no stock adjustment, so these goods cannot be recorded in stock again here.'
+    ? sendsBack
+      ? 'This company keeps its stock in the books, which accept no stock adjustment, so these goods cannot be sent back here.'
+      : 'This company keeps its stock in the books, which accept no stock adjustment, so these goods cannot be recorded in stock again here.'
     : 'Open the old item to see which one stayed, and record these goods on that one with a stock adjustment. What they cost before is not restored.');

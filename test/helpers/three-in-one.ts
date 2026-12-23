@@ -40,7 +40,7 @@ import {
   signIn,
 } from './staff-browser-sign-in.js';
 import { startStaffWorkerProcess } from './staff-worker-process.js';
-import { threeInOneInitial } from './three-in-one-setup.js';
+import { COST_STEPS, threeInOneInitial } from './three-in-one-setup.js';
 
 export { ownList };
 
@@ -64,7 +64,7 @@ export interface Shop {
 export async function withThreeInOne(
   t: TestContext,
   run: (shop: Shop) => Promise<void>,
-  options: { readonly worker?: true } = {},
+  options: { readonly worker?: true; readonly costs?: true } = {},
 ) {
   const clock = phaseClock();
   const debts = new DebtLedger();
@@ -72,7 +72,7 @@ export async function withThreeInOne(
   const people: OwnerClicks[] = [];
   let recording = false;
   let output = () => '';
-  const initial = threeInOneInitial();
+  const initial = threeInOneInitial(options.costs ? COST_STEPS : undefined);
   clock.mark('configuration compiled');
   // The deployment's own setting: the installed application is this
   // company's, so the worker does not stage the shipped one over it.
@@ -171,14 +171,27 @@ const TAKES = {
   sale: 'Take from stock (Sales orders order lines slip)',
   saleBack: 'Put back in stock (Sales orders order lines return)',
   job: 'Take from stock (Jobs work lines slip)',
+  /** Only with `costs`: a rental's supplies. */
+  rental: 'Take from stock (Rental orders supplies slip)',
 } as const;
 
 /** The first warehouse, the books, one cash account and the stock accounts. */
 export async function setUpCompany(
+  shop: Shop,
+  takes: readonly (keyof typeof TAKES)[],
+  /** MONEY-TO-BANK-1: keep both cash accounts of the chart in use. */
+  bothCashAccounts = false,
+) {
+  await clickFirstLocation(shop.o);
+  return setUpBooks(shop, takes, bothCashAccounts);
+}
+
+/** The same without the warehouse, for a company that already has one. */
+export async function setUpBooks(
   { o }: Shop,
   takes: readonly (keyof typeof TAKES)[],
+  bothCashAccounts = false,
 ) {
-  await clickFirstLocation(o);
   await o.sidebar('Companies');
   await o.open('DEFAULT');
   const company = o.record();
@@ -194,7 +207,7 @@ export async function setUpCompany(
     'Current name (empty for a new code)': 'Cash on hand',
     'Currently active (yes or no; empty for a new code)': 'yes',
   };
-  await companyTask(o, 'Put account', unused, unused);
+  if (!bothCashAccounts) await companyTask(o, 'Put account', unused, unused);
   for (const [values, chosen] of [
     stockAccounting(RECEIVE),
     ...takes.map((take) => stockAccounting(TAKES[take], '5000')),
@@ -349,12 +362,14 @@ export async function newFleetUnit(
   assert.equal(await o.heading(), 'Edit ' + name);
 }
 
-/** A rental quote for Customer A, on screen: from now for two days unless
- * `agreed` says from when until when. */
+/** From now for two days: what a quote is given and its booking repeats. */
+export const twoDays = () => [wall(-1), wall(2 * 24 * 60)] as const;
+
+/** A rental quote for Customer A, on screen, for the `agreed` time. */
 export async function quoteRental(
   o: OwnerClicks,
   name: string,
-  agreed = [wall(-1), wall(2 * 24 * 60)] as const,
+  agreed: readonly [from: string, until: string],
 ) {
   await o.sidebar('Rental orders');
   await o.press('New');
@@ -426,13 +441,22 @@ export async function agreeRental(
   await move(o, 'Agree');
 }
 
-/** Book `unit` from the next minute; returns the minute it opens. */
-export async function bookUnit(o: OwnerClicks, unit: string, address: string) {
+/**
+ * Book `unit` from the next minute until `until`: the very end the quote was
+ * given, for a rental billed to its agreed end is refused when the two differ.
+ * Returns the minute it opens.
+ */
+export async function bookUnit(
+  o: OwnerClicks,
+  unit: string,
+  address: string,
+  until: string,
+) {
   await o.visit(address);
   const opens = wall(new Date().getSeconds() > 45 ? 2 : 1);
   await task(o, 'Hold Fleet unit', {
     Start: opens,
-    End: wall(2 * 24 * 60),
+    End: until,
     'Which Fleet units': unit,
   });
   await task(o, 'Confirm Fleet unit');
@@ -455,13 +479,14 @@ export async function bookSinceEarlier(
   shop: Shop,
   unit: string,
   address: string,
+  until: string,
 ) {
   const { o } = shop;
   await o.visit(address);
   await bookingClockBack(shop, 1, async () => {
     await task(o, 'Hold Fleet unit', {
       Start: wall(-30),
-      End: wall(2 * 24 * 60),
+      End: until,
       'Which Fleet units': unit,
     });
     await task(o, 'Confirm Fleet unit');
@@ -711,35 +736,56 @@ export async function takeParts(
   return slip;
 }
 
+interface Bought {
+  readonly item: string;
+  readonly quantity: string;
+  readonly cost: string;
+}
+
 /** Bought and received at cost: a purchase order, then its goods receipt. */
 export async function buy(
   o: OwnerClicks,
-  lot: {
+  lot: Bought & {
     readonly name: string;
-    readonly item: string;
-    readonly quantity: string;
-    readonly cost: string;
     /** Received at; noon yesterday unless said. */
     readonly receivedAt?: () => Promise<string>;
   },
 ) {
-  const line = 'Goods of ' + lot.name;
-  const search = lot.item.split(' ')[0]!;
+  return buyTogether(o, lot.name, [lot], lot.receivedAt);
+}
+
+/** The same for several items on one order and one receipt. */
+export async function buyTogether(
+  o: OwnerClicks,
+  name: string,
+  items: readonly Bought[],
+  receivedAt?: () => Promise<string>,
+) {
+  const lines = items.map((item, index) => ({
+    ...item,
+    at: `Line ${String(index + 1)}`,
+    description:
+      'Goods of ' + name + (index ? `, line ${String(index + 1)}` : ''),
+    search: item.item.split(' ')[0]!,
+  }));
   await ownList(o, 'Purchase orders');
   await o.press('New');
-  await o.fill('Name', lot.name);
+  await o.fill('Name', name);
   await o.fill('Currency', 'CAD');
   await o.choose('Location', 'North', 'North depot');
   await o.choose('Supplier', 'Supplier', 'Supplier A');
-  await o.fill('Line 1 description', line);
-  await o.fill('Line 1 ordered', lot.quantity);
-  await o.fill('Line 1 unit', 'EA');
-  await o.fill('Line 1 unit price', lot.cost);
-  await o.fill(
-    'Line 1 amount',
-    (Number(lot.quantity) * Number(lot.cost)).toFixed(2),
-  );
-  await o.choose('Line 1 product', search, lot.item);
+  for (const line of lines) {
+    if (line !== lines[0]) await o.press('Add line');
+    await o.fill(`${line.at} description`, line.description);
+    await o.fill(`${line.at} ordered`, line.quantity);
+    await o.fill(`${line.at} unit`, 'EA');
+    await o.fill(`${line.at} unit price`, line.cost);
+    await o.fill(
+      `${line.at} amount`,
+      (Number(line.quantity) * Number(line.cost)).toFixed(2),
+    );
+    await o.choose(`${line.at} product`, line.search, line.item);
+  }
   await o.press('Save draft');
   await o.press('Open');
   await o.press('Confirm Open');
@@ -747,24 +793,27 @@ export async function buy(
 
   await ownList(o, 'Goods receipts');
   await o.press('New');
-  await o.fill('Name', 'Delivery of ' + lot.name);
+  await o.fill('Name', 'Delivery of ' + name);
   await o.fill('Currency', 'CAD');
   const yesterday = new Date(Date.now() - 86_400_000);
   await o.fill(
     'Received at',
-    lot.receivedAt
-      ? await lot.receivedAt()
+    receivedAt
+      ? await receivedAt()
       : yesterday.toISOString().slice(0, 10) + 'T12:00',
   );
   await o.choose('Location', 'North', 'North depot');
-  await o.choose('Purchase order', 'Lot', lot.name);
-  await o.fill('Line 1 description', line);
-  await o.fill('Line 1 received', lot.quantity);
-  await o.fill('Line 1 unit cost', lot.cost);
-  await o.fill('Line 1 unit', 'EA');
-  await o.choose('Line 1 product', search, lot.item);
-  await o.choose('Line 1 stock location', 'North', 'North depot');
-  await o.choose('Line 1 origin', 'Goods', line);
+  await o.choose('Purchase order', 'Lot', name);
+  for (const line of lines) {
+    if (line !== lines[0]) await o.press('Add line');
+    await o.fill(`${line.at} description`, line.description);
+    await o.fill(`${line.at} received`, line.quantity);
+    await o.fill(`${line.at} unit cost`, line.cost);
+    await o.fill(`${line.at} unit`, 'EA');
+    await o.choose(`${line.at} product`, line.search, line.item);
+    await o.choose(`${line.at} stock location`, 'North', 'North depot');
+    await o.choose(`${line.at} origin`, 'Goods', line.description);
+  }
   await o.press('Save draft');
   const receipt = o.record();
   await o.press('Mark ready');
@@ -808,6 +857,39 @@ export async function issueDraftInvoice(o: OwnerClicks, customer: string) {
   await o.press('Save draft');
   const address = o.address();
   return { record, address, ...(await issue(o)) };
+}
+
+/**
+ * PLACE FOR BILL-TAKEN-1 / PRICED-SUPPLY-1: billing exactly what a slip took.
+ * Until it joins, "Bill lines" bills the whole order whatever was shipped, so
+ * the invoice of one shipment is typed by hand (gap table, row D3).
+ */
+export async function billShipment(
+  o: OwnerClicks,
+  name: string,
+  amount: string,
+  /** The line's own words, by which a credit's picker finds it. */
+  words: string,
+) {
+  await ownList(o, 'Customer invoices');
+  await o.press('New');
+  await o.fill('Name', name);
+  await o.fill('Currency', 'CAD');
+  await o.fill('Document date', companyToday());
+  await o.choose('Customer', 'Customer', 'Customer A');
+  await o.fill('Line 1 item', words);
+  await o.fill('Line 1 amount', amount);
+  await o.press('Save draft');
+  const record = o.record();
+  const { rows, number } = await issue(o);
+  assert.deepEqual(
+    rows.map((row) => [row[0], row.at(-2), row.at(-1)]),
+    [
+      ['1100 Accounts receivable', amount + '.00', ''],
+      ['4000 Revenue', '', amount + '.00'],
+    ],
+  );
+  return { record, number };
 }
 
 /** Issue of the document on screen: what its review showed, its number. */
@@ -859,6 +941,31 @@ export async function applyTo(
     await o.text(),
     new RegExp(`Applied ${amount.replace('.', '\\.')} CAD`, 'u'),
   );
+}
+
+/**
+ * CREDIT-PART-1: the deposit held on `Deposit in` pays an open invoice in one
+ * confirmed press: released, its hold voided and applied, together.
+ */
+export async function useDeposit(
+  o: OwnerClicks,
+  document: string,
+  amount: string,
+) {
+  await ownList(o, 'Customer payments');
+  await o.open('Deposit in');
+  await o.press('Show held amounts');
+  await o.fill('Apply it to', document);
+  await o.fill('Amount to apply (CAD)', amount);
+  await o.press('Review held money');
+  assert.deepEqual(
+    (await o.preview()).rows.map((row) => row[0]),
+    ['Release and void the hold', 'Apply', 'Left as credit'],
+  );
+  await o.press('Confirm use of held money');
+  await o.sidebar('Deposits held');
+  await o.open('Deposit 1');
+  assert.match(await o.text(), /Void/u);
 }
 
 /** Issue of money that comes out of a payment: a refund or a held deposit. */

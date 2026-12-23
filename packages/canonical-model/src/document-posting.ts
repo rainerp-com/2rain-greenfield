@@ -353,6 +353,59 @@ export function documentPostingDeclarationProblem(
         );
         if (problem) return refuse(problem);
       }
+    } else if (b.bindingVersion === 'documentStock/v8') {
+      // SUPPLIER-CREDIT-1: a return names one priced arrival, and goods come in
+      // again out of one return: another record type of the same engine, that
+      // the document's own link names.
+      const operationId =
+        'receiveOperation' in b ? b.receiveOperation : b.sendBackOperation;
+      const originalOf = (id: string) => {
+        const found = pkg.operations.find(
+          (o) => o.operationId === id && o.lifecycle === 'active',
+        );
+        const block =
+          found &&
+          'documentPosting' in found &&
+          DocumentPostingBinding.safeParse(found.documentPosting);
+        return block && block.success && 'effect' in block.data
+          ? block.data
+          : undefined;
+      };
+      const original = originalOf(operationId);
+      const arrival =
+        original?.effect === 'sendBack'
+          ? originalOf(original.receiveOperation)
+          : original;
+      const link = pkg.relations.find(
+        (r) => r.relationId === b.roles.originalReceipt,
+      );
+      if (
+        !engine.returnRoles ||
+        !original ||
+        original.effect !==
+          ('receiveOperation' in b ? 'receive' : 'sendBack') ||
+        arrival?.effect !== 'receive' ||
+        arrival.costing !== 'actual' ||
+        original.engine !== b.engine ||
+        original.header.entity === header.entityId ||
+        link?.targetEntity.targetId !== original.header.entity
+      )
+        return refuse('originalReceipt');
+      roles = engine.returnRoles;
+      const originalLines = original.lines.relation;
+      const problem = partReturnLinesProblem(
+        pkg,
+        b.lines,
+        header.entityId,
+        pkg.relations.find((r) => r.relationId === originalLines)?.sourceEntity
+          .targetId,
+        original.effect === 'sendBack'
+          ? original.lines.quantity
+          : arrival.roles.quantity,
+        engine.roles.quantity,
+        context,
+      );
+      if (problem) return refuse(problem);
     } else {
       const relation = pkg.relations.find(
         (r) => r.relationId === b.lines.relation && r.lifecycle === 'active',
@@ -453,7 +506,7 @@ export function documentPostingDeclarationProblem(
     const declared = Object.keys(roles)
       .filter((key) => Object.hasOwn(b.roles, key) || !roles[key]!.omittable)
       .sort();
-    const boundRoles: Readonly<Record<string, string>> = b.roles;
+    const boundRoles = b.roles as Readonly<Record<string, string>>;
     const bound = Object.keys(boundRoles).sort();
     if (JSON.stringify(declared) !== JSON.stringify(bound))
       return refuse('roles');
@@ -614,6 +667,21 @@ function partReturnLinesProblem(
     original.targetEntity.targetId !== originalLineEntityId
   )
     return 'lines.originalLine';
+  // RETURN-PART-2: only a return of an issue may name a place of its own.
+  const placeId = 'place' in lines ? lines.place : undefined;
+  if (placeId !== undefined) {
+    const place = pkg.relations.find((r) => r.relationId === placeId);
+    if (
+      !place ||
+      place.lifecycle !== 'active' ||
+      place.cardinality !== 'manyToOne' ||
+      place.ownership !== 'reference' ||
+      place.sourceEntity.targetId !== lines.entity ||
+      !context.storedLink(place) ||
+      context.targetFamily(place.targetEntity.targetId) !== 'location'
+    )
+      return 'lines.place';
+  }
   const quantity = pkg.fields.find(
     (f) => f.fieldId === lines.quantity && f.lifecycle === 'active',
   );

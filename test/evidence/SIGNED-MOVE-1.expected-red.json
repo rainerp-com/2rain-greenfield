@@ -101,8 +101,8 @@
       "name": "signed-move-terms-unlocked",
       "claim": "The rule that a move waits for a signature stops the record’s edits where that move lands, so signed terms cannot change after it.",
       "file": "packages/customization/src/apply/document.ts",
-      "original": "  const signed = signedStates(authored as never, entityId);\n",
-      "replacement": "  const signed: readonly string[] = signedStates(authored as never, entityId).slice(0, 0);\n",
+      "original": "    ...signedStates(authored as never, entityId),\n",
+      "replacement": "    ...signedStates(authored as never, entityId).slice(0, 0),\n",
       "test": {
         "files": ["test/unit/signed-move.test.ts"]
       },
@@ -253,7 +253,7 @@
       "name": "signed-move-limit-stays",
       "claim": "Retiring the slot and its rule lifts the edit limit the rule brought.",
       "file": "packages/customization/src/apply/document.ts",
-      "original": "    else delete authored.formulaRules;\n    settleSignedTerms(authored, entityId);\n",
+      "original": "    else delete authored.formulaRules;\n    settleEditLimits(authored, entityId);\n",
       "replacement": "    else delete authored.formulaRules;\n",
       "test": {
         "files": ["test/unit/signed-move.test.ts"]

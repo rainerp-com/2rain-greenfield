@@ -868,6 +868,55 @@ test(
 );
 
 test(
+  'SUPPLIER-CREDIT-1: a posting rule never reaches Price difference',
+  { timeout: 1_800_000 },
+  async () => {
+    // No rule may name the role.
+    assert.throws(
+      () =>
+        postingRuleCustomized([
+          {
+            ...transferMember,
+            legs: [
+              {
+                ...transferMember.legs[0],
+                roleId: ledgerRole('purchase_price_variance'),
+              },
+              transferMember.legs[1],
+            ],
+          },
+        ]),
+      /A rule may not post the role northstar\.ledger:role\.purchase_price_variance/u,
+      'a posting rule may name Price difference',
+    );
+    // Nor does Expense, which a rule may name, once pointed at the account.
+    await withBooks(
+      'posting-rule-difference',
+      [forfeitMember, transferMember],
+      async ({ pool, scope, entries, stepOf, transferIn }) => {
+        const id = randomUUID();
+        await pool.query(
+          "INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,$4,'5100',$5,true,'5100')",
+          [...scope, COMPANY, id, role('purchase_price_variance')],
+        );
+        await pool.query(
+          'UPDATE platform.ledger_account_bindings SET account_id=$5 WHERE (tenant_id,environment_id,company_id,role_id)=($1,$2,$3,$4)',
+          [...scope, COMPANY, role('expense'), id],
+        );
+        const transfer = await transferIn(['20']);
+        const said = await stepOf('cost_transfer_action_approve', transfer);
+        assert.match(
+          said,
+          /MODULE_POSTING_RULE_REFUSED/u,
+          'a posting rule reached Price difference',
+        );
+        assert.deepEqual(await entries(pool, transfer), []);
+      },
+    );
+  },
+);
+
+test(
   'POSTING-RULES-1: every writer of a posted record meets the lock in the shared mutation preparation',
   { timeout: 1_800_000 },
   async () => {

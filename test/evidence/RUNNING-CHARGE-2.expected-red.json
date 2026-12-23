@@ -5,7 +5,7 @@
     {
       "name": "rc2-every-unbilled-period",
       "claim": "The part not yet billed is everything Generate would still draft (silent harm: a record two periods behind shows one period, a lower amount than will be billed). The probe stops after the next Generate.",
-      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
       "original": "      !coverage ||\n",
       "replacement": "      !coverage ||\n      coverage.revision > 0 ||\n",
       "test": {
@@ -163,9 +163,9 @@
     {
       "name": "rc2-part-never-whole",
       "claim": "A row whose periods are not all worked out shows no figure (silent harm: a smaller amount shown as the whole). The probe shows what was worked out when the page's work ran out.",
-      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
       "original": "    await onePeriod();\n",
-      "replacement": "    try {\n      await onePeriod();\n    } catch {\n      return { drafting, reasons };\n    }\n",
+      "replacement": "    try {\n      await onePeriod();\n    } catch {\n      return { periods, next: next.next };\n    }\n",
       "test": {
         "files": ["test/postgres/charge-so-far-periods.test.ts"]
       },

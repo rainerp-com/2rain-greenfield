@@ -33,6 +33,8 @@ export interface GoodsReceiptLine {
   readonly unitCost: string | null;
   readonly currency: string | null;
   readonly reversalOfMovementId: string | null;
+  /** LOT-SERIAL-2: the lot or serial, as typed; present for a tracked item. */
+  readonly trackingNumber?: string;
 }
 export interface GoodsReceiptCommand extends Omit<
   InventoryAdjustmentPostingCommandV1,
@@ -235,6 +237,31 @@ export function receiptLineColumn(
     stockLineColumn(binding, name) ??
     receiptColumn(binding.line, 'goods_receipt_line_' + name)
   );
+}
+
+/** LOT-SERIAL-2: null where the release or the chosen line has no such field. */
+export function receiptLineNumberColumn(
+  binding: ReceiptBinding,
+): string | null {
+  return binding.stockLineColumns
+    ? null
+    : (binding.line.columns.find((entry) =>
+        entry.canonicalFieldId.endsWith(
+          ':field.goods_receipt_line_tracking_number',
+        ),
+      )?.physicalName ?? null);
+}
+
+/** A stored number as typed; empty, blank and absent all read as none. */
+export function receiptLineNumber(
+  binding: ReceiptBinding,
+  row: ReceiptRow,
+): string | null {
+  const column = receiptLineNumberColumn(binding);
+  const value = column === null ? null : row[column];
+  return value === null || value === undefined || String(value).trim() === ''
+    ? null
+    : String(value);
 }
 
 export function receiptColumn(entity: Entity, suffix: string): string {
@@ -562,6 +589,11 @@ export async function lockReceipt(
       throw receiptError(
         'INVENTORY_TRANSACTION_STATE_CONFLICT',
         'Receipt quantity changed',
+      );
+    if (receiptLineNumber(binding, stored) !== (line.trackingNumber ?? null))
+      throw receiptError(
+        'INVENTORY_TRANSACTION_STATE_CONFLICT',
+        'Receipt line lot or serial number changed',
       );
     const cost = stored[receiptLineColumn(binding, 'unit_cost')];
     if (

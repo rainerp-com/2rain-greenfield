@@ -6,6 +6,7 @@ import {
   type AuthoredBillingPlan,
   type BillingRateTable,
 } from '../../canonical-model/src/billing.js';
+import { reading } from '../../canonical-model/src/billing-refusals.js';
 import {
   BillingRoleBindingsSchema,
   runtimeBillingRoles,
@@ -84,10 +85,27 @@ export interface RatedTime {
   readonly monthDays: number;
   readonly blocks: readonly PricedBlock[];
   readonly cents: string;
-  readonly instead: {
-    readonly blocks: readonly PricedBlock[];
-    readonly cents: string;
-  } | null;
+  readonly instead: Cover | null;
+  /** The part of this window before the time now reviewed; null without one. */
+  readonly billed: Cover | null;
+  /** Every price this window could choose from, by its period. */
+  readonly rates: Readonly<Partial<Record<TimePriceUnit, string>>>;
+  /** The moment one continuous stretch was counted from (`serviceTerm`). */
+  readonly from?: {
+    readonly at: string;
+    readonly kind: 'agreedStart' | 'handOver' | 'firstCharged';
+  };
+  /** The period of a bill made before its end, and since when its price
+   * could no longer change. */
+  readonly reached?: {
+    readonly start: string;
+    readonly end: string;
+    readonly since: string;
+  };
+}
+interface Cover {
+  readonly blocks: readonly PricedBlock[];
+  readonly cents: string;
 }
 
 const grouped = (whole: string) => whole.replace(/\B(?=(?:\d{3})+$)/gu, ',');
@@ -110,7 +128,10 @@ const blockGroups = (blocks: readonly PricedBlock[]) =>
       : [];
   });
 
-function lengthWords({ days, restMs, monthDays }: RatedTime): string {
+function lengthWords(
+  { days, restMs, monthDays }: RatedTime,
+  monthly: boolean,
+): string {
   const minutes = Math.ceil(restMs / 60_000);
   const count = (n: number, unit: string) =>
     n ? [`${String(n)} ${unit}${n === 1 ? '' : 's'}`] : [];
@@ -118,7 +139,8 @@ function lengthWords({ days, restMs, monthDays }: RatedTime): string {
     ...count(Math.floor(minutes / 60), 'hour'),
     ...count(minutes % 60, 'minute'),
   ];
-  if (!rest.length && days >= 28 && days === monthDays) return '1 month';
+  if (monthly && !rest.length && days >= 28 && days === monthDays)
+    return '1 month';
   const whole =
     !rest.length && days % 7 === 0
       ? count(days / 7, 'week')
@@ -126,7 +148,17 @@ function lengthWords({ days, restMs, monthDays }: RatedTime): string {
   return [...whole, ...rest].join(' ') || 'No time';
 }
 
-function windowWords(window: RatedTime, why: boolean): string {
+const COUNTED_FROM = {
+  agreedStart: 'the agreed start on ',
+  handOver: 'the hand-over on ',
+  firstCharged: '',
+} as const;
+function windowWords(
+  window: RatedTime,
+  monthly: boolean,
+  why: boolean,
+  zone: string | undefined,
+): string {
   const used = blockGroups(window.blocks)
     .map(
       ({ period, count, rate }) =>
@@ -140,7 +172,64 @@ function windowWords(window: RatedTime, why: boolean): string {
           .map(({ count, rate }) => `${String(count)} x ${rate}`)
           .join(' + ')}`
       : '';
-  return `${lengthWords(window)}: ${used}${dearer}`;
+  const { from } = window;
+  const counted =
+    from && zone
+      ? `, counted from ${COUNTED_FROM[from.kind]}${reading(zone, true)(from.at)}`
+      : '';
+  return `${lengthWords(window, monthly)}${counted}: ${used}${dearer}`;
+}
+
+const wallDay = (instant: string, zone: string) =>
+  Date.parse(instant) + zoneOffsetSeconds(zone, Date.parse(instant)) * 1000;
+/** "the whole 28 days, 4 May to 1 Jun". */
+const periodWords = (start: string, end: string, zone: string) => {
+  const days = Math.round(
+    (wallDay(end, zone) - wallDay(start, zone)) / 86_400_000,
+  );
+  const day = reading(zone);
+  return `whole ${String(days)} day${days === 1 ? '' : 's'}, ${day(start)} to ${day(end)}`;
+};
+/** Why a period is billed before its end; empty for any other bill. */
+function reachedWords(window: RatedTime, zone: string | undefined): string {
+  const { reached, blocks } = window;
+  if (!reached || !zone) return '';
+  const price = blocks.every((b) => b.period === 'fourWeek')
+    ? 'the 28-day price'
+    : 'the price of all of it';
+  return `W${periodWords(reached.start, reached.end, zone).slice(1)}: ${price} was reached on ${reading(zone)(reached.since)}. `;
+}
+/** BILL-AT-CAP-1: more is billed than the time until now costs. The same words
+ * on the record, before Generate charges and on "Ready to bill", every day for
+ * as long as it is so. */
+export function overBilledWords(over: {
+  readonly cents: string;
+  readonly goesOn: boolean;
+}): string {
+  const amount = centsWords(BigInt(over.cents));
+  return over.goesOn
+    ? `Billed ${amount} more than the time costs so far; it is taken off the next bills, or credit it. After a credit, bill that part by hand: the next bills still take it off.`
+    : `Billed ${amount} more than the time costs; no later bill can take it off, so credit it.`;
+}
+/** The same for a person who may not see the amounts. */
+export const OVER_BILLED_UNSEEN =
+  'More is billed than the time costs so far. Ask somebody who may see the amounts to look at it.';
+/** BILL-AT-CAP-1: why the period now running is not due, and from when. */
+export function nextDueWords(
+  plan: Pick<AuthoredBillingPlan, 'bindings'>,
+  next: {
+    readonly start: string;
+    readonly end: string;
+    readonly from: string | null;
+  },
+): string {
+  const zone = plan.bindings?.agreedInterval?.zone;
+  if (!zone) return '';
+  const time = reading(zone, true);
+  const period = `The ${periodWords(next.start, next.end, zone)}, are not due yet`;
+  return next.from === null
+    ? `${period}: no time is charged so far. They are billed when they end, on ${time(next.end)}, or before that once their price is reached.`
+    : `${period}: more time can still cost more. If it goes on, their price is reached on ${time(next.from)} and they can be billed from then; at the latest on ${time(next.end)}.`;
 }
 
 /** How much of a long charge is told: this many pricing periods one by one,
@@ -156,13 +245,18 @@ const TELLINGS = [
  * RATE-CARD-1: which of a rule's rates a time charge used and why, from the
  * blocks the engine charged. The time is all of it so far; what is billed
  * already is said beside it, and so is a longer rate that took over and made
- * this bill smaller. Null for a rule with one price or with other terms,
+ * this bill smaller. `planned` is the part of `before` that no stored line
+ * holds: bills that are only worked out, never called billed. Null for a rule with one price or with other terms,
  * whose amounts these words would not account for.
  */
 export function timeChargeWords(
-  plan: Pick<AuthoredBillingPlan, 'components' | 'bindings'>,
+  plan: Pick<AuthoredBillingPlan, 'components' | 'bindings' | 'pricingWindow'>,
   windows: readonly RatedTime[],
-  billed: { readonly before: string; readonly now: string },
+  billed: {
+    readonly before: string;
+    readonly now: string;
+    readonly planned?: string;
+  },
 ): string | null {
   if ((planPriceUnits(plan)?.length ?? 0) < 2) return null;
   const last = windows.at(-1);
@@ -170,40 +264,83 @@ export function timeChargeWords(
   const units = BigInt(last.quantity);
   const sum = (rows: readonly RatedTime[]) =>
     rows.reduce((total, row) => total + BigInt(row.cents), 0n);
+  const stretch = plan.pricingWindow === 'serviceTerm';
+  const monthly = stretch
+    ? last.rates.month !== undefined
+    : (plan.pricingWindow ?? 'month') === 'month';
   const before = BigInt(billed.before),
-    now = BigInt(billed.now);
+    now = BigInt(billed.now),
+    planned = BigInt(billed.planned ?? '0');
   const [longest] = blockGroups(last.blocks);
   const earlier = sum(windows.slice(0, -1)) * units;
   // Without the longest rate this bill would have been the rest of the
-  // shorter ones: only while part of this same pricing period is billed.
+  // shorter ones. It took over only when the bills before are the engine's
+  // own price of the time before, worked out without that rate.
   const without =
-    last.instead && longest?.count === 1 && before > earlier
+    last.instead &&
+    last.billed &&
+    before === earlier + BigInt(last.billed.cents) * units &&
+    !last.billed.blocks.some((block) => block.period === longest?.period)
       ? earlier + BigInt(last.instead.cents) * units - before
       : 0n;
+  const held = before - planned;
+  const later = planned > 0n;
+  const part = (of: string) =>
+    [
+      ...(held > 0n ? [`${centsWords(held)}${of} is billed already`] : []),
+      ...(later
+        ? [
+            `${centsWords(planned)}${held > 0n ? '' : of} will be on the bills before this one`,
+          ]
+        : []),
+    ].join(' and ');
   const after =
     before <= 0n
       ? ''
       : without > now
-        ? ` The ${RATE_NAMES[longest!.period]} took over: ${centsWords(before)} is billed already, so this bill is ${centsWords(now)} instead of ${centsWords(without)}.`
-        : ` ${centsWords(before)} of it is billed already.`;
+        ? ` The ${RATE_NAMES[longest!.period]} ${later ? 'takes' : 'took'} over: ${part('')}, so this bill ${later ? 'will be' : 'is'} ${centsWords(now)} instead of ${centsWords(without)}.`
+        : ` ${part(' of it')}.`;
+  const early = reachedWords(last, plan.bindings?.agreedInterval?.zone);
   const each = units === 1n ? '' : `For each of ${String(units)} units, `;
-  for (const [most, why] of TELLINGS) {
-    const untold = windows.slice(0, Math.max(0, windows.length - most));
+  const repriced = windows.map(
+    (window, k) =>
+      k > 0 &&
+      TIME_PRICE_UNITS.some(
+        (unit) => window.rates[unit] !== windows[k - 1]!.rates[unit],
+      ),
+  );
+  // One stretch has no earlier part to sum, so a long one leaves out why this
+  // bill is smaller before it says nothing.
+  const tellings = stretch
+    ? ([
+        [1, true, after],
+        [1, false, after],
+        [1, false, before > 0n ? ` ${part(' of it')}.` : ''],
+      ] as const)
+    : TELLINGS.map(([most, why]) => [most, why, after] as const);
+  for (const [most, why, then] of tellings) {
+    const untold = Math.max(0, windows.length - most);
     const words =
+      early +
       each +
       [
-        ...(untold.length
+        ...(untold
           ? [
-              `${String(untold.length)} earlier months: ${centsWords(sum(untold))}`,
+              `${String(untold)} earlier ${monthly ? 'month' : '4-week period'}${untold === 1 ? '' : 's'}${repriced.slice(0, untold).includes(true) ? ', at changing prices' : ''}: ${centsWords(sum(windows.slice(0, untold)))}`,
             ]
           : []),
-        ...windows.slice(untold.length).map((w) => windowWords(w, why)),
+        ...windows
+          .slice(untold)
+          .map(
+            (w, k) =>
+              `${repriced[untold + k] ? 'at new prices, ' : ''}${windowWords(w, monthly, why, plan.bindings?.agreedInterval?.zone)}`,
+          ),
       ].join('; then ') +
       '.' +
-      after;
+      then;
     if (words.length <= BILLING_LINE_WORDS_LIMIT) return words;
   }
-  return null;
+  return early.trim() || null;
 }
 
 /** The calendar day an instant falls on in the plan's zone. */

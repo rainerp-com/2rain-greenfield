@@ -64,7 +64,7 @@ export async function secondComputer(
   f.review!.onClose(async () => {
     await browser.close();
     for (const relay of relays) relay.close();
-  });
+  }, 'the second computer’s browser');
   return browser;
 }
 

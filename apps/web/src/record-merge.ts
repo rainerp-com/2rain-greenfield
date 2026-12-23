@@ -43,6 +43,7 @@ export interface MergeStockPreview {
 interface LaterReturns {
   readonly land: boolean;
   readonly refused: boolean;
+  readonly sendBack: boolean;
   readonly inBooks: boolean;
 }
 interface MergeSides {
@@ -77,7 +78,28 @@ interface MergePair {
   readonly duplicateId: string;
   readonly keepId: string;
 }
+/** Goods to be put back that come in as the part theirs was merged into. */
+export interface LandingPart {
+  readonly from: string;
+  readonly into: string;
+}
+export const landingWords = (parts: readonly LandingPart[]): string =>
+  parts
+    .map(
+      ({ from, into }) =>
+        `${from} was merged into ${into} after these goods went out. When they are put back, they come in as ${into}.`,
+    )
+    .join(' ');
+
 export interface RecordMergePageGateway {
+  landing(
+    view: never,
+    documents: readonly {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly company: string | null;
+    }[],
+  ): Promise<ReadonlyMap<string, readonly LandingPart[]>>;
   standing(
     view: never,
     entityId: string,
@@ -181,6 +203,8 @@ export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
     'It has prices agreed for it, and agreed prices cannot move to another record.',
   stockUnit:
     'The two items are kept in different units, so one cannot stand in for the other.',
+  stockNumbered:
+    'One of the two items is kept by lot or serial number, and a merge cannot move numbers from one item to another.',
   stockNotStocked:
     'It has stock, and the item that would stay is not a stocked item.',
   stockCompanies:
@@ -216,9 +240,13 @@ export function mergeReason(
       kind === 'runs'
         ? day
           ? `its time still runs, and it is billed again on ${longDay(day)}`
-          : 'its time still runs, and it is billed when it ends'
+          : 'its time still runs, and more of it is still to be billed'
         : ({
             unbilled: 'something on it is not billed yet',
+            overBilled:
+              'the customer was billed more than its time costs, and has to be credited',
+            time: 'time clocked on it is not on an issued invoice yet',
+            credit: 'the supplier still has to credit goods that went back',
             out: 'what it booked is still out',
             booked: 'it has a booking that is held or confirmed',
             clock: 'somebody is clocked in on it',
@@ -275,6 +303,11 @@ export function mergeEffects(sides: {
             (laterReturns.inBooks
               ? 'This company keeps its stock in the books, which accept no stock adjustment, so such goods cannot be recorded in stock again here.'
               : `If some come back or go back later, record them on ${keep.label} with a stock adjustment. What they cost before is not restored.`),
+        ]
+      : []),
+    ...(laterReturns?.sendBack
+      ? [
+          `Goods that were received as ${duplicate.label} can no longer be sent back to the supplier on their receipt. Send back first what has to go back.`,
         ]
       : []),
     ...(sides.receivedWithoutBill

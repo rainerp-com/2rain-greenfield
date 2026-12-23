@@ -6,7 +6,12 @@ import {
   recordInvoicedRead,
   storedInvoiceLinks,
 } from '../../../packages/postgres-provider/src/record-invoiced-read.js';
-import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
+import { recordLinkedFiguresRead } from '../../../packages/postgres-provider/src/record-linked-figures-read.js';
+import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
+import {
+  lineStockPositionRead,
+  slipStockPositionRead,
+} from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import { accountLinkStates } from '../../../packages/postgres-provider/src/account-link-read-model.js';
 import {
@@ -15,10 +20,16 @@ import {
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
+import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
+import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
+import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
+import { stockTrackingScreens } from '../../../packages/postgres-provider/src/stock-tracking-screens.js';
+import { supplierCreditsWaiting } from '../../../packages/postgres-provider/src/supplier-credits-waiting.js';
 import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
 import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
 import { staffStarterInvite } from '../../../packages/postgres-provider/src/staff-starter.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
+import { bankDepositTaskInputReview } from '../../../packages/postgres-provider/src/bank-deposit-review.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
 import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
 import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
@@ -35,6 +46,10 @@ import { staffApprovalDraft } from '../../../packages/postgres-provider/src/staf
 import pg from 'pg';
 import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
 import { assertZoneDataCurrentAt } from '../../../packages/postgres-provider/src/zone-data-guard.js';
+import {
+  formFillEndpoint,
+  type FormFillServices,
+} from './form-fill-services.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
 import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
@@ -131,6 +146,8 @@ export async function createPilotApplication(options: {
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
   receiptRootKids?: readonly string[];
   scanner?: { socketPath: string; policyRevision: string };
+  /** FILL-FROM-FILE-2: absent (every deployment today), no form draws the button. */
+  formFill?: FormFillServices;
   rateKey: Buffer;
   trustedIngress?: readonly string[];
   localDemoIdentity?: boolean;
@@ -244,17 +261,33 @@ export async function createPilotApplication(options: {
         accountLinkStates: (view, entityId, ids) =>
           accountLinkStates(pool, view, entityId, ids),
         lineStockPosition: lineStockPositionRead(queryGateway, pool),
+        slipStockPosition: slipStockPositionRead(queryGateway),
         // REPAIR-EDGES-1: the stored link of a bill, read both ways.
         recordInvoiced: recordInvoicedRead(
           queryGateway,
           storedInvoiceLinks(pool),
         ),
         raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
+        // COST-MANY-1: linked records' own figures beside this record's.
+        linkedFigures: recordLinkedFiguresRead(
+          queryGateway,
+          recordInvoicedRead(queryGateway, storedInvoiceLinks(pool)),
+        ),
+        bookedStock: bookedStockRead(queryGateway),
+        creditsWaiting: supplierCreditsWaiting(pool, queryGateway),
         activationSettings: staffActivationSettings(pool),
+        // LOT-SERIAL-2: the owner's lot and serial switch, and the item note.
+        stockTracking: stockTrackingScreens(pool),
+        stockNumbers: {
+          ...stockNumbersRead(pool, queryGateway),
+          trace: stockNumberTraceRead(pool, queryGateway),
+        },
         // RENTAL-FORMS-1: the price form of a record a rate plan bills.
         ratePrices: ratePrices(pool),
         // RUNNING-CHARGE-2: what each billed record has been charged so far.
         chargesSoFar: chargesSoFar(pool, queryGateway),
+        // MARK-SENT-1: who sent an issued document, how, to whom and when.
+        documentSends: documentSendReader(pool, queryGateway),
         // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
         ...(options.drafting && {
           withdrawReview: staffReviewWithdraw(
@@ -277,6 +310,7 @@ export async function createPilotApplication(options: {
                 withheld: options.drafting.staffReviewWithheld,
                 // STAFF-APPROVAL-MERGE-1: the author's request status line.
                 requests: options.drafting.staffReviewRequestLines,
+                ready: options.drafting.readyToDraft,
                 // STARTER-INSTALL-1: the ready-made apps, as data.
                 starters: STARTERS,
               }
@@ -302,6 +336,7 @@ export async function createPilotApplication(options: {
             write: options.drafting.draftStaffPreview,
             submit: options.drafting.requestStaffReview,
             withheld: options.drafting.staffReviewWithheld,
+            consentRevision: options.drafting.nextConsentRevision,
           }),
         }),
         // ROLE-PUBLISH-SIGNED-1: the staff role composer, same writer. Review
@@ -340,6 +375,7 @@ export async function createPilotApplication(options: {
           stockSetupTaskInputReview(pool),
           bankCompletionTaskInputReview(pool),
           bankMatchTaskInputReview(pool),
+          bankDepositTaskInputReview(pool),
           intercompanyTaskInputReview(pool),
           // FIXED-ASSETS-WIRING-1: every fixed-asset Task's review.
           fixedAssetTaskInputReview(pool),
@@ -371,6 +407,14 @@ export async function createPilotApplication(options: {
       undefined,
       {
         ...(documents ? { documents } : {}),
+        ...(options.formFill
+          ? {
+              formFill: formFillEndpoint(
+                { entry, operationGateway, operationMediation, queryGateway },
+                options.formFill,
+              ),
+            }
+          : {}),
         staffTransport: erpTransport(
           r,
           pool,

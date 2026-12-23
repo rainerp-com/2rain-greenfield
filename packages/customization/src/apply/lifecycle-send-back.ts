@@ -1,0 +1,152 @@
+/**
+ * SUPPLIER-CREDIT-1: a document that sends goods of one arrival back to the
+ * supplier, or takes goods of such a return in again. The ordinary lifecycle
+ * readies it and counts its lines on the order; only the stock engine can post
+ * it, after a separate review. The right to post it is a permission of its own,
+ * given by name only (0216): a role that holds every permission does not get it.
+ */
+import { DocumentPostingBinding } from '../../../canonical-model/src/document-posting-schema.js';
+import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
+import { STOCK_SEND_BACK_BINDING_VERSION } from '../../../canonical-model/src/document-posting-schema.js';
+import type { SingleCustomizationPatch } from '../patch.js';
+import { statePrecondition } from './editor.js';
+import {
+  type Json,
+  type Outcome,
+  list,
+  localOf,
+  namespaceOf,
+  push,
+  refusal,
+  slug,
+  version,
+} from './shared.js';
+
+type Lifecycle = Extract<
+  SingleCustomizationPatch,
+  { kind: 'declareLifecycle' }
+>;
+
+/** The words of the two directions: the last state and the button. */
+export const GOODS_BACK_WORDS = {
+  out: { state: 'Sent back', action: 'Send goods back' },
+  in: { state: 'Back in stock', action: 'Take goods in again' },
+} as const;
+
+export function sendLifecycleStockBack(
+  authored: Json,
+  patch: Lifecycle,
+  choice: NonNullable<Lifecycle['sendStockBack']>,
+  stateField: string,
+): Outcome | null {
+  const invalid = (message: string) =>
+    refusal('CUSTOMIZE_LINE_STOCK_INVALID', message);
+  const words = GOODS_BACK_WORDS[choice.direction];
+  const [ready, reopen] = patch.transitions;
+  const { progress } = patch;
+  if (
+    patch.initial !== 'Draft' ||
+    patch.states.map((s) => s.label).join('|') !==
+      ['Draft', 'Ready', words.state].join('|') ||
+    patch.transitions.length !== 2 ||
+    ready?.label !== 'Mark ready' ||
+    ready.from !== 'Draft' ||
+    ready.to !== 'Ready' ||
+    reopen?.label !== 'Reopen' ||
+    reopen.from !== 'Ready' ||
+    reopen.to !== 'Draft' ||
+    progress?.apply !== 'Mark ready' ||
+    progress.undo !== 'Reopen' ||
+    progress.quantity !== choice.quantity ||
+    progress.referenceMatch ||
+    progress.cap.kind !== (choice.direction === 'out' ? 'reduce' : 'again')
+  )
+    return invalid(
+      'Count the lines on the order when the document is marked ready. Only sending the goods can finish it.',
+    );
+  const operations = list(authored, 'operations');
+  const original = operations.find(
+    (o) => o.operationId === choice.operation && o.lifecycle !== 'retired',
+  );
+  const block = DocumentPostingBinding.safeParse(original?.documentPosting);
+  if (
+    !block.success ||
+    !('effect' in block.data) ||
+    block.data.effect !== (choice.direction === 'out' ? 'receive' : 'sendBack')
+  )
+    return invalid(
+      choice.direction === 'out'
+        ? 'Choose an arrival that receives stock at its own cost.'
+        : 'Choose a document that sends goods back to a supplier.',
+    );
+  const header = patch.entity;
+  const namespace = namespaceOf(authored);
+  const entity = list(authored, 'entities').find(
+    (e) => e.entityId === header && e.companyOwnership === 'entityOwned',
+  );
+  if (!entity) return invalid('Choose a company document and its own lines.');
+  const line = String(
+    (
+      list(authored, 'relations').find((r) => r.relationId === choice.lines)
+        ?.sourceEntity as Json | undefined
+    )?.targetId ?? '',
+  );
+  const id = (kind: string, suffix: string) =>
+    namespace + ':' + kind + '.' + localOf(header) + '_' + suffix;
+  const ref = (kind: string, targetId: string) => ({
+    kind,
+    targetId,
+    schemaVersion: version,
+  });
+  const permissionId = id('permission', 'action_move_goods');
+  push(authored, 'permissions', {
+    kind: 'permissionDefinition',
+    permissionId,
+    label: words.action,
+    action: 'transition',
+    byNameOnly: true,
+    resource: ref('entityReference', header),
+    schemaVersion: version,
+  });
+  const engine = INVENTORY_DOCUMENT_POSTING_ENGINE.capabilityId;
+  const from = id('state', 'ready');
+  push(authored, 'operations', {
+    kind: 'operationDefinition',
+    label: words.action,
+    operationId: id('operation', 'action_move_goods'),
+    module: entity.module,
+    permission: ref('permissionReference', permissionId),
+    precondition: statePrecondition(stateField, from),
+    confirmation: 'humanRequired',
+    documentPosting: {
+      bindingVersion: STOCK_SEND_BACK_BINDING_VERSION,
+      engine,
+      header: { entity: header },
+      lines: {
+        entity: line,
+        relation: choice.lines,
+        originalLine: choice.originalLine,
+        quantity: choice.quantity,
+      },
+      state: { field: stateField, from, to: id('state', slug(words.state)) },
+      roles: {
+        effectiveAt: choice.effectiveAt,
+        originalReceipt: choice.document,
+      },
+      options: {},
+      ...(choice.direction === 'out'
+        ? { effect: 'sendBack', receiveOperation: choice.operation }
+        : { effect: 'takeBack', sendBackOperation: choice.operation }),
+      costing: 'actual',
+    },
+    effect: {
+      kind: 'registeredCapabilityEffect',
+      capability: ref('capabilityReference', engine),
+      schemaVersion: version,
+    },
+    readBack: ref('queryReference', id('query', 'get')),
+    schemaVersion: version,
+    tier: 'o1',
+  });
+  return null;
+}

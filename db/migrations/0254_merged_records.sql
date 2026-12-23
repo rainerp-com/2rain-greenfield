@@ -5,7 +5,8 @@
 -- 2. The archive guard, for a merge only, also refuses what the application's
 --    record types cannot show: a colleague's sign-in linked to the record, a
 --    running clock on it, a customer sign-in, a connected system that keeps it,
---    and prices agreed for it. An ordinary archive is judged exactly as before.
+--    and prices agreed for it; and, of finished records that name it, clocked time that can still
+--    be billed and a supplier's credit still expected. An ordinary archive is judged exactly as before.
 -- No table, role, permission, table grant or EXECUTE grant.
 
 CREATE INDEX trust_change_documents_merged ON platform.trust_business_change_documents
@@ -17,9 +18,10 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')::jsonb; busy jsonb; BEGIN
   PERFORM north_star_internal.booking_require_isolation();
   -- Which of the finished records that name the duplicate, or of their lines, still has a unit out,
-  -- a booking, a running clock or a live customer link: a stage never says that. All in one answer.
+  -- a booking, a running clock, a live customer link, clocked time not billed yet or goods the
+  -- supplier still has to credit: a stage never says that. All in one answer.
   IF names IS NOT NULL THEN
-    WITH n AS MATERIALIZED (SELECT DISTINCT x.e,x.r FROM jsonb_to_recordset(names) x(e text,r uuid)), live AS (
+    WITH n AS MATERIALIZED (SELECT DISTINCT x.e,x.r,x.t FROM jsonb_to_recordset(names) x(e text,r uuid,t jsonb)), live AS (
       SELECT f.state,o.entity_id AS e,o.record_id AS r FROM platform.booking_commitments f
         JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
         WHERE f.tenant_id=north_star_internal.trusted_tenant_id() AND f.environment_id=north_star_internal.trusted_environment_id()
@@ -41,7 +43,39 @@ DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')
         JOIN platform.contact_accounts a USING (tenant_id,environment_id,company_id,account_id,generation)
         WHERE (g.tenant_id,g.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
           AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()
-    ) SELECT jsonb_agg(jsonb_build_object('r',h.r,'why',(ARRAY['out','booked','clock','link'])[h.rank]))
+      -- `t`: a button of this release bills the time of the record at its present stage. An ended entry
+      -- stays open until an issued line holds it. Where only approved time is billed, one that ended
+      -- after the record's present approval never is; an approval its history does not show is unknown.
+      UNION ALL SELECT n.e,n.r,5 FROM n
+        LEFT JOIN LATERAL (SELECT min(a.at) FILTER (WHERE a.rev>coalesce(a.before,0)) AS since
+          FROM (SELECT d.recorded_at AS at,d.revision AS rev,
+              max(d.revision) FILTER (WHERE NOT n.t->'approved' ? (c#>>'{newState,value}')) OVER () AS before
+            FROM platform.trust_business_change_documents d CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+            WHERE (d.tenant_id,d.environment_id,d.record_type,d.record_id)=
+                (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),n.e,n.r::text)
+              AND d.invocation_outcome='SUCCEEDED' AND c->>'fieldId'=n.t->>'field' AND c#>>'{newState,value}' IS NOT NULL) a) entered ON true
+        WHERE n.t IS NOT NULL AND EXISTS (SELECT FROM platform.time_entry_heads h
+          WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=
+              (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),n.e,n.r)
+            AND extract(epoch FROM h.ended_at-h.started_at)::bigint>0
+            AND (NOT n.t ? 'approved' OR entered.since IS NULL
+              OR floor(extract(epoch FROM h.ended_at))<floor(extract(epoch FROM entered.since)))
+            AND NOT EXISTS (SELECT FROM platform.open_item_supplied_lines s
+              WHERE (s.tenant_id,s.environment_id)=(h.tenant_id,h.environment_id) AND s.issued_at IS NOT NULL AND s.released_at IS NULL
+                AND s.sources @> jsonb_build_array(jsonb_build_object('entityId',n.e,'recordId',n.r::text))
+                AND s.sources#>'{0,entries}' ? h.entry_id::text))
+      -- Billed goods that went back: on the return, on the bill, on the arrival, on the part itself.
+      UNION ALL SELECT n.e,n.r,6 FROM platform.stock_return_credits_due d
+        JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,movement_id)
+        JOIN platform.inventory_movement_facts o ON (o.tenant_id,o.environment_id,o.company_id,o.movement_id)=
+          (d.tenant_id,d.environment_id,d.company_id,d.receipt_movement_id)
+        JOIN platform.bill_clearing_claims b ON (b.tenant_id,b.environment_id,b.company_id,b.claim_id)=
+          (d.tenant_id,d.environment_id,d.company_id,d.bill_claim_id)
+        JOIN n ON n.r=m.item_id OR (n.e,n.r) IN ((m.source_entity_id,m.source_record_id),(o.source_entity_id,o.source_record_id),(b.entity_id,b.record_id))
+        WHERE (d.tenant_id,d.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+          AND d.quantity>coalesce((SELECT sum(u.quantity) FROM platform.stock_return_credit_uses u
+            WHERE (u.tenant_id,u.environment_id,u.company_id,u.movement_id)=(d.tenant_id,d.environment_id,d.company_id,d.movement_id)),0)
+    ) SELECT jsonb_agg(jsonb_build_object('r',h.r,'why',(ARRAY['out','booked','clock','link','time','credit'])[h.rank]))
       INTO busy FROM (SELECT DISTINCT hits.r,hits.rank FROM hits) h;
     IF busy IS NOT NULL THEN RAISE EXCEPTION 'merge.namedLive' USING DETAIL=busy::text; END IF; END IF;
   IF EXISTS (SELECT FROM platform.booking_commitments f JOIN platform.booking_resources d USING (tenant_id,environment_id,resource_key)

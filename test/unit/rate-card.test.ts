@@ -16,6 +16,7 @@ import { normalizeApplicationPackage } from '../../packages/canonical-model/src/
 import {
   applyCustomizationPatches,
   draftBookedRecord,
+  DRAFTER_KINDS,
   draftPriceRule,
   matchesPriceRule,
   pinCompiledPostings,
@@ -24,12 +25,23 @@ import {
   preparePatchForRecording,
   pricePlan,
   priceRuleSentences,
+  renderReleaseDiff,
   timeChargeWords,
   TIME_PRICE_UNITS,
   type CustomizationPatch,
   type PriceRuleChoice,
+  type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
-import { quoteBillingService } from '../../packages/domain/src/billing/quote.js';
+import {
+  EACH_PERIOD_WORDS,
+  PRICE_LENGTH_WORDS,
+  PRICING_WINDOW_WORDS,
+} from '../../packages/customization/src/pricing-window-words.js';
+import {
+  quoteBillingCycle,
+  quoteBillingService,
+} from '../../packages/domain/src/billing/quote.js';
+import { owedThrough } from '../../packages/domain/src/billing/running-total.js';
 import { ratePrices } from '../../packages/postgres-provider/src/rate-prices.js';
 import {
   priceRuleExample,
@@ -44,14 +56,21 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** The owner's own figures. */
 const VALUES = { hour: '25', day: '100', week: '400', month: '1000' };
-const drafted = pricePlan({
-  name: 'Time rates',
-  unit: 'hour',
-  also: ['day', 'week', 'month'],
-  schedule: 'end',
-  currency: 'CAD',
-});
-const planOf = () => ({
+type Values = Readonly<Partial<Record<TimePriceUnit, string>>>;
+const draftedPlan = (values: Values) => {
+  const [unit, ...also] = Object.keys(values) as TimePriceUnit[];
+  return pricePlan({
+    name: 'Time rates',
+    unit: unit!,
+    also,
+    // Month by month: the rules approved before RATE-START-1 and still a
+    // choice. One continuous stretch is in rate-start.test.ts.
+    eachPeriod: true,
+    schedule: 'end',
+    currency: 'CAD',
+  });
+};
+const planOf = (drafted = draftedPlan(VALUES)) => ({
   ...drafted,
   // As a live release keeps them: by ID, a day before an hour.
   slots: [...drafted.slots].sort((a, b) => (a.id < b.id ? -1 : 1)),
@@ -84,14 +103,31 @@ const propose = (
 ) =>
   prices.propose(viewOf(plan), TERMS, 'Time rates', values, '2026-01-01', 'v1');
 
+interface Hire {
+  /** Cents earlier bills hold, or `planned` to hold, and the time they cover. */
+  readonly before?: string;
+  readonly planned?: string;
+  readonly billedTo?: number;
+  readonly quantity?: string;
+  readonly values?: Values;
+  /** The agreed start; the hand-over is `handedOver` after it. */
+  readonly from?: string;
+  readonly handedOver?: number;
+  /** Prices published from a later moment after the start. */
+  readonly repriced?: { readonly at: number; readonly values: Values };
+  readonly drafted?: ReturnType<typeof draftedPlan>;
+}
 /** The rule's charge for `length`, quoted from the text the form stores. */
-function charge(length: number, before = '0', quantity = '1') {
-  const plan = planOf();
-  const proposal = propose(VALUES);
+function charge(length: number, on: Hire = {}) {
+  const { before = '0', planned = '0', quantity = '1', values = VALUES } = on;
+  const plan = planOf(on.drafted ?? draftedPlan(values));
+  const proposal = propose(values, plan);
   assert.ok('text' in proposal);
   // After the March clock change; April has 30 days.
-  const anchor = Date.parse('2026-04-01T16:00:00.000Z');
+  const anchor = Date.parse(on.from ?? '2026-04-01T16:00:00.000Z');
   const at = (ms: number) => new Date(anchor + ms).toISOString();
+  const out = on.handedOver ?? 0;
+  const table = JSON.parse(proposal.text) as object;
   const quote = quoteBillingService(plan, {
     schemaVersion: 'northstar.billing-quote-evidence/v1',
     tenantId: '00000000-0000-4000-8000-000000000001',
@@ -107,33 +143,46 @@ function charge(length: number, before = '0', quantity = '1') {
     serviceUnit: 'each',
     zone: ZONE,
     anchor: at(0),
-    periodStart: at(0),
-    serviceEnd: at(length),
+    periodStart: at(on.billedTo ?? 0),
+    serviceEnd: at(out + length),
     asOf: at(400 * DAY),
     basis: 'agreed',
     bands: [
       {
         id: 'b',
         quantity,
-        intervals: [{ id: 'b', revision: '1', start: at(0), end: at(length) }],
+        intervals: [
+          { id: 'b', revision: '1', start: at(out), end: at(out + length) },
+        ],
       },
     ],
     pauses: [],
     usage: [],
     tables: [
-      {
-        ...(JSON.parse(proposal.text) as object),
-        publishedAt: '2026-01-02T00:00:00.000Z',
-      },
+      { ...table, publishedAt: '2026-01-02T00:00:00.000Z' },
+      ...(on.repriced
+        ? [
+            {
+              ...table,
+              version: 'v2',
+              effectiveFrom: at(on.repriced.at),
+              values: on.repriced.values,
+              publishedAt: '2026-01-03T00:00:00.000Z',
+            },
+          ]
+        : []),
     ],
     assignments: [],
     allocations: [],
   });
   const total = quote.lines[0]!.entitlementCents;
   return {
+    plan,
+    quote,
     total,
     words: timeChargeWords(plan as never, quote.timeWindows!, {
       before,
+      planned,
       now: String(BigInt(total) - BigInt(before)),
     }),
   };
@@ -168,7 +217,7 @@ test('the engine charges the cheapest combination and the words name its rates',
   );
   // Five months and a week from 1 April: the earlier months are summed, so the reason
   // fits its line.
-  const months = charge(160 * DAY, '500000');
+  const months = charge(160 * DAY, { before: '500000' });
   assert.equal(months.total, '540000');
   assert.equal(
     months.words,
@@ -192,22 +241,189 @@ test('three weeks billed every seven days: 400, 400, then only what is left of t
 
 test('a bill that falls because a longer rate took over says so; one that does not, does not', () => {
   assert.equal(
-    charge(21 * DAY, '80000').words,
+    charge(21 * DAY, { before: '80000', billedTo: 14 * DAY }).words,
     '3 weeks: monthly rate 1,000.00, cheaper than 3 x 400.00. The monthly rate took over: 800.00 is billed already, so this bill is 200.00 instead of 400.00.',
   );
   assert.equal(
-    charge(14 * DAY, '40000').words,
+    charge(14 * DAY, { before: '40000', billedTo: 7 * DAY }).words,
     '2 weeks: 2 x weekly rate 400.00, cheaper than 14 x 100.00. 400.00 of it is billed already.',
   );
   // The first week after a whole month: the month price took nothing over.
   assert.match(
-    charge(37 * DAY, '100000').words!,
+    charge(37 * DAY, { before: '100000', billedTo: 30 * DAY }).words!,
     /then 1 week: weekly rate 400\.00, cheaper than 7 x 100\.00\. 1,000\.00 of it is billed already\.$/u,
   );
   assert.equal(
-    charge(21 * DAY, '0', '2').words,
+    charge(21 * DAY, { quantity: '2' }).words,
     'For each of 2 units, 3 weeks: monthly rate 1,000.00, cheaper than 3 x 400.00.',
   );
+});
+
+test('a rate the bills before already used took nothing over', () => {
+  // Every seven days, back after 9, then after 10 days: the week is bill 1.
+  for (const [days, cents] of [
+    [9, '200.00'],
+    [10, '300.00'],
+  ] as const) {
+    const { words } = charge(days * DAY, {
+      before: '40000',
+      billedTo: 7 * DAY,
+    });
+    assert.doesNotMatch(
+      words!,
+      /took over/u,
+      `a rate the earlier bill used is said to take over (${cents})`,
+    );
+    assert.match(words!, /\. 400\.00 of it is billed already\.$/u);
+  }
+  // Every 28 days with a 4-week price, back after 30.
+  const long = charge(30 * DAY, {
+    values: { day: '100', week: '400', fourWeek: '900' },
+    before: '90000',
+    billedTo: 28 * DAY,
+  });
+  assert.equal(long.total, '110000');
+  assert.equal(
+    long.words,
+    '4 weeks: 4-week rate 900.00, cheaper than 4 x 400.00; then 2 days: 2 x daily rate 100.00. 900.00 of it is billed already.',
+  );
+  // One earlier bill was voided: the rest is no rate taking over.
+  assert.match(
+    charge(21 * DAY, { before: '40000', billedTo: 14 * DAY }).words!,
+    /\. 400\.00 of it is billed already\.$/u,
+  );
+});
+
+test('a bill that is only worked out is never called billed', () => {
+  assert.equal(
+    charge(14 * DAY, { before: '40000', planned: '40000', billedTo: 7 * DAY })
+      .words,
+    '2 weeks: 2 x weekly rate 400.00, cheaper than 14 x 100.00. 400.00 of it will be on the bills before this one.',
+  );
+  assert.equal(
+    charge(21 * DAY, { before: '80000', planned: '40000', billedTo: 14 * DAY })
+      .words,
+    '3 weeks: monthly rate 1,000.00, cheaper than 3 x 400.00. The monthly rate takes over: 400.00 is billed already and 400.00 will be on the bills before this one, so this bill will be 200.00 instead of 400.00.',
+  );
+});
+
+test('new prices in the middle of the time are said, and one earlier month is one', () => {
+  const dearer = { hour: '30', day: '120', week: '500', month: '1200' };
+  const on = { repriced: { at: 10 * DAY, values: dearer } };
+  assert.equal(
+    charge(37 * DAY, on).words,
+    '1 month: monthly rate 1,000.00, cheaper than 4 x 400.00 + 2 x 100.00; then at new prices, 1 week: weekly rate 500.00, cheaper than 7 x 120.00.',
+  );
+  assert.doesNotMatch(charge(37 * DAY).words!, /new prices/u);
+  // Four pricing months: the first is summed, three are told.
+  assert.match(charge(95 * DAY).words!, /^1 earlier month: 1,000\.00; then /u);
+});
+
+/** The least whole-day cover, by a search that shares nothing with the
+ * engine: `month` spans from any day to the same date of the next month. */
+function cheapest(values: Values, days: number, from: string): number {
+  const start = Date.parse(from);
+  // cost[n]: the least cost of day n and all after it, filled backwards.
+  const cost = Array.from({ length: days + 1 }, () => 0);
+  for (let n = days - 1; n >= 0; n--) {
+    const day = new Date(start + n * DAY);
+    const next = new Date(day);
+    next.setUTCMonth(day.getUTCMonth() + 1);
+    const spans: Partial<Record<TimePriceUnit, number>> = {
+      day: 1,
+      week: 7,
+      fourWeek: 28,
+      month: Math.round((next.valueOf() - day.valueOf()) / DAY),
+    };
+    cost[n] = Math.min(
+      ...Object.entries(spans).flatMap(([unit, span]) => {
+        const price = values[unit as TimePriceUnit];
+        return price === undefined
+          ? []
+          : [Number(price) * 100 + cost[Math.min(days, n + span)]!];
+      }),
+    );
+  }
+  return cost[0]!;
+}
+const DAY_WEEK = { day: '100', week: '400' };
+const FOUR_WEEKS = { ...DAY_WEEK, fourWeek: '900' };
+const ALL_FIVE = { hour: '25', ...FOUR_WEEKS, month: '1000' };
+const FROM_MAY = '2026-05-04T15:00:00.000Z';
+/** How much more than its cheapest cover each length of 1 to 120 days costs. */
+const dearerThan = (values: Values, from = FROM_MAY) =>
+  Array.from({ length: 120 }, (_, k) => k + 1).flatMap((days) => {
+    const { total } = charge(days * DAY, { values, from });
+    const more = Number(total) - cheapest(values, days, from);
+    assert.ok(more >= 0, `the search misses a cover of ${String(days)} days`);
+    return more ? [{ days, more }] : [];
+  });
+
+test('several prices without a month price cost their cheapest combination at every length', () => {
+  for (const [values, days, total] of [
+    [DAY_WEEK, 35, '200000'],
+    [DAY_WEEK, 56, '320000'],
+    [FOUR_WEEKS, 35, '130000'],
+    [FOUR_WEEKS, 56, '180000'],
+  ] as const) {
+    assert.equal(
+      charge(days * DAY, { values, from: FROM_MAY }).total,
+      total,
+      'weeks are cut at the edge of a calendar month',
+    );
+    // Billed every 28 days: 28 days first, then the rest of the same total.
+    const first = charge(28 * DAY, { values, from: FROM_MAY }).total;
+    const second = charge(days * DAY, {
+      values,
+      from: FROM_MAY,
+      before: first,
+      billedTo: 28 * DAY,
+    });
+    assert.equal(second.total, total);
+    assert.doesNotMatch(second.words!, /took over|month/u);
+  }
+  for (const values of [DAY_WEEK, FOUR_WEEKS, { hour: '25', ...FOUR_WEEKS }])
+    assert.deepEqual(dearerThan(values), [], 'a cheaper combination exists');
+  // The words follow the window: 4 weeks is no month, not even in February.
+  const words = charge(95 * DAY, {
+    values: FOUR_WEEKS,
+    from: '2027-02-01T16:00:00.000Z',
+  }).words!;
+  assert.match(words, /^1 earlier 4-week period: 900\.00; then 4 weeks: /u);
+  assert.doesNotMatch(words, /month/u);
+});
+
+test('with a month price each month is priced on its own, and the words say so', () => {
+  assert.equal(
+    charge(35 * DAY, { values: ALL_FIVE, from: FROM_MAY }).total,
+    '140000',
+  );
+  assert.equal(
+    charge(56 * DAY, { values: ALL_FIVE, from: FROM_MAY }).total,
+    '190000',
+  );
+  // The owner's four prices: no length of 1 to 120 days costs more than its
+  // cheapest combination, from these three starts (from 20 February 39 days
+  // cost 200.00 more: a short month followed by some days).
+  // None of these stretches crosses a clock change.
+  for (const from of [
+    FROM_MAY,
+    '2026-04-01T15:00:00.000Z',
+    '2026-11-10T16:00:00.000Z',
+  ])
+    assert.deepEqual(dearerThan(VALUES, from), []);
+  // With a 4-week price beside the month: 300.00 more at the worst.
+  assert.equal(
+    Math.max(...dearerThan(ALL_FIVE, FROM_MAY).map(({ more }) => more)),
+    30000,
+  );
+});
+
+test('the agreed start, not the hand-over, sets where a pricing month ends', () => {
+  // Agreed from 1 April, handed over 19 days later, out for three weeks.
+  const late = charge(21 * DAY, { handedOver: 19 * DAY });
+  assert.equal(late.total, '150000');
+  assert.equal(charge(21 * DAY).total, '100000');
 });
 
 test('a rule with one price, or with another term, is not explained by its rates', () => {
@@ -220,6 +436,8 @@ test('a rule with one price, or with another term, is not explained by its rates
       blocks: [{ period: 'day' as const, rate: '45' }],
       cents: '22500',
       instead: null,
+      billed: null,
+      rates: { day: '45' },
     },
   ];
   const billed = { before: '0', now: '22500' };
@@ -355,6 +573,15 @@ test('a rule with several prices is one plan that the worker rebuilds whole', ()
     draftPriceRule(first.authored, rule()),
   );
   assert.ok(matchesPriceRule(first.authored, several.patch));
+  assert.ok(
+    matchesPriceRule(
+      first.authored,
+      stored(
+        first.authored,
+        draftPriceRule(first.authored, rule({ eachPeriod: true })),
+      ).patch,
+    ),
+  );
   // The order of the ticks is no part of the rule.
   assert.deepEqual(
     draftPriceRule(
@@ -430,7 +657,61 @@ test('the preview says the cheapest combination is charged, with an example the 
     /3 weeks: monthly rate 1,000\.00, cheaper than 3 x 400\.00\./u,
   );
   assert.match(words, /publish all its prices together/u);
+  // The example is worked out in the window the rule has.
+  assert.match(
+    priceRuleExample(rule({ eachPeriod: true })).join(' '),
+    /3 weeks: monthly rate 1,000\.00, cheaper than 3 x 400\.00\./u,
+  );
+  assert.ok(words.includes(PRICING_WINDOW_WORDS.serviceTerm), words);
+  assert.ok(!words.includes(PRICING_WINDOW_WORDS.month), words);
+  assert.ok(words.includes(PRICE_LENGTH_WORDS), words);
+  const months = priceRuleSentences(
+    first.authored,
+    rule({ eachPeriod: true }),
+  ).join('\n');
+  assert.ok(months.includes(PRICING_WINDOW_WORDS.month), months);
+  assert.ok(months.includes(EACH_PERIOD_WORDS), months);
+  assert.match(
+    words,
+    /The same words are written into “Item” on each line of the Visit invoice\./u,
+  );
+  const weeks = priceRuleSentences(
+    first.authored,
+    rule({ also: ['day', 'week'], eachPeriod: true }),
+  ).join('\n');
+  assert.ok(weeks.includes(PRICING_WINDOW_WORDS.fourWeek), weeks);
+  assert.ok(!weeks.includes(PRICING_WINDOW_WORDS.month), weeks);
   assert.deepEqual(priceRuleExample(rule({ also: [] })), []);
+});
+
+test('the approver and the assistant read the same words about the pricing window', () => {
+  for (const [also, window, eachPeriod] of [
+    [['day', 'week', 'month'], 'month', true],
+    [['day', 'week'], 'fourWeek', true],
+    [['day', 'week', 'month'], 'serviceTerm', false],
+    [['day', 'week'], 'serviceTerm', false],
+  ] as const) {
+    const change = stored(
+      first.authored,
+      draftPriceRule(first.authored, rule({ also, eachPeriod })),
+    );
+    const { text } = renderReleaseDiff({
+      diff: { changes: [] },
+      storage: [],
+      from: normalizeApplicationPackage(first.authored),
+      to: normalizeApplicationPackage(change.authored),
+    } as never);
+    assert.ok(
+      text.includes(PRICING_WINDOW_WORDS[window]),
+      `the approver does not read the pricing window: ${text}`,
+    );
+  }
+  for (const window of ['serviceTerm', 'month'] as const)
+    assert.ok(
+      DRAFTER_KINDS.addRatePlanVersion.guidance.includes(
+        PRICING_WINDOW_WORDS[window],
+      ),
+    );
 });
 
 test('the posted ticks round-trip, and only a tick is one', () => {
@@ -440,6 +721,44 @@ test('the posted ticks round-trip, and only a tick is one', () => {
     ...Object.fromEntries(staffDesignControls(choice)),
   };
   assert.deepEqual(staffDesignChoice(form), choice);
+  const months = { ...choice, eachPeriod: true };
+  const posted = {
+    previewBase: form.previewBase,
+    ...Object.fromEntries(staffDesignControls(months)),
+  };
+  assert.deepEqual(staffDesignChoice(posted), months);
+  assert.equal(staffDesignChoice({ ...form, designEachPeriod: 'yes' }), null);
   assert.equal(staffDesignChoice({ ...form, designAlso_week: 'on' }), null);
   assert.equal(staffDesignChoice({ ...form, designAlso_year: '1' }), null);
+});
+
+test('BATCH-255: a total through an earlier day is the same amount, without the searches behind its reasons', () => {
+  const { plan, quote } = charge(38 * DAY);
+  const { evidence } = quote.inputs;
+  const through = (days: number) =>
+    new Date(Date.parse(evidence.anchor) + days * DAY).toISOString();
+  const { componentId, occurrence } = quote.lines[0]!;
+  const owed = owedThrough(plan as never, evidence);
+  for (const [days, cents] of [
+    [7, '40000'],
+    [14, '80000'],
+    [21, '100000'],
+    [28, '100000'],
+  ] as const) {
+    const whole = quoteBillingCycle(plan as never, evidence, through(days));
+    const amounts = quoteBillingCycle(
+      plan as never,
+      evidence,
+      through(days),
+      false,
+    );
+    assert.ok(whole.timeWindows?.length);
+    assert.equal(amounts.timeWindows, undefined);
+    assert.deepEqual(amounts.lines, whole.lines);
+    assert.equal(amounts.resultDigest, whole.resultDigest);
+    assert.equal(
+      owed(componentId, occurrence, Date.parse(through(days))),
+      BigInt(cents),
+    );
+  }
 });

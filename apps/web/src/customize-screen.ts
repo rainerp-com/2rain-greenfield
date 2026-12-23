@@ -1,4 +1,5 @@
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
+import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import {
   duplicateKindsSentence,
   duplicateWorkLogKinds,
@@ -47,6 +48,10 @@ import {
 } from '../../../packages/customization/src/move-kind.js';
 import { MOVE_KIND_SENTENCES } from '../../../packages/customization/src/apply/move-meaning.js';
 import {
+  LOCKED_STAGE_HINT,
+  LOCKED_STAGE_LABEL,
+} from '../../../packages/customization/src/locked-stages.js';
+import {
   LINE_STOCK_ROLE_WORDS,
   draftLineStockEdit,
   lineStockEditSentences,
@@ -61,6 +66,7 @@ import {
 import {
   draftLineBilling,
   lineBillingKey,
+  type DiscountAnswers,
   type LineBillingTarget,
   documentGenerationSentence,
   draftDocumentGeneration,
@@ -226,6 +232,8 @@ interface CustomizationStatus {
   readonly activeFence: number;
   readonly historyUnavailable?: true;
   readonly rollbackAvailable: boolean;
+  /** Why the latest change cannot be rolled back, shown instead of the button. */
+  readonly rollbackRefused?: string;
   readonly activeChain: readonly PatchSummary[];
   readonly activeReleaseId: string;
   readonly upgradeRefusal: {
@@ -254,6 +262,7 @@ interface CustomizationTargets {
   readonly lineStockEdits?: ServiceTargets['lineStockEdits'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly lineBilling?: ServiceTargets['lineBilling'];
+  readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
@@ -265,6 +274,7 @@ interface CustomizationTargets {
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
+  readonly costObjectTargets?: NonNullable<ServiceTargets['costObjectTargets']>;
   readonly journalCostObjectTargets?: NonNullable<
     ServiceTargets['journalCostObjectTargets']
   >;
@@ -380,6 +390,8 @@ type DraftOutcome =
       readonly changeSet?: ChangeSetReview;
       /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
       readonly reuse?: readonly ReuseReport[];
+      /** CONTRACT-DRAFT-1: what the assistant filled in unasked, in words. */
+      readonly assumed?: readonly string[];
       readonly status: 'drafted';
     }
   | {
@@ -440,6 +452,14 @@ import {
   type CustomizationPatch as FormulaPatch,
 } from '../../../packages/customization/src/index.js';
 import { collectForms, collectSubmission } from './customize-collect-form.js';
+import { timeBillingSubmission } from './customize-time-billing-form.js';
+import {
+  draftTimeBilling,
+  TIME_DETAIL_WORDS,
+  TIME_ROUNDING_WORDS,
+  type TimeBillingChoice,
+  type TimeBillingTarget,
+} from '../../../packages/customization/src/time-billing-draft.js';
 import {
   endPostingRulePreview,
   postingRuleForms,
@@ -1081,9 +1101,16 @@ export async function renderCustomizeScreen(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Lines take stock preview"><p>${escapeHtml(
               lineStockSentence(
-                targets.find((t) => t.lines === member.lines)!,
+                targets.find(
+                  (t) =>
+                    t.lines === member.lines &&
+                    (t.adds === undefined ||
+                      (t.adds === 'partReturns') === !!member.partReturns),
+                )!,
                 member.costing,
                 member.costObjectLink !== undefined,
+                member.enteredUnits !== undefined,
+                member.partReturns === true,
               ),
             )}</p>${
               member.hold
@@ -1129,15 +1156,47 @@ export async function renderCustomizeScreen(
               `<section class="panel" aria-label="Collect button preview"><p>${escapeHtml(`“${member.label}” collects open billable records onto a draft invoice for its customer and period, one line each, billed once.`)}</p><p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
             );
           }
-          if (submission.billMapping !== undefined) {
-            const { member, description } = draftLineBilling(
-              (await loadTargets()).lineBilling ?? [],
-              String(submission.billMapping),
-              String(submission.label ?? ''),
+          // HOURS-TO-BILL-1: clocked time, by the drafter's own builder.
+          if (submission.timeMapping !== undefined) {
+            const targets = (await loadTargets()).timeBilling ?? [];
+            const member = draftTimeBilling(
+              targets,
+              String(submission.label ?? '').trim(),
+              timeBillingSubmission(submission),
             );
             return drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
-              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
+              `<section class="panel" aria-label="Clocked time button preview"><p>${escapeHtml(`“${member.label}” bills the time clocked on a record once, onto a draft invoice: ${targets.find((t) => t.mapping === submission.timeMapping)?.description ?? ''}.`)}</p><p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
+            );
+          }
+          if (submission.billMapping !== undefined) {
+            const lineBilling = (await loadTargets()).lineBilling ?? [];
+            const chosen = lineBilling.find(
+              (t) => lineBillingKey(t) === submission.billMapping,
+            );
+            // PRICED-SUPPLY-1: a priced invoice asks which discount it takes.
+            if (chosen?.discounts?.some((d) => d.from.length)) {
+              const answered = chosen.discounts.every(
+                (d, i) =>
+                  !d.from.length ||
+                  submission[`billDiscount${String(i)}`] !== undefined,
+              );
+              if (!answered)
+                return page(
+                  'Choose the discount',
+                  lineBillingDiscounts(chosen, String(submission.label ?? '')) +
+                    backLink(),
+                );
+            }
+            const { member, description, discounts } = draftLineBilling(
+              lineBilling,
+              String(submission.billMapping),
+              String(submission.label ?? ''),
+              discountAnswers(chosen, submission),
+            );
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}<p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
             );
           }
           const targets = (await loadTargets()).documentGenerations ?? [];
@@ -1224,6 +1283,9 @@ export async function renderCustomizeScreen(
                   item: String(submission.stockItem ?? ''),
                   location: String(submission.stockLocation ?? ''),
                   outLocation: String(submission.stockOutLocation ?? ''),
+                  ...(submission.stockNumber && {
+                    trackingNumber: String(submission.stockNumber),
+                  }),
                 },
           );
           return drafted(
@@ -1972,7 +2034,7 @@ async function overview(
         : status.historyUnavailable
           ? '<p>The verified release is live. Its customization history is unavailable.</p>'
           : '<p>The standard application, with no customizations.</p>'
-    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : ''}</section>`,
+    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : status.rollbackRefused ? `<p data-rollback-refused>${escapeHtml(status.rollbackRefused)}</p>` : ''}</section>`,
     workflows.length
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>`
       : '',
@@ -2054,6 +2116,7 @@ function overviewGroups(
         popupPicker(targets.popupActions ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
         lineBillingForm(targets.lineBilling ?? []),
+        timeBillingForms(targets.timeBilling ?? []),
         collectForms(targets.collect ?? []),
         bookingRoleForm(targets),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
@@ -2286,13 +2349,13 @@ function recordTypeDetails(
   }).join('');
   const states = Array.from({ length: 8 }, (_, index) => {
     const n = index + 1;
-    return `<div><label>State ${n} name <input name="state_${n}_label"></label><label>Meaning <select name="state_${n}_role"><option value="">Neutral</option><option value="inProgress">In progress</option><option value="success">Success</option><option value="attention">Needs attention</option><option value="blocked">Blocked</option></select></label></div>`;
+    return `<div><label>State ${n} name <input name="state_${n}_label"></label><label>Meaning <select name="state_${n}_role"><option value="">Neutral</option><option value="inProgress">In progress</option><option value="success">Success</option><option value="attention">Needs attention</option><option value="blocked">Blocked</option></select></label><label><input type="checkbox" name="state_${n}_locked" value="1"> ${escapeHtml(LOCKED_STAGE_LABEL)}</label></div>`;
   }).join('');
   const actions = Array.from({ length: 12 }, (_, index) => {
     const n = index + 1;
     return `<div><label>Action ${n} name <input name="transition_${n}_label"></label><label>From <input name="transition_${n}_from"></label><label>To <input name="transition_${n}_to"></label><label><input type="checkbox" name="transition_${n}_cancels" value="1"> This move cancels the record</label></div>`;
   }).join('');
-  return `<details><summary>Line table</summary><p class="hint" data-phase-as-record>Lines cannot have their own lines. Work with its own stages, people, hours or materials (phases, visits, tasks) is its own record type: add it with this form and give it a link to its parent (Project), then put its materials here as its line table.</p><label>Table name <input name="lines_label"></label>${linkTargets ? '<label>Price lines from the catalog <input name="priced_quantity" placeholder="Quantity label, e.g. Hours" maxlength="80"></label><p>For a company-owned record, enter a quantity label to add customer and item pickers, currency, pricing date and automatic unit prices. Customer, currency and pricing date stay fixed after saving. Leave blank for ordinary lines.</p>' : ''}${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}<p class="hint" data-move-cancels>${escapeHtml(MOVE_KIND_SENTENCES.cancels)} Tick it only when the move really means that; an action named Cancel, Void, Withdraw or Abandon is not marked for you, and the review suggests it.</p>${actions}</details>`;
+  return `<details><summary>Line table</summary><p class="hint" data-phase-as-record>Lines cannot have their own lines. Work with its own stages, people, hours or materials (phases, visits, tasks) is its own record type: add it with this form and give it a link to its parent (Project), then put its materials here as its line table.</p><label>Table name <input name="lines_label"></label>${linkTargets ? '<label>Price lines from the catalog <input name="priced_quantity" placeholder="Quantity label, e.g. Hours" maxlength="80"></label><p>For a company-owned record, enter a quantity label to add customer and item pickers, currency, pricing date and automatic unit prices. Customer, currency and pricing date stay fixed after saving. Leave blank for ordinary lines.</p>' : ''}${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}<p class="hint" data-locked-stage>${escapeHtml(LOCKED_STAGE_HINT)}</p><p class="hint" data-move-cancels>${escapeHtml(MOVE_KIND_SENTENCES.cancels)} Tick it only when the move really means that; an action named Cancel, Void, Withdraw or Abandon is not marked for you, and the review suggests it.</p>${actions}</details>`;
 }
 
 function journalCostObjectForms(targets: CustomizationTargets): string {
@@ -2310,6 +2373,18 @@ function journalCostObjectForms(targets: CustomizationTargets): string {
         `<form method="post" data-customize-form="declareJournalCostObject"><fieldset class="panel"><legend>Cost object for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareJournalCostObject"><input type="hidden" name="operationId" value="${escapeHtml(t.operationId)}"><label>Record type<select name="entityId">${choices}</select></label><label>Apply to<select name="scope"><option value="line">Each journal line</option><option value="header">The whole journal</option></select></label><button class="primary-action">Review journal link</button></fieldset></form>`,
     )
     .join('');
+}
+
+/** COST-MANY-1: a record type that collects costs beside the others. */
+function costObjectForm(targets: CustomizationTargets): string {
+  if (!targets.costObjectTargets?.length) return '';
+  const choices = targets.costObjectTargets
+    .map(
+      (t) =>
+        `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`,
+    )
+    .join('');
+  return `<form method="post" data-customize-form="collectCosts"><fieldset class="panel"><legend>Costs on a record type</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareJournalCostObject"><label>Record type<select name="entityId">${choices}</select></label><p>Each of its records then shows its own profit and loss. A cost belongs to one record only. Manual journal lines keep naming the record type they name now.</p><p><strong>This change alone cannot be sent for review today,</strong> because it stores nothing new. It can be sent in one change with an invoice for the lines of the same record type (under “Add to” that type, where its lines take stock with cost), or with a new record type. For a record type without lines, ask us to set it up.</p><button class="primary-action">Review costs</button></fieldset></form>`;
 }
 
 function postingForms(targets: CustomizationTargets): string {
@@ -2348,6 +2423,7 @@ function fieldForm(targets: CustomizationTargets): string {
     .join('');
   return (
     journalCostObjectForms(targets) +
+    costObjectForm(targets) +
     postingForms(targets) +
     `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label>` +
     // The field picker's "Pick from" label sits on its own line: the web
@@ -2989,6 +3065,8 @@ export function patchFromForm(
   };
   switch (form.kind) {
     case 'declareJournalCostObject': {
+      if (!form.operationId)
+        return { kind: form.kind, entityId: form.entityId };
       const operationId = String(form.operationId ?? '');
       const [namespace, local] = operationId.split(':operation.');
       return {
@@ -3260,8 +3338,13 @@ export function patchFromForm(
       const states = Array.from({ length: 8 }, (_, index) => {
         const key = `state_${index + 1}`;
         const role = value(`${key}_role`);
-        return { label: value(`${key}_label`), ...(role ? { role } : {}) };
-      }).filter((entry) => entry.label || entry.role);
+        const locked = ['1', 'on'].includes(value(`${key}_locked`));
+        return {
+          label: value(`${key}_label`),
+          ...(role ? { role } : {}),
+          ...(locked && { locked: true as const }),
+        };
+      }).filter((entry) => entry.label || entry.role || entry.locked);
       const transitions = Array.from({ length: 12 }, (_, index) => {
         const key = `transition_${index + 1}`;
         // MOVE-KIND-1: only the owner's tick says a move cancels.
@@ -3449,7 +3532,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }
@@ -4303,6 +4386,9 @@ function layoutEditor(target: LayoutTarget) {
   };
   return (
     `${pageHeading('Arrange ' + target.label + ' · ' + body.mode)}<form class="panel" method="post">${source}<label>Section name <input name="label" required maxlength="240"></label> <button class="primary-action" name="edit" value="create">Draft new section</button></form>` +
+    (body.mode === 'detail'
+      ? ''
+      : `<form class="panel" method="post" data-layout-fill>${source}<p>${body.fillFromFile === false ? 'The "Fill from file" button is hidden on this form.' : 'People can fill this form from a file with "Fill from file", where file reading is set up. They check every value and save.'}</p><button class="secondary-action" name="edit" value="${body.fillFromFile === false ? 'showFill' : 'hideFill'}">${body.fillFromFile === false ? 'Show "Fill from file"' : 'Hide "Fill from file"'}</button></form>`) +
     body.order
       .map((id) => {
         const section = body.sections.find((s) => s.id === id);
@@ -4573,7 +4659,7 @@ function documentTemplateForm(
     ${current ? retireLinks(current.revisionId) : ''}
     <label>Template name <input name="label" required maxlength="80" value="${value(current?.label)}"></label>
     <label>Document kind <select name="documentKind" ${current ? 'disabled' : ''}>${options(kinds, current?.documentKind)}</select></label>
-    <label>Issued number <select name="identity" required>${options(identityOptions, current ? current.headerQueryId + '/' + current.identityFieldId : undefined)}</select></label>
+    <label>Issued number <select name="identity" required>${options(current?.identityFieldId === null ? [[current.headerQueryId + '/', 'No number'], ...identityOptions] : identityOptions, current ? current.headerQueryId + '/' + (current.identityFieldId ?? '') : undefined)}</select></label>
     <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
     <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
     ${fieldSlots}
@@ -4671,6 +4757,61 @@ export function renderStaffActivationSettings(
         : '<p>Only an owner can change this.</p>') +
       '</form>',
     `data-activation-upgrades="${settings.upgrades}"`,
+  );
+}
+
+/**
+ * LOT-SERIAL-2: the owner's switch, company by company. Turning it on takes
+ * two steps: choose the company, then read the permanent sentence, tick it and
+ * confirm. The database refuses anyone but the owner whatever is posted.
+ */
+export function renderStockTrackingSettings(
+  settings: StockTrackingSettings,
+  companies: StaffNameList,
+  stylesheetHref: string,
+  chosen: string | null,
+  turnedOn: boolean,
+) {
+  const h = escapeHtml;
+  const { words } = settings;
+  const company = companies.rows.find((row) => row.id === chosen);
+  const heading = pageHeading('Lot and serial numbers');
+  const alert = settings.refusal
+    ? `<p class="panel" role="alert" data-stock-tracking-refused>${h(settings.refusal)}</p>`
+    : '';
+  if (
+    settings.owner &&
+    company &&
+    !turnedOn &&
+    !settings.enabledAt.has(company.id)
+  )
+    return renderPage(
+      stylesheetHref,
+      'Lot and serial numbers',
+      heading +
+        alert +
+        `<form class="panel" method="post" data-stock-tracking-confirm><h2>${h(words.label)} for ${h(company.name)}</h2><p>${h(words.screenText)}</p><input type="hidden" name="stockTrackingCompany" value="${h(company.id)}"><label><input type="checkbox" name="stockTrackingConfirmation" value="${h(words.confirmation)}" required> ${h(words.confirmation)}</label><button class="primary-action" type="submit">Turn on for ${h(company.name)}, for good</button></form><p class="panel"><a href="/?customize=stock-tracking">Back without turning it on</a></p>`,
+    );
+  const rows = companies.rows
+    .map((row) => {
+      const since = settings.enabledAt.get(row.id);
+      const state = since
+        ? `On since ${h(since.slice(0, 10))}`
+        : settings.owner
+          ? `Off <form method="post"><input type="hidden" name="stockTrackingCompany" value="${h(row.id)}"><button type="submit" class="secondary-action">Turn on for ${h(row.name)}</button></form>`
+          : 'Off';
+      return `<li data-stock-tracking-company="${h(row.id)}"><strong>${h(row.name)}</strong>${row.detail ? ' · ' + h(row.detail) : ''}: ${state}</li>`;
+    })
+    .join('');
+  return renderPage(
+    stylesheetHref,
+    'Lot and serial numbers',
+    heading +
+      alert +
+      (turnedOn && company
+        ? `<p class="panel" role="status" data-stock-tracking-on>${h(words.label)} is on for ${h(company.name)}. Choose Tracking on an item before its first stock movement.</p>`
+        : '') +
+      `<section class="panel"><p>${h(words.screenText)}</p><ul>${rows}</ul>${companies.more ? '<p>Only the first companies are listed.</p><form method="get"><input type="hidden" name="customize" value="stock-tracking"><label>Company <input name="search"></label><button type="submit">Search</button></form>' : ''}${settings.owner ? '' : '<p>Only the owner can turn this on.</p>'}</section>`,
   );
 }
 
@@ -5324,6 +5465,78 @@ function lineBillingForm(targets: readonly LineBillingTarget[]): string {
   return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the line amounts for that customer in the record’s currency, earned on the day you press it. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label><label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label><button type="submit">Preview change</button></fieldset></form>`;
 }
 
+/**
+ * HOURS-TO-BILL-1: the Customize form for a button that bills clocked time.
+ * It offers exactly what the AI drafter may draft, and its submission is the
+ * drafter's `time` choice, so both reach the one builder.
+ */
+const timeOptions = (choices: readonly TimeBillingChoice[]) =>
+  choices
+    .map(
+      (c) =>
+        `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`,
+    )
+    .join('');
+const timeWords = (of: Readonly<Record<string, string>>) =>
+  timeOptions(Object.entries(of).map(([id, label]) => ({ id, label })));
+
+export function timeBillingForms(
+  targets: readonly TimeBillingTarget[],
+): string {
+  return targets
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>Bill clocked time: ${escapeHtml(t.description)}</legend><p>Add a button to the record. After a person confirms, it drafts the time clocked on the record that is not billed yet onto the customer’s invoice, at a selling rate per hour. Each time entry is billed once; voiding the invoice frees it. The selling rate is a number you keep on a record. It is never the pay rate, and a pay rate is never shown on the invoice. The rate is read each time the button is pressed and is fixed when the invoice is issued: after you change a rate, time clocked earlier and not issued yet is billed at the new rate. A plain number is an amount in the record’s own currency.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="timeMapping" value="${escapeHtml(t.mapping)}"><label>Selling rate per hour <select name="timeRate" required><option value="">Choose a rate</option>${timeOptions(t.rates)}</select></label><label>Rounding <select name="timeRounding">${timeWords(TIME_ROUNDING_WORDS)}</select></label><label>What the customer sees <select name="timeDetail">${timeWords(TIME_DETAIL_WORDS)}</select></label><label>Written in the invoice line’s <select name="timeDescribe">${timeOptions(t.describe)}</select></label>${
+          t.states.length
+            ? `<p>Bill only approved time: the record must be in one of these, and the time must have ended before it got there. Tick none to bill all finished time.</p>${t.states
+                .map(
+                  (s, i) =>
+                    `<label><input type="checkbox" name="timeApproved${String(i)}" value="${escapeHtml(s.id)}"> ${escapeHtml(s.label)}</label>`,
+                )
+                .join(' ')}`
+            : ''
+        }${t.roles ? `<label>Posts to <select name="timeRole" required><option value="">Choose an account role</option>${timeOptions(t.roles)}</select></label>` : ''}${t.taxed ? '<label>Tax code <input required name="timeTax" maxlength="64"></label>' : ''}<label>Button name <input required name="label" maxlength="60" placeholder="Bill time"></label><button type="submit">Preview change</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+/**
+ * PRICED-SUPPLY-1: which discount of the lines goes into each discount field
+ * of the invoice. A field whose only value has the same name comes filled in,
+ * and the page says so; any other is an open question.
+ */
+function lineBillingDiscounts(
+  target: LineBillingTarget,
+  label: string,
+): string {
+  const NONE = ['none', 'None: leave it blank'] as const;
+  const fields = (target.discounts ?? []).map((d, i) => {
+    if (!d.from.length)
+      return `<p>${escapeHtml(`${d.intoLabel} stays blank: no value of the lines fits it.`)}</p>`;
+    const said =
+      d.preselected === undefined
+        ? ''
+        : `<p>${escapeHtml(`${d.from[0]!.label} is filled in, because it is the only value that fits and has the same name.`)}</p>`;
+    return `<label>${escapeHtml(`What fills ${d.intoLabel} on the invoice`)} <select name="billDiscount${String(i)}" required>${d.preselected === undefined ? '<option value="">Choose one</option>' : ''}${options([...d.from.map((f) => [f.id, f.label] as const), NONE], d.preselected)}</select></label>${said}`;
+  });
+  return `${pageHeading('Choose the discount', 'Nothing is drafted yet')}<form method="post"><fieldset class="panel"><legend>Discounts on the invoice</legend><p>${escapeHtml(target.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billMapping" value="${escapeHtml(lineBillingKey(target))}"><input type="hidden" name="label" value="${escapeHtml(label)}">${fields.join('')}<p>Choose the discount the customer gets, not one you get from a supplier. A line is billed only when the invoice then comes to exactly the amount you chose to bill.</p><button type="submit">Preview change</button></fieldset></form>`;
+}
+
+/** The answers of that form, by the invoice's discount field. */
+function discountAnswers(
+  target: LineBillingTarget | undefined,
+  submission: Readonly<Record<string, unknown>>,
+): DiscountAnswers {
+  return Object.fromEntries(
+    (target?.discounts ?? []).flatMap((d, i) => {
+      const answer = submission[`billDiscount${String(i)}`];
+      return typeof answer === 'string' && answer !== ''
+        ? [[d.into, answer === 'none' ? null : answer] as const]
+        : [];
+    }),
+  );
+}
+
 /** BOM-1: the member and its preview from the answers, or a sentence. */
 export function lineFillSubmission(
   offer: LineFillOffer,
@@ -5438,9 +5651,10 @@ function lineStockForms(targets: readonly LineStockTarget[]): string {
     .map((t) =>
       // COST-OBJECT-SOURCES-2 (review L5): the lines already take stock with
       // cost; the form repeats the recorded choices and adds only the link.
-      t.adds === 'costObjectLink'
-        ? `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><input type="hidden" name="item" value="${escapeHtml(t.items[0]!.id)}"><input type="hidden" name="quantity" value="${escapeHtml(t.quantities[0]!.id)}">${t.units[0] ? `<input type="hidden" name="unit" value="${escapeHtml(t.units[0].id)}">` : ''}<input type="hidden" name="location" value="${escapeHtml(pair(t.locations[0]!.on, t.locations[0]!.id))}"><input type="hidden" name="costing" value="withCost"><input type="hidden" name="costObjectLink" value="record"><button>Review recording part costs in each ${escapeHtml(t.label)}'s profit</button></fieldset></form>`
-        : `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label>${t.costings.includes('withCost') ? `<label>Cost <select name="costing"><option value="quantityOnly">Quantity only</option><option value="withCost">Charge each slip to the record at moving average cost</option></select></label>${t.recordsCost ? `<label><input type="checkbox" name="costObjectLink" value="record"> Record part costs in each ${escapeHtml(t.label)}'s profit (with cost only)</label>` : ''}<p>Taken when a person presses Take.</p>` : '<p>Taken when a person presses Take; quantity only.</p>'}${lineStockTakeInChoices(t)}${lineStockHoldChoices(t)}<button>Review lines take stock</button></fieldset></form>`,
+      // RETURN-PART-2: or only that part of a slip can come back.
+      t.adds !== undefined
+        ? `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><input type="hidden" name="item" value="${escapeHtml(t.items[0]!.id)}"><input type="hidden" name="quantity" value="${escapeHtml(t.quantities[0]!.id)}">${t.units[0] ? `<input type="hidden" name="unit" value="${escapeHtml(t.units[0].id)}">` : ''}<input type="hidden" name="location" value="${escapeHtml(pair(t.locations[0]!.on, t.locations[0]!.id))}"><input type="hidden" name="costing" value="${t.costings[0]!}">${t.adds === 'partReturns' ? '<input type="hidden" name="partReturns" value="1"><button>Review putting back part of a slip</button>' : `<input type="hidden" name="costObjectLink" value="record"><button>Review recording part costs in each ${escapeHtml(t.label)}'s profit</button>`}</fieldset></form>`
+        : `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label>${t.enteredQuantities.length && t.enteredUnits.length ? `<label>Entered in another unit: how many <select name="enteredQuantity"><option value="">Stock unit only</option>${options(t.enteredQuantities.map((c) => [c.id, c.label]))}</select></label><label>Entered unit <select name="enteredUnit"><option value="">Stock unit only</option>${options(t.enteredUnits.map((c) => [c.id, c.label]))}</select></label>` : ''}${t.costings.includes('withCost') ? `<label>Cost <select name="costing"><option value="quantityOnly">Quantity only</option><option value="withCost">Charge each slip to the record at moving average cost</option></select></label>${t.recordsCost ? `<label><input type="checkbox" name="costObjectLink" value="record"> Record part costs in each ${escapeHtml(t.label)}'s profit (with cost only)</label>` : ''}<p>Taken when a person presses Take.</p>` : '<p>Taken when a person presses Take; quantity only.</p>'}<label><input type="checkbox" name="partReturns" value="1" checked> Part of a slip can come back</label>${lineStockTakeInChoices(t)}${lineStockHoldChoices(t)}<button>Review lines take stock</button></fieldset></form>`,
     )
     .join('');
 }
@@ -5656,8 +5870,13 @@ export function lineStockSubmission(form: CustomizeScreenSubmission) {
   const takeIn = ticked('take_in');
   const takeEarly = ticked('take_early');
   const holdEarly = ticked('hold_early');
+  const enteredQuantity = String(form.enteredQuantity ?? '');
+  const enteredUnit = String(form.enteredUnit ?? '');
   return {
     kind: 'declareLineStock',
+    ...((enteredQuantity || enteredUnit) && {
+      enteredUnits: { quantity: enteredQuantity, unit: enteredUnit },
+    }),
     ...((costing === 'withCost' || costing === 'quantityOnly') && {
       costing,
     }),
@@ -5680,6 +5899,7 @@ export function lineStockSubmission(form: CustomizeScreenSubmission) {
     ...(form.costObjectLink === 'record' && {
       costObjectLink: 'record' as const,
     }),
+    ...(form.partReturns === '1' && { partReturns: true as const }),
   };
 }
 
@@ -5999,7 +6219,7 @@ function bookingSlotStockForms(targets: readonly SlotStockTarget[]): string {
         `<label>${escapeHtml(label)} <select name="${name}" required><option value="">Choose a link of the ${escapeHtml(t.resourceLabel)}</option>${of.map((l) => `<option value="${escapeHtml(l.id)}"${l.id === chosen ? ' selected' : ''}>${escapeHtml(l.label)}</option>`).join('')}</select></label>`;
       const link = t.problem
         ? `<fieldset class="panel">${legend}<p>${escapeHtml(t.problem)}</p></fieldset>`
-        : `<form method="post"><fieldset class="panel">${legend}<p>${escapeHtml(slotStockSentence(t))}</p>${head}<input type="hidden" name="stockAction" value="linkStock">${pick('Which item it is in stock', 'stockItem', t.items, t.linked?.item)}${pick('Where it sits when it is available', 'stockLocation', t.locations, t.linked?.location)}${pick('Where it is when it is out', 'stockOutLocation', t.locations, t.linked?.outLocation)}<button>Review stock moved</button></fieldset></form>`;
+        : `<form method="post"><fieldset class="panel">${legend}<p>${escapeHtml(slotStockSentence(t))}</p>${head}<input type="hidden" name="stockAction" value="linkStock">${pick('Which item it is in stock', 'stockItem', t.items, t.linked?.item)}${pick('Where it sits when it is available', 'stockLocation', t.locations, t.linked?.location)}${pick('Where it is when it is out', 'stockOutLocation', t.locations, t.linked?.outLocation)}<label>Its own number, for an item followed by lot or serial number <select name="stockNumber">${t.numbers.map((f) => `<option value="${escapeHtml(f.id)}"${f.id === (t.linked?.trackingNumber ?? t.numbers[0]?.id) ? ' selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}</select></label><button>Review stock moved</button></fieldset></form>`;
       const stop = t.linked
         ? `<form method="post"><fieldset class="panel"><legend>Stop moving stock with ${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}</legend><p>Hand over and Return stay, and move no stock. This cannot go live while a ${escapeHtml(t.resourceLabel)} is handed over: return it first.</p>${head}<input type="hidden" name="stockAction" value="unlinkStock"><button>Review removal</button></fieldset></form>`
         : '';

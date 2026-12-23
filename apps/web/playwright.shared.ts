@@ -41,6 +41,15 @@ export const surfacesBrowserSpecs =
   /(?:^|\/)(?:customer-defaults|declared-list|order-entry|planner-map|dispatch-day)\.spec\.ts$/u;
 
 /**
+ * BATCH-258: the purchase, supplier bill and price list specs; every one also
+ * matches the operations rule. The operations job took 14 to 16.5 of its 20
+ * minutes and was cut off once on a slow machine, one second after its last
+ * test passed (run 51245461750). These four files are about half of it.
+ */
+export const purchasingBrowserSpecs =
+  /(?:purchase|payable|price-list)[^/]*\.spec\.ts$/u;
+
+/**
  * What the operations job leaves to the composed and inventory jobs: the
  * union of the two rules above, as one pattern.
  */

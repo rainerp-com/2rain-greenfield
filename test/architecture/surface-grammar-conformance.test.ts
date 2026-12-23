@@ -1,4 +1,6 @@
 import { withoutInventoryValuation } from '../helpers/without-inventory-valuation.js';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
+import { STOCK_NUMBERS_SURFACE_READER } from '../../packages/canonical-model/src/stock-numbers.js';
 import assert from 'node:assert/strict';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../packages/canonical-model/src/surface-workspace.js';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -240,7 +242,9 @@ test('compiler-produced fixtures cover all five archetypes, required slots, focu
 });
 
 test('STOCK-COUNTS: the reader floor follows the workflow without editor defaults', () => {
-  const withoutLineDefaults = composedApplicationWithInventory() as {
+  const withoutLineDefaults = withoutNumberInputs(
+    composedApplicationWithInventory(),
+  ) as {
     surfaces: { documentEditor?: { lineCreateValues?: unknown } }[];
   };
   for (const { documentEditor } of withoutLineDefaults.surfaces) {
@@ -321,8 +325,16 @@ test('compiled navigation stays flat within budget and groups mounted modules be
     [],
   );
 
+  // LOT-SERIAL-2: Tasks that take lot or serial numbers need a later rung of
+  // their own, so the older floors are read without them.
+  assert.equal(
+    compiledSurfaceManifest(
+      compileDefinition(composedApplicationWithInventory()),
+    ).requiredRuntimeCapability.minimumVersion,
+    STOCK_NUMBERS_SURFACE_READER,
+  );
   const groupedManifest = compiledSurfaceManifest(
-    compileDefinition(composedApplicationWithInventory()),
+    compileDefinition(withoutNumberInputs(composedApplicationWithInventory())),
   );
   const grouped = groupedManifest.navigation;
   assert.ok(grouped);
@@ -392,7 +404,9 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   const floorWithout = (counterSales: boolean) => {
     // The bill comparison displays empty amounts, which independently needs reader 23.
     const source = withoutStockCountWorkflow(
-      withoutStatedTotal(composedApplicationWithInventory()),
+      withoutStatedTotal(
+        withoutNumberInputs(composedApplicationWithInventory()),
+      ),
     ) as {
       surfaces: Array<{
         documentEditor?: Record<

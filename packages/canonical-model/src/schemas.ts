@@ -740,6 +740,9 @@ const authoredRelationDefinition = normalizedRelationDefinition.extend({
 });
 
 const stateDefinition = z.strictObject({
+  // BOOKED-STAGES-1: the owner says a record is not edited in this state.
+  // Absent stays absent, so every existing state keeps its bytes.
+  editing: z.literal('locked').optional(),
   kind: z.literal('stateDefinition'),
   label: LabelSchema,
   orderKey: boundedOrderKey,
@@ -985,6 +988,15 @@ const compositionInputPresentation = z.discriminatedUnion('kind', [
       .optional(),
   }),
   z.strictObject({ kind: z.literal('derived'), column: compositionTaskColumn }),
+  // LOT-SERIAL-2: one row's lot or serial numbers (stock-numbers.ts). They add
+  // up to the row's `quantity` input; typed without a `location`, chosen from
+  // what is on hand there with one.
+  z.strictObject({
+    kind: z.literal('stockNumbers'),
+    quantity: CanonicalIdSchema,
+    item: compositionValue,
+    location: compositionValue.optional(),
+  }),
 ]);
 /**
  * Which records a picker may offer: those an active record of another entity
@@ -3701,6 +3713,26 @@ export const DocumentsProjectionSchema = z
       })
       .optional(),
     categories: z.array(DocumentCategoryDefinitionSchema).max(128),
+    // BOOKED-STAGES-1: a document to sign that is made only in the stages the
+    // waiting action leaves, because the owner locked them. Absent otherwise.
+    signingStages: z
+      .array(
+        z.strictObject({
+          templateId: CanonicalIdSchema,
+          stateFieldId: CanonicalIdSchema,
+          states: z
+            .array(
+              z.strictObject({
+                stateId: CanonicalIdSchema,
+                label: LabelSchema,
+              }),
+            )
+            .min(1),
+        }),
+      )
+      .min(1)
+      .max(128)
+      .optional(),
     bindings: z
       .array(
         z.strictObject({
@@ -3935,6 +3967,9 @@ const staffRoles = z
           .refine((ids) => new Set(ids).size === ids.length),
       ]),
       manageStaff: z.boolean(),
+      // SHARED-NAMES-1: absent means unchanged, so existing roles keep their
+      // bytes and their version (shared-names.ts).
+      sharedNames: z.literal(true).optional(),
     }),
   )
   .min(1)
@@ -3944,6 +3979,15 @@ const staffRoles = z
     {
       message: 'Staff role keys must be unique',
     },
+  )
+  .refine(
+    (roles) =>
+      roles.every(
+        (role) =>
+          role.sharedNames === undefined ||
+          role.applicationPermissions !== 'all',
+      ),
+    { message: 'Only a role made of selected permissions sees shared names' },
   )
   .optional();
 
