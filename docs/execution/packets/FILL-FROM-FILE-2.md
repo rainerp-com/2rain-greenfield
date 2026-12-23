@@ -1,7 +1,7 @@
 # FILL-FROM-FILE-2 — "Fill from file" on owner-built forms and pop-ups: the assistant proposes, a person saves
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
 Lane 2026-12-22, `packet/FILL-FROM-FILE-2` from BATCH-251L; round 2 merged BATCH-253 `3fe4ec9f6` and older-controls-254 `a970f63e3`. Tier: Critical (what a file can put on a form).
 No migration. No permission or grant added or widened. Surface reader rung 147 (`LAYOUT_FILL_SURFACE_READER`) and shard 221, numbered by BATCH-255.
 

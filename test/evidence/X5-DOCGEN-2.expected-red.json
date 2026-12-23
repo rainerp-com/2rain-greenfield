@@ -33,6 +33,11 @@
           "file": "test/postgres/docgen-bill.test.ts",
           "name": "D5, A7: an amount changed after billing holds the invoice; the next press re-drafts it at the new amount; once issued the line cannot be changed",
           "expected": "a stale draft must not issue at the old amount"
+        },
+        {
+          "file": "test/postgres/docgen-bill.test.ts",
+          "name": "D15b: Kind blanked after billing: the press refuses by name and the line stays on its draft, which does not issue until it is corrected",
+          "expected": "a draft with a refused line must not issue"
         }
       ]
     },

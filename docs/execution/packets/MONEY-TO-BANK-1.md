@@ -1,7 +1,7 @@
 # MONEY-TO-BANK-1 — Customers' money reaches the bank, and a person picks the account money moves through
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
 Branch `packet/MONEY-TO-BANK-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older-controls-254` and `packet/THREE-IN-ONE-1` daac0dec8. Migration **0238** (number of BATCH-255). No permission, role grant, change kind, dependency or limit added.
 
 ## Start

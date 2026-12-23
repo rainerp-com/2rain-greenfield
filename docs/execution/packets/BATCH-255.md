@@ -1,7 +1,7 @@
 # BATCH-255 — eight finished pieces joined onto batch 254
 
 Status: BUILT (eight pieces joined; the pull request's full run is the gate)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
 Branch `packet/BATCH-255` from `origin/packet/BATCH-254` `edb78fc6e`, merged once more at `abe1ec436`, `27350d567`, `a7000a33c` and `66bd5ac12`. Integrator lane: no new feature. No permission, role or grant is added by any piece. Critical: migrations 0237 to 0239, money (invoicing, billing, bank accounts), what a file or the assistant may put on a form. Stops: none.
 
 ## Merges, each its own commit
@@ -28,10 +28,10 @@ Branch `packet/BATCH-255` from `origin/packet/BATCH-254` `edb78fc6e`, merged onc
 - Two unit files stood twice in the lists and three shards were over budget; the architecture suite found both.
 
 ## Gates
-The lane stopped after the last join without writing down its runs, so none is claimed here. The orchestrator merged `a7000a33c` and ran: production build, `regen-shared --check`, repository-hygiene 13/13, test-reachability 25/25, `customize-open` 3/3. The pull request's full run is the gate for everything else.
+The lane stopped after the last join without writing down its runs, so none is claimed here. The orchestrator merged `a7000a33c` and ran: production build, `regen-shared --check`, repository-hygiene 13/13, test-reachability 25/25, `customize-open` 3/3. Full run 51199509367 on `c5f85bb9f`: 278 jobs green. After it only records, five control entries and one test pattern changed (`customer-price-form`, named by CodeQL); the pull request's last run covers them.
 
 ## Controls for GitHub
-157 new or re-pointed since batch 254: FILL-FROM-FILE-2 50, PRICED-SUPPLY-1 21, BILLING-FOLLOWUPS-1 19, CONTRACT-DRAFT-1 15, MONEY-TO-BANK-1 10, HOURS-TO-BILL-1 9, RATE-CARD-1 8, THREE-IN-ONE-1 8, BATCH-255 4 of its own, 13 older ones.
+157 new or re-pointed since batch 254: FILL-FROM-FILE-2 50, PRICED-SUPPLY-1 21, BILLING-FOLLOWUPS-1 19, CONTRACT-DRAFT-1 15, MONEY-TO-BANK-1 10, HOURS-TO-BILL-1 9, RATE-CARD-1 8, THREE-IN-ONE-1 8, BATCH-255 4 of its own, 13 older ones; one unchanged one ran with them. Run 51193747965 on `a30788930`: 152 red and restored, six not as declared. Five are corrected and red and restored here: three rate mutations also stop the join's own total test, `docgen2-line-revision-unfenced` also D15b, and `htb-time-without-the-right` is judged by its own test alone (the later ones fail only because it leaves a clock running). The four changed by the join review are red and restored in 51199256279. **`tio-rental-billed-agreed-time` is not proven on this tree:** the journey types "two days from now" twice, and when the minute changes between them the bill is refused before the declared reason. The cure is COST-MANY-1's, joined in batch 256, where it is red for its reason (51186764115).
 
 ## Not verified
 The lane's own database and browser runs (not written down). No person has clicked the join.

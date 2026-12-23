@@ -1,7 +1,7 @@
 # THREE-IN-ONE-1 — One configured company sells from stock, repairs and rents, on owner-built record types only
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
 Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older-controls-254`; since round 1 also `packet/RATE-CARD-1` c5c473640, its fixed tip (merged for the rates). This packet itself is tests and test data only: no product code, migration, reader rung, permission kind, grant, dependency or limit changed. Shards 223, 224, 227 to 229 and 233 to 236 (BATCH-255).
 
 ## Start

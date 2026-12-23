@@ -1,7 +1,7 @@
 # BILLING-FOLLOWUPS-1 — a rolled-back fee no longer stops time; no day is billed twice, whatever order rules change in; quantities refused in words
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
 Branch `packet/BILLING-FOLLOWUPS-1`, with `packet/BATCH-253` `3fe4ec9f6` and `claude/older-controls-254` `a970f63e3` merged in. Money: Critical. No new permission or grant, no reader rung, no new setting. Stops: none.
 **Migration `0239_billing_line_covers.sql`** (BATCH-255); no control points at it, the number stands only in `docs/design-notes/BILLING-1-s3b.md` and here.
 
