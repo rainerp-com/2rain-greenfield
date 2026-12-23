@@ -73,8 +73,15 @@ async function openWorld() {
     buyer,
     async (v) => [v.tenantId, v.environmentId, v.principalId],
   );
-  /** Gives the second person a role of their own holding these rights. */
-  const give = async (...grants: readonly (readonly [string, string])[]) => {
+  const managerId = await world.runtime.entry.run(
+    manager,
+    async (v) => v.principalId,
+  );
+  /** Gives one person a role of their own holding these rights. */
+  const giveTo = async (
+    principalId: string,
+    ...grants: readonly (readonly [string, string])[]
+  ) => {
     const roleId = randomUUID();
     await admin.query(
       `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
@@ -90,9 +97,18 @@ async function openWorld() {
     await admin.query(
       `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
        VALUES ($1,$2,$3,$4,$5,$6)`,
-      [tenantId, environmentId, randomUUID(), buyerId, roleId, COMPANY],
+      [tenantId, environmentId, randomUUID(), principalId, roleId, COMPANY],
     );
   };
+  const give = (...grants: readonly (readonly [string, string])[]) =>
+    giveTo(buyerId, ...grants);
+  // The demo's shared roles let both people read every custom record: the
+  // first keeps that right through a role of their own, the second loses it.
+  await admin.query(
+    'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id=$1 AND revoked_at IS NULL',
+    [VISIT_READ],
+  );
+  await giveTo(managerId, [VISIT_READ, visitId]);
   // The approver: may approve both actions and read their records. Whether
   // they may read a Visit is what O5 turns on.
   await give(
@@ -251,6 +267,20 @@ test('O5: an approver who may not read the visit is told that there is one, with
   assert.equal(readsVisits, false, 'this test runs first');
   const visit = await w.visit('Secret-O5');
   const delivery = await w.source(D, 'D-O5', visit);
+  assert.equal(
+    await w.world.runtime.entry.run(buyer, (view) =>
+      recordDisplayName(
+        view,
+        readCompiledSurfaceManifest(view).surfaces,
+        w.world.runtime,
+        visitId,
+        visit,
+        COMPANY,
+      ),
+    ),
+    null,
+    'the approver may read the visit after all',
+  );
   const asked = await w.ask(D, delivery);
   const outcome = await w.decide(asked, 'APPROVED');
   assert.equal(
