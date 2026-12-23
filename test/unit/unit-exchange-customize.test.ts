@@ -35,6 +35,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import {
+  bookedRecordSentences,
   draftBookedRecord,
   matchesBookedRecord,
 } from '../../packages/customization/src/booked-record-draft.js';
@@ -49,6 +50,10 @@ import {
   renderCustomizeScreen,
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
+import {
+  staffDesignChoice,
+  staffDesignControls,
+} from '../../apps/web/src/staff-design-screen.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
 
@@ -422,4 +427,42 @@ test('the Builder designs carry the choice, and each is read back only as drafte
       'exchange' in choice,
     );
   }
+});
+
+test('BATCH-259: a booked record with stock, stages and amounts can allow the exchange too', () => {
+  const choice = {
+    label: 'Visit',
+    customer: { target: `${ns}entity.party`, label: 'Customer' },
+    booked: { newLabel: 'Tool' },
+    stock: { itemLink: 'Stock item', homeLink: 'Kept at', outLink: 'Out at' },
+    stages: true as const,
+    amounts: ['Agreed price'],
+    exchange: true as const,
+  };
+  const change = preparePatchForRecording(draftBookedRecord(base, choice));
+  assert.ok(matchesBookedRecord(base, change));
+  assert.ok(change.kind === 'changeSet');
+  const made = apply(change.patches);
+  const swap = op(made);
+  assert.ok(swap.booking.stock, 'its exchange moves stock as its hand-over');
+  // It breaks down after the stages in which a booking may be made.
+  assert.equal(swap.precondition, undefined);
+  release(made);
+  const words = bookedRecordSentences(base, choice).join('\n');
+  assert.match(
+    words,
+    /in stock the first one goes back to where it left from/u,
+  );
+  assert.doesNotMatch(words, /This does not move stock/u);
+  // The signed-in form asks for exactly this, and reads it back.
+  const form = {
+    previewBase: 'a'.repeat(64),
+    ...Object.fromEntries(
+      staffDesignControls({ kind: 'bookedRecord', ...choice }),
+    ),
+  };
+  assert.deepEqual(staffDesignChoice(form), {
+    kind: 'bookedRecord',
+    ...choice,
+  });
 });

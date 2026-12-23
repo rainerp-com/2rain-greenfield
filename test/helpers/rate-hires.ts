@@ -62,6 +62,8 @@ export interface HireRule {
   /** Its price rule goes live in a release of its own, which `remake`
    * rolls back. Never for the first type, whose rule brings the invoice. */
   readonly later?: true;
+  /** UNIT-EXCHANGE-1: a tool that is out can be exchanged for another. */
+  readonly exchanges?: true;
 }
 /** Billed for its agreed time, times the units it states. */
 export const UNITS = { local: 'custom_unit_orders', tools: '' } as const;
@@ -170,6 +172,7 @@ async function openHires(
             label: type.label,
             customer: { target: NS + 'entity.party', label: 'Customer' },
             booked: { newLabel: type.tools },
+            ...(type.exchanges && { exchange: true as const }),
           }),
         );
         const rule: PriceRuleChoice = {
@@ -309,6 +312,19 @@ async function openHires(
     const { first, second } = drafts(types);
     await ship(first);
     await ship(second);
+    // The right to exchange is given by name: here to whoever may hand over.
+    for (const type of types.filter(({ exchanges }) => exchanges)) {
+      const { rowCount } = await pool.query(
+        `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+         SELECT tenant_id,environment_id,role_id,$2,resource_id FROM platform.current_policy_permission_grants
+          WHERE permission_id=$1 AND revoked_at IS NULL`,
+        [
+          `${NS}permission.${type.local}_update`,
+          `${NS}permission.${type.local}_${slotOf(type)}_exchange`,
+        ],
+      );
+      assert.ok(rowCount, 'nobody may hand over');
+    }
     // Booking's decision clock, held by the test.
     const startClock = async (at: Date) => {
       await pool.query(
@@ -445,11 +461,13 @@ async function openHires(
         booked = agreedDays,
         late = 0,
       ) => {
-        const unit = await create(`custom_${slotOf(type)}_create`, {
-          legalEntityId: COMPANY,
-          relations: {},
-          values: { [`${NS}field.custom_${slotOf(type)}_name`]: 'One' },
-        });
+        const tool = (name: string) =>
+          create(`custom_${slotOf(type)}_create`, {
+            legalEntityId: COMPANY,
+            relations: {},
+            values: { [`${NS}field.custom_${slotOf(type)}_name`]: name },
+          });
+        const unit = await tool('One');
         await clock(instant(starts) - HOUR);
         const held = await step('hold', {
           resourceId: unit,
@@ -466,16 +484,26 @@ async function openHires(
         });
         const confirmed = await step('confirm', ref(held));
         await clock(instant(starts) + late);
-        const started = await step('start', {
+        let latest = await step('start', {
           ...ref(confirmed),
           reason: null,
         });
         const back = async (length: number) => {
           await clock(instant(starts) + late + length);
-          await step('return', { ...ref(started), reason: null });
+          await step('return', { ...ref(latest), reason: null });
+        };
+        /** Another tool from then on, in the same booking. */
+        const exchange = async (length: number) => {
+          const replacementResourceId = await tool('Another');
+          await clock(instant(starts) + late + length);
+          latest = await step('exchange', {
+            ...ref(latest),
+            replacementResourceId,
+            reason: null,
+          });
         };
         if (length !== null) await back(length);
-        return back;
+        return Object.assign(back, { exchange });
       };
       /** Another agreed end, as the record's own form changes it. */
       const extend = async (days: number) => {
