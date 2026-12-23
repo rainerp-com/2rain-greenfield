@@ -814,8 +814,8 @@
       "name": "be-customer-cancel-keeps",
       "file": "db/migrations/0238_record_holds.sql",
       "claim": "An answer that cancels the record lets go of what it has.",
-      "original": "holder_type, holder, operation, ends); END $$;",
-      "replacement": "holder_type, holder, operation, false); END $$;",
+      "original": "holder_type, holder, operation, ends);",
+      "replacement": "holder_type, holder, operation, false);",
       "test": {
         "files": ["test/postgres/booking-edges-customer.test.ts"],
         "namePattern": "a job whose customer answers still has its unit, and lets go of it when the answer cancels the job"
