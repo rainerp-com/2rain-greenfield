@@ -1,8 +1,8 @@
 # INVOICE-WORDS-1 — An invoice drafted from other records says what is billed, and a person may correct those words
 
-Status: IN PROGRESS (review round 3, part 1 done; the join with RETURN-CREDIT-1 is next)
+Status: IN PROGRESS (review round 4: gates of the joined tree still running)
 CI tier: pending full
-Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 e1a45e308, and with it BILL-TAKEN-1 and packet/BATCH-260 84079231a (PART-FOR-JOB-1 and TOTALS-SHOWN-1 included); RETURN-CREDIT-1's round 4 is not in it. Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung 179, above every family there (176 to 178 are RETURN-CREDIT-1's); shards 271 and 272, provisional.
+Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 @@RC@@ (BILL-TAKEN-1 included) and packet/BATCH-260 bbdf07244. Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung **184**: 180 is FREIGHT-COST-1's and 181 to 183 become RETURN-CREDIT-1's at the join in batch 261 (here they are still 176 to 178). Shards 271 and 272, provisional.
 
 ## What existed, what was missing, what this builds
 - Existed: a drafted line carried text only from a declared `copy`, which neither the Customize form nor the AI drafter could declare; Bill time and rated charges wrote their own. Issue compared only the line's revision, so any edit was refused, by its key alone.
@@ -36,6 +36,9 @@ Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 e1a45e308, and with it
 - **The same harm by another way, found by that test:** an exchanged unit leaves the hire's own record as it was. The service-use provider answers whether the same thing is still out since the line was drafted (`serviceUseSameThings`, from `booking_owner_usage`; no migration, no right). A return keeps the words.
 - **A changed link** has its own test by a real action with history (`invoice-words-other-link`), red when links leave the comparison.
 
+## Review round 4 (ACCEPT of part 1 at c20747de6; the join reads right), a finishing lane, no new behaviour
+- The order of reasons at Issue is confirmed: what a person did to the invoice, then a stage, then a source that moved. Two tests more in `bill-stages`: a line edited by hand, and a changed customer, each together with a cancelled order, read on the page and followed to an issued invoice. The product needed no change.
+
 ## Decisions, one line each
 - Only buttons with words name their drafts, so older designs, and "Bill what was taken", behave as before.
 - Two texts named alike are suggested as words only when one is the first text of its line; two "Serial" fields are not.
@@ -48,18 +51,18 @@ Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 e1a45e308, and with it
 - Bill time names the first and last day only: a middle day that moves keeps the words. Where a button does write words, a typed addition that only another text of the record contradicts stays.
 - Words stay when only the header of the billed row, or the name of the product it links to, was changed: the billed row is what is compared.
 - Drafts of Bill time, Generate charges and Bill what was taken still have no name before their number.
-- The customer and currency of an invoice cannot be changed on the pages, so that refusal has no page test.
-- An earned day that stands on the record's header, not its line, is not compared when words are kept.
-- "Type the words on the draft" is still said for a line whose typed words were kept.
+- The customer and currency of an invoice cannot be changed on the pages: the test of that refusal writes the customer in the database.
+- An earned day that stands on the record's header, not its line, is not compared when words are kept. "Type the words on the draft" is still said for a line whose typed words were kept.
+- Two bookings on one hire, the first cancelled after the draft, at the same quantity: the words about it stay (a follow-up).
+- A booking for a class that gets its unit after the draft reads as another unit: words quoted, not lost. Two items of one name and no code are not told apart by Bill lines and Collect.
 
 ## Controls (`test/evidence/INVOICE-WORDS-1.expected-red.json`, 29)
-- **New in round 3, 4 of 4 red for their own reason and restored:** `invoice-words-rates-name-nothing`, `-exchanged-unit`, `-another-link`, `-slip-names-nothing`. Run again red, because their code or tests moved: `-silent-button-cannot-tell`, `-taken-line-by-its-slip`, `-taken-off-said-truly`.
-- Round 2 (11 red and restored): `-stage-is-no-change`, `-list-says-the-notes`, `-unique-name-not-given`, `-correction-not-lost`, `-carried-words-still-typed`, `-other-numbers-same-amount`, `-unreadable-name`, `-corrected-is-not-touched`, `-kept-for-the-same-claim-only` and the last two named above. Not run since: `-amount-is-a-claim`, `-every-revision-told`, `-removed-line-said`, `-line-named-to-readers-only`, `-rule-reads-it`, `-sentence-on-the-page`, `-reader-rung`, `-field-filled-once`, `-fresh-when-the-button-says-another`, `-a-copy-is-a-claim`, `-name-in-its-own-field`.
+- **Round 4, on the joined tree:** @@CONTROLS@@
+- Rounds 2 and 3, red and restored: `-rates-name-nothing`, `-exchanged-unit`, `-another-link`, `-slip-names-nothing`, `-silent-button-cannot-tell`, `-taken-line-by-its-slip`, `-taken-off-said-truly`, `-stage-is-no-change`, `-list-says-the-notes`, `-unique-name-not-given`, `-correction-not-lost`, `-carried-words-still-typed`, `-other-numbers-same-amount`, `-unreadable-name`, `-corrected-is-not-touched`, `-kept-for-the-same-claim-only`. Each control has now run red at least once.
 
-## Gates of round 3, part 1 (sandbox PostgreSQL 16, Node 22.22.2)
-- PostgreSQL, 0 failed: `invoice-words` 18, `-rates` 1 (new, 120 MB), `-other-link` 1 (new), `-charges` 1, `-link` 1, `bill-taken` 23, `-credits` 12, `time-billing` 12, `ready-to-bill` 13. Unit `invoice-words` 13. `tsc`, eslint, prettier, `regen-shared --check` clean.
-- Red first on the reviewed code: `invoice-words-rates`, for the review's reason, and for the exchanged unit.
-- **Not run:** hosted CI, the full matrix. Round 2's gates (20 files, 104 tests, 0 failed at 8555b7f45; unit part 1 whole, 1,163) are in this file's history.
+## Gates of round 4, on the joined tree (sandbox PostgreSQL 16 en_US.UTF-8, Node 22.22.2)
+@@GATES@@
+- **Not run:** hosted CI, the full matrix. The gates of rounds 1 to 3 are in this file's history.
 
 ## The join (review round 3, part 2)
 - **Migration:** this branch's copy `0255_supplied_quantity_claims.sql` is deleted; RETURN-CREDIT-1's 0261 is the one. Database snapshots are RETURN-CREDIT-1's, unchanged.
@@ -67,7 +70,7 @@ Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 e1a45e308, and with it
 - `asDrafted` gets the real `suppliedClaims`: a line with corrected words still stands on its draft for Cancel, the unbilled list and Issue.
 - **A merge against a press**, on two connections and in both orders, both waiting for the customer: no circle; the press drafts, the merge asks to be looked at again (`merge-owed`). `lineBillingMember` takes `{ total, states, words }`; `draftLineBilling` the stages, then the words.
 - Two controls re-pointed at moved text: `bls-refusal-reason-hidden`, `taken-line-total-listed`; `bill-stages`' test of a line taken off by hand expects this packet's sentence, as BATCH-260-NOTES rules.
-- **For the integrator:** a write that raises a billed line's revision without a change document (a refresh of stored totals) makes Issue refuse corrected words, and costs typed ones, quoted, where the button names nothing. READ the reader list again after the next join: 169 is gone, 179 was promised to SERVICE-DUE-1.
+- **For the integrator:** a write that raises a billed line's revision without a change document (a refresh of stored totals) makes Issue refuse corrected words, and costs typed ones, quoted, where the button names nothing. Look at the readers by hand at the join in 261: no git conflict shows two alike.
 
 ## Test it yourself
 1. In Customize, "Bill lines on an invoice": choose an order type and leave "Words on the invoice line" as filled in. Read the preview, approve, go live.
