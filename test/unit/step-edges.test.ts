@@ -289,6 +289,28 @@ test('a list takes every engine’s key, sorted, whatever the order of its steps
   assert.equal(keys(['Bill work order']).creates, false);
   assert.deepEqual([...all.engines].sort(), all.engines);
   assert.deepEqual(keys([...labels].reverse()), all);
+  // SERVICE-DUE-1: the key of what is due again is taken here too, before any
+  // row, as its own button takes it.
+  const due = stepKeyTexts(
+    authored.documentGenerations as never,
+    operations as never,
+    { relations: [] },
+    { tenantId: 't', environmentId: 'e' },
+    [acts('Raise sale')],
+    {
+      readings: [],
+      rules: [
+        {
+          done: { relationId: 'made for' },
+          followUp: { operationIds: [buttonOf(authored, 'Raise sale')] },
+        },
+      ],
+    } as never,
+  );
+  assert.ok(
+    due.engines.includes('northstar.due:t|e|c|made for|record of Raise sale'),
+    'a list takes the key of a due job after the rows',
+  );
 });
 
 test('each step has a request of its own, the same one for the same press', () => {

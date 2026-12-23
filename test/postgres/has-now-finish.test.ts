@@ -247,7 +247,7 @@ test('a line and its record pressed at one moment: no deadlock, and a line’s u
   const w = await shared();
   const lineOf = async (hire: string) => {
     const unit = await w.trailer();
-    return booked(w, LINE, 'Line', unit, false, await w.line(hire));
+    return booked(w, LINE, 'Line', unit, false, {}, await w.line(hire));
   };
   const known = await w.hire();
   const line = await lineOf(known);

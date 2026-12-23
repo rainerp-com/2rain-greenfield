@@ -6,6 +6,7 @@ import {
   isReviewedLinkedMove,
   type CompiledLinkedStep,
   isReviewedLinkedAction,
+  reviewedFamily,
   type LinkedStepRefusal,
   staysWhereItIs,
   type ReviewedLinkedAction,
@@ -13,7 +14,6 @@ import {
   type ReviewedLinkedMove,
 } from '../../canonical-model/src/linked-step.js';
 import {
-  entryOfOutcome,
   outcomeActs,
   STEP_CATALOG,
   stepFamily,
@@ -1214,7 +1214,7 @@ export async function prepareLinkedSteps(
     const step = compiled[index]!;
     // LINKED-STEP-MOVE (note §3.2): a move is a module write, not an engine
     // call; nothing is attested. The kinds must agree with the release.
-    if (entryOfOutcome(reviewed.expect)?.family !== stepFamily(step))
+    if (reviewedFamily(reviewed) !== stepFamily(step))
       throw new LinkedStepRefusalError(
         'stale',
         step.stepId,
@@ -1517,8 +1517,10 @@ export async function runLinkedMove(
   // STEPS-1 (d): the step stays undone. The right was asked above all the
   // same: a missing right refuses everything. A record that lets go lets go
   // also then: it goes on, and would have B for ever.
+  // One that is cancelled lets go of all it has, whatever its step is about.
+  const lets = now.does === 'lets' || definition.effect.cancels === true;
   const stays = async (reason: LinkedStepRefusal, message?: string) => {
-    if (now.does === 'lets') await hold('letGo');
+    if (lets) await hold('letGo');
     return undone(reason, message);
   };
   if (reviewed.expect === 'notMoved')
@@ -1530,7 +1532,8 @@ export async function runLinkedMove(
   // longer. One that had it and keeps it has it by this move now, which says
   // the stage an exchanged one takes over. Before B moves, or A's own hold
   // would keep B back.
-  if (now.does !== 'other') await hold(now.does === 'keeps' ? 'took' : 'letGo');
+  if (lets) await hold('letGo');
+  else if (now.does === 'keeps') await hold('took');
   let command: AcceptedMutationCommand | null = null;
   if (reviewed.expect === 'move') {
     try {

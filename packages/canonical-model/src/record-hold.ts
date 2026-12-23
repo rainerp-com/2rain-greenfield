@@ -151,11 +151,6 @@ interface Move {
   readonly label: string;
   /** What the move waits for, by link. */
   readonly waits: ReadonlyMap<string, readonly Wait[]>;
-  readonly step?: {
-    readonly relationId: string;
-    readonly move: string;
-    readonly keeps: boolean;
-  };
   /** FACTS-1: every linked move of the action, in its order. */
   readonly steps: readonly RingStep[];
   readonly id: string;
@@ -227,9 +222,6 @@ function typeOf(revision: unknown, machine: Json): Type {
       retired: !own.length && rows(revision, 'operations').some(isOwn),
       waits,
       steps,
-      ...(steps[0]
-        ? { step: { ...steps[0], keeps: steps[0].keeps === true } }
-        : {}),
     };
   });
   const states = rows(machine, 'states');
@@ -410,14 +402,15 @@ function pairProblem(
   reverse: string | null,
   blocked: ReadonlySet<string>,
 ): MutualWait | null {
+  // Wherever it stands in the action's list: it moves a record once at most.
+  const overLink = (move: Move) =>
+    move.steps.find((one) => one.relationId === link);
   const movedBy = (move: Move) =>
-    move.step?.relationId === link
-      ? b.moves.find((m) => m.id === move.step!.move)
-      : undefined;
+    b.moves.find((m) => m.id === overLink(move)?.move);
   const moves = a.moves.filter((move) => !move.retired);
   const does = (move: Move, step: Move) =>
     stepDoes(
-      { from: step.from, to: step.to, keeps: move.step!.keeps },
+      { from: step.from, to: step.to, keeps: overLink(move)?.keeps },
       move.cancels,
       blocked,
     );
@@ -452,8 +445,16 @@ function pairProblem(
         had: has,
         others: false,
       });
-      if (outcome === 'wrongState') continue;
-      if (outcome === 'move' && waits(step, move.to)) continue;
+      if (
+        outcome === 'wrongState' ||
+        (outcome === 'move' && waits(step, move.to))
+      ) {
+        // STEPS-1: the action goes on without a step that may stay undone. It
+        // takes nothing then, and lets go of what it lets go of.
+        if (overLink(move)?.goesOn)
+          found.push({ move, pair: [move.to, y, it === 'keeps' && has] });
+        continue;
+      }
       found.push({
         move,
         pair: [move.to, outcome === 'move' ? step.to : y, it === 'keeps'],

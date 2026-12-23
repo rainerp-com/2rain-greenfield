@@ -13,7 +13,7 @@
 -- 3. platform.record_hold_write (0264), replaced whole: three places marked GREEN-TAG-1 or finish.
 -- 4. record_hold_answered (0264), replaced whole: a customer's answer can finish a record too.
 --
--- The two new functions are granted to nobody. No table, permission or grant is added, and what a
+-- The three new functions are granted to nobody. No table, permission or grant is added, and what a
 -- release without a step that opens a record does is unchanged.
 
 -- By type and link. `opened`: a step of this release opens records of the type about what the link
@@ -86,6 +86,19 @@ DECLARE machine jsonb; spec jsonb; held jsonb; stage text; h platform.record_hol
     UPDATE platform.record_holds u SET let_go_by = move, let_go_at = statement_timestamp()
       WHERE (u.tenant_id, u.environment_id, u.company_id, u.hold_id) = (t, e, h.company_id, h.hold_id); END LOOP; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.record_hold_finish(uuid, uuid, jsonb, jsonb, text, uuid, text) FROM PUBLIC;
+
+-- Whether the step of this action over this link puts the linked record where it cannot be
+-- booked (`takesOver` in record-holds.ts says the same).
+CREATE FUNCTION north_star_internal.record_hold_puts(app jsonb, move text, link text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM jsonb_array_elements(app->'operations') a, jsonb_array_elements(app->'stateMachines') w,
+      jsonb_array_elements(w->'transitions') x, jsonb_array_elements(coalesce(x->'linkedSteps', '[]')) s,
+      jsonb_array_elements(app->'operations') o, jsonb_array_elements(app->'stateMachines') m, jsonb_array_elements(m->'transitions') y
+    WHERE a->>'operationId' = move AND x->>'transitionId' = a #>> '{effect,transition,targetId}' AND w->>'lifecycle' = 'active'
+      AND s->>'relationId' = link AND s->>'operationKind' = 'move' AND o->>'operationId' = s->>'operationId'
+      AND m->>'lifecycle' = 'active' AND y->>'transitionId' = o #>> '{effect,transition,targetId}'
+      AND y #>> '{toState,targetId}' = ANY (north_star_internal.record_hold_stopped(app, m #>> '{entity,targetId}'))) $$;
+REVOKE ALL ON FUNCTION north_star_internal.record_hold_puts(jsonb, text, text) FROM PUBLIC;
 
 -- Signature, SECURITY DEFINER, grants and revocations of these two stand as 0264 made them.
 CREATE OR REPLACE FUNCTION platform.record_hold_write(r uuid, what text, holder_type text, holder uuid, link text, move text,
@@ -166,12 +179,13 @@ DECLARE
       ELSE SELECT u.unit INTO named FROM north_star_internal.record_unit_now(r, t, e, spec->>'sourceEntityId', opener, opener_link,
         relation->>'targetEntityId', named, false) u; END IF;
       IF opener = holder OR named IS DISTINCT FROM held
-        -- Or a record that was open already (SERVICE-DUE-1), about the very one this move let go
-        -- and that no other record has: it takes that one over and nothing else.
+        -- Or a record that was open already (SERVICE-DUE-1), about the very one this move let go, or
+        -- put where it cannot be booked, and that no other record has: it takes that one over and nothing else.
         OR NOT (EXISTS (SELECT FROM platform.record_creation_occurrences o
             WHERE (o.tenant_id, o.environment_id, o.record_id, o.writer_xid) = (t, e, holder, pg_current_xact_id())
               AND o.kind = 'created' AND o.record_type = holder_type)
-          OR (at_instant IS NOT NULL AND NOT EXISTS (SELECT FROM platform.record_holds u
+          OR ((at_instant IS NOT NULL OR north_star_internal.record_hold_puts(platform.document_app(t, e, r), move, opener_link))
+            AND NOT EXISTS (SELECT FROM platform.record_holds u
             WHERE (u.tenant_id, u.environment_id, u.held_entity, u.held_id) = (t, e, relation->>'targetEntityId', held)
               AND u.let_go_at IS NULL AND u.holder_id NOT IN (holder, opener)
               AND north_star_internal.record_hold_counts(u, storage, north_star_internal.record_hold_stopped(

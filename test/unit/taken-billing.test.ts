@@ -567,6 +567,49 @@ test('with several other amounts the line total is asked for, on every route', (
   );
 });
 
+test('a recorded button without a line total stands in nobody’s way, also where it is the last recorded change', () => {
+  // As the service applies what was saved before, in front of another change:
+  // with the checks of a last change, and the word that all of it is recorded.
+  const base = unbilled([{ label: 'Cost', format: 'money' }]);
+  const target = customizationTargets(
+    normalizeApplicationPackage(base) as never,
+  ).lineBilling!.find((t) => t.taken && t.amount === field('quote'))!;
+  const { member } = draftLineBilling(
+    [target],
+    lineBillingKey(target),
+    'Bill',
+    {},
+    field('charge'),
+  );
+  const lines = { ...(member.target as { lines: object }).lines };
+  delete (lines as { total?: string }).total;
+  const saved = [
+    preparePatchForRecording(
+      CustomizationPatchSchema.parse({
+        ...member,
+        target: { ...member.target, lines },
+      }),
+    ),
+  ];
+  const again = (recorded: boolean) =>
+    applyCustomizationPatches(
+      base as never,
+      saved,
+      undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      recorded,
+    ).status;
+  assert.equal(again(false), 'refused');
+  assert.equal(
+    again(true),
+    'applied',
+    'a company can save no other change any more',
+  );
+});
+
 const approved = (authored: unknown) =>
   renderReleaseDiff({
     diff: { changes: [] } as never,

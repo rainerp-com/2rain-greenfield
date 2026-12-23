@@ -493,6 +493,28 @@ export async function writeOpened(
   );
 }
 
+/** The same where the opened record has it already: its opener lets go. */
+export async function writePassed(
+  client: PoolClient,
+  releaseId: string,
+  openerId: string,
+  { from }: PassedLink,
+  operationId: string,
+): Promise<void> {
+  await asRuntime(client, () =>
+    underAction(client, operationId, () =>
+      writeHold(
+        client,
+        releaseId,
+        'letGo',
+        { entityId: from.entityId, recordId: openerId },
+        from.relationId,
+        operationId,
+      ),
+    ),
+  );
+}
+
 /** The links over which a record that books may have what it books. */
 export const exchangedLinks = (
   catalog: Catalog,

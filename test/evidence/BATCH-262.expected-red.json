@@ -60,8 +60,8 @@
       "name": "batch-262-open-job-takes-nothing",
       "claim": "A unit in repair is never without the record that says so. The mutant only names the job that is open already; the finished check has let go and anybody may press the unit back into service.",
       "file": "packages/postgres-provider/src/opened-records.ts",
-      "original": "      request.already &&\n      (!had ||",
-      "replacement": "      request.already &&\n      (had ||",
+      "original": "    if (request.already) {\n",
+      "replacement": "    if (request.already) continue;\n    if (request.already) {\n",
       "test": {
         "files": ["test/postgres/open-already-takes-over.test.ts"],
         "namePattern": "^(?:a job that is open already has the unit from the moment the check lets it go, and no second one is made)$"
@@ -89,6 +89,294 @@
           "file": "test/postgres/open-already-takes-over.test.ts",
           "name": "a job that is open already has the unit from the moment the check lets it go, and no second one is made",
           "expected": "the step names the open job"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-undone-step-keeps-unit",
+      "claim": "A record that ends lets go also where its step stays undone. The mutant writes nothing then; a closed rent has its loader for ever.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (lets) await hold('letGo');\n    return",
+      "replacement": "    return",
+      "test": {
+        "files": ["test/postgres/lists-meet-holds.test.ts"],
+        "namePattern": "^(?:a rent that ends lets the loader go also where the loader’s own rule keeps it out, and says so)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lists-meet-holds.test.ts",
+          "name": "a rent that ends lets the loader go also where the loader’s own rule keeps it out, and says so",
+          "expected": "a closed rent has its loader for ever"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-refused-take-leaves-hold",
+      "claim": "A step that would take a unit and is refused leaves no hold. The mutant writes the hold before the savepoint; the rent then has a loader nobody handed out.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (mayPass) await client.query('SAVEPOINT linked_move_optional');\n  // In A's transaction and under B's row lock: A has B from here on, or no\n  // longer. One that had it and keeps it has it by this move now, which says\n  // the stage an exchanged one takes over. Before B moves, or A's own hold\n  // would keep B back.\n  if (lets) await hold('letGo');\n  else if (now.does === 'keeps') await hold('took');\n",
+      "replacement": "  // In A's transaction and under B's row lock: A has B from here on, or no\n  // longer. One that had it and keeps it has it by this move now, which says\n  // the stage an exchanged one takes over. Before B moves, or A's own hold\n  // would keep B back.\n  if (lets) await hold('letGo');\n  else if (now.does === 'keeps') await hold('took');\n  if (mayPass) await client.query('SAVEPOINT linked_move_optional');\n",
+      "test": {
+        "files": ["test/postgres/lists-meet-holds.test.ts"],
+        "namePattern": "^(?:a step that takes the loader and stays undone leaves the rent with nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lists-meet-holds.test.ts",
+          "name": "a step that takes the loader and stays undone leaves the rent with nothing",
+          "expected": "a rent has a loader that its step never took"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-list-reads-signed-unit",
+      "claim": "Every step of a list acts on the unit the record has now. The mutant drafts from the one the link was signed for; after an exchange the service is made for the loader that was given back.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      return overHoldLink(view, source, step)\n",
+      "replacement": "      return !step.relationId\n",
+      "test": {
+        "files": ["test/postgres/lists-meet-holds.test.ts"],
+        "namePattern": "^(?:after an exchange every step of the list is about the loader the rent has now, and so are the warnings)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lists-meet-holds.test.ts",
+          "name": "after an exchange every step of the list is about the loader the rent has now, and so are the warnings",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-warns-of-the-first",
+      "claim": "The warnings before a move are those of the unit the record has now. The mutant looks at the one the link was signed for.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          if (step && linked?.target)\n",
+      "replacement": "          if (step && linked?.target && false)\n",
+      "test": {
+        "files": ["test/postgres/lists-meet-holds.test.ts"],
+        "namePattern": "^(?:after an exchange every step of the list is about the loader the rent has now, and so are the warnings)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lists-meet-holds.test.ts",
+          "name": "after an exchange every step of the list is about the loader the rent has now, and so are the warnings",
+          "expected": "the warnings are of the loader that was given back"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-undone-needs-no-right",
+      "claim": "A step that will stay undone still needs the right of the person who presses. The mutant asks for none; somebody who may not do the step is offered the yes.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "        line.outcome === 'wrongState' && line.whenRefused !== 'goOn';\n",
+      "replacement": "        line.outcome === 'wrongState';\n",
+      "test": {
+        "files": ["test/postgres/lists-meet-holds.test.ts"],
+        "namePattern": "^(?:where the step will not be done, the person who presses needs its right all the same)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lists-meet-holds.test.ts",
+          "name": "where the step will not be done, the person who presses needs its right all the same",
+          "expected": "a yes is offered to somebody who may not do the step"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-go-on-keeps-promise",
+      "claim": "A step that may stay undone does not stand for the action’s own wait. The mutant counts it; a visit completes though its job never started.",
+      "file": "packages/canonical-model/src/move-condition.ts",
+      "original": "      step.whenRefused === 'goOn' ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/lists-meet-holds.test.ts"],
+        "namePattern": "^(?:a step that may stay undone keeps no promise: the action’s own wait stands)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/lists-meet-holds.test.ts",
+          "name": "a step that may stay undone keeps no promise: the action’s own wait stands",
+          "expected": "a visit may be completed though its job never started"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-cancel-then-bill",
+      "claim": "A list never bills a record that it has just cancelled. The mutant reads only the stages a button names; “Cancel, then bill” is accepted and can never work.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "                .filter((stage) => !stage.cancelled)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/lists-meet-holds.test.ts"],
+        "namePattern": "^(?:“cancel, then bill the lines” is refused in the design: a cancelled record is not billed)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/lists-meet-holds.test.ts",
+          "name": "“cancel, then bill the lines” is refused in the design: a cancelled record is not billed",
+          "expected": "a bill that can never be drafted is accepted"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-bill-taken-as-step",
+      "claim": "Only the button that bills lines is a step. The mutant takes every billing button; what was taken is then billed by a list nobody tried.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "lines?.kind === 'relation')",
+      "replacement": "lines?.kind)",
+      "test": {
+        "files": ["test/unit/lists-meet-holds.test.ts"],
+        "namePattern": "^(?:only the button that bills lines is a step: not one that bills what was taken, clocked or credited)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/lists-meet-holds.test.ts",
+          "name": "only the button that bills lines is a step: not one that bills what was taken, clocked or credited",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-list-and-opened-record",
+      "claim": "An action does not open a record and make a draft in one list. The mutant lets the compiler accept it; one of the two would be left out without a word.",
+      "file": "packages/canonical-model/src/opened-record.ts",
+      "original": "    if (hasEngineStep(revision, operation))\n",
+      "replacement": "    if (hasEngineStep(revision, operation) && false)\n",
+      "test": {
+        "files": ["test/unit/lists-meet-holds.test.ts"],
+        "namePattern": "^(?:an action that opens a record takes no draft and no clock into its list, by one sentence in the form and the compiler)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/lists-meet-holds.test.ts",
+          "name": "an action that opens a record takes no draft and no clock into its list, by one sentence in the form and the compiler",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-keeps-of-first-step",
+      "claim": "Who has the unit afterwards is said by the step that moves it. The mutant reads the first step over the link, a hand-over; the unit is let go too early.",
+      "file": "packages/postgres-provider/src/record-holds.ts",
+      "original": "            one.operationKind === 'move' && one.relationId === relationId,\n        )?.keeps",
+      "replacement": "            one.relationId === relationId,\n        )?.keeps",
+      "test": {
+        "files": ["test/unit/lists-meet-holds.test.ts"],
+        "namePattern": "^(?:who has the unit after a list is said by the step that moves it, not by the first one over the link)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/lists-meet-holds.test.ts",
+          "name": "who has the unit after a list is said by the step that moves it, not by the first one over the link",
+          "expected": "a hand-over before it lets the unit go"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-stays-of-no-family",
+      "claim": "Whatever a review promises can be confirmed. The mutant asks the catalogue, which does not know the outcomes that leave the unit where it is; the first of two repairs can never finish.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "  isReviewedLinkedMove(step)\n    ? 'move'",
+      "replacement": "  entryOfOutcome(step.expect)?.family === 'move'\n    ? 'move'",
+      "test": {
+        "files": ["test/unit/steps-that-stay.test.ts"],
+        "namePattern": "^(?:whatever a review promises of a step can be confirmed, and only of a step of its own family)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/steps-that-stay.test.ts",
+          "name": "whatever a review promises of a step can be confirmed, and only of a step of its own family",
+          "expected": "“stillHeld”, promised of a move step, on a move step"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-pair-reads-first-step",
+      "claim": "Two records that wait for each other for good are found wherever the step on the unit stands. The mutant reads the first step of the list only; a repair nobody can finish is accepted.",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "original": "    move.steps.find((one) => one.relationId === link);",
+      "replacement": "    move.steps.slice(0, 1).find((one) => one.relationId === link);",
+      "test": {
+        "files": ["test/unit/steps-that-stay.test.ts"],
+        "namePattern": "^(?:two records that wait for each other for good are refused wherever the step on the unit stands in the list)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/steps-that-stay.test.ts",
+          "name": "two records that wait for each other for good are refused wherever the step on the unit stands in the list",
+          "expected": "a repair that nobody can ever finish is accepted"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-own-step-passes-nothing",
+      "claim": "A job that is open already gets the unit also where the check’s own step puts it into repair. The mutant passes on only what was let go of; the finished check keeps the unit for good.",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "original": "        (!link.step && has(request.recordId)) ||",
+      "replacement": "        has(request.recordId) ||",
+      "test": {
+        "files": ["test/postgres/open-already-takes-over.test.ts"],
+        "namePattern": "^(?:a check whose own step puts the unit into repair gives it to the job that is open already)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-already-takes-over.test.ts",
+          "name": "a check whose own step puts the unit into repair gives it to the job that is open already",
+          "expected": "a finished check keeps the unit, and the open job has nothing"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-due-key-after-rows",
+      "claim": "A step that opens a job takes the key of a due job before any row. The mutant takes it after; the step and the button can wait for each other.",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "original": "  if (request.definition.opens)\n    await openBefore(",
+      "replacement": "  if (request.definition.opens && !request.recordId)\n    await openBefore(",
+      "test": {
+        "files": ["test/postgres/open-already-takes-over.test.ts"],
+        "namePattern": "^(?:a step that opens a job waits for the key of a due job before it holds any row, as the button does)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-already-takes-over.test.ts",
+          "name": "a step that opens a job waits for the key of a due job before it holds any row, as the button does",
+          "expected": "the step held a row while it waited for the key"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-cancel-keeps-unit",
+      "claim": "A cancelled record lets go of all it has, whatever its step is about. The mutant asks only what the step does; the cancelled rent keeps its loader.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  const lets = now.does === 'lets' || definition.effect.cancels === true;",
+      "replacement": "  const lets = now.does === 'lets';",
+      "test": {
+        "files": ["test/postgres/lists-meet-holds.test.ts"],
+        "namePattern": "^(?:a cancelled rent lets its loader go, also when the only step of its list is about something else)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lists-meet-holds.test.ts",
+          "name": "a cancelled rent lets its loader go, also when the only step of its list is about something else",
+          "expected": "a cancelled rent keeps its loader"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-recorded-total-asked",
+      "claim": "What BILL-TAKEN-1 asks of a new button is not asked of a recorded one. The mutant asks; a company with such a button could save no other change.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "if (!recorded && checkLinksOnLastChange && patches.length) {",
+      "replacement": "if (checkLinksOnLastChange && patches.length) {",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"],
+        "namePattern": "^(?:a recorded button without a line total stands in nobody’s way, also where it is the last recorded change)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "a recorded button without a line total stands in nobody’s way, also where it is the last recorded change",
+          "expected": "a company can save no other change any more"
         }
       ]
     }

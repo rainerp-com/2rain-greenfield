@@ -24,12 +24,13 @@ export async function booked(
   name: string,
   unit: string,
   stocked = false,
+  links: Readonly<Record<string, string>> = {},
   /** Another way to make the record, or one that is there already. */
   existing?: string,
 ) {
   const id =
     existing ??
-    (await w.world.create(type, { name }, { loader: unit })).recordId;
+    (await w.world.create(type, { name }, { ...links, loader: unit })).recordId;
   /** The record the last press opened. */
   let made: string | null = null;
   const press = async (

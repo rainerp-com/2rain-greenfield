@@ -30,6 +30,7 @@ test('a hire is billed, paid in part and paid in full while its unit is out', as
     'Hire billed',
     await w.trailer(),
     false,
+    {},
     note.id,
   );
   await hire.handOver();
@@ -59,6 +60,7 @@ test('voided, which ends it, only once the unit is back', async () => {
     'Hire voided',
     await w.trailer(),
     false,
+    {},
     note.id,
   );
   await hire.handOver();

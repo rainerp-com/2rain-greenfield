@@ -18,6 +18,10 @@ import type { z } from 'zod';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
+import {
+  dueAgainOf,
+  dueRulesBehind,
+} from '../../canonical-model/src/due-again.js';
 import { linkableBooking } from '../../canonical-model/src/linked-step.js';
 import { stepFamily } from '../../canonical-model/src/step-catalog.js';
 import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
@@ -69,6 +73,7 @@ export function stepKeyTexts(
   storage: Pick<StorageTargetPayloadV1, 'relations'>,
   scope: Scope,
   steps: readonly (ListedStep & { readonly company: string })[],
+  due: ReturnType<typeof dueAgainOf> = { readings: [], rules: [] },
 ): {
   readonly engines: readonly string[];
   readonly sequences: readonly string[];
@@ -86,6 +91,12 @@ export function stepKeyTexts(
     if (!generation) continue;
     const { target, sourceEntityId } = generation;
     const recordId = reviewed.targetRecordId;
+    // SERVICE-DUE-1: a button that does what is due again waits for the last
+    // one under this key (`openFollowUp`), before any row.
+    for (const { done } of dueRulesBehind(due, compiled.operationId))
+      engines.add(
+        `northstar.due:${[...at, company, done.relationId, recordId].join('|')}`,
+      );
     if (target.kind === 'bill' && target.lines.kind === 'relation')
       engines.add(
         `northstar.docgen.bill:${JSON.stringify([
@@ -148,6 +159,7 @@ export async function lockStepKeys(
     // Every step acts in the pressed record's company; one that does not is
     // refused by its own step.
     steps.map((step) => ({ ...step, company })),
+    dueAgainOf(view.projections.surface.payload),
   );
   const take = async (texts: readonly string[]) => {
     for (const text of texts)

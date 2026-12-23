@@ -1041,13 +1041,15 @@ export function applyBookingRule(
 const answeredAll = (steps: readonly BlockStep[]) =>
   steps.map((step) => ({ ...step, answered: step.answered ?? false }));
 /** The owner's word on the step of one action: it says `keeps`, or nothing. */
-function saySteps(authored: Row, answer: StepAnswer) {
+export function saySteps(authored: Row, answer: StepAnswer) {
   for (const machine of authored.stateMachines as Row[]) {
     if (!active(machine) || target(machine.entity) !== answer.entity) continue;
     for (const move of machine.transitions as Row[])
       if (answers({ ...answer, action: String(move.label) }, answer))
         for (const step of (move.linkedSteps ?? []) as Row[]) {
-          if (step.relationId !== answer.link) continue;
+          // STEPS-1: a hand-over over the same link says nothing of it.
+          if (step.operationKind !== 'move' || step.relationId !== answer.link)
+            continue;
           delete step.keeps;
           if (answer.keeps) step.keeps = true;
         }

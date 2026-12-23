@@ -356,6 +356,7 @@ const suiteDefinitions = [
       'test/unit/step-catalog.test.ts',
       'test/unit/step-edges.test.ts',
       'test/unit/step-list.test.ts',
+      'test/unit/steps-that-stay.test.ts',
       'test/unit/stock-action-meaning.test.ts',
       'test/unit/stock-dimensions.test.ts',
       'test/unit/stock-hold-binding.test.ts',

@@ -168,6 +168,7 @@ export const reachabilityProducers = [
     'test/unit/record-facts.test.ts',
     'test/unit/lists-meet-holds.test.ts',
     'test/unit/record-finish.test.ts',
+    'test/unit/steps-that-stay.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',

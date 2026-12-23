@@ -285,6 +285,30 @@ export const DATE_TIME_DRAFTER_PROPERTIES = Object.freeze(
   dateTimeMemberProperties,
 );
 
+/**
+ * STEPS-1 beside GREEN-TAG-1: both take something off an action, and either
+ * may name an operation. What a listed step of the action names is that step;
+ * anything else is the record the operation opens.
+ */
+export function draftStepOff(
+  targets: Pick<
+    CustomizationTargets,
+    'linkedStepRemovals' | 'openedRecordRemovals'
+  >,
+  input: unknown,
+) {
+  const { link, operation } = input as {
+    readonly link?: string;
+    readonly operation?: string;
+  };
+  const steps = targets.linkedStepRemovals ?? [];
+  return operation &&
+    !link &&
+    !steps.some((one) => one.own && one.operation === operation)
+    ? draftOpenedRecordRemoval(targets.openedRecordRemovals ?? [], operation)
+    : draftLinkedStepRemoval(steps, input);
+}
+
 /** The drafting tool as the model is offered it (for tests and the eval). */
 export const DRAFTING_TOOL: {
   readonly description: string;
@@ -2292,14 +2316,9 @@ function convertMember(
               String(req.operation),
               req.opens,
             )
-          : (input as { remove?: unknown }).remove === true && req.operation
-            ? draftOpenedRecordRemoval(
-                local().openedRecordRemovals ?? [],
-                String(req.operation),
-              )
-            : (input as { remove?: unknown }).remove === true
-              ? draftLinkedStepRemoval(local().linkedStepRemovals ?? [], input)
-              : draftLinkedStep(local().linkedSteps ?? [], input),
+          : (input as { remove?: unknown }).remove === true
+            ? draftStepOff(local(), input)
+            : draftLinkedStep(local().linkedSteps ?? [], input),
       ];
     case 'declareLineStock':
       return [draftLineStock(local().lineStock ?? [], input)];
