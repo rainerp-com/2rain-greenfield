@@ -2903,20 +2903,10 @@ export class PostgresModuleRuntimeInterpreter
           let linkedCommands: readonly AcceptedMutationCommand[] = [];
           const runSteps = async () => {
             if (!linkedDefinition || !linkedPlan) return;
-            const runs = await runLinkedSteps(
-              client,
-              currentStorage,
-              request,
-              linkedDefinition,
-              linkedPlan,
-              movedCompanies.get(request) ?? null,
-              actor,
-              policyVersion,
-              (run) => withModuleRuntimeRole(client, run),
-            );
-            // LINKED-STEP-MOVE (note §3-§7): after any hand-over (§5 order),
-            // each move step runs B's by-hand press body; B's accepted
-            // command becomes its child invocation's evidence (amendment 16).
+            // LINKED-STEP-MOVE (note §3-§7): a move step runs B's by-hand
+            // press body; B's accepted command becomes its child invocation's
+            // evidence (amendment 16). STEPS-1: the steps run in their stored
+            // order, each as its family of the catalogue does.
             const parent = accepted.command;
             const hooks: LinkedMoveHooks = {
               lockedEpoch: () => lockedPolicyVersion(client, request),
@@ -2940,7 +2930,11 @@ export class PostgresModuleRuntimeInterpreter
                   parent.correlationId,
                 ),
             };
+            const runs: LinkedStepRun[] = [];
             const moves: LinkedMoveRun[] = [];
+            const underModule = <T>(run: () => Promise<T>) =>
+              withModuleRuntimeRole(client, run);
+            const moved = movedCompanies.get(request) ?? null;
             for (const prepared of linkedPlan.steps)
               if (isReviewedLinkedMove(prepared.reviewed))
                 moves.push(
@@ -2951,11 +2945,25 @@ export class PostgresModuleRuntimeInterpreter
                     linkedDefinition,
                     prepared.compiled,
                     prepared.reviewed,
-                    movedCompanies.get(request) ?? null,
+                    moved,
                     policyVersion,
                     hooks,
-                    (run) => withModuleRuntimeRole(client, run),
+                    underModule,
                   ),
+                );
+              else
+                runs.push(
+                  ...(await runLinkedSteps(
+                    client,
+                    currentStorage,
+                    request,
+                    linkedDefinition,
+                    { ...linkedPlan, steps: [prepared] },
+                    moved,
+                    actor,
+                    policyVersion,
+                    underModule,
+                  )),
                 );
             linkedCommands = moves.flatMap((move) =>
               move.command ? [move.command] : [],

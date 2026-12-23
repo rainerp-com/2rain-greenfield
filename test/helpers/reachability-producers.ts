@@ -385,6 +385,7 @@ export const reachabilityProducers = [
     'test/unit/early-out-earlier.test.ts',
     'test/unit/early-out-sums.test.ts',
     'test/unit/workflow-happened.test.ts',
+    'test/unit/step-catalog.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

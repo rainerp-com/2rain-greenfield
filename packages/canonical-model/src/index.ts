@@ -312,6 +312,7 @@ export * from './posted-charge-values.js';
 export * from './time-clock.js';
 export * from './work-log.js';
 export * from './linked-step.js';
+export * from './step-catalog.js';
 export * from './link-set.js';
 export * from './link-set-dependents.js';
 export * from './document-posting-engines.js';

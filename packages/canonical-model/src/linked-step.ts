@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { entryOfOutcome, stepFamily } from './step-catalog.js';
+
 /**
  * LINKED-STEP slice 1 (`docs/design-notes/LINKED-STEP.md`, Status AMENDED 2):
  * a person's confirmed move on record A also does one linkable operation on
@@ -144,7 +146,7 @@ export const ReviewedLinkedSteps = z
 export function isReviewedLinkedMove(
   step: ReviewedLinkedStep | ReviewedLinkedMove,
 ): step is ReviewedLinkedMove {
-  return step.expect === 'move' || step.expect === 'alreadyMoved';
+  return entryOfOutcome(step.expect)?.family === 'move';
 }
 
 type Ref = { readonly targetId: string };
@@ -193,8 +195,8 @@ export function declaresLinkedMove(definition: unknown): boolean {
           (transition: { readonly linkedSteps?: unknown }) =>
             Array.isArray(transition.linkedSteps) &&
             transition.linkedSteps.some(
-              (step: { readonly operationKind?: unknown }) =>
-                step?.operationKind === 'move',
+              (step: { readonly operationKind?: 'move' }) =>
+                stepFamily(step) === 'move',
             ),
         ),
     )
@@ -479,7 +481,8 @@ export function compiledLinkedSteps(revision: StepSource): {
       const operation = revision.operations.find(
         (op) => op.operationId === step.operationId,
       );
-      if (step.operationKind === 'move') {
+      const family = stepFamily(step);
+      if (family === 'move') {
         // LINKED-STEP-MOVE M1-M4: a move a person confirms on the linked type.
         const move = linkableMove(revision, step.operationId, target);
         if (!move || move.problem) {
@@ -492,11 +495,9 @@ export function compiledLinkedSteps(revision: StepSource): {
         }
       }
       const booking =
-        step.operationKind === 'move' || !operation
-          ? null
-          : linkableBooking(operation);
+        family !== 'booking' || !operation ? null : linkableBooking(operation);
       if (
-        step.operationKind !== 'move' &&
+        family === 'booking' &&
         (!booking || booking.ownerEntity !== target)
       ) {
         refuse(
