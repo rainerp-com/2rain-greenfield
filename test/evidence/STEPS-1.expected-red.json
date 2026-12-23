@@ -150,7 +150,7 @@
     },
     {
       "name": "step-actions-review-leaves-nothing",
-      "claim": "The review runs the list and undoes it. The mutant commits it; pressing the action then makes the slip before anybody said yes.",
+      "claim": "The review runs the list and undoes it. The mutant commits it: the slip, the record, the bill and the clock are then there before anybody said yes, in every scene.",
       "file": "packages/postgres-provider/src/record-writer-transaction.ts",
       "original": "  return runRecordWriterAttempt(\n    'rehearsal',\n    pool,\n    context,\n    attemptId,\n    () => work(),\n",
       "replacement": "  return runRecordWriterAttempt(\n    'commit',\n    pool,\n    context,\n    attemptId,\n    () => work(),\n",
@@ -162,6 +162,46 @@
           "file": "test/postgres/step-actions.test.ts",
           "name": "S1: the review shows both drafts and leaves nothing; one yes makes the slip and the follow-up, and the same request again makes none",
           "expected": "the review made a slip"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S2: the last step refuses, so there is no slip and the job has not moved; the review says it before the yes",
+          "expected": "Parts slip S2/1 is waiting"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S3: a draft that would come out another way than the person read is not made",
+          "expected": "Parts slip S3/1 is waiting"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S4: two people confirm the same list at once: one slip, one follow-up",
+          "expected": "0 !== 1"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S5: starting the visit clocks the person in on its job, ending it clocks them out; clocked in elsewhere stops the visit in words",
+          "expected": "assert\\.ok\\(\\(await start\\.confirm\\(\\)\\)\\.statusCode < 400\\)"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S6: finishing the order bills its lines onto one draft; the amounts are read first, and nothing is issued",
+          "expected": "the review drafted a bill"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S8: the same request sent twice makes one record, where the button would make one at each press",
+          "expected": "MODULE_REVISION_CONFLICT"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S9: by clicking: the person presses Parts used, reads both drafts and confirms once",
+          "expected": "stock_slip_ready"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S7: without the right to one step nothing happens, and the review says so",
+          "expected": "the action went on without the right to one step"
         }
       ]
     }
