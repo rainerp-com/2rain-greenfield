@@ -6,8 +6,8 @@
       "name": "cancel-effects-booking-keeps-capacity",
       "claim": "A move the owner marked as cancelling the record is refused while the record still has an open booking, so a cancelled record never keeps a resource's capacity (one rule with RESOURCE-ALLOCATION-1's release: one read, one refusal). The mutant lets the writer's check pass whatever the read finds: Drop moves a visit to Dropped while its held booking keeps U-7, and a visit with a confirmed booking is dropped too.",
       "file": "packages/postgres-provider/src/record-state-move.ts",
-      "original": "  const roles = read.rows[0]?.blocked.open ?? [];\n",
-      "replacement": "  const roles = (read.rows[0]?.blocked.open ?? []).filter(() => false);\n",
+      "original": "  const roles = blocked.open;\n",
+      "replacement": "  const roles = blocked.open.filter(() => false);\n",
       "test": {
         "files": ["test/postgres/cancel-effects.test.ts"]
       },
@@ -173,7 +173,7 @@
       "name": "cancel-effects-role-named-to-non-reader",
       "claim": "Ruling 7: someone who may not see the record's bookings learns only that an open booking blocks the move, never which role or its state. The mutant names the roles to everyone.",
       "file": "packages/postgres-provider/src/record-state-move.ts",
-      "original": "        read.rows[0]!.blocked.named === true,\n",
+      "original": "        blocked.named,\n",
       "replacement": "        true,\n",
       "test": {
         "files": [
